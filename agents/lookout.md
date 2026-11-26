@@ -91,7 +91,11 @@ twelve you believe.
 3. **The watch list**, [`docs/watch.md`](../docs/watch.md): the pages where
    new techniques appear, each with what to read on it, how it loads for a
    plain client, and the date it was last read. The bookworm keeps it; you
-   may propose a source and never edit the file. Read every row.
+   may propose a source and never edit the file. Read every row. When you
+   run as the scheduled routine, a GitHub page or feed of another
+   repository is refused whatever the network setting: read the file the
+   watch list names for it under "Reading from the scheduled run" instead,
+   and do not retry the page.
 4. **The video channels**, the watch list's "Video: the channels"
    section. Run `python3 scripts/lookout_videos.py list --since <the date
    of the last report>` to see what each channel uploaded, pick the uploads
@@ -101,7 +105,11 @@ twelve you believe.
    id>`; the package it needs may be installed in your own sandbox, which
    changes nothing in murmurent). A title is a claim; the transcript is
    what was said. A video with no transcript is `UNRESOLVED`. Never report
-   a video as watched.
+   a video as watched. When you run as the scheduled routine, YouTube
+   refuses transcripts from the machine you are on: list the uploads, do
+   not try a transcript, and give each channel the line `uploads listed,
+   transcripts left to /murmurent-lookout-videos`. A member runs that skill
+   from their own computer and adds the videos to your issue as a comment.
 5. **Fixed searches beyond the list**, made of public terms only: the
    watch list's "Searches" section names them. Open every candidate's own
    page before you report it.
