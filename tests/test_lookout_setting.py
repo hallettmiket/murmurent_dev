@@ -51,8 +51,20 @@ def test_parse_setting_reports_nonsense():
 
 
 def test_dev_repo_is_on_by_default(tmp_path):
-    d = _decide(_dev_repo(tmp_path), {})
+    d = _decide(_dev_repo(tmp_path), {"lookout": {"mode": "dev"}})
     assert d.run and d.mode == "dev"
+
+
+def test_release_copy_is_never_dev(tmp_path):
+    """The release ships agents/ and docs/watch.md but not the marker."""
+    d = _decide(_dev_repo(tmp_path), {})
+    assert d.mode == "release" and not d.run
+
+
+def test_this_repository_declares_dev():
+    repo = Path(__file__).resolve().parents[1]
+    d = _decide(repo, yaml.safe_load((repo / ".murmurent.yaml").read_text()))
+    assert d.mode == "dev" and d.run
 
 
 def test_research_repo_is_off_by_default(tmp_path):
@@ -67,7 +79,7 @@ def test_research_repo_runs_when_turned_on(tmp_path):
 
 
 def test_repo_off_stops_even_the_dev_repo(tmp_path):
-    assert not _decide(_dev_repo(tmp_path), {"lookout": "off"}).run
+    assert not _decide(_dev_repo(tmp_path), {"lookout": {"mode": "dev", "enabled": "off"}}).run
 
 
 def test_machine_off_wins_over_repo_on(tmp_path):

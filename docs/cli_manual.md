@@ -366,7 +366,7 @@ does there, and the research profile a research run searches with. Guide:
 
 | Command | What it does |
 |---|---|
-| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, on by default), `research` (any other repository, off until turned on), `release`. |
+| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on), `release` (a copy of the release; off), `research` (any other repository; off until turned on). |
 | `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
 | `murmurent lookout profile [path] [--template]` | List the research profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank one. |

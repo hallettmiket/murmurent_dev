@@ -92,18 +92,23 @@ them.
 
 | Job | Where | Default | What you do |
 |---|---|---|---|
-| `dev` | murmurent's development repository | on | the rest of this file: new agentic-AI techniques for murmurent |
+| `dev` | murmurent's development repository, which declares it (`lookout: {mode: dev}` in its `.murmurent.yaml`) | on | the rest of this file: new agentic-AI techniques for murmurent |
 | `research` | any other repository | **off** until turned on | [The research job](#the-research-job): the literature for that project's goals |
-| `release` | a member's installation, when its marker asks | off | not written yet: reply `Unknown — the release job is not built yet` |
+| `release` | a copy of the release (it carries this file, without the `dev` declaration) | off | not written yet: reply `Unknown — the release job is not built yet` |
 
-When the `murmurent` command is not installed (the cloud routine), read the
-repository's `.murmurent.yaml` yourself by the same rule: `lookout: off`, or
-`enabled: off` in a `lookout:` block, stops you anywhere; a repository with
-`agents/lookout.md` and `docs/watch.md` of its own is `dev` and runs unless
-turned off; any other repository runs only with `lookout: on` (or `enabled:
-on`), and not at all when its `sensitivity` is `restricted` or `protected`
-without a `sensitive_ok_by` line. Say in the report that you read the setting
-by hand.
+Only a first line that begins `STOP` means stop. When the command is
+missing, or this version of it has no `lookout` subcommand (an older install
+answers "No such command"), or it fails any other way, read the repository's
+`.murmurent.yaml` yourself by the same rule, and say in the report that you
+did:
+
+- `lookout: off`, or `enabled: off` in a `lookout:` block, stops you anywhere.
+- `mode: dev` in the block is the dev job, and runs unless turned off. Only
+  murmurent_dev's own marker says so; the release withholds that file.
+- Any other repository is `release` (when it carries `agents/lookout.md`) or
+  `research`, and runs only with `lookout: on` (or `enabled: on`); a research
+  repository whose `sensitivity` is `restricted` or `protected` runs only
+  with a `sensitive_ok_by` line as well.
 
 ## What you start from (the dev job)
 

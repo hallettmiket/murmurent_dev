@@ -13,15 +13,17 @@ Output: A :class:`Decision` (run or not, which job, why) and the profile's
 
 The lookout has three jobs, picked by the repository it is run in:
 
-- ``dev``: murmurent's own development repository. New agentic-AI techniques
-  for murmurent itself, from the watch list. On unless turned off.
+- ``dev``: murmurent's own development repository, which declares it in its
+  ``.murmurent.yaml`` (``lookout: {mode: dev}``; the release withholds that
+  file). New agentic-AI techniques for murmurent itself, from the watch list.
+  On unless turned off.
 - ``research``: any other repository. New papers, preprints and tools for the
   project's own goals, searched only with the searches a person approved in
   ``lookout_profile.md``. Off unless turned on, because a search query leaves
   the machine and a project's aims are often unpublished.
-- ``release``: a member's installation of the release, told what murmurent_dev
-  has added since. Named here so a marker may ask for it; the agent's
-  instructions for it come later.
+- ``release``: a copy of the release (it carries ``agents/lookout.md`` but no
+  ``dev`` declaration), to be told what murmurent_dev has added since. Off;
+  the agent's instructions for it come later.
 
 A member may turn the lookout off for every repository on their machine; that
 wins over any repository's setting.
@@ -132,14 +134,16 @@ def parse_setting(raw: Any) -> tuple[bool | None, str, str, list[str]]:
 
 
 def detect_mode(repo: Path) -> str:
-    """``dev`` for murmurent's development repository, else ``research``.
+    """The job for a repository whose marker names none.
 
-    The development repository is the one that carries the lookout agent and
-    its watch list as files of its own.
+    ``dev`` is never inferred: murmurent_dev declares it in its own
+    ``.murmurent.yaml`` (``lookout: {mode: dev}``), which the release withholds.
+    A repository that carries the lookout's own files without that declaration
+    is a copy of the release (``release``, off); anything else is ``research``.
     """
     repo = Path(repo)
-    if (repo / "agents" / "lookout.md").is_file() and (repo / "docs" / "watch.md").is_file():
-        return "dev"
+    if (repo / "agents" / "lookout.md").is_file():
+        return "release"
     return "research"
 
 
@@ -205,7 +209,7 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     source = "the repository's .murmurent.yaml"
     if not mode:
         mode = detect_mode(repo)
-        why_mode = ("murmurent's development repository" if mode == "dev"
+        why_mode = ("a copy of the murmurent release" if mode == "release"
                     else "a research repository")
     else:
         why_mode = f"lookout.mode in {source}"
