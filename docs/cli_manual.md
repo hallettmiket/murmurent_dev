@@ -358,6 +358,21 @@ The deterministic half of the [prospector](agents.md#prospector). Guide:
 | `murmurent prospect feeds [--post] [--dry-run]` | Poll the funders' feeds and CIHR's ResearchNet table; report what is new since the last run; `--post` routes it like `murmurent project note`. |
 | `murmurent prospect report rows.yaml [--out dir] [--slug s]` | Render the agent's rows as a self-contained HTML page and a calendar file of the deadlines. |
 
+### The lookout
+
+Whether the [lookout](agents.md#lookout) runs in a repository, which job it
+does there, and the research profile a research run searches with. Guide:
+[`lookout.md`](lookout.md).
+
+| Command | What it does |
+|---|---|
+| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on), `release` (a copy of the release; off), `research` (any other repository; off until turned on). |
+| `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
+| `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
+| `murmurent lookout profile [path] [--template]` | List the research profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank one. |
+| `murmurent lookout searches [path]` | The searches a research run may send, as `goal<TAB>search`, only from a ready, approved profile; nothing and exit 1 otherwise. The lookout searches with this output only. |
+| `murmurent lookout approve [path]` | In a terminal: shows every search, asks, then stamps your handle, the date and a fingerprint of the searches. Editing a search afterwards undoes the approval. |
+
 ### Clusters
 
 Send work to a Slurm cluster and bring the results back. Guide:

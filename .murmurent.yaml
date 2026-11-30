@@ -8,3 +8,8 @@ ready_since: '2026-10-30'
 bootstrap_version: 2026.10.7
 agents: []
 slack_channel: C0B3D9DS6SE
+# The lookout's job here: murmurent's own improvements (docs/lookout.md). Only
+# this repository says so; the release withholds this file, so a copy of the
+# release is never mistaken for it.
+lookout:
+  mode: dev
