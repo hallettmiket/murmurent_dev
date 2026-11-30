@@ -270,6 +270,17 @@ research repository still needs an approved profile, grey when it is turned
 on but stopped (by your computer's switch or the project's sensitivity).
 Hover over it for the reason.
 
+Near the bottom of the dashboard, **What the lookout found** shows the last
+five reports of each repository where the lookout is turned on, so a report
+is not missed when nobody opens GitHub: the newest in full (its one-line
+verdict, and each item with its label, the video step's items included), the
+four before it one line each, and a link to every report. It says how long
+ago the last report came, in amber when that is more than five days, since
+the scheduled run comes twice a week. It reads the issues with `gh`, keeps
+them for 15 minutes (**↻ refresh** reads them again), and is hidden when the
+lookout is on in no repository. A repository it cannot read (no GitHub
+remote, `gh` not signed in) says why in place of its reports.
+
 Off on your computer wins over any repository's setting. The lookout checks
 first and stops with one line, so a scheduled task left behind does nothing;
 delete the task too (`/schedule list`, or the app's **Scheduled** page). A

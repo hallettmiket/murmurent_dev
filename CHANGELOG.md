@@ -19,6 +19,7 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ### Added
 - The dashboard's Projects and repos panel marks each repository where the lookout is turned on with a 🔭 lookout badge: green when it runs, amber when a research repository still needs an approved profile, grey when it is turned on but stopped (by this computer's switch or the project's sensitivity), with the reason on hover. Worked out each time the panel loads, so turning the lookout on or off shows at once rather than at the next repository scan.
+- The dashboard has a **What the lookout found** panel near the bottom: for each repository where the lookout is turned on, its newest report (the verdict line and each item with its label, the video step's items included) and one line for each of the four before it, each linked to its GitHub issue, with how long ago the last report came, in amber after five days. Read from the issues with one `gh` call per repository, kept for 15 minutes, with a refresh button; hidden where the lookout is on nowhere. No model summarises anything: the panel reads the report's own verdict line and index table. New endpoint `GET /api/lookout/reports`.
 
 ## [2026.11.3] - 2026-11-30
 

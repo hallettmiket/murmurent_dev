@@ -2375,6 +2375,48 @@ def create_app() -> FastAPI:
                                                        projects=projects)
         return report
 
+    _lookout_reports_cache: dict = {"at": 0.0, "data": None}
+
+    @app.get("/api/lookout/reports")
+    def get_lookout_reports(
+        refresh: bool = Query(False, description="Read GitHub again instead of the copy kept for 15 minutes."),
+    ) -> dict:
+        """The last few lookout reports of every repository where the lookout is on.
+
+        Repositories come from the cached inventory: each local, murmurent-ready
+        clone whose own setting asks for the lookout (``asked``, not ``run``:
+        the scheduled dev job files its issues from the cloud whatever this
+        computer's switch says). One ``gh`` call per repository, kept for 15
+        minutes. A repository GitHub cannot be read for carries an ``error``;
+        the request itself never fails for it.
+        """
+        import time as _time
+        from ..core import lookout as _lk
+        from ..core import repo_inventory as _inv
+
+        now = _time.time()
+        cached = _lookout_reports_cache.get("data")
+        if cached is not None and not refresh and now - _lookout_reports_cache["at"] < 900:
+            return {**cached, "from_cache": True}
+        paths: list[str] = []
+        cached_path = _inv.latest_report_path()
+        report = _inv.load_report(cached_path) if cached_path else None
+        if report:
+            report = _with_lookout(report)
+            for row in report.get("rows", []) or []:
+                for c in row.get("clones", []) or []:
+                    lk = c.get("lookout") or {}
+                    if c.get("host") == "local" and lk.get("asked") and c.get("path"):
+                        if c["path"] not in paths:
+                            paths.append(c["path"])
+        repos = [_lk.recent_reports(Path(p)) for p in paths]
+        repos.sort(key=lambda r: (r["reports"][0]["created"] if r["reports"] else ""),
+                   reverse=True)
+        data = {"repos": repos, "read_at": _dt.datetime.now().astimezone().isoformat(
+            timespec="seconds")}
+        _lookout_reports_cache.update(at=now, data=data)
+        return {**data, "from_cache": False}
+
     @app.get("/api/inventory/repos")
     def get_inventory(
         refresh: bool = Query(False, description="Run a fresh scan instead of returning the cached report."),
