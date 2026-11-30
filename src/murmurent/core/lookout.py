@@ -179,7 +179,8 @@ def set_machine_setting(on: bool, path: Path | None = None) -> Path:
     return path
 
 
-def repo_sensitivity(repo: Path, marker: dict | None = None) -> str:
+def repo_sensitivity(repo: Path, marker: dict | None = None,
+                     projects: list | None = None) -> str:
     """The most sensitive of the marker's tier and the owning project's tier."""
     from . import sensitivity as _sens
     tiers: list[str] = []
@@ -188,7 +189,7 @@ def repo_sensitivity(repo: Path, marker: dict | None = None) -> str:
     try:
         from .project_unit import owning_project
         from .repo import repo_name
-        cp = owning_project(repo_name(repo))
+        cp = owning_project(repo_name(repo), projects=projects)
         if cp is not None:
             tiers.append(_sens.normalize(cp.sensitivity))
     except Exception:  # noqa: BLE001 - no records is [] and None; an error is not
@@ -200,7 +201,7 @@ def repo_sensitivity(repo: Path, marker: dict | None = None) -> str:
 
 
 def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...,
-           sensitivity: str | None = None) -> Decision:
+           sensitivity: str | None = None, projects: list | None = None) -> Decision:
     """Whether the lookout runs in ``repo``, which job, and why.
 
     ``machine`` and ``sensitivity`` may be passed to keep a test off this
@@ -234,7 +235,8 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
                          "(murmurent lookout on turns it on)")
         return d
 
-    tier = sensitivity if sensitivity is not None else repo_sensitivity(repo, marker)
+    tier = (sensitivity if sensitivity is not None
+            else repo_sensitivity(repo, marker, projects))
     if tier in SENSITIVE_TIERS and not ok_by:
         what = ("its sensitivity could not be read from the lab records" if tier == "unknown"
                 else f"the project is {tier}")
@@ -440,3 +442,54 @@ def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -
             head = head + f"\n{key}: {value}"
     prof.path.write_text(head + rest, encoding="utf-8")
     return prof.path
+
+
+# --- for the dashboard --------------------------------------------------------
+
+
+def dashboard_state(repo: Path, *, machine: bool | None = ...,
+                    projects: list | None = None) -> dict | None:
+    """What the dashboard's Repos panel shows about the lookout for one clone.
+
+    ``None`` when the repository has no ``.murmurent.yaml`` (the lookout never
+    runs there). Otherwise a small dict:
+
+    - ``asked``: the repository's own setting has the lookout on (turned on, or
+      the dev job, which is on unless turned off);
+    - ``run``: it would actually run now (``asked``, and neither this
+      computer's switch nor the sensitivity gate stops it);
+    - ``job``, ``why`` (the last reason, in plain words);
+    - ``profile``: for the research job, ``none``, ``not ready`` or
+      ``approved``, with ``profile_detail``.
+
+    Never raises: a repository it cannot read gives ``None``.
+    """
+    try:
+        from .repo_ready import read_marker
+        repo = Path(repo).expanduser()
+        marker = read_marker(repo)
+        if marker is None:
+            return None
+        enabled, mode, _, _ = parse_setting(marker.get("lookout"))
+        d = decide(repo, marker=marker, machine=machine, projects=projects)
+        asked = enabled is True or (enabled is None and DEFAULT_ON[d.mode])
+        state = {"asked": asked, "run": d.run, "job": d.mode,
+                 "why": d.reasons[-1] if d.reasons else "",
+                 "profile": "", "profile_detail": ""}
+        if d.mode == "research" and asked:
+            prof = read_profile(repo)
+            if prof is None:
+                state["profile"] = "none"
+                state["profile_detail"] = (f"no {PROFILE_FILENAME} yet: ask the lookout to "
+                                           "draft one; it searches nothing until then")
+            elif not prof.ok:
+                state["profile"] = "not ready"
+                state["profile_detail"] = "; ".join(prof.problems)
+            else:
+                state["profile"] = "approved"
+                state["profile_detail"] = (f"{len(prof.goals)} goals, approved by "
+                                           f"{prof.approved_by} on {prof.approved}"
+                                           + (f"; {prof.warnings[0]}" if prof.warnings else ""))
+        return state
+    except Exception:  # noqa: BLE001 - the panel must load whatever one repo holds
+        return None

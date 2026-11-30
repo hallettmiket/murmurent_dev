@@ -1080,6 +1080,15 @@ function RepoInventoryPanel({ span = "c-12" }) {
             If a session is already open in that repo, its window is brought to
             the front instead of opening a second one.
           </div>
+          <div style={{marginTop:6}}>
+            <strong>🔭 lookout</strong> marks a repo where the lookout is turned
+            on: in murmurent_dev it watches for new agent techniques; in a research
+            repo it watches the literature for the project's goals, using only the
+            searches a person approved. It is off in research repos until you run{" "}
+            <code>murmurent lookout on</code> there. Grey means it is turned on but
+            stopped (on this computer, or by the project's sensitivity); amber means
+            it still needs an approved research profile. Hover for the details.
+          </div>
         </div>
         {err && (
           <div style={{padding:"10px 14px", color:"var(--red)", fontSize:12}}>
@@ -1287,6 +1296,36 @@ function rowIsMurmurentInfra(row) {
 // out from the repos listed under it.
 const PROJECT_TINT = "rgba(111, 77, 168, 0.10)";
 
+// The lookout's state for one local clone (docs/lookout.md). Shown only
+// where the repo's own setting has it on; nothing for the default (off).
+//   green  runs here
+//   amber  research job on, but no approved profile yet: it searches nothing
+//   grey   turned on, but stopped (this computer's switch, or sensitivity)
+function LookoutBadge({ state }) {
+  if (!state || !state.asked) return null;
+  const needsProfile = state.run && state.job === "research" && state.profile !== "approved";
+  const colour = !state.run ? "var(--muted)" : needsProfile ? "var(--tiger)" : "var(--green)";
+  const label = !state.run ? "lookout stopped"
+              : needsProfile ? "lookout · needs profile"
+              : state.job === "research" ? "lookout · literature" : "lookout";
+  const title = [
+    !state.run ? "The lookout is turned on here but does not run: " + state.why
+      : state.job === "research"
+        ? "The lookout watches the literature for this project's goals."
+        : "The lookout watches for new agent techniques for murmurent.",
+    state.profile_detail ? "Research profile: " + state.profile_detail : "",
+    "murmurent lookout status in the repo says more; murmurent lookout off turns it off.",
+  ].filter(Boolean).join("\n");
+  return (
+    <span title={title}
+          style={{fontSize:10, marginLeft:6, padding:"1px 6px", borderRadius:4,
+                  color:colour, border:"1px solid " + colour,
+                  fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>
+      🔭 {label}
+    </span>
+  );
+}
+
 function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRemove, projectBadge, indent }) {
   const gh = row.github;
   const cloneByHost = {};
@@ -1439,6 +1478,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
         {gh && gh.archived && (
           <span className="muted" style={{fontSize:10, marginLeft:6}}>(archived)</span>
         )}
+        <LookoutBadge state={localClone && localClone.lookout} />
         {localClone && (
           <button className="btn sm"
             style={{marginLeft:8, fontSize:11, padding:"2px 8px", whiteSpace:"nowrap"}}
