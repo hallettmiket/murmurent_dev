@@ -349,3 +349,152 @@ def test_inventory_endpoint_carries_lookout_state(tmp_path, monkeypatch):
     assert by_name["liver_sc"]["lookout"]["asked"] is True
     assert by_name["other"]["lookout"]["asked"] is False
     assert "lookout" not in by_name["plain"]
+
+
+# --- recent reports, for the dashboard's "What the lookout found" panel -----
+
+_DEV_BODY = """**Found 2 worth a look.** Best: a cheap way to read curves (`agents/blacksmith.md`).
+
+Scheduled run.
+
+| # | Item | Label | Effort | Source |
+|---|---|---|---|---|
+| 1 | A **low-cost** method to read curves | consider | small | arXiv |
+| 2 | Memory repair | WATCH | medium | arXiv |
+
+### 1. A low-cost method
+| not | an | index |
+"""
+
+_VIDEO_COMMENT = """**Video channels, read 2026-11-30**
+
+| # | Item | Label | Effort | Source |
+|---|---|---|---|---|
+| V1 | A stop-and-say rule | CONSIDER | small | YouTube: someone |
+
+Videos read: abc
+"""
+
+
+def test_summarise_report_reads_headline_table_and_video_comment():
+    s = lk.summarise_report({
+        "number": 373, "url": "https://github.com/o/r/issues/373",
+        "createdAt": "2026-11-30T12:11:48Z",
+        "title": "Lookout: 2026-11-30: Found 2 worth a look, best: x",
+        "body": _DEV_BODY, "comments": [{"body": "thanks"}, {"body": _VIDEO_COMMENT}],
+    })
+    assert s["date"] == "2026-11-30" and s["number"] == 373
+    assert s["headline"].startswith("Found 2 worth a look. Best: a cheap way")
+    assert "`" not in s["headline"] and "**" not in s["headline"]
+    assert [i["n"] for i in s["items"]] == ["1", "2", "V1"]
+    assert s["items"][0] == {"n": "1", "name": "A low-cost method to read curves",
+                             "label": "CONSIDER", "extra": "small"}
+    assert s["comments"] == 2 and s["more_items"] == 0
+
+
+def test_summarise_report_falls_back_to_the_title():
+    # A research issue's title carries counts only; a body without the
+    # usual shape still gives a line, and no items.
+    s = lk.summarise_report({"number": 4, "title": "Lookout: 2026-11-30: 3 papers for 2 goals",
+                             "body": "something else entirely", "comments": []})
+    assert s["headline"] == "3 papers for 2 goals"
+    assert s["items"] == []
+
+
+def test_summarise_report_caps_the_items():
+    rows = "\n".join(f"| {n} | item {n} | WATCH | small | arXiv |" for n in range(1, 13))
+    body = "| # | Item | Label | Effort | Source |\n|---|---|---|---|---|\n" + rows
+    s = lk.summarise_report({"number": 1, "title": "t", "body": body})
+    assert len(s["items"]) == lk.ITEMS_SHOWN and s["more_items"] == 2
+
+
+class _Done:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+def _runner(remote="git@github.com:owner/proj.git", gh=None, gh_raises=None):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[0] == "git":
+            return _Done(0, remote + "\n") if remote else _Done(2, "", "no such remote")
+        if gh_raises:
+            raise gh_raises
+        return gh if gh is not None else _Done(0, "[]")
+    run.calls = calls
+    return run
+
+
+def test_recent_reports_reads_newest_first_with_one_gh_call(tmp_path):
+    import json
+    issues = [
+        {"number": 1, "createdAt": "2026-11-20T00:00:00Z", "title": "Lookout: 2026-11-20: old",
+         "url": "u1", "body": "", "comments": []},
+        {"number": 2, "createdAt": "2026-11-30T00:00:00Z", "title": "t", "url": "u2",
+         "body": _DEV_BODY, "comments": []},
+    ]
+    run = _runner(gh=_Done(0, json.dumps(issues)))
+    out = lk.recent_reports(tmp_path, runner=run)
+    assert out["slug"] == "owner/proj" and out["error"] == ""
+    assert "label%3Alookout" in out["issues_url"]
+    assert [r["number"] for r in out["reports"]] == [2, 1]
+    gh_calls = [c for c in run.calls if c[0] == "gh"]
+    assert len(gh_calls) == 1 and "--repo" in gh_calls[0] and "owner/proj" in gh_calls[0]
+
+
+@pytest.mark.parametrize("remote, slug", [
+    ("https://github.com/owner/proj.git", "owner/proj"),
+    ("https://github.com/owner/proj", "owner/proj"),
+    ("ssh://git@github.com/owner/proj.git", "owner/proj"),
+    ("git@gitlab.com:owner/proj.git", None),
+])
+def test_github_slug(tmp_path, remote, slug):
+    assert lk.github_slug(tmp_path, runner=_runner(remote=remote)) == slug
+
+
+def test_recent_reports_never_raises(tmp_path):
+    out = lk.recent_reports(tmp_path, runner=_runner(remote=None))
+    assert out["reports"] == [] and "no GitHub remote" in out["error"]
+    out = lk.recent_reports(tmp_path, runner=_runner(gh_raises=FileNotFoundError()))
+    assert "not installed" in out["error"] and out["issues_url"]
+    out = lk.recent_reports(tmp_path, runner=_runner(gh=_Done(1, "", "HTTP 401: bad credentials")))
+    assert out["error"].endswith("HTTP 401: bad credentials")
+    out = lk.recent_reports(tmp_path, runner=_runner(gh=_Done(0, "not json")))
+    assert out["reports"] == [] and out["error"]
+
+
+def test_reports_endpoint_reads_repos_where_the_lookout_is_asked(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from murmurent.core import repo_inventory as inv
+    from murmurent.dashboard.server import create_app
+
+    monkeypatch.setenv("MURMURENT_LAB_MGMT_REPO", str(tmp_path / "lab-mgmt"))
+    monkeypatch.setenv("MURMURENT_HOSTS_FILE", str(tmp_path / "hosts.yaml"))
+    # This computer's switch is off: the repository still asks, so its
+    # reports (filed from the cloud) are still shown.
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: False)
+    on = _research_repo(tmp_path, {"lookout": "on"})
+    off = tmp_path / "other"
+    off.mkdir()
+    (off / ".murmurent.yaml").write_text("murmurent: 1\n")
+    report = tmp_path / "report.yaml"
+    clone = lambda p: {"host": "local", "path": str(p), "is_murmurent_ready": True}
+    report.write_text(yaml.safe_dump({"rows": [
+        {"name": "liver_sc", "clones": [clone(on)]},
+        {"name": "other", "clones": [clone(off)]},
+    ]}))
+    monkeypatch.setattr(inv, "latest_report_path", lambda: report)
+    seen = []
+    monkeypatch.setattr(lk, "recent_reports",
+                        lambda p, **kw: seen.append(Path(p)) or
+                        {"repo": Path(p).name, "path": str(p), "slug": "", "issues_url": "",
+                         "reports": [], "error": "no GitHub remote"})
+    client = TestClient(create_app())
+    body = client.get("/api/lookout/reports").json()
+    assert [r["path"] for r in body["repos"]] == [str(on)]
+    assert body["from_cache"] is False
+    assert client.get("/api/lookout/reports").json()["from_cache"] is True
+    assert client.get("/api/lookout/reports?refresh=true").json()["from_cache"] is False
+    assert seen == [on, on]
