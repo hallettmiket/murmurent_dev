@@ -291,6 +291,28 @@ def config_speak_language(code: str | None, voice: str, list_: bool) -> None:
     click.echo("Restart Claude Code for agents already running to pick it up.")
 
 
+@config_group.command("lookout",
+                      help="Show, or turn on or off, the lookout for every repository on "
+                           "this computer. Off wins over any repository's own setting. "
+                           "Stored in ~/.murmurent/machine.yaml.")
+@click.argument("state", required=False, type=click.Choice(["on", "off"]))
+def config_lookout(state: str | None) -> None:
+    from .core import lookout as _lk
+
+    if not state:
+        current = _lk.machine_setting()
+        click.echo({True: "on", False: "off"}.get(current,
+                   "not set (each repository decides: on in murmurent_dev, "
+                   "off in research repositories until turned on)"))
+        return
+    path = _lk.set_machine_setting(state == "on")
+    if state == "off":
+        click.echo(f"The lookout is off for every repository on this computer ({path}).")
+    else:
+        click.echo(f"The machine-wide switch is on ({path}); each repository's own "
+                   "setting decides (murmurent lookout status).")
+
+
 @cli.command("setup", help="Wire the murmurent commons (agents, rules, skills) into ~/.claude/.")
 def setup_command() -> None:
     raise SystemExit(setup_cmd.cmd_setup())
@@ -3096,6 +3118,8 @@ from .commands.institution_cmd import institution_group as _institution_group
 cli.add_command(_institution_group)
 from .commands.prospect_cmd import prospect_group as _prospect_group  # noqa: E402
 cli.add_command(_prospect_group)
+from .commands.lookout_cmd import lookout_group as _lookout_group  # noqa: E402
+cli.add_command(_lookout_group)
 from .commands.prompt_cmd import prompt_group as _prompt_group
 cli.add_command(_prompt_group)
 cli.add_command(_centre_init_cmd)

@@ -195,6 +195,86 @@ skill for you, on this computer, while it is awake and the app is open:
 4. Run it once by hand and read the comment it adds. Nobody is there to
    approve a prompt on a timed run, so check it ran through.
 
+## In a research project
+
+The lookout has a second job, for any repository other than murmurent's own:
+it watches the literature for that project's goals. A project on single-cell
+RNA sequencing of liver tumours, say, gets the few new papers and preprints
+that bear on what it is actually trying to find out, not every paper that
+mentions liver cancer.
+
+**It is off until you turn it on**, because a search leaves the computer and
+is logged by the service that receives it, and a project's aims are often
+unpublished.
+
+1. **Turn it on** in the repository: `murmurent lookout on`. This writes
+   `lookout: on` in its `.murmurent.yaml`; commit it.
+2. **Get a research profile.** Ask in a session in that repository:
+   `lookout, draft the research profile`. It reads the repository (the
+   README, each experiment's notes, the manuscript beside it if there is
+   one) and replies with a draft `lookout_profile.md`: at most five goals,
+   each with at most four searches. Save it at the top of the repository and
+   edit it. **The searches are the only text about the project that will
+   leave the computer**, word for word, so write them in public terms (a
+   method, a tissue, a question) and leave out anything you would not put in
+   a public search box.
+3. **Approve it**: `murmurent lookout approve` stamps your handle and the
+   date. `murmurent lookout profile` lists the goals and searches and says
+   what is wrong, for instance a search that names the project or a file.
+   Commit the profile.
+4. **Run it** by hand (`lookout, anything new for this project?`) or on a
+   schedule, as for murmurent's own report above, in that repository.
+
+Each run searches Europe PMC (PubMed and the preprint servers together) with
+the approved searches for what appeared since its last report, reads the
+abstract of every candidate, checks each DOI with `murmurent cite check`, and
+reports at most ten papers, each labelled `READ` (bears directly on a goal),
+`CONSIDER` (a method, tool or dataset worth a trial) or `WATCH`, with the
+goal it serves and the experiment it bears on. Its reports are issues
+labelled `lookout` in the project's repository. Re-draft the profile when the
+project moves on; the command warns when the approval is four months old.
+
+**A restricted or protected project** is refused even when turned on, since
+its searches would say what it is working on. The PI allows it by adding
+`sensitive_ok_by: '@<handle>'` to the repository's setting:
+
+```yaml
+lookout:
+  enabled: on
+  sensitive_ok_by: '@pi'
+```
+
+**The scheduled run** reaches only the sites its cloud environment allows
+([The network setting](#the-network-setting)): add `www.ebi.ac.uk`,
+`eutils.ncbi.nlm.nih.gov` and `export.arxiv.org` for a research project.
+
+## Turning it off
+
+| To | Run |
+|---|---|
+| see whether it runs here, which job and why | `murmurent lookout status` |
+| turn it off in one repository | `murmurent lookout off` (commit `.murmurent.yaml`) |
+| turn it off for every repository on your computer | `murmurent config lookout off` |
+| undo either | `murmurent lookout on`, `murmurent config lookout on` |
+
+Off on your computer wins over any repository's setting. The lookout checks
+first and stops with one line, so a scheduled task left behind does nothing;
+delete the task too (`/schedule list`, or the app's **Scheduled** page). A
+cloud run cannot see your computer's setting, only the repository's.
+
+## On Antigravity
+
+Antigravity can run the lookout on a timer with `/automation` (a cron
+schedule; each run a fresh conversation), but this has not been tried.
+Things to know before trying it: it is in the Antigravity app only; an
+unattended run refuses anything that needs approval, so grant `murmurent
+lookout status`, `gh issue list` and `gh issue create` beforehand; it uses
+the Flash model unless another is chosen, which matters for judging papers;
+and its documentation does not say whether the computer must stay awake.
+Write the prompt as the cloud routine's is written ("read `agents/lookout.md`
+and follow it"), so it does not depend on Antigravity calling the agent by
+name. Record the trial in the agent's `harnesses:` entry.
+
 ## By hand
 
 Ask it a question in any session:

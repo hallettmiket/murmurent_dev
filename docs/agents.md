@@ -903,6 +903,17 @@ security guard as its first reviewer. A query carries public terms and never
 the centre's name or a file path. The routine, the issue format and the
 by-hand questions: [`docs/lookout.md`](lookout.md).
 
+In a research repository it has a second job, off until a member turns it on
+(`murmurent lookout on`): it watches the literature for that project's goals.
+Its searches come only from the repository's `lookout_profile.md`, at most five
+goals with at most four searches each, which it drafts and a person edits and
+approves (`murmurent lookout approve`), because a search leaves the computer and
+a project's aims are often unpublished. It searches Europe PMC for what appeared
+since its last report, reads every abstract, checks each DOI, and reports at
+most ten papers as `READ`, `CONSIDER` or `WATCH`, each with the goal it serves.
+`murmurent config lookout off` turns it off on a computer, whatever the
+repositories say. Guide: [In a research project](lookout.md#in-a-research-project).
+
 ## Detective
 
 Point the Detective at a manuscript, yours or one you are reviewing, and say

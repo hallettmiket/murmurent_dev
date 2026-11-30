@@ -1,0 +1,392 @@
+"""
+Purpose: The lookout's deterministic half: whether it runs in a repository,
+         which of its jobs it does there, and the research profile that is the
+         only source of what a research run may search for.
+Author: Mike Hallett (with Claude Code)
+Date: 2026-11-30
+Input: A repository's ``.murmurent.yaml`` (its ``lookout:`` setting and
+       sensitivity), its project record, this machine's
+       ``~/.murmurent/machine.yaml`` (``lookout: off``) and the repository's
+       ``lookout_profile.md``.
+Output: A :class:`Decision` (run or not, which job, why) and the profile's
+        goals and searches; ``murmurent lookout`` prints them.
+
+The lookout has three jobs, picked by the repository it is run in:
+
+- ``dev``: murmurent's own development repository. New agentic-AI techniques
+  for murmurent itself, from the watch list. On unless turned off.
+- ``research``: any other repository. New papers, preprints and tools for the
+  project's own goals, searched only with the searches a person approved in
+  ``lookout_profile.md``. Off unless turned on, because a search query leaves
+  the machine and a project's aims are often unpublished.
+- ``release``: a member's installation of the release, told what murmurent_dev
+  has added since. Named here so a marker may ask for it; the agent's
+  instructions for it come later.
+
+A member may turn the lookout off for every repository on their machine; that
+wins over any repository's setting.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+MODES = ("dev", "research", "release")
+DEFAULT_ON = {"dev": True, "research": False, "release": False}
+PROFILE_FILENAME = "lookout_profile.md"
+MAX_GOALS = 5
+MAX_SEARCHES_PER_GOAL = 4
+#: A profile older than this is still used, with a reminder to re-read the
+#: repository and re-approve: a project's goals drift.
+PROFILE_STALE_DAYS = 120
+SENSITIVE_TIERS = ("restricted", "protected")
+
+_ON_WORDS = {"on", "true", "yes", "enabled"}
+_OFF_WORDS = {"off", "false", "no", "disabled"}
+
+
+@dataclass
+class Decision:
+    run: bool
+    mode: str
+    reasons: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+    def headline(self) -> str:
+        if self.run:
+            return f"RUN {self.mode}"
+        return f"STOP {self.mode}: {self.reasons[-1] if self.reasons else 'turned off'}"
+
+
+@dataclass
+class Goal:
+    goal: str
+    searches: list[str]
+
+
+@dataclass
+class Profile:
+    path: Path
+    goals: list[Goal]
+    approved_by: str = ""
+    approved: str = ""
+    problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+# --- the setting -----------------------------------------------------------
+
+
+def _word(value: Any) -> bool | None:
+    """True for on, False for off, None for anything else."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        v = value.strip().casefold()
+        if v in _ON_WORDS:
+            return True
+        if v in _OFF_WORDS:
+            return False
+    return None
+
+
+def parse_setting(raw: Any) -> tuple[bool | None, str, str, list[str]]:
+    """``(enabled, mode, sensitive_ok_by, problems)`` from a marker's ``lookout:``.
+
+    Accepted: ``lookout: off`` / ``on`` (or true/false), or a block
+    ``{enabled: on, mode: research, sensitive_ok_by: '@pi'}``. Unset fields
+    come back as None or "".
+    """
+    problems: list[str] = []
+    if raw is None:
+        return None, "", "", problems
+    flag = _word(raw)
+    if flag is not None:
+        return flag, "", "", problems
+    if not isinstance(raw, dict):
+        return None, "", "", [f"lookout: {raw!r} is not on, off or a block; ignored"]
+    enabled = None
+    if "enabled" in raw:
+        enabled = _word(raw.get("enabled"))
+        if enabled is None:
+            problems.append(f"lookout.enabled: {raw.get('enabled')!r} is not on or off; ignored")
+    mode = str(raw.get("mode") or "").strip().casefold()
+    if mode and mode not in MODES:
+        problems.append(f"lookout.mode: {mode!r} is not one of {', '.join(MODES)}; ignored")
+        mode = ""
+    ok_by = str(raw.get("sensitive_ok_by") or "").strip()
+    unknown = sorted(set(raw) - {"enabled", "mode", "sensitive_ok_by"})
+    if unknown:
+        problems.append(f"lookout: unknown field(s) {', '.join(unknown)}; ignored")
+    return enabled, mode, ok_by, problems
+
+
+def detect_mode(repo: Path) -> str:
+    """``dev`` for murmurent's development repository, else ``research``.
+
+    The development repository is the one that carries the lookout agent and
+    its watch list as files of its own.
+    """
+    repo = Path(repo)
+    if (repo / "agents" / "lookout.md").is_file() and (repo / "docs" / "watch.md").is_file():
+        return "dev"
+    return "research"
+
+
+def machine_setting(path: Path | None = None) -> bool | None:
+    """This machine's ``lookout:`` line in machine.yaml: True, False or None."""
+    if path is None:
+        from .repo import MACHINE_SETTINGS_FILE
+        path = MACHINE_SETTINGS_FILE
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    return _word(data.get("lookout")) if isinstance(data, dict) else None
+
+
+def set_machine_setting(on: bool, path: Path | None = None) -> Path:
+    if path is None:
+        from .repo import MACHINE_SETTINGS_FILE
+        path = MACHINE_SETTINGS_FILE
+    path = Path(path)
+    data: dict = {}
+    if path.is_file():
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = loaded if isinstance(loaded, dict) else {}
+    data["lookout"] = "on" if on else "off"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def repo_sensitivity(repo: Path, marker: dict | None = None) -> str:
+    """The most sensitive of the marker's tier and the owning project's tier."""
+    from . import sensitivity as _sens
+    tiers: list[str] = []
+    if marker and marker.get("sensitivity"):
+        tiers.append(_sens.normalize(marker.get("sensitivity")))
+    try:
+        from .project_unit import owning_project
+        from .repo import repo_name
+        cp = owning_project(repo_name(repo))
+        if cp is not None:
+            tiers.append(_sens.normalize(cp.sensitivity))
+    except Exception:  # noqa: BLE001 - no lab records is a normal answer
+        pass
+    for tier in ("protected", "restricted"):
+        if tier in tiers:
+            return tier
+    return "standard"
+
+
+def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...,
+           sensitivity: str | None = None) -> Decision:
+    """Whether the lookout runs in ``repo``, which job, and why.
+
+    ``machine`` and ``sensitivity`` may be passed to keep a test off this
+    machine's files and lab records; by default they are read.
+    """
+    repo = Path(repo).expanduser()
+    if marker is None:
+        from .repo_ready import read_marker
+        marker = read_marker(repo) or {}
+    enabled, mode, ok_by, problems = parse_setting(marker.get("lookout"))
+    source = "the repository's .murmurent.yaml"
+    if not mode:
+        mode = detect_mode(repo)
+        why_mode = ("murmurent's development repository" if mode == "dev"
+                    else "a research repository")
+    else:
+        why_mode = f"lookout.mode in {source}"
+    d = Decision(run=False, mode=mode, problems=problems)
+    d.reasons.append(f"job: {mode} ({why_mode})")
+
+    if machine is ...:
+        machine = machine_setting()
+    if machine is False:
+        d.reasons.append("turned off on this machine (murmurent config lookout on to undo)")
+        return d
+    if enabled is False:
+        d.reasons.append(f"turned off in {source} (murmurent lookout on to undo)")
+        return d
+    if enabled is None and not DEFAULT_ON[mode]:
+        d.reasons.append(f"off by default for a {mode} repository "
+                         "(murmurent lookout on turns it on)")
+        return d
+
+    if mode == "research":
+        tier = sensitivity if sensitivity is not None else repo_sensitivity(repo, marker)
+        if tier in SENSITIVE_TIERS and not ok_by:
+            d.reasons.append(
+                f"the project is {tier}: its searches would reveal unpublished aims; "
+                "the PI allows it with lookout.sensitive_ok_by in .murmurent.yaml")
+            return d
+        if tier in SENSITIVE_TIERS:
+            d.reasons.append(f"the project is {tier}; allowed by {ok_by}")
+
+    d.run = True
+    d.reasons.append("on" + (" (the default for this job)" if enabled is None else ""))
+    return d
+
+
+# --- the research profile ---------------------------------------------------
+
+
+PROFILE_TEMPLATE = """\
+---
+# The lookout's research profile for this repository. A research run searches
+# with the searches below, word for word, and nothing else: they are the only
+# text about this project that leaves the machine. Write them in public terms
+# (a method, a tissue, a disease, a question), never the project's name, a
+# person's, a sample identifier or an unpublished result.
+#
+# At most five goals, each with at most four searches. The goal line is for
+# the lookout's judging and stays here; only the searches are sent.
+# When you are happy with it: murmurent lookout approve
+approved_by: ''
+approved: ''
+goals:
+  - goal: ''
+    searches:
+      - ''
+---
+
+Notes for the lookout (optional, never sent): what this project already
+knows, which papers it already cites, what would change its plans.
+"""
+
+
+def _front_matter(text: str) -> tuple[dict, str]:
+    if not text.startswith("---"):
+        return {}, text
+    end = text.find("\n---", 3)
+    if end < 0:
+        return {}, text
+    data = yaml.safe_load(text[3:end]) or {}
+    return (data if isinstance(data, dict) else {}), text[end + 4:]
+
+
+def _private_words(repo: Path) -> set[str]:
+    """Words a search must not carry: the repository's and project's names."""
+    words: set[str] = set()
+    try:
+        from .repo import repo_name
+        name = repo_name(repo)
+    except Exception:  # noqa: BLE001
+        name = Path(repo).name
+    for piece in (name, Path(repo).name):
+        if piece:
+            words.add(piece.casefold())
+    try:
+        from .project_unit import owning_project
+        cp = owning_project(name)
+        if cp is not None and cp.name:
+            words.add(cp.name.casefold())
+    except Exception:  # noqa: BLE001
+        pass
+    return {w for w in words if len(w) >= 4}
+
+
+_PATHLIKE = re.compile(r"(^|\s)(~|/|\./|\.\./)|\\|\b[\w.-]+\.(py|r|csv|tsv|h5ad|ipynb|md)\b", re.I)
+
+
+def read_profile(repo: Path, *, today: _dt.date | None = None,
+                 private_words: set[str] | None = None) -> Profile | None:
+    """The repository's research profile, checked, or None when there is none."""
+    repo = Path(repo).expanduser()
+    path = repo / PROFILE_FILENAME
+    if not path.is_file():
+        return None
+    try:
+        data, _ = _front_matter(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        return Profile(path=path, goals=[], problems=[f"cannot read it: {exc}"])
+    prof = Profile(path=path, goals=[],
+                   approved_by=str(data.get("approved_by") or "").strip(),
+                   approved=str(data.get("approved") or "").strip())
+    raw_goals = data.get("goals") or []
+    if not isinstance(raw_goals, list):
+        prof.problems.append("goals: must be a list")
+        raw_goals = []
+    private = private_words if private_words is not None else _private_words(repo)
+    for i, g in enumerate(raw_goals, 1):
+        if not isinstance(g, dict):
+            prof.problems.append(f"goal {i}: must have a goal line and searches")
+            continue
+        text = str(g.get("goal") or "").strip()
+        searches = [str(s).strip() for s in (g.get("searches") or []) if str(s or "").strip()]
+        if not text:
+            prof.problems.append(f"goal {i}: the goal line is empty")
+        if not searches:
+            prof.problems.append(f"goal {i}: no searches")
+        if len(searches) > MAX_SEARCHES_PER_GOAL:
+            prof.problems.append(f"goal {i}: {len(searches)} searches; at most "
+                                 f"{MAX_SEARCHES_PER_GOAL}")
+        for s in searches:
+            low = s.casefold()
+            hit = sorted(w for w in private if w in low)
+            if hit:
+                prof.problems.append(f"goal {i}: the search {s!r} names the project "
+                                     f"({', '.join(hit)}); searches are sent outside")
+            if _PATHLIKE.search(s):
+                prof.problems.append(f"goal {i}: the search {s!r} looks like a file "
+                                     "or path; searches are sent outside")
+        if text or searches:
+            prof.goals.append(Goal(goal=text, searches=searches))
+    if not prof.goals:
+        prof.problems.append("no goals yet")
+    if len(prof.goals) > MAX_GOALS:
+        prof.problems.append(f"{len(prof.goals)} goals; at most {MAX_GOALS}")
+    if not prof.approved_by or not prof.approved:
+        prof.problems.append("not approved yet (murmurent lookout approve)")
+    else:
+        try:
+            when = _dt.date.fromisoformat(prof.approved)
+        except ValueError:
+            prof.problems.append(f"approved: {prof.approved!r} is not YYYY-MM-DD")
+        else:
+            age = ((today or _dt.date.today()) - when).days
+            if age > PROFILE_STALE_DAYS:
+                prof.warnings.append(f"approved {age} days ago; the project may have "
+                                     "moved on (ask the lookout to re-draft it)")
+    return prof
+
+
+def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -> Path:
+    """Stamp ``approved_by`` and ``approved`` in the profile, keeping the rest.
+
+    Only the two lines are rewritten, so the person's own comments and layout
+    survive. Refuses a profile with problems other than not being approved.
+    """
+    repo = Path(repo).expanduser()
+    prof = read_profile(repo)
+    if prof is None:
+        raise FileNotFoundError(f"no {PROFILE_FILENAME} in {repo}")
+    blocking = [p for p in prof.problems if not p.startswith("not approved")
+                and not p.startswith("approved:")]
+    if blocking:
+        raise ValueError("; ".join(blocking))
+    handle = "@" + handle.strip().lstrip("@")
+    date = (today or _dt.date.today()).isoformat()
+    text = prof.path.read_text(encoding="utf-8")
+    end = text.find("\n---", 3)
+    head, rest = text[:end], text[end:]
+    for key, value in (("approved_by", f"'{handle}'"), ("approved", f"'{date}'")):
+        pattern = re.compile(rf"^{key}:.*$", re.M)
+        if pattern.search(head):
+            head = pattern.sub(f"{key}: {value}", head, count=1)
+        else:
+            head = head + f"\n{key}: {value}"
+    prof.path.write_text(head + rest, encoding="utf-8")
+    return prof.path
