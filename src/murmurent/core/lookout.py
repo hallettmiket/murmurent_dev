@@ -493,3 +493,145 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
         return state
     except Exception:  # noqa: BLE001 - the panel must load whatever one repo holds
         return None
+
+
+# ---------------------------------------------------------------------------
+# Recent reports, for the dashboard's "What the lookout found" panel
+# ---------------------------------------------------------------------------
+
+REPORTS_SHOWN = 5          # issues read per repository
+ITEMS_SHOWN = 10           # items listed for one report (the agent caps at ten)
+_HEADLINE_RE = re.compile(r"^\*\*(Found [^*]+|Nothing new[^*]*|Unknown[^*]*)\*\*\s*(.*)$")
+_TITLE_PREFIX_RE = re.compile(r"^Lookout:\s*\d{4}-\d{2}-\d{2}:\s*")
+_GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+def _strip_md(text: str) -> str:
+    """Plain text of one markdown line: no backticks, bold or links."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return text.replace("**", "").replace("`", "").strip()
+
+
+def _index_items(text: str) -> list[dict]:
+    """The rows of the report's index table (``| # | Item | Label | ...``).
+
+    Reads the dev table (Effort column) and the research one (Goal column)
+    alike, and a video comment's (V1, V2 ...). Anything else gives ``[]``.
+    """
+    items: list[dict] = []
+    in_table = False
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if not s.startswith("|"):
+            if in_table:
+                break
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if not in_table:
+            if len(cells) >= 3 and cells[0] == "#" and cells[1].lower() == "item":
+                in_table = True
+            continue
+        if set(s) <= set("|-: "):
+            continue
+        if len(cells) < 3:
+            continue
+        items.append({"n": cells[0], "name": _strip_md(cells[1]),
+                      "label": _strip_md(cells[2]).upper(),
+                      "extra": _strip_md(cells[3]) if len(cells) > 3 else ""})
+    return items
+
+
+def summarise_report(issue: dict) -> dict:
+    """A short summary of one lookout issue, as ``gh issue list --json`` gives it.
+
+    Never calls a model: the headline is the body's first bold
+    ``**Found N worth a look.** ...`` line, and the items are the rows of its
+    index table plus those of any video comment. Where the body has neither,
+    the title stands in (a research issue's title is counts only, by design).
+    """
+    title = issue.get("title") or ""
+    body = issue.get("body") or ""
+    headline = ""
+    for line in body.splitlines():
+        m = _HEADLINE_RE.match(line.strip())
+        if m:
+            headline = _strip_md(m.group(1) + " " + m.group(2))
+            break
+    if not headline:
+        headline = _TITLE_PREFIX_RE.sub("", title).strip() or title
+    items = _index_items(body)
+    comments = issue.get("comments") or []
+    for c in comments:
+        items.extend(_index_items((c or {}).get("body") or ""))
+    return {
+        "number": issue.get("number"),
+        "url": issue.get("url") or "",
+        "date": (issue.get("createdAt") or "")[:10],
+        "created": issue.get("createdAt") or "",
+        "state": (issue.get("state") or "").lower(),
+        "headline": headline[:400],
+        "items": items[:ITEMS_SHOWN],
+        "more_items": max(0, len(items) - ITEMS_SHOWN),
+        "comments": len(comments),
+    }
+
+
+def github_slug(repo: Path, runner=None) -> str | None:
+    """``owner/name`` of the clone's ``origin`` on GitHub, read locally; ``None`` otherwise."""
+    import subprocess
+    run = runner or subprocess.run
+    try:
+        out = run(["git", "-C", str(repo), "remote", "get-url", "origin"],
+                  capture_output=True, text=True, timeout=5)
+    except Exception:  # noqa: BLE001
+        return None
+    if getattr(out, "returncode", 1) != 0:
+        return None
+    m = _GITHUB_REMOTE_RE.search((out.stdout or "").strip())
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> dict:
+    """The last ``limit`` lookout issues of one clone, summarised.
+
+    One ``gh`` call per repository. Never raises: a clone with no GitHub
+    remote, or a ``gh`` that is missing, signed out or offline, gives an
+    ``error`` in plain words and no reports, so the panel can still link to
+    the issue list.
+    """
+    import json
+    import subprocess
+    run = runner or subprocess.run
+    repo = Path(repo).expanduser()
+    out: dict[str, Any] = {"repo": repo.name, "path": str(repo), "slug": "",
+                           "issues_url": "", "reports": [], "error": ""}
+    slug = github_slug(repo, runner=run)
+    if not slug:
+        out["error"] = "no GitHub remote, so there are no lookout issues to read"
+        return out
+    out["slug"] = slug
+    out["issues_url"] = (f"https://github.com/{slug}/issues?q=label%3Alookout"
+                         "+sort%3Acreated-desc")
+    try:
+        res = run(["gh", "issue", "list", "--repo", slug, "--label", "lookout",
+                   "--state", "all", "--limit", str(limit),
+                   "--json", "number,title,createdAt,url,state,body,comments"],
+                  capture_output=True, text=True, timeout=20)
+    except FileNotFoundError:
+        out["error"] = "the gh command is not installed, so GitHub could not be read"
+        return out
+    except Exception as exc:  # noqa: BLE001 - timeout and the like
+        out["error"] = f"GitHub could not be read: {type(exc).__name__}"
+        return out
+    if getattr(res, "returncode", 1) != 0:
+        msg = (res.stderr or "").strip().splitlines()
+        out["error"] = "GitHub could not be read: " + (msg[-1] if msg else "gh failed")
+        return out
+    try:
+        issues = json.loads(res.stdout or "[]")
+    except ValueError:
+        out["error"] = "GitHub's answer could not be read"
+        return out
+    issues.sort(key=lambda i: i.get("createdAt") or "", reverse=True)
+    out["reports"] = [summarise_report(i) for i in issues[:limit]]
+    return out

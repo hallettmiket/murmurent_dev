@@ -1326,6 +1326,133 @@ function LookoutBadge({ state }) {
   );
 }
 
+// What the lookout found: the last few reports of each repository where the
+// lookout is on, read from its GitHub issues (label "lookout") so a report
+// is not missed when nobody opens the issue. Plain text only: an issue's
+// words are shown, never rendered as HTML.
+function _lookoutAge(iso) {
+  if (!iso) return { text: "", stale: false };
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  const text = days <= 0 ? "today" : days === 1 ? "yesterday" : days + " days ago";
+  return { text, stale: days > 5 };
+}
+
+function LookoutLabel({ label }) {
+  const colour = label === "ADOPT" || label === "READ" ? "var(--green)"
+               : label === "CONSIDER" ? "var(--tiger)" : "var(--muted)";
+  return (
+    <span style={{fontSize:10, padding:"0 5px", borderRadius:4, marginRight:6,
+                  color:colour, border:"1px solid " + colour,
+                  fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>{label || "?"}</span>
+  );
+}
+
+function LookoutRepoReports({ r }) {
+  const newest = r.reports[0];
+  const age = _lookoutAge(newest && newest.created);
+  return (
+    <div style={{marginBottom:14}}>
+      <div style={{fontSize:13, marginBottom:6}}>
+        <b>{r.repo}</b>
+        {newest && (
+          <span style={{marginLeft:8, color: age.stale ? "var(--tiger)" : "var(--muted)"}}>
+            last report {age.text}{age.stale ? " (it usually runs twice a week)" : ""}
+          </span>
+        )}
+        {r.issues_url && (
+          <a href={r.issues_url} target="_blank" rel="noreferrer"
+             style={{marginLeft:10, fontSize:12}}>all reports ↗</a>
+        )}
+      </div>
+      {r.error && (
+        <div style={{color:"var(--muted)", fontSize:12}}>{r.error}</div>
+      )}
+      {!r.error && !newest && (
+        <div style={{color:"var(--muted)", fontSize:12}}>
+          No report yet. The lookout files one GitHub issue per run, labelled lookout.
+        </div>
+      )}
+      {newest && (
+        <div style={{borderLeft:"3px solid var(--green)", paddingLeft:10, marginBottom:8}}>
+          <div style={{fontSize:12, marginBottom:4}}>
+            <a href={newest.url} target="_blank" rel="noreferrer">
+              {newest.date} · #{newest.number} ↗
+            </a>
+            {newest.comments > 0 && (
+              <span style={{color:"var(--muted)", marginLeft:8}}>
+                {newest.comments} comment{newest.comments === 1 ? "" : "s"}
+              </span>
+            )}
+          </div>
+          <div style={{fontSize:13, marginBottom:6}}>{newest.headline}</div>
+          {newest.items.length > 0 && (
+            <ul style={{margin:0, paddingLeft:0, listStyle:"none", fontSize:12}}>
+              {newest.items.map((it, i) => (
+                <li key={i} style={{marginBottom:3}}>
+                  <LookoutLabel label={it.label} />{it.name}
+                  {/^V\d/.test(it.n) && <span style={{color:"var(--muted)"}}> · from a video</span>}
+                </li>
+              ))}
+              {newest.more_items > 0 && (
+                <li style={{color:"var(--muted)"}}>and {newest.more_items} more in the issue</li>
+              )}
+            </ul>
+          )}
+        </div>
+      )}
+      {r.reports.slice(1).map(rep => (
+        <div key={rep.number} style={{fontSize:12, marginBottom:3, paddingLeft:13,
+                                      whiteSpace:"nowrap", overflow:"hidden",
+                                      textOverflow:"ellipsis"}}>
+          <a href={rep.url} target="_blank" rel="noreferrer">{rep.date} · #{rep.number}</a>
+          <span style={{color:"var(--muted)", marginLeft:8}} title={rep.headline}>{rep.headline}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LookoutReportsPanel({ span = "c-12" }) {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const load = async (refresh) => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/lookout/reports" + (refresh ? "?refresh=true" : ""));
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      setData(await r.json());
+      setErr(null);
+    } catch (ex) {
+      setErr(String(ex.message || ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => { load(false); }, []);
+  // Nothing to show where no repository has the lookout on (most installs).
+  if (!err && (!data || !(data.repos || []).length)) return null;
+  return (
+    <div className={"panel " + span}>
+      <header>
+        <h2>🔭 What the lookout found</h2>
+        <button className="btn sm" disabled={busy} onClick={() => load(true)}
+                title="Read the reports from GitHub again">
+          {busy ? "reading…" : "↻ refresh"}
+        </button>
+      </header>
+      <div style={{padding:"10px 14px"}}>
+        <div style={{color:"var(--muted)", fontSize:12, marginBottom:10}}>
+          The newest report in full, then the ones before it. Each is a GitHub
+          issue; open it for the reasons, links and what was set aside.
+        </div>
+        {err && <div style={{color:"var(--red)", fontSize:12}}>could not load: {err}</div>}
+        {data && data.repos.map(r => <LookoutRepoReports key={r.path} r={r} />)}
+      </div>
+    </div>
+  );
+}
+
 function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRemove, projectBadge, indent }) {
   const gh = row.github;
   const cloneByHost = {};
@@ -8354,6 +8481,12 @@ function App() {
         {/* Agents (large, low-frequency) lives toward the bottom. */}
         <div className="grid" style={{marginBottom:14}}>
           <AgentsPanel agents={D.agents} span="c-12" />
+        </div>
+
+        {/* What the lookout found: its last few reports per repository where
+            it is on. Hidden where it is on nowhere. */}
+        <div className="grid" style={{marginBottom:14}}>
+          <LookoutReportsPanel span="c-12" />
         </div>
 
         {/* This machine (and the others, read-only): rarely needed, so last. */}
