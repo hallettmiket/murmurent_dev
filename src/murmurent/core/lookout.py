@@ -32,6 +32,7 @@ wins over any repository's setting.
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,7 +48,8 @@ MAX_SEARCHES_PER_GOAL = 4
 #: A profile older than this is still used, with a reminder to re-read the
 #: repository and re-approve: a project's goals drift.
 PROFILE_STALE_DAYS = 120
-SENSITIVE_TIERS = ("restricted", "protected")
+MAX_SEARCH_CHARS = 150
+SENSITIVE_TIERS = ("restricted", "protected", "unknown")
 
 _ON_WORDS = {"on", "true", "yes", "enabled"}
 _OFF_WORDS = {"off", "false", "no", "disabled"}
@@ -152,11 +154,14 @@ def machine_setting(path: Path | None = None) -> bool | None:
     if path is None:
         from .repo import MACHINE_SETTINGS_FILE
         path = MACHINE_SETTINGS_FILE
-    try:
-        data = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+    path = Path(path)
+    if not path.exists():
         return None
-    return _word(data.get("lookout")) if isinstance(data, dict) else None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return False          # a file that is there but cannot be read: off, to be safe
+    return _word(data.get("lookout")) if isinstance(data, dict) else False
 
 
 def set_machine_setting(on: bool, path: Path | None = None) -> Path:
@@ -186,8 +191,8 @@ def repo_sensitivity(repo: Path, marker: dict | None = None) -> str:
         cp = owning_project(repo_name(repo))
         if cp is not None:
             tiers.append(_sens.normalize(cp.sensitivity))
-    except Exception:  # noqa: BLE001 - no lab records is a normal answer
-        pass
+    except Exception:  # noqa: BLE001 - no records is [] and None; an error is not
+        return "unknown"
     for tier in ("protected", "restricted"):
         if tier in tiers:
             return tier
@@ -229,15 +234,16 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
                          "(murmurent lookout on turns it on)")
         return d
 
-    if mode == "research":
-        tier = sensitivity if sensitivity is not None else repo_sensitivity(repo, marker)
-        if tier in SENSITIVE_TIERS and not ok_by:
-            d.reasons.append(
-                f"the project is {tier}: its searches would reveal unpublished aims; "
-                "the PI allows it with lookout.sensitive_ok_by in .murmurent.yaml")
-            return d
-        if tier in SENSITIVE_TIERS:
-            d.reasons.append(f"the project is {tier}; allowed by {ok_by}")
+    tier = sensitivity if sensitivity is not None else repo_sensitivity(repo, marker)
+    if tier in SENSITIVE_TIERS and not ok_by:
+        what = ("its sensitivity could not be read from the lab records" if tier == "unknown"
+                else f"the project is {tier}")
+        d.reasons.append(
+            f"{what}: a run could reveal unpublished aims; "
+            "the PI allows it with lookout.sensitive_ok_by in .murmurent.yaml")
+        return d
+    if tier in SENSITIVE_TIERS:
+        d.reasons.append(f"sensitivity {tier}; allowed by {ok_by}")
 
     d.run = True
     d.reasons.append("on" + (" (the default for this job)" if enabled is None else ""))
@@ -257,17 +263,21 @@ PROFILE_TEMPLATE = """\
 #
 # At most five goals, each with at most four searches. The goal line is for
 # the lookout's judging and stays here; only the searches are sent.
-# When you are happy with it: murmurent lookout approve
+# When you are happy with it: murmurent lookout approve (in a terminal; it
+# shows the searches and asks). Editing a search afterwards undoes the approval.
 approved_by: ''
 approved: ''
+approved_hash: ''
 goals:
   - goal: ''
     searches:
       - ''
 ---
 
-Notes for the lookout (optional, never sent): what this project already
-knows, which papers it already cites, what would change its plans.
+This whole file is committed with the repository. Put nothing in it you
+would not publish: no unpublished result, no sample or cohort identifier.
+Notes for the lookout (optional, never searched): papers the project already
+cites, methods it already uses.
 """
 
 
@@ -281,28 +291,64 @@ def _front_matter(text: str) -> tuple[dict, str]:
     return (data if isinstance(data, dict) else {}), text[end + 4:]
 
 
+def _norm(text: str) -> str:
+    """Lower case, with ``_``, ``-`` and ``.`` read as spaces."""
+    return " ".join(re.sub(r"[_\-.]+", " ", text.casefold()).split())
+
+
 def _private_words(repo: Path) -> set[str]:
-    """Words a search must not carry: the repository's and project's names."""
-    words: set[str] = set()
+    """Names a search must not carry: the repository's, its project's and the
+    project's other repositories', normalised (see :func:`_norm`)."""
+    names: set[str] = set()
     try:
         from .repo import repo_name
-        name = repo_name(repo)
-    except Exception:  # noqa: BLE001
-        name = Path(repo).name
-    for piece in (name, Path(repo).name):
-        if piece:
-            words.add(piece.casefold())
-    try:
-        from .project_unit import owning_project
-        cp = owning_project(name)
-        if cp is not None and cp.name:
-            words.add(cp.name.casefold())
+        names.add(repo_name(repo))
     except Exception:  # noqa: BLE001
         pass
-    return {w for w in words if len(w) >= 4}
+    names.add(Path(repo).name)
+    try:
+        from .project_unit import owning_project
+        cp = owning_project(Path(repo).name)
+        if cp is not None:
+            names.add(cp.name or "")
+            for r in getattr(cp, "repos", None) or []:
+                name = getattr(r, "name", None) or (r.get("name") if isinstance(r, dict) else r)
+                names.add(str(name or ""))
+    except Exception:  # noqa: BLE001
+        pass
+    return {_norm(n) for n in names if n and len(_norm(n)) >= 4}
 
 
-_PATHLIKE = re.compile(r"(^|\s)(~|/|\./|\.\./)|\\|\b[\w.-]+\.(py|r|csv|tsv|h5ad|ipynb|md)\b", re.I)
+#: What a search must not look like: a path or file, an address, or an
+#: identifier (a sample, a record, a long number).
+_REFUSED_SHAPES = (
+    (re.compile(r"(^|\s)(~|\.{1,2})?/\S|\\|\w/\w+/"), "a path"),
+    (re.compile(r"\b\w[\w-]*\.(py|r|rmd|csv|tsv|xlsx?|h5ad|h5|rds|ipynb|md|txt|bam|vcf|fastq|gz)\b",
+                re.I), "a file name"),
+    (re.compile(r"https?://|www\.|\S+@\S+\.\w+", re.I), "an address"),
+    (re.compile(r"\b[A-Za-z]{1,5}[-_]?\d{4,}\b|\d{6,}"), "an identifier or a long number"),
+)
+
+
+def search_problems(search: str, private: set[str]) -> list[str]:
+    """Why ``search`` may not be sent, or [] when it may."""
+    out: list[str] = []
+    if len(search) > MAX_SEARCH_CHARS:
+        out.append(f"is {len(search)} characters; at most {MAX_SEARCH_CHARS}")
+    padded = f" {_norm(search)} "
+    hit = sorted(w for w in private if f" {w} " in padded or (len(w) >= 6 and w in padded))
+    if hit:
+        out.append(f"names the project ({', '.join(hit)})")
+    for pattern, what in _REFUSED_SHAPES:
+        if pattern.search(search):
+            out.append(f"looks like {what}")
+    return out
+
+
+def searches_hash(goals: list[Goal]) -> str:
+    """A fingerprint of every search, so an edit after approval is noticed."""
+    text = "\n".join(" ".join(s.split()) for g in goals for s in g.searches)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def read_profile(repo: Path, *, today: _dt.date | None = None,
@@ -319,6 +365,7 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
     prof = Profile(path=path, goals=[],
                    approved_by=str(data.get("approved_by") or "").strip(),
                    approved=str(data.get("approved") or "").strip())
+    approved_hash = str(data.get("approved_hash") or "").strip()
     raw_goals = data.get("goals") or []
     if not isinstance(raw_goals, list):
         prof.problems.append("goals: must be a list")
@@ -338,14 +385,9 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
             prof.problems.append(f"goal {i}: {len(searches)} searches; at most "
                                  f"{MAX_SEARCHES_PER_GOAL}")
         for s in searches:
-            low = s.casefold()
-            hit = sorted(w for w in private if w in low)
-            if hit:
-                prof.problems.append(f"goal {i}: the search {s!r} names the project "
-                                     f"({', '.join(hit)}); searches are sent outside")
-            if _PATHLIKE.search(s):
-                prof.problems.append(f"goal {i}: the search {s!r} looks like a file "
-                                     "or path; searches are sent outside")
+            for why in search_problems(s, private):
+                prof.problems.append(f"goal {i}: the search {s!r} {why}; searches are "
+                                     "sent outside")
         if text or searches:
             prof.goals.append(Goal(goal=text, searches=searches))
     if not prof.goals:
@@ -354,6 +396,9 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
         prof.problems.append(f"{len(prof.goals)} goals; at most {MAX_GOALS}")
     if not prof.approved_by or not prof.approved:
         prof.problems.append("not approved yet (murmurent lookout approve)")
+    elif approved_hash != searches_hash(prof.goals):
+        prof.problems.append("not approved yet: the searches changed after approval, or "
+                             "it was approved by hand (murmurent lookout approve)")
     else:
         try:
             when = _dt.date.fromisoformat(prof.approved)
@@ -370,7 +415,7 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
 def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -> Path:
     """Stamp ``approved_by`` and ``approved`` in the profile, keeping the rest.
 
-    Only the two lines are rewritten, so the person's own comments and layout
+    Only the three stamp lines are rewritten, so the person's own comments and layout
     survive. Refuses a profile with problems other than not being approved.
     """
     repo = Path(repo).expanduser()
@@ -386,7 +431,8 @@ def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -
     text = prof.path.read_text(encoding="utf-8")
     end = text.find("\n---", 3)
     head, rest = text[:end], text[end:]
-    for key, value in (("approved_by", f"'{handle}'"), ("approved", f"'{date}'")):
+    for key, value in (("approved_by", f"'{handle}'"), ("approved", f"'{date}'"),
+                       ("approved_hash", f"'{searches_hash(prof.goals)}'")):
         pattern = re.compile(rf"^{key}:.*$", re.M)
         if pattern.search(head):
             head = pattern.sub(f"{key}: {value}", head, count=1)

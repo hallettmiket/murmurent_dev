@@ -218,8 +218,10 @@ unpublished.
    leave the computer**, word for word, so write them in public terms (a
    method, a tissue, a question) and leave out anything you would not put in
    a public search box.
-3. **Approve it**: `murmurent lookout approve` stamps your handle and the
-   date. `murmurent lookout profile` lists the goals and searches and says
+3. **Approve it** in a terminal: `murmurent lookout approve` shows every
+   search and asks, then stamps your handle, the date and a fingerprint of the
+   searches. Editing a search afterwards undoes the approval, so nobody can
+   change what is sent without approving again. `murmurent lookout profile` lists the goals and searches and says
    what is wrong, for instance a search that names the project or a file.
    Commit the profile.
 4. **Run it** by hand (`lookout, anything new for this project?`) or on a
@@ -230,8 +232,10 @@ the approved searches for what appeared since its last report, reads the
 abstract of every candidate, checks each DOI with `murmurent cite check`, and
 reports at most ten papers, each labelled `READ` (bears directly on a goal),
 `CONSIDER` (a method, tool or dataset worth a trial) or `WATCH`, with the
-goal it serves and the experiment it bears on. Its reports are issues
-labelled `lookout` in the project's repository. Re-draft the profile when the
+goal it serves and the experiment it bears on. On a schedule, its reports
+are issues labelled `lookout` in the project's repository, **only when the
+repository is private**; in a public one it files nothing. The issue's title
+carries only counts. Re-draft the profile when the
 project moves on; the command warns when the approval is four months old.
 
 **A restricted or protected project** is refused even when turned on, since
@@ -244,15 +248,18 @@ lookout:
   sensitive_ok_by: '@pi'
 ```
 
-**The scheduled run** reaches only the sites its cloud environment allows
-([The network setting](#the-network-setting)): add `www.ebi.ac.uk`,
-`eutils.ncbi.nlm.nih.gov` and `export.arxiv.org` for a research project.
+**On a schedule, run it from your own computer**, as a local scheduled task
+in the desktop app with the project's repository as its folder (see "On a
+timer" above). The research job needs the `murmurent` command, which checks
+the profile before anything is sent; a cloud scheduled run does not have it
+and stops.
 
 ## Turning it off
 
 | To | Run |
 |---|---|
 | see whether it runs here, which job and why | `murmurent lookout status` |
+| see what a research run would send | `murmurent lookout searches` |
 | turn it off in one repository | `murmurent lookout off` (commit `.murmurent.yaml`) |
 | turn it off for every repository on your computer | `murmurent config lookout off` |
 | undo either | `murmurent lookout on`, `murmurent config lookout on` |

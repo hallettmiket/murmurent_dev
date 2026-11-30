@@ -370,7 +370,8 @@ does there, and the research profile a research run searches with. Guide:
 | `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
 | `murmurent lookout profile [path] [--template]` | List the research profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank one. |
-| `murmurent lookout approve [path]` | Approve the profile as it stands: stamps your handle and today's date. |
+| `murmurent lookout searches [path]` | The searches a research run may send, as `goal<TAB>search`, only from a ready, approved profile; nothing and exit 1 otherwise. The lookout searches with this output only. |
+| `murmurent lookout approve [path]` | In a terminal: shows every search, asks, then stamps your handle, the date and a fingerprint of the searches. Editing a search afterwards undoes the approval. |
 
 ### Clusters
 

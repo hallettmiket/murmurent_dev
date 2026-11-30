@@ -111,8 +111,11 @@ def test_machine_setting_round_trip(tmp_path):
 
 # --- the profile ---
 
-def _profile(repo: Path, goals, approved_by="", approved=""):
+def _profile(repo: Path, goals, approved_by="", approved="", stamp=True):
     body = {"approved_by": approved_by, "approved": approved, "goals": goals}
+    if approved_by and stamp:
+        body["approved_hash"] = lk.searches_hash(
+            [lk.Goal(g.get("goal", ""), [s for s in g.get("searches", []) if s]) for g in goals])
     (repo / lk.PROFILE_FILENAME).write_text(
         "---\n# keep this comment\n" + yaml.safe_dump(body) + "---\n\nnotes\n", encoding="utf-8")
 
@@ -147,11 +150,13 @@ def test_too_many_goals_and_searches(tmp_path):
     assert "at most 5" in problems and f"at most {lk.MAX_SEARCHES_PER_GOAL}" in problems
 
 
-@pytest.mark.parametrize("search", ["liver_sc tumour cells", "cells in ~/data/x", "see qc_3.py"])
+@pytest.mark.parametrize("search", [
+    "liver_sc tumour cells", "liver sc tumour cells", "cells in ~/data/x", "see qc_3.py",
+    "https://example.org", "patient P00123", "GSE123456 reanalysis", "x" * 200])
 def test_search_naming_the_project_or_a_file_is_refused(tmp_path, search):
     repo = _research_repo(tmp_path)
     _profile(repo, [{"goal": "g", "searches": [search]}], "@pi", dt.date.today().isoformat())
-    prof = lk.read_profile(repo, private_words={"liver_sc"})
+    prof = lk.read_profile(repo, private_words={lk._norm("liver_sc")})
     assert not prof.ok
 
 
@@ -216,3 +221,65 @@ def test_off_keeps_a_block_setting(tmp_path, monkeypatch):
     CliRunner().invoke(lookout_group, ["off", str(repo)])
     block = yaml.safe_load((repo / ".murmurent.yaml").read_text())["lookout"]
     assert block == {"enabled": "off", "sensitive_ok_by": "@pi"}
+
+
+@pytest.mark.parametrize("search", [
+    "responders / non-responders hepatocellular carcinoma", "CD4+ T cells in HCC",
+    "PD-L1 blockade scRNA-seq", "CA125 ovarian", "single-cell T/NK cells", "COVID-19 liver"])
+def test_ordinary_searches_pass(search):
+    assert lk.search_problems(search, {lk._norm("liver_sc")}) == []
+
+
+def test_editing_a_search_after_approval_undoes_it(tmp_path):
+    repo = _research_repo(tmp_path)
+    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
+    f = repo / lk.PROFILE_FILENAME
+    f.write_text(f.read_text().replace("exhaustion", "exhaustion OR anything"))
+    prof = lk.read_profile(repo, private_words=set())
+    assert not prof.ok and any("changed after approval" in p for p in prof.problems)
+
+
+def test_hand_written_approval_is_not_enough(tmp_path):
+    repo = _research_repo(tmp_path)
+    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat(), stamp=False)
+    assert not lk.read_profile(repo, private_words=set()).ok
+
+
+def test_unreadable_machine_file_counts_as_off(tmp_path):
+    f = tmp_path / "machine.yaml"
+    f.write_text("lookout: [unclosed\n")
+    assert lk.machine_setting(f) is False
+
+
+def test_unknown_sensitivity_stops(tmp_path):
+    d = _decide(_research_repo(tmp_path), {"lookout": "on"}, sensitivity="unknown")
+    assert not d.run and "could not be read" in d.reasons[-1]
+
+
+def test_dev_job_is_gated_by_sensitivity_too(tmp_path):
+    d = _decide(_dev_repo(tmp_path), {"lookout": {"mode": "dev"}}, sensitivity="protected")
+    assert not d.run
+
+
+def test_searches_command_prints_only_an_approved_profile(tmp_path, monkeypatch):
+    from murmurent.commands.lookout_cmd import lookout_group
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None: "standard")
+    monkeypatch.setattr(lk, "_private_words", lambda r: set())
+    runner = CliRunner()
+    _profile(repo, [GOAL])
+    r = runner.invoke(lookout_group, ["searches", str(repo)])
+    assert r.exit_code == 1 and GOAL["searches"][0] not in r.stdout
+    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
+    r = runner.invoke(lookout_group, ["searches", str(repo)])
+    assert r.exit_code == 0 and r.stdout == f"1\t{GOAL['searches'][0]}\n"
+
+
+def test_approve_refuses_without_a_terminal(tmp_path, monkeypatch):
+    from murmurent.commands.lookout_cmd import lookout_group
+    repo = _research_repo(tmp_path)
+    _profile(repo, [GOAL])
+    r = CliRunner().invoke(lookout_group, ["approve", str(repo)], input="y\n")
+    assert r.exit_code != 0 and "terminal" in r.output
+    assert "approved_hash" not in (repo / lk.PROFILE_FILENAME).read_text()
