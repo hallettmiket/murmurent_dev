@@ -264,6 +264,12 @@ and stops.
 | turn it off for every repository on your computer | `murmurent config lookout off` |
 | undo either | `murmurent lookout on`, `murmurent config lookout on` |
 
+The dashboard's **Projects and repos** panel marks each repository where the
+lookout is turned on with **🔭 lookout**: green when it runs, amber when a
+research repository still needs an approved profile, grey when it is turned
+on but stopped (by your computer's switch or the project's sensitivity).
+Hover over it for the reason.
+
 Off on your computer wins over any repository's setting. The lookout checks
 first and stops with one line, so a scheduled task left behind does nothing;
 delete the task too (`/schedule list`, or the app's **Scheduled** page). A

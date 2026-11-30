@@ -200,7 +200,7 @@ def test_status_and_on_off_commands(tmp_path, monkeypatch):
     from murmurent.commands.lookout_cmd import lookout_group
     repo = _research_repo(tmp_path)
     monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
-    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None: "standard")
+    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None, p=None: "standard")
     runner = CliRunner()
     r = runner.invoke(lookout_group, ["status", str(repo)])
     assert r.exit_code == 1 and r.output.startswith("STOP research")
@@ -265,7 +265,7 @@ def test_searches_command_prints_only_an_approved_profile(tmp_path, monkeypatch)
     from murmurent.commands.lookout_cmd import lookout_group
     repo = _research_repo(tmp_path, {"lookout": "on"})
     monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
-    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None: "standard")
+    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None, p=None: "standard")
     monkeypatch.setattr(lk, "_private_words", lambda r: set())
     runner = CliRunner()
     _profile(repo, [GOAL])
@@ -283,3 +283,69 @@ def test_approve_refuses_without_a_terminal(tmp_path, monkeypatch):
     r = CliRunner().invoke(lookout_group, ["approve", str(repo)], input="y\n")
     assert r.exit_code != 0 and "terminal" in r.output
     assert "approved_hash" not in (repo / lk.PROFILE_FILENAME).read_text()
+
+
+# --- the dashboard ---
+
+def test_dashboard_state_none_without_a_marker(tmp_path):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert lk.dashboard_state(plain, machine=None, projects=[]) is None
+
+
+def test_dashboard_state_research_off_is_not_asked(tmp_path):
+    s = lk.dashboard_state(_research_repo(tmp_path), machine=None, projects=[])
+    assert s["asked"] is False and s["run"] is False and s["job"] == "research"
+
+
+def test_dashboard_state_research_on_needs_a_profile(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["asked"] and s["run"] and s["profile"] == "none"
+
+
+def test_dashboard_state_research_on_with_profile(tmp_path, monkeypatch):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    monkeypatch.setattr(lk, "_private_words", lambda r: set())
+    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["profile"] == "approved" and "@pi" in s["profile_detail"]
+
+
+def test_dashboard_state_stopped_by_this_computer(tmp_path):
+    s = lk.dashboard_state(_research_repo(tmp_path, {"lookout": "on"}), machine=False, projects=[])
+    assert s["asked"] and not s["run"] and "this machine" in s["why"]
+
+
+def test_dashboard_state_dev_is_asked_by_default(tmp_path):
+    repo = _dev_repo(tmp_path)
+    (repo / ".murmurent.yaml").write_text("murmurent: 1\nlookout:\n  mode: dev\n")
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["asked"] and s["run"] and s["job"] == "dev"
+
+
+def test_inventory_endpoint_carries_lookout_state(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from murmurent.core import repo_inventory as inv
+    from murmurent.dashboard.server import create_app
+
+    monkeypatch.setenv("MURMURENT_LAB_MGMT_REPO", str(tmp_path / "lab-mgmt"))
+    monkeypatch.setenv("MURMURENT_HOSTS_FILE", str(tmp_path / "hosts.yaml"))
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    on = _research_repo(tmp_path, {"lookout": "on"})
+    off = tmp_path / "other"
+    off.mkdir()
+    (off / ".murmurent.yaml").write_text("murmurent: 1\n")
+    report = tmp_path / "report.yaml"
+    clone = lambda p, ready: {"host": "local", "path": str(p), "is_murmurent_ready": ready}
+    report.write_text(yaml.safe_dump({"rows": [
+        {"name": "liver_sc", "clones": [clone(on, True)]},
+        {"name": "other", "clones": [clone(off, True)]},
+        {"name": "plain", "clones": [clone(tmp_path, False)]},
+    ]}))
+    monkeypatch.setattr(inv, "latest_report_path", lambda: report)
+    body = TestClient(create_app()).get("/api/inventory/repos").json()
+    by_name = {r["name"]: r["clones"][0] for r in body["rows"]}
+    assert by_name["liver_sc"]["lookout"]["asked"] is True
+    assert by_name["other"]["lookout"]["asked"] is False
+    assert "lookout" not in by_name["plain"]
