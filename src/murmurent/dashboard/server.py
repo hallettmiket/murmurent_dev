@@ -2355,6 +2355,26 @@ def create_app() -> FastAPI:
     # Repo inventory — cross-machine + GitHub git-repo audit
     # -----------------------------------------------------------------
 
+    def _with_lookout(report: dict) -> dict:
+        """Add each ready local clone's lookout state (``clone["lookout"]``).
+
+        Worked out on every request, never cached with the scan: turning the
+        lookout on or off must show at the next load, not at the next scan.
+        """
+        from ..core import lookout as _lk
+        try:
+            from ..core import cert_projects as _cp
+            projects = _cp.iter_projects()
+        except Exception:  # noqa: BLE001 - no records: each repo reads its own marker
+            projects = None
+        machine = _lk.machine_setting()
+        for row in report.get("rows", []) or []:
+            for c in row.get("clones", []) or []:
+                if c.get("host") == "local" and c.get("is_murmurent_ready") and c.get("path"):
+                    c["lookout"] = _lk.dashboard_state(c["path"], machine=machine,
+                                                       projects=projects)
+        return report
+
     @app.get("/api/inventory/repos")
     def get_inventory(
         refresh: bool = Query(False, description="Run a fresh scan instead of returning the cached report."),
@@ -2382,13 +2402,13 @@ def create_app() -> FastAPI:
         cached_path = _inv.latest_report_path()
         if refresh or cached_path is None:
             report = _inv.scan_and_cache(github_org=org)
-            return {"from_cache": False, **report.to_dict()}
+            return _with_lookout({"from_cache": False, **report.to_dict()})
         cached = _inv.load_report(cached_path)
         if cached is None:
             # Cache corrupt — re-scan rather than fail the request.
             report = _inv.scan_and_cache(github_org=org)
-            return {"from_cache": False, **report.to_dict()}
-        return {"from_cache": True, "cache_path": str(cached_path), **cached}
+            return _with_lookout({"from_cache": False, **report.to_dict()})
+        return _with_lookout({"from_cache": True, "cache_path": str(cached_path), **cached})
 
     @app.post("/api/inventory/repos/refresh")
     def post_inventory_refresh() -> dict:
@@ -2401,7 +2421,7 @@ def create_app() -> FastAPI:
         # Empty org is intentional — see the GET handler above.
         org = lab_settings.github_org
         report = _inv.scan_and_cache(github_org=org)
-        return {"from_cache": False, **report.to_dict()}
+        return _with_lookout({"from_cache": False, **report.to_dict()})
 
     @app.delete("/api/inventory/repos/{name}")
     def delete_inventory_repo(
