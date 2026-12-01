@@ -577,3 +577,15 @@ def test_the_report_names_what_does_not_follow_the_protocol(lab):
     text = sl.slack_summary(report)
     assert "folder protocol" in text and "campervans" not in text
     assert (lab["data"] / "campervans" / "trip.txt").exists()     # nothing moved
+
+
+def test_schedule_never_writes_the_real_timer_folder(lab, monkeypatch, tmp_path):
+    # The conftest points XDG_CONFIG_HOME at a temporary folder; an install
+    # attempt in a test must land there, never in ~/.config/systemd/user.
+    real = Path.home() / ".config" / "systemd" / "user"
+    assert sch.unit_dir() != real
+    assert str(sch.unit_dir()).startswith(str(tmp_path))
+    monkeypatch.setattr(sch.subprocess, "run",
+                        lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("systemctl")))
+    CliRunner().invoke(cli, ["space", "schedule", "--install"])
+    assert (sch.unit_dir() / f"{sch.UNIT}.service").is_file()
