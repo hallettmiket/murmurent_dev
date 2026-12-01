@@ -26,8 +26,15 @@ helps.
 **📖 [Read the documentation](https://mikehallett.science/murmurent/)**: getting
 started, joining a lab, projects, the agents, and every command.
 
-You need a Mac or Linux computer with
+You need a Mac, a Linux computer or a Windows PC, with
 [Claude Code](https://claude.com/claude-code) installed and signed in.
+
+**On a Windows PC**, Murmurent runs inside WSL (Windows Subsystem for Linux,
+a copy of Ubuntu that runs inside Windows), not in Windows itself. Open
+PowerShell as administrator, run `wsl --install`, restart, then open the
+Ubuntu app it added. Install Claude Code there, and run every command below
+in that Ubuntu window.
+[The setup guide](https://mikehallett.science/murmurent/setup/) has the details.
 
 ## 1. Install
 
@@ -49,7 +56,9 @@ murmurent doctor
 command that fixes it.
 
 You also get a **Murmurent Dashboard** icon: in Applications on a Mac, in
-the applications menu on Linux.
+the applications menu on Linux. On Windows there is no icon yet: type
+`murmurent dashboard` in the Ubuntu window and open the address it prints in
+your Windows browser.
 
 ## 2. Say who you are
 

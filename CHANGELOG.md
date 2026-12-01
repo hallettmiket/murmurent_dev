@@ -22,6 +22,7 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 - The dashboard has a **What the lookout found** panel near the bottom: for each repository where the lookout is turned on, its newest report (the verdict line and each item with its label, the video step's items included) and one line for each of the four before it, each linked to its GitHub issue, with how long ago the last report came, in amber after five days. Read from the issues with one `gh` call per repository, kept for 15 minutes, with a refresh button; hidden where the lookout is on nowhere. No model summarises anything: the panel reads the report's own verdict line and index table. New endpoint `GET /api/lookout/reports`.
 
 ### Fixed
+- The public README no longer says Murmurent needs a Mac or Linux computer. It now says a Windows PC works too, through WSL (Windows Subsystem for Linux), with the three steps to set it up and how to start the dashboard there, which has no icon on Windows yet (#379).
 - The test suite can no longer install a timer into the real `~/.config/systemd/user` of whoever runs it: every test now points `XDG_CONFIG_HOME` at a temporary folder. Run on the lab server on 27 October, one test replaced the weekly space scan's settings with ones pointing at its own temporary folders, so the scan kept running but its report and the PI's Slack summary went nowhere for five weeks. Re-run `murmurent space schedule --install` on a server where `systemctl --user cat murmurent-space-scan.service` mentions `pytest`.
 
 ## [2026.11.3] - 2026-11-30
