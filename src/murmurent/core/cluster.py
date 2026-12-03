@@ -50,6 +50,9 @@ from . import slurm as _slurm
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15"]
 RSYNC_TIMEOUT = 6 * 3600
 MIN_POLL_SECONDS = 60
+# Bash for "every variable whose name starts with SBATCH_". The remote command
+# always runs under bash (``bash -lc``), so this expands on the cluster.
+SBATCH_INPUT_VARIABLES = "${!SBATCH_@}"
 
 
 class ClusterError(RuntimeError):
@@ -236,6 +239,18 @@ class ClusterClient:
             f"accounts you do have: {', '.join(sorted(accounts)) or 'none'}."
         )
 
+    def sbatch_overrides(self) -> list[str]:
+        """The SBATCH_* variables this member's login files set on the cluster.
+
+        Each one overrides the matching line of a job script for a job the member
+        submits by hand. ``submit_script`` clears them, so this is only a notice.
+        """
+        result = self.run("compgen -v SBATCH_ || true", timeout=20, check=False)
+        if not result.ok:
+            return []
+        return sorted(line.strip() for line in result.stdout.splitlines()
+                      if line.strip().startswith("SBATCH_"))
+
     # -- files ----------------------------------------------------------------
 
     def _rsync(self, source: str, destination: str, *, ignore_existing: bool = False,
@@ -301,8 +316,13 @@ class ClusterClient:
         path = f"{remote_dir.rstrip('/')}/{script_name}"
         self.run(f"mkdir -p {shlex.quote(remote_dir)} && cat > {shlex.quote(path)} <<'MURMURENT_EOF'\n"
                  f"{script_text}MURMURENT_EOF", timeout=60)
-        result = self.run(f"cd {shlex.quote(remote_dir)} && sbatch {shlex.quote(path)}", timeout=60,
-                          check=False)
+        # Slurm lets an SBATCH_* variable in the environment override the matching
+        # #SBATCH line in the script. A member whose login files export one
+        # (SBATCH_ACCOUNT is common) would have every job charged to that account
+        # instead of the lab's, so the script is submitted with all of them cleared.
+        result = self.run(
+            f"cd {shlex.quote(remote_dir)} && {{ unset {SBATCH_INPUT_VARIABLES}; "
+            f"sbatch {shlex.quote(path)}; }}", timeout=60, check=False)
         job_id = _slurm.submitted_job_id(result.stdout)
         if not result.ok or job_id is None:
             raise ClusterError("the scheduler refused the job: " +
