@@ -139,6 +139,14 @@ def cluster_test(name: str | None) -> None:
     ok, why = client.check_access()
     click.echo(("Access: " if ok else "No access: ") + why)
     click.echo(f"Jobs are staged under {client.work_root}.")
+    overrides = client.sbatch_overrides()
+    if overrides:
+        click.echo(
+            f"Note: your login files on {client.cluster.name} set {', '.join(overrides)}. "
+            "The scheduler lets these override a job script. murmurent clears them when "
+            "it submits, so its jobs use the lab's account and partition; a job you "
+            "submit yourself with sbatch still uses them."
+        )
     if not ok:
         raise SystemExit(1)
 
