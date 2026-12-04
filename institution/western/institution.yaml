@@ -26,7 +26,6 @@ deny_hosts:
 - idp.uwo.ca
 - mail.uwo.ca
 - office.uwo.ca
-- wts.uwo.ca
 deny_note: 'Hosts inside the domains that are never read, whatever the domain rule admits: the learning
   system, HR self-service, the student information system, the sign-on and mail hosts. Anything behind
   a login is refused and never recorded; the clerk reads public pages only.'
