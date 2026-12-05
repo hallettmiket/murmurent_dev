@@ -1,0 +1,111 @@
+# The literature watch (the Bookworm)
+
+The [Bookworm](agents.md#bookworm) can watch the literature for a
+repository's own goals. A project on single-cell RNA sequencing of liver
+tumours, say, gets the few new papers and preprints that bear on what it is
+actually trying to find out, not every paper that mentions liver cancer. A
+software project gets the papers that describe a method it could use.
+
+The [Lookout](lookout.md) is the other watch. It reads what is not
+literature: company pages, release notes, video. It does not read papers for
+a project.
+
+## Turning it on
+
+**It is off until you turn it on**, because a search leaves the computer and
+is logged by the service that receives it, and a project's aims are often
+unpublished.
+
+1. **Turn it on** in the repository: `murmurent bookworm watch on`. This
+   writes `bookworm_watch: on` in its `.murmurent.yaml`; commit it.
+2. **Get a watch profile.** Ask in a session in that repository:
+   `bookworm, draft the watch profile`. It reads the repository (the README,
+   each experiment's notes, the manuscript beside it if there is one) and
+   replies with a draft `bookworm_watch.md`: at most five goals, each with
+   at most four searches. Save it at the top of the repository and edit it.
+   **The searches are the only text about the project that will leave the
+   computer**, word for word, so write them in public terms (a method, a
+   tissue, a question) and leave out anything you would not put in a public
+   search box.
+3. **Approve it** in a terminal: `murmurent bookworm watch approve` shows
+   every search and asks, then stamps your handle, the date and a fingerprint
+   of the searches. Editing a search afterwards undoes the approval, so
+   nobody can change what is sent without approving again.
+   `murmurent bookworm watch profile` lists the goals and searches and says
+   what is wrong, for instance a search that names the project or a file.
+   Commit the profile.
+4. **Run it** by hand (`bookworm, anything new for this project?`) or on a
+   timer.
+
+## What a run does
+
+It searches with the approved searches, for what appeared since its last
+report, in:
+
+| Where | What it covers |
+|---|---|
+| Europe PMC | PubMed, and the preprint servers bioRxiv and medRxiv, in one search |
+| PubMed | directly, when Europe PMC does not answer |
+| arXiv | directly, for a goal about a computational method, a model or software |
+
+It reads the abstract of every candidate, checks each DOI with
+`murmurent cite check`, and reports at most ten papers. Each is labelled
+`READ` (bears directly on a goal), `CONSIDER` (a method, tool or dataset
+worth a trial) or `WATCH`, with the goal it serves, the experiment it bears
+on, and the citation check's own label.
+
+On a timer, its reports are issues labelled `bookworm` in the project's
+repository, **only when the repository is private**; in a public one it files
+nothing and replies in the session. The issue's title carries only counts.
+Re-draft the profile when the project moves on; the command warns when the
+approval is four months old.
+
+## A restricted or protected project
+
+It is refused even when turned on, since its searches would say what the
+project is working on. The PI allows it by adding
+`sensitive_ok_by: '@<handle>'` to the repository's setting:
+
+```yaml
+bookworm_watch:
+  enabled: on
+  sensitive_ok_by: '@pi'
+```
+
+## On a timer
+
+Run it from your own computer, as a local scheduled task in the Claude
+desktop app with the project's repository as its folder and the prompt
+`bookworm, anything new for this project?`. The watch needs the `murmurent`
+command, which checks the profile before anything is sent. A cloud scheduled
+run does not have the command, so the Bookworm stops there and searches
+nothing.
+
+## Turning it off
+
+| To | Run |
+|---|---|
+| see whether it runs here, and why | `murmurent bookworm watch status` |
+| see what a run would send | `murmurent bookworm watch searches` |
+| turn it off in one repository | `murmurent bookworm watch off` (commit `.murmurent.yaml`) |
+| turn it off for every repository on your computer | `murmurent config bookworm-watch off` |
+| undo either | `murmurent bookworm watch on`, `murmurent config bookworm-watch on` |
+
+Off on your computer wins over any repository's setting. The Bookworm checks
+first and stops with one line, so a scheduled task left behind does nothing;
+delete the task too (`/schedule list`, or the app's **Scheduled** page).
+
+## If you used the lookout for this before December 2026
+
+Nothing you approved is lost. A `lookout_profile.md` is still read, with its
+approval; rename it to `bookworm_watch.md` when convenient. The setting did
+not carry over: `lookout: on` no longer starts a literature watch, so run
+`murmurent bookworm watch on`. A PI's `sensitive_ok_by` line under `lookout:`
+does not carry over either and must be added under `bookworm_watch:`. If you
+had turned the lookout off for your whole computer (`murmurent config lookout
+off`), that switch does not cover the Bookworm's watch: it has its own,
+`murmurent config bookworm-watch off`. The watch is off everywhere until
+someone turns it on, so nothing starts by itself.
+
+The dashboard does not show the Bookworm's reports yet. Its lookout panel
+reads issues labelled `lookout` only.

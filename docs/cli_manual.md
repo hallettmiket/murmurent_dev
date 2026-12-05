@@ -371,18 +371,30 @@ The deterministic half of the [prospector](agents.md#prospector). Guide:
 
 ### The lookout
 
-Whether the [lookout](agents.md#lookout) runs in a repository, which job it
-does there, and the research profile a research run searches with. Guide:
-[`lookout.md`](lookout.md).
+Whether the [lookout](agents.md#lookout) runs in a repository and which job
+it does there. Guide: [`lookout.md`](lookout.md).
 
 | Command | What it does |
 |---|---|
-| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on), `release` (a copy of the release; off), `research` (any other repository; off until turned on). |
+| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on), `release` (a copy of the release; off), `research` (any other repository; the lookout has no job there yet). |
 | `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
-| `murmurent lookout profile [path] [--template]` | List the research profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank one. |
-| `murmurent lookout searches [path]` | The searches a research run may send, as `goal<TAB>search`, only from a ready, approved profile; nothing and exit 1 otherwise. The lookout searches with this output only. |
-| `murmurent lookout approve [path]` | In a terminal: shows every search, asks, then stamps your handle, the date and a fingerprint of the searches. Editing a search afterwards undoes the approval. |
+
+### The Bookworm's literature watch
+
+Whether the [Bookworm](agents.md#bookworm) watches the literature for a
+repository's goals, and the profile a run searches with. Guide:
+[`bookworm_watch.md`](bookworm_watch.md). These were `murmurent lookout
+profile`, `searches` and `approve` until December 2026.
+
+| Command | What it does |
+|---|---|
+| `murmurent bookworm watch status [path]` | `RUN watch` or `STOP watch: <reason>`, with why and the state of the profile; exit 1 for STOP. |
+| `murmurent bookworm watch on` / `off [path]` | Turn it on or off for this repository (`bookworm_watch:` in `.murmurent.yaml`). Off until turned on. |
+| `murmurent config bookworm-watch [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
+| `murmurent bookworm watch profile [path] [--template]` | List the profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank `bookworm_watch.md`. |
+| `murmurent bookworm watch searches [path]` | The searches a run may send, as `goal<TAB>search`, only from a ready, approved profile and only where the watch is on; nothing and exit 1 otherwise. The Bookworm searches with this output only. |
+| `murmurent bookworm watch approve [path]` | In a terminal: shows every search and where it is sent, asks, then stamps your handle, the date and a fingerprint of the searches. Editing a search afterwards undoes the approval. |
 
 ### Clusters
 

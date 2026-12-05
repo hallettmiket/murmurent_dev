@@ -148,6 +148,7 @@ nav:
       - "The funder registry (the Prospector)": funders.md
       - "The lookout: keeping murmurent current": lookout.md
       - "The watch list (the Lookout)": watch.md
+      - "The literature watch (the Bookworm)": bookworm_watch.md
       - "The prospect command (the Prospector)": prospect.md
       - "The journal registry (the Detective)": journals.md
       - "The integrity command (the Detective)": integrity.md

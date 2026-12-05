@@ -197,77 +197,26 @@ skill for you, on this computer, while it is awake and the app is open:
 
 ## In a research project
 
-The lookout has a second job, for any repository other than murmurent's own:
-it watches the literature for that project's goals. A project on single-cell
-RNA sequencing of liver tumours, say, gets the few new papers and preprints
-that bear on what it is actually trying to find out, not every paper that
-mentions liver cancer.
-
-**It is off until you turn it on**, because a search leaves the computer and
-is logged by the service that receives it, and a project's aims are often
-unpublished.
-
-1. **Turn it on** in the repository: `murmurent lookout on`. This writes
-   `lookout: on` in its `.murmurent.yaml`; commit it.
-2. **Get a research profile.** Ask in a session in that repository:
-   `lookout, draft the research profile`. It reads the repository (the
-   README, each experiment's notes, the manuscript beside it if there is
-   one) and replies with a draft `lookout_profile.md`: at most five goals,
-   each with at most four searches. Save it at the top of the repository and
-   edit it. **The searches are the only text about the project that will
-   leave the computer**, word for word, so write them in public terms (a
-   method, a tissue, a question) and leave out anything you would not put in
-   a public search box.
-3. **Approve it** in a terminal: `murmurent lookout approve` shows every
-   search and asks, then stamps your handle, the date and a fingerprint of the
-   searches. Editing a search afterwards undoes the approval, so nobody can
-   change what is sent without approving again. `murmurent lookout profile` lists the goals and searches and says
-   what is wrong, for instance a search that names the project or a file.
-   Commit the profile.
-4. **Run it** by hand (`lookout, anything new for this project?`) or on a
-   schedule, as for murmurent's own report above, in that repository.
-
-Each run searches Europe PMC (PubMed and the preprint servers together) with
-the approved searches for what appeared since its last report, reads the
-abstract of every candidate, checks each DOI with `murmurent cite check`, and
-reports at most ten papers, each labelled `READ` (bears directly on a goal),
-`CONSIDER` (a method, tool or dataset worth a trial) or `WATCH`, with the
-goal it serves and the experiment it bears on. On a schedule, its reports
-are issues labelled `lookout` in the project's repository, **only when the
-repository is private**; in a public one it files nothing. The issue's title
-carries only counts. Re-draft the profile when the
-project moves on; the command warns when the approval is four months old.
-
-**A restricted or protected project** is refused even when turned on, since
-its searches would say what it is working on. The PI allows it by adding
-`sensitive_ok_by: '@<handle>'` to the repository's setting:
-
-```yaml
-lookout:
-  enabled: on
-  sensitive_ok_by: '@pi'
-```
-
-**On a schedule, run it from your own computer**, as a local scheduled task
-in the desktop app with the project's repository as its folder (see "On a
-timer" above). The research job needs the `murmurent` command, which checks
-the profile before anything is sent; a cloud scheduled run does not have it
-and stops.
+The lookout does nothing in a research repository yet. Until December 2026 it
+watched the literature there; that job is the Bookworm's now, with the same
+approved searches: see [The literature watch](bookworm_watch.md). A
+`lookout_profile.md` you already approved is still read, and the commands
+moved from `murmurent lookout profile`, `searches` and `approve` to
+`murmurent bookworm watch profile`, `searches` and `approve`.
 
 ## Turning it off
 
 | To | Run |
 |---|---|
 | see whether it runs here, which job and why | `murmurent lookout status` |
-| see what a research run would send | `murmurent lookout searches` |
 | turn it off in one repository | `murmurent lookout off` (commit `.murmurent.yaml`) |
 | turn it off for every repository on your computer | `murmurent config lookout off` |
 | undo either | `murmurent lookout on`, `murmurent config lookout on` |
 
 The dashboard's **Projects and repos** panel marks each repository where the
-lookout is turned on with **🔭 lookout**: green when it runs, amber when a
-research repository still needs an approved profile, grey when it is turned
-on but stopped (by your computer's switch or the project's sensitivity).
+lookout is turned on with **🔭 lookout**: green when it runs, grey when it is turned
+on but stopped (by your computer's switch, the project's sensitivity, or
+because the lookout has no job in that repository yet).
 Hover over it for the reason.
 
 Near the bottom of the dashboard, **What the lookout found** shows the last
