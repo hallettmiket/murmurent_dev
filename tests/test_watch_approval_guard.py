@@ -27,12 +27,12 @@ def _d(tool: str, **args) -> str:
 
 
 def test_file_names_match_the_profile_code():
-    assert g.PROFILE_FILENAMES == w.PROFILE_FILENAMES
+    assert g.PROFILE_FILENAMES == w.GUARDED_FILENAMES
 
 
 # --- Write ---
 
-@pytest.mark.parametrize("name", w.PROFILE_FILENAMES)
+@pytest.mark.parametrize("name", w.GUARDED_FILENAMES)
 def test_write_of_a_stamped_profile_is_refused(name):
     assert _d("Write", file_path=f"/repo/{name}", content=STAMPED) == g.DENY
 
@@ -100,6 +100,10 @@ def test_edit_that_clears_a_stamp_is_allowed():
     "murmurent bookworm watch approve",
     "echo y | script -q /dev/null murmurent bookworm watch approve .",
     "murmurent lookout approve",
+    "murmurent lookout 'approve'",
+    "murmurent bookworm watch \"approve\"",
+    "python -c 'from murmurent.core import lookout; lookout.approve_list(\".\", \"pi\")'",
+    "python3 -c 'import murmurent.core.watch as w; w.stamp_approval(p, h, f)'",
     "python -c 'from murmurent.core import watch; watch.approve_profile(\".\", \"pi\")'",
     "python -c 'from murmurent.core.watch import searches_hash'",
 ])

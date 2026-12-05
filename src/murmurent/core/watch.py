@@ -34,6 +34,11 @@ PROFILE_FILENAME = "bookworm_watch.md"
 #: Read in this order; the second is the profile's name before the move.
 PROFILE_FILENAMES = (PROFILE_FILENAME, "lookout_profile.md")
 APPROVE = "murmurent bookworm watch approve"
+#: The lookout's own list for a repository (``core/lookout.py``). Approved the
+#: same way, so the same hook guards it.
+LIST_FILENAME = "lookout_watch.md"
+#: Every file whose approval lines only a person may write.
+GUARDED_FILENAMES = PROFILE_FILENAMES + (LIST_FILENAME,)
 MAX_GOALS = 5
 MAX_SEARCHES_PER_GOAL = 4
 #: A profile older than this is still used, with a reminder to re-read the
@@ -341,6 +346,25 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
     return prof
 
 
+def stamp_approval(path: Path, handle: str, fingerprint: str, *,
+                   today: _dt.date | None = None) -> None:
+    """Write ``approved_by``, ``approved`` and ``approved_hash`` into a file's
+    front matter, keeping every other line as the person wrote it."""
+    handle = "@" + handle.strip().lstrip("@")
+    date = (today or _dt.date.today()).isoformat()
+    text = Path(path).read_text(encoding="utf-8")
+    end = text.find("\n---", 3)
+    head, rest = text[:end], text[end:]
+    for key, value in (("approved_by", f"'{handle}'"), ("approved", f"'{date}'"),
+                       ("approved_hash", f"'{fingerprint}'")):
+        pattern = re.compile(rf"^{key}:.*$", re.M)
+        if pattern.search(head):
+            head = pattern.sub(f"{key}: {value}", head, count=1)
+        else:
+            head = head + f"\n{key}: {value}"
+    Path(path).write_text(head + rest, encoding="utf-8")
+
+
 def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -> Path:
     """Stamp ``approved_by`` and ``approved`` in the profile, keeping the rest.
 
@@ -355,17 +379,5 @@ def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -
                 and not p.startswith("approved:")]
     if blocking:
         raise ValueError("; ".join(blocking))
-    handle = "@" + handle.strip().lstrip("@")
-    date = (today or _dt.date.today()).isoformat()
-    text = prof.path.read_text(encoding="utf-8")
-    end = text.find("\n---", 3)
-    head, rest = text[:end], text[end:]
-    for key, value in (("approved_by", f"'{handle}'"), ("approved", f"'{date}'"),
-                       ("approved_hash", f"'{searches_hash(prof.goals)}'")):
-        pattern = re.compile(rf"^{key}:.*$", re.M)
-        if pattern.search(head):
-            head = pattern.sub(f"{key}: {value}", head, count=1)
-        else:
-            head = head + f"\n{key}: {value}"
-    prof.path.write_text(head + rest, encoding="utf-8")
+    stamp_approval(prof.path, handle, searches_hash(prof.goals), today=today)
     return prof.path

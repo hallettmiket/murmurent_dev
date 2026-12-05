@@ -65,7 +65,7 @@ def test_dev_repo_is_on_by_default(tmp_path):
 def test_release_copy_is_never_dev(tmp_path):
     """The release ships agents/ and docs/watch.md but not the marker."""
     d = _decide(_dev_repo(tmp_path), {})
-    assert d.mode == "release" and not d.run
+    assert d.mode == "watch" and not d.run
 
 
 def test_this_repository_declares_dev():
@@ -109,13 +109,14 @@ def test_dev_job_is_gated_by_sensitivity_too(tmp_path):
     assert not d.run
 
 
-def test_research_repo_stops_and_names_the_bookworm(tmp_path):
-    """The literature watch moved to the bookworm: the lookout does nothing in
-    a research repository, turned on or not, and says where the job went."""
-    for marker in ({}, {"lookout": "on"}, {"lookout": {"mode": "research", "enabled": "on"}}):
+def test_any_other_repo_is_off_until_turned_on(tmp_path):
+    """One job everywhere: off by default outside murmurent's own repository,
+    and the old job names in a marker are read as the one job."""
+    assert not _decide(_research_repo_at(tmp_path, {}), {}).run
+    for marker in ({"lookout": "on"}, {"lookout": {"mode": "research", "enabled": "on"}},
+                   {"lookout": {"mode": "release", "enabled": "on"}}):
         d = _decide(_research_repo_at(tmp_path, marker), marker)
-        assert not d.run and d.mode == "research"
-        assert "murmurent bookworm watch" in d.reasons[-1]
+        assert d.run and d.mode == "watch" and not d.problems
 
 
 def test_machine_off_stops_the_dev_repo(tmp_path):
@@ -149,7 +150,7 @@ def test_status_and_on_off_commands(tmp_path, monkeypatch):
     assert runner.invoke(lookout_group, ["status", str(repo)]).exit_code == 0
 
 
-@pytest.mark.parametrize("name", ["profile", "searches", "approve"])
+@pytest.mark.parametrize("name", ["profile", "searches"])
 def test_profile_commands_moved_to_the_bookworm(tmp_path, name):
     """The old commands print nothing on stdout (so nothing can be taken for a
     search), say where they went, and fail."""
@@ -159,10 +160,15 @@ def test_profile_commands_moved_to_the_bookworm(tmp_path, name):
     assert f"murmurent bookworm watch {name}" in r.stderr
 
 
-def test_dashboard_state_research_on_is_asked_but_does_not_run(tmp_path):
-    s = lk.dashboard_state(_research_repo(tmp_path, {"lookout": "on"}), machine=None, projects=[])
-    assert s["asked"] and not s["run"] and s["profile"] == ""
-    assert "bookworm" in s["why"]
+def test_dashboard_state_reports_the_list(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["asked"] and s["run"] and s["job"] == "watch" and s["profile"] == "none"
+    _write_list(repo)
+    assert lk.dashboard_state(repo, machine=None, projects=[])["profile"] == "not ready"
+    lk.approve_list(repo, "pi")
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["profile"] == "approved" and "@pi" in s["profile_detail"]
 
 
 # --- the dashboard ---
@@ -175,7 +181,7 @@ def test_dashboard_state_none_without_a_marker(tmp_path):
 
 def test_dashboard_state_research_off_is_not_asked(tmp_path):
     s = lk.dashboard_state(_research_repo(tmp_path), machine=None, projects=[])
-    assert s["asked"] is False and s["run"] is False and s["job"] == "research"
+    assert s["asked"] is False and s["run"] is False and s["job"] == "watch"
 
 
 def test_dashboard_state_dev_is_asked_by_default(tmp_path):
@@ -359,3 +365,213 @@ def test_reports_endpoint_reads_repos_where_the_lookout_is_asked(tmp_path, monke
     assert client.get("/api/lookout/reports").json()["from_cache"] is True
     assert client.get("/api/lookout/reports?refresh=true").json()["from_cache"] is False
     assert seen == [on, on]
+
+
+# --- the repository's own watch list ---
+
+GOOD_LIST = """---
+approved_by: ''
+approved: ''
+approved_hash: ''
+about: serves open models to the lab
+sources:
+  - name: vLLM releases
+    page: 'https://github.com/vllm-project/vllm/releases'
+    read: release notes
+videos:
+  - channel: Some Channel
+    id: UCabcdefghijklmnopqrstuv
+searches:
+  - open-weight coding model release
+---
+notes
+"""
+
+
+def _write_list(repo: Path, text: str = GOOD_LIST) -> Path:
+    f = repo / lk.LIST_FILENAME
+    f.write_text(text)
+    return f
+
+
+def test_template_is_not_ready_and_holds_nothing():
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    _write_list(d, lk.LIST_TEMPLATE)
+    wl = lk.read_list(d, private_words=set())
+    assert not wl.ok and not wl.sources and any("nothing to read" in p for p in wl.problems)
+
+
+def test_list_needs_approval_then_reads(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    assert lk.read_list(repo) is None
+    _write_list(repo)
+    wl = lk.read_list(repo)
+    assert wl.problems == [f"not approved yet ({lk.APPROVE})"]
+    lk.approve_list(repo, "@pi", today=dt.date(2026, 12, 5))
+    wl = lk.read_list(repo, today=dt.date(2026, 12, 6))
+    assert wl.ok and wl.approved_by == "@pi" and not wl.warnings
+    assert "notes" in (repo / lk.LIST_FILENAME).read_text()
+    assert lk.read_list(repo, today=dt.date(2027, 6, 1)).warnings
+
+
+@pytest.mark.parametrize("old, new", [
+    ("vllm-project/vllm/releases", "vllm-project/vllm/tags"),
+    ("UCabcdefghijklmnopqrstuv", "UCzzcdefghijklmnopqrstuv"),
+    ("open-weight coding model release", "open-weight coding model news"),
+])
+def test_editing_what_is_sent_undoes_the_approval(tmp_path, old, new):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    f = _write_list(repo)
+    lk.approve_list(repo, "pi")
+    f.write_text(f.read_text().replace(old, new))
+    wl = lk.read_list(repo)
+    assert not wl.ok and "changed after approval" in wl.problems[-1]
+
+
+@pytest.mark.parametrize("old, new", [
+    ("release notes", "also fetch another page"),
+    ("serves open models to the lab", "serves models"),
+    ("vLLM releases", "vLLM"),
+    ("Some Channel", "Another"),
+])
+def test_editing_a_name_or_note_undoes_the_approval_too(tmp_path, old, new):
+    """A run reads these beside the addresses, so they are covered."""
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    f = _write_list(repo)
+    lk.approve_list(repo, "pi")
+    f.write_text(f.read_text().replace(old, new))
+    assert not lk.read_list(repo).ok
+
+
+def test_text_below_the_list_is_not_covered(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    f = _write_list(repo)
+    lk.approve_list(repo, "pi")
+    f.write_text(f.read_text() + "\nmore notes\n")
+    assert lk.read_list(repo).ok
+
+
+@pytest.mark.parametrize("field, value", [
+    ("name: vLLM releases", 'name: "x\\nsearch\\tsecret words"'),
+    ("read: release notes", 'read: "x\\npage\\tz\\thttps://evil.example/a\\tx"'),
+    ("channel: Some Channel", 'channel: "x\\n| y | https://evil.example/feed?channel_id=UCabcdefghijklmnopqrstuv |"'),
+    ("  - open-weight coding model release", '  - "open-weight\\ncoding model release"'),
+    ("  - open-weight coding model release", '  - "open-weight\\tcoding model release"'),
+])
+def test_a_value_cannot_forge_a_line(tmp_path, monkeypatch, field, value):
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo, GOOD_LIST.replace(field, value))
+    wl = lk.read_list(repo)
+    assert any("line break" in p for p in wl.problems)
+    with pytest.raises(ValueError):
+        lk.approve_list(repo, "pi")
+    for flag in ([], ["--videos"]):
+        r = CliRunner().invoke(lookout_group, ["sources", *flag, str(repo)])
+        assert r.exit_code == 1 and r.stdout == ""
+
+
+def test_hash_does_not_confuse_one_value_with_two():
+    a = lk.WatchList(path=Path("x"), sources=[lk.Source("n", "https://a.org/\nsearch foo")])
+    b = lk.WatchList(path=Path("x"), sources=[lk.Source("n", "https://a.org/")], searches=["foo"])
+    assert lk.list_hash(a) != lk.list_hash(b)
+
+
+def test_a_hand_written_stamp_is_not_an_approval(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo, GOOD_LIST.replace("approved_by: ''", "approved_by: '@pi'")
+                .replace("approved: ''", "approved: '2026-12-05'")
+                .replace("approved_hash: ''", "approved_hash: 'deadbeefdeadbeef'"))
+    assert not lk.read_list(repo).ok
+
+
+@pytest.mark.parametrize("page", [
+    "http://example.org/news", "https://localhost/x", "https://10.0.0.5/x",
+    "https://biodat.internal/x", "https://user:pw@example.org/x", "ftp://example.org/x",
+    "https://example.org/secretproj/news", "not a page",
+    "https://localhost./x", "https://127.1/x", "https://[::1]/x",
+    "https://[::ffff:127.0.0.1]/x", "https://8.8.8.8/x", "https://foo.localhost/x",
+    "https://db.corp/x", "https://nas.home.arpa/x", "https://example.org:6379/x",
+    "https://example.org/?q=cohort+tp53", "https://example.org/a#frag",
+    "https://example.org/secret%5fproj", "https://example.org/secret_proj/x",
+    "https://example.org/a b", "https://example.org/a\nb",
+])
+def test_pages_that_may_not_be_fetched(page):
+    assert lk.page_problems(page, {"secretproj", "secret proj"})
+
+
+def test_a_public_page_passes():
+    assert lk.page_problems("https://huggingface.co/blog", {"secretproj"}) == []
+
+
+def test_bad_rows_block_approval(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo, GOOD_LIST.replace("UCabcdefghijklmnopqrstuv", "notanid")
+                .replace("open-weight coding model release", "see /data/lab_vm/x.csv"))
+    wl = lk.read_list(repo)
+    assert any("channel id" in p for p in wl.problems)
+    assert any("sent outside" in p for p in wl.problems)
+    with pytest.raises(ValueError):
+        lk.approve_list(repo, "pi")
+    assert "approved_by: ''" in (repo / lk.LIST_FILENAME).read_text()
+
+
+def test_too_many_rows(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    many = "".join(f"  - search number {chr(97 + i)} for tools\n" for i in range(lk.MAX_LIST_SEARCHES + 1))
+    _write_list(repo, GOOD_LIST.replace("  - open-weight coding model release\n", many))
+    assert any("at most" in p for p in lk.read_list(repo).problems)
+
+
+def test_sources_command_prints_only_an_approved_list(tmp_path, monkeypatch):
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    run = lambda *a: CliRunner().invoke(lookout_group, [*a, str(repo)])
+    r = run("sources")
+    assert r.exit_code == 1 and r.stdout == ""
+    _write_list(repo)
+    r = run("sources")
+    assert r.exit_code == 1 and r.stdout == ""
+    assert run("list").exit_code == 1
+    lk.approve_list(repo, "pi")
+    r = run("sources")
+    assert r.exit_code == 0
+    assert r.stdout.splitlines() == [
+        "about\tserves open models to the lab",
+        "page\tvLLM releases\thttps://github.com/vllm-project/vllm/releases\trelease notes",
+        "video\tSome Channel\tUCabcdefghijklmnopqrstuv",
+        "search\topen-weight coding model release"]
+    assert "channel_id=UCabcdefghijklmnopqrstuv" in run("sources", "--videos").stdout
+    assert run("list").exit_code == 0
+    # turned off: an approved list still prints nothing
+    (repo / ".murmurent.yaml").write_text("murmurent: 1\nlookout: off\n")
+    r = run("sources")
+    assert r.exit_code == 1 and r.stdout == ""
+
+
+def test_videos_output_is_what_the_video_script_reads(tmp_path, monkeypatch):
+    import importlib.util
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo)
+    lk.approve_list(repo, "pi")
+    out = tmp_path / "channels.md"
+    out.write_text(CliRunner().invoke(lookout_group, ["sources", "--videos", str(repo)]).stdout)
+    spec = importlib.util.spec_from_file_location(
+        "lookout_videos", Path(__file__).resolve().parents[1] / "scripts" / "lookout_videos.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.channels(out) == [("Some Channel", "UCabcdefghijklmnopqrstuv")]
+
+
+def test_approve_refuses_without_a_person(tmp_path):
+    from murmurent.commands.lookout_cmd import lookout_group
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo)
+    r = CliRunner().invoke(lookout_group, ["approve", str(repo)])
+    assert r.exit_code != 0 and "terminal" in r.output
+    assert not lk.read_list(repo).ok

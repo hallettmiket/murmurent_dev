@@ -915,7 +915,9 @@ a sentence of a document or a person's name.
 
 ## Lookout
 
-The Lookout keeps murmurent current. Twice a week, as a routine, or whenever
+The Lookout keeps a repository current: it reads where new tools, models,
+releases and techniques appear and reports the few that would improve the
+repository it is run in. In murmurent's own repository, twice a week, as a routine, or whenever
 you ask it a question, it reads murmurent's own files first, then its own
 earlier reports, then every page on the **watch list** ([`docs/watch.md`](watch.md)):
 the Claude Code changelog and the Agent SDK, Anthropic's engineering notes,
@@ -938,6 +940,14 @@ list, and an `ADOPT` that touches hooks, secrets or patient data names the
 security guard as its first reviewer. A query carries public terms and never
 the centre's name or a file path. The routine, the issue format and the
 by-hand questions: [`docs/lookout.md`](lookout.md).
+
+**In any other repository** it is off until turned on (`murmurent lookout
+on`), and its list is that repository's own `lookout_watch.md`: pages, video
+channels and searches that a person approved in a terminal (`murmurent
+lookout approve`). It reads them through `murmurent lookout sources` and
+reads nothing else, judges each item against that repository's files, and
+with no list drafts one for a person to edit and approve. See
+[In any other repository](lookout.md#in-any-other-repository).
 
 It does not read the literature for a project. That is the Bookworm's watch
 (see its own section above, and [The literature watch](bookworm_watch.md)).

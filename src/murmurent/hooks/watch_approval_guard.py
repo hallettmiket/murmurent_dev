@@ -1,10 +1,13 @@
 """
 Purpose: Claude Code ``PreToolUse`` hook that keeps the approval of a watch
-         profile a person's act. A watch profile (``bookworm_watch.md``, or
-         the older ``lookout_profile.md``) lists the searches the bookworm's
-         literature watch may send outside; they are the only text about a
-         project that leaves the machine. A person approves them in a
-         terminal (``murmurent bookworm watch approve``), which stamps three
+         profile a person's act. A watch profile is one of two files: the
+         bookworm's ``bookworm_watch.md`` (or the older
+         ``lookout_profile.md``), which lists the searches its literature
+         watch may send outside, and the lookout's ``lookout_watch.md``,
+         which lists the pages, video channels and searches a run may read.
+         They are the only text about a project that leaves the machine. A
+         person approves them in a terminal (``murmurent bookworm watch
+         approve``, ``murmurent lookout approve``), which stamps three
          lines: ``approved_by``, ``approved`` and ``approved_hash``. The
          hash is a plain fingerprint of the searches, so anything that can
          write the file could compute it. This hook refuses a tool call that
@@ -48,13 +51,15 @@ from typing import IO, Any
 
 ALLOW, DENY = "allow", "deny"
 
-#: Kept in step with ``murmurent.core.watch.PROFILE_FILENAMES`` (a test checks
+#: Kept in step with ``murmurent.core.watch.GUARDED_FILENAMES`` (a test checks
 #: it). Not imported, so the hook starts fast and cannot fail on an import.
-PROFILE_FILENAMES: tuple[str, ...] = ("bookworm_watch.md", "lookout_profile.md")
+PROFILE_FILENAMES: tuple[str, ...] = ("bookworm_watch.md", "lookout_profile.md",
+                                      "lookout_watch.md")
 
 WHY = ("the approval lines of a watch profile are written only by a person, with "
-       "`murmurent bookworm watch approve` in a terminal; an agent may draft or edit "
-       "the goals and searches with the Write or Edit tool, those three lines left empty")
+       "`murmurent bookworm watch approve` or `murmurent lookout approve` in a terminal; "
+       "an agent may draft or edit the rest with the Write or Edit tool, those three "
+       "lines left empty")
 
 #: A stamp line with something in it. ``approved_by: ''`` (a draft) passes.
 _FILLED_STAMP = re.compile(
@@ -77,7 +82,8 @@ _WRITES = re.compile(
     """, re.X | re.I)
 #: Running the approval, or the code behind it, from a tool call.
 _APPROVES = re.compile(
-    r"\bwatch\s+approve\b|\blookout\s+approve\b|approve_profile|searches_hash", re.I)
+    r"""\bwatch\W+approve\b|\blookout\W+approve\b|approve_profile|searches_hash|"""
+    r"approve_list|list_hash|stamp_approval", re.I)
 
 
 def _is_profile(path: str) -> bool:
