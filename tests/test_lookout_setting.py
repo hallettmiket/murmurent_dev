@@ -109,14 +109,31 @@ def test_dev_job_is_gated_by_sensitivity_too(tmp_path):
     assert not d.run
 
 
-def test_any_other_repo_is_off_until_turned_on(tmp_path):
-    """One job everywhere: off by default outside murmurent's own repository,
-    and the old job names in a marker are read as the one job."""
-    assert not _decide(_research_repo_at(tmp_path, {}), {}).run
-    for marker in ({"lookout": "on"}, {"lookout": {"mode": "research", "enabled": "on"}},
-                   {"lookout": {"mode": "release", "enabled": "on"}}):
-        d = _decide(_research_repo_at(tmp_path, marker), marker)
-        assert d.run and d.mode == "watch" and not d.problems
+def test_any_other_repo_is_on_and_waiting(tmp_path):
+    """One job everywhere: on by default, reading nothing until a person has
+    approved a list. The old job names in a marker are read as the one job."""
+    for marker in ({}, {"lookout": "on"}, {"lookout": {"mode": "research", "enabled": "on"}},
+                   {"lookout": {"mode": "release"}}):
+        repo = _research_repo_at(tmp_path, marker)
+        d = _decide(repo, marker)
+        assert d.mode == "watch" and d.waiting and not d.run and not d.problems
+        assert d.headline().startswith("WAIT watch: waiting: no lookout_watch.md")
+        _write_list(repo)
+        assert "not approved" in _decide(repo, marker).headline()
+        lk.approve_list(repo, "pi")
+        d = _decide(repo, marker)
+        assert d.run and not d.waiting and d.headline() == "RUN watch"
+
+
+@pytest.mark.parametrize("tier", ["restricted", "protected", "unknown"])
+def test_sensitivity_stops_before_waiting(tmp_path, tier):
+    d = _decide(_research_repo(tmp_path), {}, sensitivity=tier)
+    assert not d.run and not d.waiting and d.headline().startswith("STOP watch")
+
+
+def test_off_is_stop_not_wait(tmp_path):
+    d = _decide(_research_repo(tmp_path), {"lookout": "off"})
+    assert not d.run and not d.waiting and d.headline().startswith("STOP watch")
 
 
 def test_machine_off_stops_the_dev_repo(tmp_path):
@@ -163,12 +180,14 @@ def test_profile_commands_moved_to_the_bookworm(tmp_path, name):
 def test_dashboard_state_reports_the_list(tmp_path):
     repo = _research_repo(tmp_path, {"lookout": "on"})
     s = lk.dashboard_state(repo, machine=None, projects=[])
-    assert s["asked"] and s["run"] and s["job"] == "watch" and s["profile"] == "none"
+    assert s["asked"] and s["waiting"] and not s["run"] and not s["reports"]
+    assert s["job"] == "watch" and s["profile"] == "none"
     _write_list(repo)
     assert lk.dashboard_state(repo, machine=None, projects=[])["profile"] == "not ready"
     lk.approve_list(repo, "pi")
     s = lk.dashboard_state(repo, machine=None, projects=[])
     assert s["profile"] == "approved" and "@pi" in s["profile_detail"]
+    assert s["run"] and s["reports"] and not s["waiting"]
 
 
 # --- the dashboard ---
@@ -180,8 +199,10 @@ def test_dashboard_state_none_without_a_marker(tmp_path):
 
 
 def test_dashboard_state_research_off_is_not_asked(tmp_path):
-    s = lk.dashboard_state(_research_repo(tmp_path), machine=None, projects=[])
+    s = lk.dashboard_state(_research_repo(tmp_path, {"lookout": "off"}), machine=None,
+                           projects=[])
     assert s["asked"] is False and s["run"] is False and s["job"] == "watch"
+    assert s["waiting"] is False and s["reports"] is False
 
 
 def test_dashboard_state_dev_is_asked_by_default(tmp_path):
@@ -202,7 +223,7 @@ def test_inventory_endpoint_carries_lookout_state(tmp_path, monkeypatch):
     on = _research_repo(tmp_path, {"lookout": "on"})
     off = tmp_path / "other"
     off.mkdir()
-    (off / ".murmurent.yaml").write_text("murmurent: 1\n")
+    (off / ".murmurent.yaml").write_text("murmurent: 1\nlookout: off\n")
     report = tmp_path / "report.yaml"
     clone = lambda p, ready: {"host": "local", "path": str(p), "is_murmurent_ready": ready}
     report.write_text(yaml.safe_dump({"rows": [
@@ -343,7 +364,9 @@ def test_reports_endpoint_reads_repos_where_the_lookout_is_asked(tmp_path, monke
     # reports (filed from the cloud) are still shown.
     monkeypatch.setattr(lk, "machine_setting", lambda path=None: False)
     on = _research_repo(tmp_path, {"lookout": "on"})
-    off = tmp_path / "other"
+    _write_list(on)
+    lk.approve_list(on, "pi")
+    off = tmp_path / "other"          # on by default, but no approved list
     off.mkdir()
     (off / ".murmurent.yaml").write_text("murmurent: 1\n")
     report = tmp_path / "report.yaml"
@@ -575,3 +598,21 @@ def test_approve_refuses_without_a_person(tmp_path):
     r = CliRunner().invoke(lookout_group, ["approve", str(repo)])
     assert r.exit_code != 0 and "terminal" in r.output
     assert not lk.read_list(repo).ok
+
+
+def test_a_folder_with_no_marker_stops(tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _write_list(plain)
+    lk.approve_list(plain, "pi")
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    d = lk.decide(plain, sensitivity="standard")
+    assert not d.run and not d.waiting and "murmurent-ready" in d.reasons[-1]
+
+
+def test_wait_exits_3(tmp_path, monkeypatch):
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None, p=None: "standard")
+    r = CliRunner().invoke(lookout_group, ["status", str(_research_repo(tmp_path))])
+    assert r.exit_code == 3 and r.output.startswith("WAIT watch")

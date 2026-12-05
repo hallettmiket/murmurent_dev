@@ -42,7 +42,8 @@ def watch_group() -> None:
 
 
 @watch_group.command("status", help="Say whether the watch runs in this repository and "
-                                    "why. Exits 1 when it should not run.")
+                                    "why: RUN, STOP, or WAIT when it is on but its profile "
+                                    "is not approved yet. Exits 0, 1 and 3.")
 @click.argument("path", required=False)
 def status_cmd(path: str | None) -> None:
     repo = _repo(path)
@@ -57,17 +58,10 @@ def status_cmd(path: str | None) -> None:
                    "not installed on this computer (murmurent install --hooks)")
     if d.run:
         prof = _bw.read_profile(repo)
-        if prof is None:
-            click.echo(f"  no {_bw.PROFILE_FILENAME} yet: the run drafts one for a person to "
-                       "approve and searches nothing")
-        elif not prof.ok:
-            click.echo(f"  {prof.path.name} is not ready ({'; '.join(prof.problems)}): "
-                       "the run searches nothing")
-        else:
-            n = sum(len(g.searches) for g in prof.goals)
-            click.echo(f"  profile: {len(prof.goals)} goals, {n} searches, approved by "
-                       f"{prof.approved_by} on {prof.approved}")
-    raise SystemExit(0 if d.run else 1)
+        n = sum(len(g.searches) for g in prof.goals)
+        click.echo(f"  profile: {len(prof.goals)} goals, {n} searches, approved by "
+                   f"{prof.approved_by} on {prof.approved}")
+    raise SystemExit(0 if d.run else 3 if d.waiting else 1)
 
 
 def _set_repo(path: str | None, on: bool) -> None:

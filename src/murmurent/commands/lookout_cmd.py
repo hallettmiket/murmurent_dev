@@ -35,7 +35,8 @@ def lookout_group() -> None:
 
 
 @lookout_group.command("status", help="Say whether the lookout runs in this repository, "
-                                      "which job it does, and why. Exits 1 when it should not run.")
+                                      "which job it does, and why: RUN, STOP, or WAIT when it is on but its "
+                                      "list is not approved yet. Exits 0, 1 and 3.")
 @click.argument("path", required=False)
 def status_cmd(path: str | None) -> None:
     repo = _repo(path)
@@ -45,7 +46,7 @@ def status_cmd(path: str | None) -> None:
         click.echo(f"  {r}")
     for p in d.problems:
         click.echo(f"  note: {p}")
-    raise SystemExit(0 if d.run else 1)
+    raise SystemExit(0 if d.run else 3 if d.waiting else 1)
 
 
 def _set_repo(path: str | None, on: bool) -> None:

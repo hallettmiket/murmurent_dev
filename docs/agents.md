@@ -295,7 +295,8 @@ reading list it emphasizes are tunable per lab, so a PI can bring a new
 trainee up to speed on the relevant literature quickly.
 
 It can also **watch the literature for a repository's own goals**, by hand or
-on a timer, off until a member turns it on (`murmurent bookworm watch on`).
+on a timer. It is on unless a member turns it off (`murmurent bookworm watch
+off`), and it searches nothing until a person has approved its searches.
 Its searches come only from the repository's `bookworm_watch.md`, at most
 five goals with at most four searches each, which it drafts and a person
 edits and approves (`murmurent bookworm watch approve`), because a search
@@ -941,8 +942,8 @@ security guard as its first reviewer. A query carries public terms and never
 the centre's name or a file path. The routine, the issue format and the
 by-hand questions: [`docs/lookout.md`](lookout.md).
 
-**In any other repository** it is off until turned on (`murmurent lookout
-on`), and its list is that repository's own `lookout_watch.md`: pages, video
+**In any other repository** it is on unless turned off (`murmurent lookout
+off`), it reads nothing until a person has approved its list, and its list is that repository's own `lookout_watch.md`: pages, video
 channels and searches that a person approved in a terminal (`murmurent
 lookout approve`). It reads them through `murmurent lookout sources` and
 reads nothing else, judges each item against that repository's files, and

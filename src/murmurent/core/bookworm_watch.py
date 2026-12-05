@@ -13,8 +13,9 @@ Output: A :class:`~murmurent.core.watch.Decision` and the profile's goals and
 
 The watch reads the literature (Europe PMC, which covers PubMed, bioRxiv and
 medRxiv; PubMed; arXiv) for a project's own goals, in any repository,
-murmurent's own included. It is off until a member turns it on, because a
-search leaves the machine and a project's aims are often unpublished. A
+murmurent's own included. It is on unless turned off, and waiting (it
+searches nothing) until a person has approved the profile, because a search
+leaves the machine and a project's aims are often unpublished. A
 member may turn it off for every repository on their machine; that wins.
 
 This was the lookout's research job until 2026-12. The checks are the same
@@ -69,7 +70,12 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     repo = Path(repo).expanduser()
     if marker is None:
         from .repo_ready import read_marker
-        marker = read_marker(repo) or {}
+        marker = read_marker(repo)
+        if marker is None:
+            d = Decision(run=False, mode=JOB)
+            d.reasons.append("not a murmurent-ready repository (no .murmurent.yaml; "
+                             "murmurent repo adopt)")
+            return d
     enabled, ok_by, problems = parse_switch(marker.get(KEY), KEY)
     source = "the repository's .murmurent.yaml"
     d = Decision(run=False, mode=JOB, problems=problems)
@@ -82,9 +88,6 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
         return d
     if enabled is False:
         d.reasons.append(f"turned off in {source} (murmurent bookworm watch on to undo)")
-        return d
-    if enabled is None:
-        d.reasons.append("off until turned on (murmurent bookworm watch on)")
         return d
 
     tier = (sensitivity if sensitivity is not None
@@ -99,6 +102,25 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     if tier in SENSITIVE_TIERS:
         d.reasons.append(f"sensitivity {tier}; allowed by {ok_by}")
 
+    d.reasons.append("on" + (" (the default)" if enabled is None else ""))
+    prof = read_profile(repo)
+    if prof is None:
+        d.waiting = True
+        d.reasons.append(f"waiting: no {PROFILE_FILENAME} yet; ask the bookworm to draft "
+                         f"one, then {APPROVE}")
+        return d
+    if prof.path.name != PROFILE_FILENAME and enabled is not True:
+        # Approved for the lookout's old job, in a repository nobody has
+        # turned this watch on in: a person looks again before it runs.
+        d.waiting = True
+        d.reasons.append(f"waiting: {prof.path.name} was approved before the watch moved "
+                         f"to the bookworm; rename it to {PROFILE_FILENAME} and run {APPROVE}, "
+                         "or murmurent bookworm watch on to keep it as it is")
+        return d
+    if not prof.ok:
+        d.waiting = True
+        d.reasons.append(f"waiting: {prof.path.name} is not approved "
+                         f"({'; '.join(prof.problems)})")
+        return d
     d.run = True
-    d.reasons.append("on")
     return d

@@ -230,7 +230,9 @@ leaves the computer, so a person approves them first, in a terminal.
 
 To set it up:
 
-1. `murmurent lookout on`, and commit `.murmurent.yaml`. It is off until then.
+1. Nothing to turn on: the lookout is on in every murmurent-ready
+   repository, and **waiting**. It reads nothing outside until a person has
+   approved a list. `murmurent lookout status` says `WAIT` and why.
 2. Ask for a draft: `lookout, draft the watch list`. It reads the
    repository, makes no web call, and replies with a `lookout_watch.md` for
    you to save at the top of the repository. Its addresses come from what
@@ -278,19 +280,20 @@ what checks the approval; without it the lookout stops.
 
 | To | Run |
 |---|---|
-| see whether it runs here, which job and why | `murmurent lookout status` |
+| see whether it runs here, which job and why | `murmurent lookout status` (`RUN`, `STOP`, or `WAIT` when it is on but its list is not approved) |
 | turn it off in one repository | `murmurent lookout off` (commit `.murmurent.yaml`) |
 | turn it off for every repository on your computer | `murmurent config lookout off` |
 | undo either | `murmurent lookout on`, `murmurent config lookout on` |
 
 The dashboard's **Projects and repos** panel marks each repository where the
-lookout is turned on with **🔭 lookout**: green when it runs, grey when it is turned
-on but stopped (by your computer's switch or the project's sensitivity).
-A repository whose watch list is missing or not yet approved says so there.
+lookout has not been turned off with **🔭 lookout**: green when it runs,
+amber when it is waiting for a person to approve its list (it reads nothing
+until then), grey when it is stopped by your computer's switch or the
+project's sensitivity.
 Hover over it for the reason.
 
 Near the bottom of the dashboard, **What the lookout found** shows the last
-five reports of each repository where the lookout is turned on, so a report
+five reports of each repository where the lookout runs, so a report
 is not missed when nobody opens GitHub: the newest in full (its one-line
 verdict, and each item with its label, the video step's items included), the
 four before it one line each, and a link to every report. It says how long

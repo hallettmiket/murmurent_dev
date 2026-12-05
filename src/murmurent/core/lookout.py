@@ -23,7 +23,8 @@ from is the only difference:
 - ``watch``: any other repository. The list is the repository's own
   ``lookout_watch.md``: pages, video channels and searches, drafted by the
   lookout and approved by a person in a terminal, because what it holds is
-  what leaves the machine. Off until turned on.
+  what leaves the machine. On unless turned off, and waiting (it reads
+  nothing) until that approval exists.
 
 The literature is not the lookout's: watching papers for a project is the
 bookworm's job (``core/bookworm_watch.py``). The approval rules are shared
@@ -53,7 +54,7 @@ from .watch import (LIST_FILENAME, MAX_SEARCH_CHARS, PROFILE_STALE_DAYS,  # noqa
                     set_machine_switch, stamp_approval)
 
 MODES = ("dev", "watch")
-DEFAULT_ON = {"dev": True, "watch": False}
+DEFAULT_ON = {"dev": True, "watch": True}
 #: Names a marker may still carry from before the jobs became one.
 _OLD_MODES = {"research": "watch", "release": "watch"}
 APPROVE = "murmurent lookout approve"
@@ -127,7 +128,12 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     repo = Path(repo).expanduser()
     if marker is None:
         from .repo_ready import read_marker
-        marker = read_marker(repo) or {}
+        marker = read_marker(repo)
+        if marker is None:
+            d = Decision(run=False, mode="watch")
+            d.reasons.append("not a murmurent-ready repository (no .murmurent.yaml; "
+                             "murmurent repo adopt)")
+            return d
     enabled, mode, ok_by, problems = parse_setting(marker.get("lookout"))
     source = "the repository's .murmurent.yaml"
     if not mode:
@@ -163,8 +169,20 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     if tier in SENSITIVE_TIERS:
         d.reasons.append(f"sensitivity {tier}; allowed by {ok_by}")
 
+    d.reasons.append("on" + (" (the default)" if enabled is None else ""))
+    if mode == "watch":
+        wl = read_list(repo)
+        if wl is None:
+            d.waiting = True
+            d.reasons.append(f"waiting: no {LIST_FILENAME} yet; ask the lookout to draft "
+                             f"one, then {APPROVE}")
+            return d
+        if not wl.ok:
+            d.waiting = True
+            d.reasons.append(f"waiting: {LIST_FILENAME} is not approved "
+                             f"({'; '.join(wl.problems)})")
+            return d
     d.run = True
-    d.reasons.append("on" + (" (the default for this job)" if enabled is None else ""))
     return d
 
 
@@ -420,10 +438,12 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
     ``None`` when the repository has no ``.murmurent.yaml`` (the lookout never
     runs there). Otherwise a small dict:
 
-    - ``asked``: the repository's own setting has the lookout on (turned on, or
-      the dev job, which is on unless turned off);
-    - ``run``: it would actually run now (``asked``, and neither this
-      computer's switch nor the sensitivity gate stops it);
+    - ``asked``: the repository's own setting has the lookout on (it is on
+      unless turned off);
+    - ``run``: it would actually run now (``asked``, neither this computer's
+      switch nor the sensitivity gate stops it, and its list is approved);
+    - ``waiting``: on, and stopped only for want of an approved list;
+    - ``reports``: worth reading its reports (the dev job, or an approved list);
     - ``job``, ``why`` (the last reason, in plain words);
     - ``profile``: for the watch job, the state of the repository's watch
       list: ``none``, ``not ready`` or ``approved``, with ``profile_detail``.
@@ -439,7 +459,8 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
         enabled, mode, _, _ = parse_setting(marker.get("lookout"))
         d = decide(repo, marker=marker, machine=machine, projects=projects)
         asked = enabled is True or (enabled is None and DEFAULT_ON[d.mode])
-        state = {"asked": asked, "run": d.run, "job": d.mode,
+        state = {"asked": asked, "run": d.run, "waiting": d.waiting, "job": d.mode,
+                 "reports": asked and d.mode == "dev",
                  "why": d.reasons[-1] if d.reasons else "",
                  "profile": "", "profile_detail": ""}
         if d.mode == "watch" and asked:
@@ -453,6 +474,7 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
                 state["profile_detail"] = "; ".join(wl.problems)
             else:
                 state["profile"] = "approved"
+                state["reports"] = True
                 state["profile_detail"] = (
                     f"{len(wl.sources)} pages, {len(wl.videos)} channels, "
                     f"{len(wl.searches)} searches, approved by {wl.approved_by} on "

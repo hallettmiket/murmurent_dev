@@ -1296,24 +1296,25 @@ function rowIsMurmurentInfra(row) {
 // out from the repos listed under it.
 const PROJECT_TINT = "rgba(111, 77, 168, 0.10)";
 
-// The lookout's state for one local clone (docs/lookout.md). Shown only
-// where the repo's own setting has it on; nothing for the default (off).
+// The lookout's state for one local clone (docs/lookout.md). The lookout is
+// on in every ready repository unless turned off, so the badge shows wherever
+// it has not been turned off.
 //   green  runs here
-//   amber  research job on, but no approved profile yet: it searches nothing
-//   grey   turned on, but stopped (this computer's switch, or sensitivity)
+//   amber  waiting: on, but no person has approved its list yet; it reads nothing
+//   grey   stopped (this computer's switch, or the project's sensitivity)
 function LookoutBadge({ state }) {
   if (!state || !state.asked) return null;
-  const needsProfile = state.run && state.job === "research" && state.profile !== "approved";
-  const colour = !state.run ? "var(--muted)" : needsProfile ? "var(--tiger)" : "var(--green)";
-  const label = !state.run ? "lookout stopped"
-              : needsProfile ? "lookout · needs profile"
-              : state.job === "research" ? "lookout · literature" : "lookout";
+  const colour = state.run ? "var(--green)" : state.waiting ? "var(--tiger)" : "var(--muted)";
+  const label = state.run ? "lookout"
+              : !state.waiting ? "lookout stopped"
+              : state.profile === "none" ? "lookout · no list yet" : "lookout · waiting for approval";
   const title = [
-    !state.run ? "The lookout is turned on here but does not run: " + state.why
-      : state.job === "research"
-        ? "The lookout watches the literature for this project's goals."
-        : "The lookout watches for new agent techniques for murmurent.",
-    state.profile_detail ? "Research profile: " + state.profile_detail : "",
+    state.run
+      ? (state.job === "dev" ? "The lookout watches for new agent techniques for murmurent."
+                             : "The lookout watches for new tools and models for this repository.")
+      : state.waiting ? "The lookout is on here and reads nothing yet: " + state.why
+      : "The lookout does not run here: " + state.why,
+    state.profile_detail ? "Watch list: " + state.profile_detail : "",
     "murmurent lookout status in the repo says more; murmurent lookout off turns it off.",
   ].filter(Boolean).join("\n");
   return (
