@@ -116,7 +116,9 @@ delete the task too (`/schedule list`, or the app's **Scheduled** page).
 Nothing you approved is lost. A `lookout_profile.md` is still read, with its
 approval; rename it to `bookworm_watch.md` when convenient. The setting did
 not carry over: `lookout: on` no longer starts a literature watch, so run
-`murmurent bookworm watch on`. A PI's `sensitive_ok_by` line under `lookout:`
+`murmurent bookworm watch on`. (`lookout: on` now turns on the lookout's own
+job for the repository, which reads nothing until someone writes and
+approves a `lookout_watch.md`; `murmurent lookout off` if you do not want it.) A PI's `sensitive_ok_by` line under `lookout:`
 does not carry over either and must be added under `bookworm_watch:`. If you
 had turned the lookout off for your whole computer (`murmurent config lookout
 off`), that switch does not cover the Bookworm's watch: it has its own,

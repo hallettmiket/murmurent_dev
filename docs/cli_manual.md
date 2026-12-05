@@ -371,13 +371,16 @@ The deterministic half of the [prospector](agents.md#prospector). Guide:
 
 ### The lookout
 
-Whether the [lookout](agents.md#lookout) runs in a repository and which job
-it does there. Guide: [`lookout.md`](lookout.md).
+Whether the [lookout](agents.md#lookout) runs in a repository, and the
+repository's own watch list. Guide: [`lookout.md`](lookout.md).
 
 | Command | What it does |
 |---|---|
-| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on), `release` (a copy of the release; off), `research` (any other repository; the lookout has no job there yet). |
+| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on; its list is `docs/watch.md`) and `watch` (any other repository; off until turned on; its list is its own `lookout_watch.md`). |
 | `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
+| `murmurent lookout list [path]` | Check the repository's `lookout_watch.md` and show what a run would read, with any problem; exit 1 when it is not ready. `--template` prints a blank one. |
+| `murmurent lookout sources [path]` | Print what a run may read, one per line (`page`, `video` or `search`, tab-separated). Only from an approved list in a repository where the lookout runs; otherwise nothing, and exit 1. `--videos` prints the channels in the form `scripts/lookout_videos.py` reads. |
+| `murmurent lookout approve [path]` | Show every page, channel and search and ask; then stamp the list as approved. Terminal only. |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
 
 ### The Bookworm's literature watch

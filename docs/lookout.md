@@ -1,4 +1,13 @@
-# The lookout: keeping murmurent current
+# The lookout: keeping a repository current
+
+The lookout does one job, in whatever repository it is run: it reads the
+places where new tools, models, releases and techniques appear, and reports
+the few that would improve that repository. It began in murmurent's own
+development repository, and most of this page describes it there. From
+December 2026 any repository can turn it on with a list of its own: see
+[In any other repository](#in-any-other-repository).
+
+## In murmurent's own repository
 
 New tools, methods and conventions for agentic AI appear every week, from
 Anthropic, from the other harnesses murmurent runs on, from the research
@@ -195,14 +204,75 @@ skill for you, on this computer, while it is awake and the app is open:
 4. Run it once by hand and read the comment it adds. Nobody is there to
    approve a prompt on a timed run, so check it ran through.
 
-## In a research project
+## In any other repository
 
-The lookout does nothing in a research repository yet. Until December 2026 it
-watched the literature there; that job is the Bookworm's now, with the same
-approved searches: see [The literature watch](bookworm_watch.md). A
-`lookout_profile.md` you already approved is still read, and the commands
-moved from `murmurent lookout profile`, `searches` and `approve` to
-`murmurent bookworm watch profile`, `searches` and `approve`.
+Any repository that builds something can have the lookout watch for what
+would improve it. A repository that serves open models to a lab, say, wants
+to hear of a new model worth serving or a new harness worth trying, and most
+of that appears on company pages, release notes and video, not in papers.
+(Papers are the Bookworm's: see [The literature watch](bookworm_watch.md). A
+repository may have both, either, or neither. Many need no lookout at all.)
+
+The difference from murmurent's own repository is where the list comes from.
+There it is the public page [`docs/watch.md`](watch.md). Anywhere else it is
+a file at the top of the repository, **`lookout_watch.md`**, which holds:
+
+| Part | What it is |
+|---|---|
+| `about` | one or two lines on what the repository is for; read when judging, never sent anywhere |
+| `sources` | pages to read: a changelog, a release page, a project's news page. Each has a name, an `https://` address and what to read on it |
+| `videos` | YouTube channels, read by their transcripts; each a name and the channel's id |
+| `searches` | web searches, in public terms: a kind of tool, a method, a kind of model |
+
+**A run fetches those pages and channels and sends those searches, word for
+word, and nothing else.** They are the only text about the repository that
+leaves the computer, so a person approves them first, in a terminal.
+
+To set it up:
+
+1. `murmurent lookout on`, and commit `.murmurent.yaml`. It is off until then.
+2. Ask for a draft: `lookout, draft the watch list`. It reads the
+   repository, makes no web call, and replies with a `lookout_watch.md` for
+   you to save at the top of the repository. Its addresses come from what
+   the model remembers, so open each one. Or start from a blank:
+   `murmurent lookout list --template > lookout_watch.md`.
+3. Edit it. `murmurent lookout list` checks it and shows what a run would
+   read. It refuses an address that is not a plain public `https://` page (no
+   `?` or `#` part, no port, no login), a value written over more than one
+   line, a
+   search that names the project or looks like a file, a path or an
+   identifier, and more than 25 pages, 15 channels or 12 searches.
+4. `murmurent lookout approve`, in a terminal. It shows every page, channel
+   and search and asks. Commit the file.
+5. Run it: `lookout, what is new for this repository?`
+
+Editing anything in the list afterwards undoes the approval, and the next
+run reads nothing until you approve again. That includes `about`, the names
+and the "what to read" notes, because a run reads them too. Text below the
+list is yours and a run does not read it. An approval older than 120 days still
+works and says it is getting old.
+
+**Why the approval cannot be written by an agent.** The approval is three
+lines in the file. A hook, `watch_approval_guard`, refuses any tool call in
+a Claude Code session that would fill them in or run the approve command, so
+an agent misled by a page it read cannot approve its own list. Install it
+with `murmurent install --hooks`. Like the data guards it is a guardrail for
+an agent's mistake, not a lock: it sees only tool calls made inside a
+session.
+
+**The report** has the same shape as above, with "Where in the repository"
+in place of "Where in murmurent". On a timer it is a GitHub issue labelled
+`lookout` in that repository; by hand it is the reply. A paper the lookout
+comes across is named in one line for the Bookworm's watch, not judged.
+
+**Sensitive projects.** A repository whose project is `restricted` or
+`protected` runs the lookout only when its PI has added `sensitive_ok_by:
+'@handle'` under `lookout:` in `.murmurent.yaml`.
+
+**On a timer.** Run it from your own computer (the desktop app's scheduled
+tasks), in the repository, with the prompt "read the lookout's instructions
+and follow them". The run needs the `murmurent` command, because that is
+what checks the approval; without it the lookout stops.
 
 ## Turning it off
 
@@ -215,8 +285,8 @@ moved from `murmurent lookout profile`, `searches` and `approve` to
 
 The dashboard's **Projects and repos** panel marks each repository where the
 lookout is turned on with **🔭 lookout**: green when it runs, grey when it is turned
-on but stopped (by your computer's switch, the project's sensitivity, or
-because the lookout has no job in that repository yet).
+on but stopped (by your computer's switch or the project's sensitivity).
+A repository whose watch list is missing or not yet approved says so there.
 Hover over it for the reason.
 
 Near the bottom of the dashboard, **What the lookout found** shows the last
