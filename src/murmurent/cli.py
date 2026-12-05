@@ -303,7 +303,7 @@ def config_lookout(state: str | None) -> None:
         current = _lk.machine_setting()
         click.echo({True: "on", False: "off"}.get(current,
                    "not set (each repository decides: on in murmurent_dev, "
-                   "off in research repositories until turned on)"))
+                   "off elsewhere)"))
         return
     path = _lk.set_machine_setting(state == "on")
     if state == "off":
@@ -311,6 +311,28 @@ def config_lookout(state: str | None) -> None:
     else:
         click.echo(f"The machine-wide switch is on ({path}); each repository's own "
                    "setting decides (murmurent lookout status).")
+
+
+@config_group.command("bookworm-watch",
+                      help="Show, or turn on or off, the bookworm's literature watch for "
+                           "every repository on this computer. Off wins over any "
+                           "repository's own setting. Stored in ~/.murmurent/machine.yaml.")
+@click.argument("state", required=False, type=click.Choice(["on", "off"]))
+def config_bookworm_watch(state: str | None) -> None:
+    from .core import bookworm_watch as _bw
+
+    if not state:
+        current = _bw.machine_setting()
+        click.echo({True: "on", False: "off"}.get(current,
+                   "not set (each repository decides; off until turned on)"))
+        return
+    path = _bw.set_machine_setting(state == "on")
+    if state == "off":
+        click.echo("The bookworm's watch is off for every repository on this computer "
+                   f"({path}).")
+    else:
+        click.echo(f"The machine-wide switch is on ({path}); each repository's own "
+                   "setting decides (murmurent bookworm watch status).")
 
 
 @cli.command("setup", help="Wire the murmurent commons (agents, rules, skills) into ~/.claude/.")
@@ -3120,6 +3142,8 @@ from .commands.prospect_cmd import prospect_group as _prospect_group  # noqa: E4
 cli.add_command(_prospect_group)
 from .commands.lookout_cmd import lookout_group as _lookout_group  # noqa: E402
 cli.add_command(_lookout_group)
+from .commands.bookworm_cmd import bookworm_group as _bookworm_group  # noqa: E402
+cli.add_command(_bookworm_group)
 from .commands.prompt_cmd import prompt_group as _prompt_group
 cli.add_command(_prompt_group)
 cli.add_command(_centre_init_cmd)

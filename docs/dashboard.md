@@ -61,8 +61,7 @@ At a high level, it shows:
 - **what the lookout found**: the last five reports of each repository where
   the [lookout](lookout.md) is turned on, the newest in full. The Projects and
   repos panel also marks those repositories with a **🔭 lookout** badge:
-  green when it runs, amber when a research repository still needs an
-  approved profile, grey when it is turned on but stopped. Details:
+  green when it runs, grey when it is turned on but stopped. Details:
   [Turning it off](lookout.md#turning-it-off).
 
 **Which projects you see.** Exactly the ones you are on: every project that

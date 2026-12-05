@@ -154,7 +154,9 @@ protected:
    the error; without it Claude Code would let the call through. So a
    broken guard stops writes near the data root until the guard is fixed
    (re-run ``murmurent install --hooks`` or ``murmurent doctor``), and never
-   silently stops guarding. Only the three guards are written this way. The
+   silently stops guarding. Only the three guards are written this way, and
+   one more that guards something else: the approval lines of a watch profile
+   (``docs/bookworm_watch.md``). The
    logging, context and verdict hooks keep the default, so a failure in one
    of them never blocks a member's work. An older Claude Code ignores the
    field and behaves as before.

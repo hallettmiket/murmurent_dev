@@ -294,6 +294,17 @@ member's Zotero library. Which databases it favours and which starter
 reading list it emphasizes are tunable per lab, so a PI can bring a new
 trainee up to speed on the relevant literature quickly.
 
+It can also **watch the literature for a repository's own goals**, by hand or
+on a timer, off until a member turns it on (`murmurent bookworm watch on`).
+Its searches come only from the repository's `bookworm_watch.md`, at most
+five goals with at most four searches each, which it drafts and a person
+edits and approves (`murmurent bookworm watch approve`), because a search
+leaves the computer and a project's aims are often unpublished. It searches
+Europe PMC (PubMed, bioRxiv and medRxiv) and arXiv for what appeared since
+its last report, reads every abstract, checks each DOI, and reports at most
+ten papers as `READ`, `CONSIDER` or `WATCH`, each with the goal it serves.
+Guide: [The literature watch](bookworm_watch.md).
+
 ### Checking sources before they enter a project
 
 Every outside number and paper reaches a project through the Bookworm, so it
@@ -928,16 +939,10 @@ security guard as its first reviewer. A query carries public terms and never
 the centre's name or a file path. The routine, the issue format and the
 by-hand questions: [`docs/lookout.md`](lookout.md).
 
-In a research repository it has a second job, off until a member turns it on
-(`murmurent lookout on`): it watches the literature for that project's goals.
-Its searches come only from the repository's `lookout_profile.md`, at most five
-goals with at most four searches each, which it drafts and a person edits and
-approves (`murmurent lookout approve`), because a search leaves the computer and
-a project's aims are often unpublished. It searches Europe PMC for what appeared
-since its last report, reads every abstract, checks each DOI, and reports at
-most ten papers as `READ`, `CONSIDER` or `WATCH`, each with the goal it serves.
-`murmurent config lookout off` turns it off on a computer, whatever the
-repositories say. Guide: [In a research project](lookout.md#in-a-research-project).
+It does not read the literature for a project. That is the Bookworm's watch
+(see its own section above, and [The literature watch](bookworm_watch.md)).
+`murmurent config lookout off` turns the lookout off on a computer, whatever
+the repositories say.
 
 ## Detective
 
