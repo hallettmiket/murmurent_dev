@@ -94,6 +94,7 @@ and with which it must open its reply.
 | Artist | Figures, plots and presentation material for publication and communication | member | Rendered / Skipped / Failed |
 | Teacher | Explains methods, papers and decisions for a technically competent, adjacent-field audience | member | Explained / Gap |
 | Scribe | Writes and revises manuscript text in the PI's own scientific register, from a guide built on the PI's edits | member | Revised / Drafted / Gap |
+| Docent | Guide to a paper or thesis package: answers a reader's or examiner's questions about the work with a location for each, says what the work does not address, and walks the author through building the package | member | Located / Absent / Incomplete |
 | *Memory* | | | |
 | Oracle | Personal research memory: findings, hypotheses and experimental context across a member's projects | member | Found / Not found / Unsure |
 | Lab Oracle | Group memory of reviewed findings | group | Found / Not found / Unsure |
@@ -825,6 +826,30 @@ can be forked like any reference agent.
 > presenting both rankings side by side with the measured values flagged.
 
 ---
+
+## Docent
+
+The Docent is the guide to a **paper package** or a **thesis package**: a
+manuscript kept together with a map (`paper.yaml` or `thesis.yaml`) that ties
+each claim to the code and the data behind it. It works out which of two
+people it is talking to from what they ask.
+
+- **A reader, reviewer or examiner.** Every answer comes with a location: the
+  section, the figure, the file under `exp/`, the data path. When the work
+  does not address a question it says `Absent`, and does not guess. Asked
+  about a number, it runs the code behind the claim again before reporting
+  it. Each question and its answer are added to `queries/<handle>/<date>.md`,
+  which is only ever added to.
+- **The author or candidate.** It walks them through `murmurent paper init`
+  or `murmurent thesis init`, then `check` and `build`, the defence talk
+  (`murmurent thesis talk`) and the institution's submission paperwork
+  (`murmurent thesis paperwork`), asking the Clerk for the steps that are
+  specific to the institution.
+
+It never grades and never edits the manuscript, the thesis or the data. It
+writes only under `build/` and `queries/`, and it works offline, because a
+thesis is not public. Everything about the packages:
+[`docs/paper_package.md`](paper_package.md).
 
 ## Clerk
 
