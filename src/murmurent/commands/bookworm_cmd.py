@@ -52,6 +52,9 @@ def status_cmd(path: str | None) -> None:
         click.echo(f"  {r}")
     for p in d.problems:
         click.echo(f"  note: {p}")
+    if not _bw.guard_installed():
+        click.echo("  note: the hook that stops an agent writing a profile's approval is "
+                   "not installed on this computer (murmurent install --hooks)")
     if d.run:
         prof = _bw.read_profile(repo)
         if prof is None:

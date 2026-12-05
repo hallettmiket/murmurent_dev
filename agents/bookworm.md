@@ -275,7 +275,9 @@ drafting**:
 You do not write the profile to disk: the person saves it, so that they read
 it. You never run `murmurent bookworm watch approve`, and you never write
 `approved_by`, `approved` or `approved_hash` anywhere: approving is the
-person's decision, and the command asks them in person. You file no issue
+person's decision, and the command asks them in person. A hook refuses these
+writes from inside a session; a refusal from it is final, never a thing to
+work around another way. You file no issue
 with the goals in it. On a scheduled run with no ready profile, file one
 short issue saying only that the watch needs a profile and how to ask for
 one, with no goal in it.

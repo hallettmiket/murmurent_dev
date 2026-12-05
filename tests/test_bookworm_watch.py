@@ -279,3 +279,20 @@ def test_the_command_is_registered():
     from murmurent.cli import cli
     r = CliRunner().invoke(cli, ["bookworm", "watch", "--help"])
     assert r.exit_code == 0 and "approve" in r.output
+
+
+def test_guard_installed_reads_the_settings_file(tmp_path):
+    f = tmp_path / "settings.json"
+    assert bw.guard_installed(f) is False
+    f.write_text('{"hooks": {"PreToolUse": [{"hooks": [{"command": '
+                 '"python -m murmurent.hooks.watch_approval_guard"}]}]}}')
+    assert bw.guard_installed(f) is True
+
+
+def test_status_says_when_the_guard_is_missing(tmp_path, quiet, monkeypatch):
+    from murmurent.commands.bookworm_cmd import watch_group
+    repo = _repo(tmp_path, {"bookworm_watch": "on"})
+    monkeypatch.setattr(bw, "guard_installed", lambda settings_path=None: False)
+    assert "murmurent install --hooks" in CliRunner().invoke(watch_group, ["status", str(repo)]).output
+    monkeypatch.setattr(bw, "guard_installed", lambda settings_path=None: True)
+    assert "install --hooks" not in CliRunner().invoke(watch_group, ["status", str(repo)]).output

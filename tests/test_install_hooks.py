@@ -71,8 +71,8 @@ def _hooks_by_name(settings: dict) -> dict[str, dict]:
 
 def test_data_root_guards_fail_closed(tmp_path):
     """#354 item 2: a guard that cannot start refuses the call instead of
-    letting it through. Only the three data-root guards carry
-    ``onFailure: block``; a logging or verdict hook that fails must never
+    letting it through. Only the three data-root guards and the
+    watch-approval guard carry ``onFailure: block``; a logging or verdict hook that fails must never
     block a member's work."""
     target = tmp_path / "settings.json"
     install_cmd.cmd_install(hooks=True, settings_path=target, backup=False)
@@ -81,6 +81,7 @@ def test_data_root_guards_fail_closed(tmp_path):
         "murmurent-raw-guard",
         "murmurent-protected-paths",
         "murmurent-data-root-guard",
+        "murmurent-watch-approval-guard",
     }
     for name in guards:
         assert hooks[name]["onFailure"] == "block", name

@@ -88,6 +88,17 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         "label": "murmurent-data-root-guard",
     },
     {
+        # A watch profile's approval lines (bookworm_watch.md) are written
+        # only by a person in a terminal. Fails closed like the data guards:
+        # it is what stops an agent approving its own outbound searches.
+        "event": "PreToolUse",
+        "matcher": "Write|Edit|MultiEdit|Bash|NotebookEdit",
+        "module": "murmurent.hooks.watch_approval_guard",
+        "env": {},
+        "on_failure": "block",
+        "label": "murmurent-watch-approval-guard",
+    },
+    {
         "event": "PreToolUse",
         "matcher": "Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*",
         "module": "murmurent.hooks.phi_check",

@@ -45,6 +45,20 @@ def set_machine_setting(on: bool, path: Path | None = None) -> Path:
     return set_machine_switch(KEY, on, path)
 
 
+def guard_installed(settings_path: Path | None = None) -> bool:
+    """Whether Claude Code's settings on this machine register the hook that
+    keeps a profile's approval a person's act (``hooks/watch_approval_guard``).
+    False when the settings cannot be read."""
+    if settings_path is None:
+        from ..commands.install_cmd import DEFAULT_SETTINGS_PATH
+        settings_path = DEFAULT_SETTINGS_PATH
+    try:
+        return "murmurent.hooks.watch_approval_guard" in Path(settings_path).read_text(
+            encoding="utf-8")
+    except OSError:
+        return False
+
+
 def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...,
            sensitivity: str | None = None, projects: list | None = None) -> Decision:
     """Whether the bookworm's watch runs in ``repo``, and why.

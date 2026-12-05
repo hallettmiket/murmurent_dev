@@ -60,6 +60,22 @@ nothing and replies in the session. The issue's title carries only counts.
 Re-draft the profile when the project moves on; the command warns when the
 approval is four months old.
 
+## What stops an agent approving its own searches
+
+The approval is three lines in the profile: who, when, and a fingerprint of
+the searches. The fingerprint is ordinary arithmetic, so anything able to
+write the file could work it out. A hook, `watch_approval_guard`, therefore
+refuses any attempt from inside a Claude Code session to write those three
+lines, to copy or move a file onto the profile, or to run the approve command
+for you. An agent can still draft the profile and edit a goal or a search,
+with the three lines left empty.
+
+`murmurent install --hooks` installs it; run that once on each computer after
+updating murmurent. `murmurent bookworm watch status` says when it is missing. Like the
+data guards, it is a guardrail against an agent's mistake and not a lock: it
+does nothing in a plain terminal, where the approving is meant to happen, and
+nothing for a member who has not installed the hooks.
+
 ## A restricted or protected project
 
 It is refused even when turned on, since its searches would say what the
