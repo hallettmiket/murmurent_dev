@@ -57,10 +57,15 @@ class Decision:
     mode: str
     reasons: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    #: On, and stopped only because a person has not yet approved what it
+    #: may read or search for. Never true together with ``run``.
+    waiting: bool = False
 
     def headline(self) -> str:
         if self.run:
             return f"RUN {self.mode}"
+        if self.waiting:
+            return f"WAIT {self.mode}: {self.reasons[-1]}"
         return f"STOP {self.mode}: {self.reasons[-1] if self.reasons else 'turned off'}"
 
 

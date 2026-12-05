@@ -10,14 +10,17 @@ The [Lookout](lookout.md) is the other watch. It reads what is not
 literature: company pages, release notes, video. It does not read papers for
 a project.
 
-## Turning it on
+## Setting it up
 
-**It is off until you turn it on**, because a search leaves the computer and
-is logged by the service that receives it, and a project's aims are often
-unpublished.
+**It is on in every murmurent-ready repository, and waiting.** It searches
+nothing until a person has approved its searches, because a search leaves
+the computer and is logged by the service that receives it, and a project's
+aims are often unpublished. `murmurent bookworm watch status` says `WAIT`
+and why. To turn it off for a repository: `murmurent bookworm watch off`
+(commit `.murmurent.yaml`).
 
-1. **Turn it on** in the repository: `murmurent bookworm watch on`. This
-   writes `bookworm_watch: on` in its `.murmurent.yaml`; commit it.
+1. **Nothing to turn on.** If someone turned it off earlier, `murmurent
+   bookworm watch on` undoes that.
 2. **Get a watch profile.** Ask in a session in that repository:
    `bookworm, draft the watch profile`. It reads the repository (the README,
    each experiment's notes, the manuscript beside it if there is one) and
@@ -115,15 +118,14 @@ delete the task too (`/schedule list`, or the app's **Scheduled** page).
 
 Nothing you approved is lost. A `lookout_profile.md` is still read, with its
 approval; rename it to `bookworm_watch.md` when convenient. The setting did
-not carry over: `lookout: on` no longer starts a literature watch, so run
-`murmurent bookworm watch on`. (`lookout: on` now turns on the lookout's own
-job for the repository, which reads nothing until someone writes and
-approves a `lookout_watch.md`; `murmurent lookout off` if you do not want it.) A PI's `sensitive_ok_by` line under `lookout:`
+not carry over: `lookout: on` or `off` now speaks for the lookout's own job
+only (see [The lookout](lookout.md#in-any-other-repository)), and the
+Bookworm's watch has its own line, `bookworm_watch:`. A PI's `sensitive_ok_by` line under `lookout:`
 does not carry over either and must be added under `bookworm_watch:`. If you
 had turned the lookout off for your whole computer (`murmurent config lookout
 off`), that switch does not cover the Bookworm's watch: it has its own,
-`murmurent config bookworm-watch off`. The watch is off everywhere until
-someone turns it on, so nothing starts by itself.
+`murmurent config bookworm-watch off`. The watch searches nothing anywhere
+until a person has approved a profile, so nothing starts by itself.
 
 The dashboard does not show the Bookworm's reports yet. Its lookout panel
 reads issues labelled `lookout` only.

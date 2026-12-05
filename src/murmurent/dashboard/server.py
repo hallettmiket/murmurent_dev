@@ -2384,7 +2384,8 @@ def create_app() -> FastAPI:
         """The last few lookout reports of every repository where the lookout is on.
 
         Repositories come from the cached inventory: each local, murmurent-ready
-        clone whose own setting asks for the lookout (``asked``, not ``run``:
+        clone where the lookout is on and has something to report from
+        (``reports``: the dev job, or an approved watch list; not ``run``, since
         the scheduled dev job files its issues from the cloud whatever this
         computer's switch says). One ``gh`` call per repository, kept for 15
         minutes. A repository GitHub cannot be read for carries an ``error``;
@@ -2406,7 +2407,7 @@ def create_app() -> FastAPI:
             for row in report.get("rows", []) or []:
                 for c in row.get("clones", []) or []:
                     lk = c.get("lookout") or {}
-                    if c.get("host") == "local" and lk.get("asked") and c.get("path"):
+                    if c.get("host") == "local" and lk.get("reports") and c.get("path"):
                         if c["path"] not in paths:
                             paths.append(c["path"])
         repos = [_lk.recent_reports(Path(p)) for p in paths]

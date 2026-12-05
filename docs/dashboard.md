@@ -59,9 +59,10 @@ At a high level, it shows:
 - your lab's **members**, and
 - your **Oracle** and daily **lab-notebook** panels, and
 - **what the lookout found**: the last five reports of each repository where
-  the [lookout](lookout.md) is turned on, the newest in full. The Projects and
-  repos panel also marks those repositories with a **🔭 lookout** badge:
-  green when it runs, grey when it is turned on but stopped. Details:
+  the [lookout](lookout.md) runs, the newest in full. The Projects and
+  repos panel marks each repository where the lookout has not been turned
+  off with a **🔭 lookout** badge: green when it runs, amber when it is
+  waiting for a person to approve its list, grey when it is stopped. Details:
   [Turning it off](lookout.md#turning-it-off).
 
 **Which projects you see.** Exactly the ones you are on: every project that

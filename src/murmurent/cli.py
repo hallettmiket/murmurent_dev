@@ -324,7 +324,7 @@ def config_bookworm_watch(state: str | None) -> None:
     if not state:
         current = _bw.machine_setting()
         click.echo({True: "on", False: "off"}.get(current,
-                   "not set (each repository decides; off until turned on)"))
+                   "not set (each repository decides; on unless turned off)"))
         return
     path = _bw.set_machine_setting(state == "on")
     if state == "off":

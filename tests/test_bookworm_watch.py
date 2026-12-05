@@ -47,15 +47,29 @@ TODAY = dt.date.today().isoformat()
 
 # --- the setting ---
 
-def test_off_until_turned_on(tmp_path):
+def test_on_by_default_and_waiting(tmp_path):
+    """On in every repository, and it searches nothing until a person has
+    approved a profile."""
     d = _decide(_repo(tmp_path), {})
-    assert not d.run and d.headline().startswith("STOP watch")
-    assert "off until turned on" in d.reasons[-1]
+    assert not d.run and d.waiting and d.headline().startswith("WAIT watch")
+    assert "no bookworm_watch.md yet" in d.reasons[-1]
 
 
-def test_runs_when_turned_on(tmp_path):
-    d = _decide(_repo(tmp_path), {"bookworm_watch": "on"})
-    assert d.run and d.headline() == "RUN watch"
+def test_runs_once_a_person_approved(tmp_path):
+    repo = _repo(tmp_path)
+    _profile(repo, [GOAL])
+    d = _decide(repo, {})
+    assert d.waiting and not d.run and "not approved" in d.reasons[-1]
+    _profile(repo, [GOAL], "@pi", TODAY)
+    for marker in ({}, {"bookworm_watch": "on"}):
+        d = _decide(repo, marker)
+        assert d.run and not d.waiting and d.headline() == "RUN watch"
+
+
+def test_off_is_stop_not_wait(tmp_path):
+    repo = _repo(tmp_path)
+    d = _decide(repo, {"bookworm_watch": "off"})
+    assert not d.run and not d.waiting and d.headline().startswith("STOP watch")
 
 
 def test_the_lookouts_setting_does_not_turn_it_on(tmp_path):
@@ -74,7 +88,9 @@ def test_machine_off_wins_over_repo_on(tmp_path):
 @pytest.mark.parametrize("tier", ["restricted", "protected", "unknown"])
 def test_sensitive_project_needs_the_pi(tmp_path, tier):
     repo = _repo(tmp_path)
-    assert not _decide(repo, {"bookworm_watch": "on"}, sensitivity=tier).run
+    _profile(repo, [GOAL], "@pi", TODAY)
+    d = _decide(repo, {}, sensitivity=tier)
+    assert not d.run and not d.waiting and d.headline().startswith("STOP")
     d = _decide(repo, {"bookworm_watch": {"enabled": "on", "sensitive_ok_by": "@pi"}},
                 sensitivity=tier)
     assert d.run and any("@pi" in r for r in d.reasons)
@@ -225,15 +241,18 @@ def test_status_and_on_off_commands(tmp_path, quiet):
     repo = _repo(tmp_path)
     runner = CliRunner()
     r = runner.invoke(watch_group, ["status", str(repo)])
-    assert r.exit_code == 1 and r.output.startswith("STOP watch")
-    r = runner.invoke(watch_group, ["on", str(repo)])
-    assert r.exit_code == 0, r.output
-    assert yaml.safe_load((repo / ".murmurent.yaml").read_text())["bookworm_watch"] == "on"
+    assert r.exit_code == 3 and r.output.startswith("WAIT watch")
+    assert "no bookworm_watch.md yet" in r.output
+    _profile(repo, [GOAL], "@pi", TODAY)
     r = runner.invoke(watch_group, ["status", str(repo)])
     assert r.exit_code == 0 and r.output.startswith("RUN watch")
-    assert "no bookworm_watch.md yet" in r.output
-    runner.invoke(watch_group, ["off", str(repo)])
-    assert runner.invoke(watch_group, ["status", str(repo)]).exit_code == 1
+    r = runner.invoke(watch_group, ["off", str(repo)])
+    assert r.exit_code == 0, r.output
+    assert yaml.safe_load((repo / ".murmurent.yaml").read_text())["bookworm_watch"] == "off"
+    r = runner.invoke(watch_group, ["status", str(repo)])
+    assert r.exit_code == 1 and r.output.startswith("STOP watch")
+    runner.invoke(watch_group, ["on", str(repo)])
+    assert runner.invoke(watch_group, ["status", str(repo)]).exit_code == 0
 
 
 def test_off_keeps_a_block_setting(tmp_path, quiet):
@@ -260,7 +279,7 @@ def test_searches_command_prints_only_an_approved_profile(tmp_path, quiet):
 
 def test_searches_command_prints_nothing_when_the_watch_is_off(tmp_path, quiet):
     from murmurent.commands.bookworm_cmd import watch_group
-    repo = _repo(tmp_path)
+    repo = _repo(tmp_path, {"bookworm_watch": "off"})
     _profile(repo, [GOAL], "@pi", TODAY)
     r = CliRunner().invoke(watch_group, ["searches", str(repo)])
     assert r.exit_code == 1 and r.stdout == ""
@@ -296,3 +315,20 @@ def test_status_says_when_the_guard_is_missing(tmp_path, quiet, monkeypatch):
     assert "murmurent install --hooks" in CliRunner().invoke(watch_group, ["status", str(repo)]).output
     monkeypatch.setattr(bw, "guard_installed", lambda settings_path=None: True)
     assert "install --hooks" not in CliRunner().invoke(watch_group, ["status", str(repo)]).output
+
+
+def test_an_old_lookout_profile_waits_unless_the_watch_was_turned_on(tmp_path):
+    repo = _repo(tmp_path)
+    _profile(repo, [GOAL], "@pi", TODAY, name="lookout_profile.md")
+    d = _decide(repo, {})
+    assert d.waiting and not d.run and "rename it" in d.reasons[-1]
+    assert _decide(repo, {"bookworm_watch": "on"}).run
+
+
+def test_a_folder_with_no_marker_stops(tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _profile(plain, [GOAL], "@pi", TODAY)
+    monkeypatch.setattr(bw, "machine_setting", lambda path=None: None)
+    d = bw.decide(plain, sensitivity="standard")
+    assert not d.run and not d.waiting and "murmurent-ready" in d.reasons[-1]

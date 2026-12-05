@@ -376,7 +376,7 @@ repository's own watch list. Guide: [`lookout.md`](lookout.md).
 
 | Command | What it does |
 |---|---|
-| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on; its list is `docs/watch.md`) and `watch` (any other repository; off until turned on; its list is its own `lookout_watch.md`). |
+| `murmurent lookout status [path]` | `RUN <job>`, `STOP <job>: <reason>` or `WAIT <job>: <reason>` (on, but its list is not approved yet), with why; exit 0, 1 and 3. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on; its list is `docs/watch.md`) and `watch` (any other repository; on unless turned off; its list is its own `lookout_watch.md`). |
 | `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
 | `murmurent lookout list [path]` | Check the repository's `lookout_watch.md` and show what a run would read, with any problem; exit 1 when it is not ready. `--template` prints a blank one. |
 | `murmurent lookout sources [path]` | Print what a run may read, one per line (`page`, `video` or `search`, tab-separated). Only from an approved list in a repository where the lookout runs; otherwise nothing, and exit 1. `--videos` prints the channels in the form `scripts/lookout_videos.py` reads. |
@@ -393,7 +393,7 @@ profile`, `searches` and `approve` until December 2026.
 | Command | What it does |
 |---|---|
 | `murmurent bookworm watch status [path]` | `RUN watch` or `STOP watch: <reason>`, with why and the state of the profile; exit 1 for STOP. |
-| `murmurent bookworm watch on` / `off [path]` | Turn it on or off for this repository (`bookworm_watch:` in `.murmurent.yaml`). Off until turned on. |
+| `murmurent bookworm watch on` / `off [path]` | Turn it on or off for this repository (`bookworm_watch:` in `.murmurent.yaml`). On unless turned off. |
 | `murmurent config bookworm-watch [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
 | `murmurent bookworm watch profile [path] [--template]` | List the profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank `bookworm_watch.md`. |
 | `murmurent bookworm watch searches [path]` | The searches a run may send, as `goal<TAB>search`, only from a ready, approved profile and only where the watch is on; nothing and exit 1 otherwise. The Bookworm searches with this output only. |
