@@ -124,3 +124,46 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
         return d
     d.run = True
     return d
+
+
+def dashboard_state(repo: Path, *, machine: bool | None = ...,
+                    projects: list | None = None) -> dict | None:
+    """What the dashboard shows about the watch for one clone; the same keys
+    as ``core.lookout.dashboard_state``. ``None`` for a repository with no
+    ``.murmurent.yaml`` or one that cannot be read. Never raises."""
+    try:
+        from .repo_ready import read_marker
+        repo = Path(repo).expanduser()
+        marker = read_marker(repo)
+        if marker is None:
+            return None
+        enabled, _, _ = parse_switch(marker.get(KEY), KEY)
+        if machine is ...:
+            machine = machine_setting()
+        d = decide(repo, marker=marker, machine=machine, projects=projects)
+        asked = enabled is not False
+        state = {"asked": asked, "run": d.run, "waiting": d.waiting, "job": JOB,
+                 "reports": False, "why": d.reasons[-1] if d.reasons else "",
+                 "profile": "", "profile_detail": "", "draft": [],
+                 "file": PROFILE_FILENAME, "approve": APPROVE,
+                 "machine_off": machine is False}
+        if asked:
+            prof = read_profile(repo)
+            if prof is None:
+                state["profile"] = "none"
+                state["profile_detail"] = (f"no {PROFILE_FILENAME} yet: ask the bookworm to "
+                                           "draft one; it searches nothing until then")
+            elif not prof.ok or d.waiting:
+                state["profile"] = "not ready"
+                state["profile_detail"] = "; ".join(prof.problems) or state["why"]
+                state["draft"] = [f"search: {s}" for g in prof.goals for s in g.searches][:40]
+            else:
+                n = sum(len(g.searches) for g in prof.goals)
+                state["profile"] = "approved"
+                state["reports"] = True
+                state["profile_detail"] = (
+                    f"{len(prof.goals)} goals, {n} searches, approved by {prof.approved_by} "
+                    f"on {prof.approved}" + (f"; {prof.warnings[0]}" if prof.warnings else ""))
+        return state
+    except Exception:  # noqa: BLE001 - the panel must load whatever one repo holds
+        return None

@@ -488,6 +488,13 @@ class HostUpdateBody(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+class WatchSwitchBody(BaseModel):
+    """JSON body for ``POST /api/watch/switch``."""
+    path: str
+    agent: str
+    on: bool
+
+
 class AdoptCloneBody(BaseModel):
     """JSON body for ``POST /api/inventory/adopt``.
 
@@ -2362,18 +2369,134 @@ def create_app() -> FastAPI:
         lookout on or off must show at the next load, not at the next scan.
         """
         from ..core import lookout as _lk
+        from ..core import bookworm_watch as _bw
         try:
             from ..core import cert_projects as _cp
             projects = _cp.iter_projects()
         except Exception:  # noqa: BLE001 - no records: each repo reads its own marker
             projects = None
         machine = _lk.machine_setting()
+        bw_machine = _bw.machine_setting()
         for row in report.get("rows", []) or []:
             for c in row.get("clones", []) or []:
                 if c.get("host") == "local" and c.get("is_murmurent_ready") and c.get("path"):
                     c["lookout"] = _lk.dashboard_state(c["path"], machine=machine,
                                                        projects=projects)
+                    c["bookworm"] = _bw.dashboard_state(c["path"], machine=bw_machine,
+                                                        projects=projects)
         return report
+
+    _watch_panel_cache: dict = {"at": 0.0, "data": None}
+
+    def _local_ready_clones() -> list[tuple[str, dict]]:
+        """(repository name, clone) for each murmurent-ready clone on this
+        computer, from the cached inventory, with both agents' states."""
+        from ..core import repo_inventory as _inv
+        cached_path = _inv.latest_report_path()
+        report = _inv.load_report(cached_path) if cached_path else None
+        out: list[tuple[str, dict]] = []
+        seen: set[str] = set()
+        if report:
+            report = _with_lookout(report)
+            for row in report.get("rows", []) or []:
+                for c in row.get("clones", []) or []:
+                    if (c.get("host") == "local" and c.get("path") and c["path"] not in seen
+                            and (c.get("lookout") or c.get("bookworm"))):
+                        seen.add(c["path"])
+                        out.append((row.get("name") or Path(c["path"]).name, c))
+        return out
+
+    @app.get("/api/watch/panel")
+    def get_watch_panel(
+        refresh: bool = Query(False, description="Read GitHub again instead of the copy kept for 15 minutes."),
+    ) -> dict:
+        """The lookout and the bookworm's watch, repository by repository.
+
+        For each murmurent-ready clone on this computer: each agent's state
+        (on, waiting, stopped, off; why; what a draft would send) and, where
+        it has an approved list, its last few reports: GitHub issues with its
+        label plus the reports kept on this computer. States are worked out
+        on every request, so a button's effect shows at once; reports are
+        kept for 15 minutes. One ``gh`` call per agent per repository that
+        has something to report from, and none for the rest.
+        """
+        import time as _time
+        from ..core import lookout as _lk
+
+        now = _time.time()
+        kept = _watch_panel_cache.get("data") or {}
+        fresh = bool(kept) and not refresh and now - _watch_panel_cache["at"] < 900
+        reports: dict = kept if fresh else {}
+        repos = []
+        for name, c in _local_ready_clones():
+            entry = {"repo": name, "path": c["path"]}
+            for agent in ("lookout", "bookworm"):
+                state = c.get(agent)
+                if not state:
+                    entry[agent] = None
+                    continue
+                block = {"state": state, "reports": [], "issues_url": "", "error": ""}
+                if state.get("reports"):
+                    key = f"{agent}:{c['path']}"
+                    if key not in reports:
+                        reports[key] = _lk.recent_reports(Path(c["path"]), label=agent)
+                    got = reports[key]
+                    block.update(reports=got["reports"], issues_url=got["issues_url"],
+                                 error=got["error"])
+                entry[agent] = block
+            repos.append(entry)
+        if not fresh:
+            _watch_panel_cache.update(at=now, data=reports)
+
+        def rank(e: dict) -> tuple:
+            newest = max([r["created"] for a in ("lookout", "bookworm") if e[a]
+                          for r in e[a]["reports"][:1]] or [""])
+            return (newest, e["repo"])
+        repos.sort(key=lambda e: e["repo"])
+        repos.sort(key=lambda e: rank(e)[0], reverse=True)
+        return {"repos": repos, "from_cache": fresh,
+                "read_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds")}
+
+    @app.post("/api/watch/switch")
+    def post_watch_switch(body: WatchSwitchBody, request: Request) -> dict:
+        """Turn the lookout or the bookworm's watch on or off for one repository.
+
+        The same change ``murmurent lookout on|off`` and ``murmurent bookworm
+        watch on|off`` make: one line in the repository's ``.murmurent.yaml``.
+        That file is committed, so the change reaches every member once it is
+        pushed; nothing is committed or pushed here. Only a murmurent-ready
+        clone on this computer that the inventory lists may be changed.
+        """
+        from ..core import lookout as _lk
+        from ..core import bookworm_watch as _bw
+        from ..core.watch import set_repo_switch
+
+        # A page on another site, open in the same browser, must not be able
+        # to press this button: the request has to come from the dashboard's
+        # own page, as JSON.
+        ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        origin = request.headers.get("origin") or ""
+        host = request.headers.get("host") or ""
+        if ctype != "application/json" or (origin and origin.split("://", 1)[-1] != host):
+            raise HTTPException(status_code=403, detail="not sent by the dashboard's own page")
+        if body.agent not in ("lookout", "bookworm"):
+            raise HTTPException(status_code=400, detail="agent must be lookout or bookworm")
+        known = {c["path"]: c for _, c in _local_ready_clones()}
+        if body.path not in known:
+            raise HTTPException(status_code=404,
+                                detail="not a murmurent-ready repository on this computer")
+        repo = Path(body.path)
+        try:
+            set_repo_switch(repo, "lookout" if body.agent == "lookout" else _bw.KEY, body.on)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"could not write: {exc}") from exc
+        mod = _lk if body.agent == "lookout" else _bw
+        return {"ok": True, "repo": repo.name, "agent": body.agent, "on": body.on,
+                "state": mod.dashboard_state(repo),
+                "note": "Changed in .murmurent.yaml. Commit and push it for the change "
+                        "to reach everyone who works in this repository."}
 
     _lookout_reports_cache: dict = {"at": 0.0, "data": None}
 
