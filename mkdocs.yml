@@ -83,6 +83,7 @@ nav:
   - Working day to day:
       - Making a repo Murmurent-ready: ready_vs_projects.md
       - The reference agents: agents.md
+      - "The skills (slash commands)": skills.md
       - Choosing an agent's version: agent_versions.md
       - How Murmurent remembers (the three tiers): memory.md
       - Your Obsidian vault:
@@ -101,6 +102,7 @@ nav:
               - 6 · Share a fact with the lab: vault_vignettes/6_share_with_the_lab.md
               - 7 · Recall across all your notes: vault_vignettes/7_recall_across_tiers.md
       - Creating a project (in your lab): project_intra.md
+      - "Paper and thesis packages (the Docent)": paper_package.md
       - Running long jobs: run_launcher.md
       - Running work on a compute cluster: cluster.md
       - The machines you can reach: machines.md
@@ -119,12 +121,16 @@ nav:
       - "Inventory and shared resources 🚧": inventory.md
       - "Creating a project across labs 🚧": project_inter.md
       - Group Slack setup (PI): group_slack_setup.md
+      - Where a Slack message goes: slack_routing.md
+      - Server timers under a service account: service_account.md
   - Centres:
       - What a centre is: centre_overview.md
       - Membership IDs & the trust chain: identity.md
       - The centre root key: centre_root_key.md
       - "Keyring: secrets across your machines": keyring.md
       - Deploying the keyring: keyring_deploy.md
+      - "Testing the keyring: two laptops": keyring_two_laptop_test.md
+      - "Testing the keyring: a server": keyring_server_test.md
       - "Security Guard & Millwright (centre)": centre_guardians.md
       - Slack:
           - Centre Slack setup (mayor): slack_setup.md
@@ -147,6 +153,10 @@ nav:
       - "The integrity command (the Detective)": integrity.md
       - "Which agent works where": harnesses.md
       - "Writing guide for manuscripts (the Scribe)": scientific_writing.md
+      - "EDID resources (the Conscience)": edid_resources.md
+      - "EDID gap decisions": edid_gap_decisions.md
+      - "Why the Conscience is not a persona": conscience_persona.md
+      - "Repositories and projects: review and plan": repos_and_projects_plan.md
       - Architecture diagrams: diagrams.md
       - Versioning: versioning.md
       - Code style: style/code-style.md
