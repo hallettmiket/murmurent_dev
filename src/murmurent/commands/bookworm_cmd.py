@@ -65,20 +65,12 @@ def status_cmd(path: str | None) -> None:
 
 
 def _set_repo(path: str | None, on: bool) -> None:
-    from ..core.repo_ready import read_marker, update_marker
+    from ..core.watch import set_repo_switch
     repo = _repo(path)
-    marker = read_marker(repo)
-    if marker is None:
-        raise click.ClickException(
-            f"{repo} has no .murmurent.yaml; make it murmurent-ready first "
-            "(murmurent repo adopt)")
-    current = marker.get(_bw.KEY)
-    if isinstance(current, dict):
-        value = dict(current)
-        value["enabled"] = "on" if on else "off"
-    else:
-        value = "on" if on else "off"
-    update_marker(repo, {_bw.KEY: value})
+    try:
+        set_repo_switch(repo, _bw.KEY, on)
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
     d = _bw.decide(repo)
     click.echo(f"The bookworm's watch is turned {'on' if on else 'off'} in {repo.name} "
                "(.murmurent.yaml; commit it so the scheduled run sees it).")
@@ -183,3 +175,26 @@ def approve_cmd(path: str | None) -> None:
         raise click.ClickException(f"not approved: {exc}") from exc
     click.echo(f"Approved {written.name} as @{handle}. Editing a search undoes the approval. "
                "Commit it so the scheduled run uses it.")
+
+
+@watch_group.command("save-report", help="Keep a watch report on this computer, where the "
+                                         "dashboard reads it. For a run that must not file "
+                                         "a GitHub issue (a public repository). Reads the "
+                                         "report from --file, or from standard input.")
+@click.argument("path", required=False)
+@click.option("--file", "file_", type=click.Path(exists=True, dir_okay=False),
+              help="The report, as a markdown file.")
+def save_report_cmd(path: str | None, file_: str | None) -> None:
+    import sys
+    from pathlib import Path as _P
+    from ..core.repo_ready import read_marker
+    from ..core.watch import save_report
+    repo = _repo(path)
+    if read_marker(repo) is None:
+        raise click.ClickException(f"{repo} has no .murmurent.yaml")
+    text = _P(file_).read_text(encoding="utf-8") if file_ else sys.stdin.read()
+    try:
+        saved = save_report(repo, "bookworm", text)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"kept on this computer: {saved} (the dashboard shows it)")

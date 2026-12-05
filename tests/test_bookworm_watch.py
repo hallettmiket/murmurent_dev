@@ -332,3 +332,169 @@ def test_a_folder_with_no_marker_stops(tmp_path, monkeypatch):
     monkeypatch.setattr(bw, "machine_setting", lambda path=None: None)
     d = bw.decide(plain, sensitivity="standard")
     assert not d.run and not d.waiting and "murmurent-ready" in d.reasons[-1]
+
+
+# --- the dashboard: state, switch, reports kept here ---
+
+def test_dashboard_state_follows_the_profile(tmp_path):
+    repo = _repo(tmp_path)
+    s = bw.dashboard_state(repo, machine=None, projects=[])
+    assert s["asked"] and s["waiting"] and s["profile"] == "none" and not s["reports"]
+    _profile(repo, [GOAL])
+    s = bw.dashboard_state(repo, machine=None, projects=[])
+    assert s["profile"] == "not ready" and s["draft"] == ["search: " + GOAL["searches"][0]]
+    _profile(repo, [GOAL], "@pi", TODAY)
+    s = bw.dashboard_state(repo, machine=None, projects=[])
+    assert s["run"] and s["profile"] == "approved" and s["reports"] and not s["draft"]
+    s = bw.dashboard_state(repo, machine=False, projects=[])
+    assert not s["run"] and s["machine_off"]
+    (repo / ".murmurent.yaml").write_text("murmurent: 1\nbookworm_watch: off\n")
+    s = bw.dashboard_state(repo, machine=None, projects=[])
+    assert not s["asked"] and not s["reports"]
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert bw.dashboard_state(plain, machine=None, projects=[]) is None
+
+
+def test_set_repo_switch_keeps_a_block(tmp_path):
+    repo = _repo(tmp_path, {"bookworm_watch": {"sensitive_ok_by": "@pi"}, "lookout": "on"})
+    w.set_repo_switch(repo, "bookworm_watch", False)
+    m = yaml.safe_load((repo / ".murmurent.yaml").read_text())
+    assert m["bookworm_watch"] == {"sensitive_ok_by": "@pi", "enabled": "off"}
+    assert m["lookout"] == "on"
+    with pytest.raises(FileNotFoundError):
+        w.set_repo_switch(tmp_path / "nowhere", "lookout", True)
+
+
+REPORT = """Found 2 sources — one bears directly on goal 1.
+
+**Found 2 sources.** The first changes the clustering step.
+
+| # | Item | Label | Goal | Source |
+|---|---|---|---|---|
+| 1 | A new atlas | READ | 1 | medRxiv |
+| 2 | A tool | WATCH | 1 | arXiv |
+"""
+
+
+def test_reports_kept_here_are_read_back(tmp_path):
+    from murmurent.core import lookout as lk
+    repo = _repo(tmp_path)
+    root = tmp_path / "kept"
+    f = w.save_report(repo, "bookworm", REPORT, root=root,
+                      now=dt.datetime(2026, 12, 5, 9, 30, 0))
+    assert f.parent == w.reports_dir(repo, "bookworm", root) and f.name == "2026-12-05_093000.md"
+    assert f.parent.parent == root / "bookworm" and f.parent.name.startswith("liver_sc_")
+    assert (f.stat().st_mode & 0o077) == 0
+    again = w.save_report(repo, "bookworm", REPORT, root=root,
+                          now=dt.datetime(2026, 12, 5, 9, 30, 0))
+    assert again != f                      # never overwrites
+    with pytest.raises(ValueError):
+        w.save_report(repo, "bookworm", "  ", root=root)
+    with pytest.raises(ValueError):
+        w.save_report(repo, "bookworm", "x" * (w.MAX_REPORT_BYTES + 1), root=root)
+    got = lk.recent_reports(repo, label="bookworm", local_root=root,
+                            runner=lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))
+    assert not got["error"] and len(got["reports"]) == 2
+    first = got["reports"][0]
+    assert first["local"] and first["date"] == "2026-12-05" and first["url"] == ""
+    assert first["headline"].startswith("Found 2 sources")
+    assert [i["label"] for i in first["items"]] == ["READ", "WATCH"]
+    assert lk.recent_reports(repo, label="lookout", local_root=root,
+                             runner=lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError())
+                             )["reports"] == []
+
+
+def test_a_repo_name_cannot_leave_the_reports_folder(tmp_path):
+    root = tmp_path / "kept"
+    d = w.reports_dir(tmp_path / ".. weird name", "book/../worm", root)
+    assert root in d.parents and ".." not in d.parts
+
+
+def test_save_report_command(tmp_path, monkeypatch):
+    from murmurent.commands.bookworm_cmd import watch_group
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    repo = _repo(tmp_path)
+    r = CliRunner().invoke(watch_group, ["save-report", str(repo)], input=REPORT)
+    assert r.exit_code == 0, r.output
+    kept = list((tmp_path / "home" / ".murmurent" / "watch_reports" / "bookworm").glob("liver_sc_*/*.md"))
+    assert len(kept) == 1 and kept[0].read_text().startswith("Found 2 sources")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert CliRunner().invoke(watch_group, ["save-report", str(plain)], input=REPORT).exit_code != 0
+
+
+def test_panel_and_switch_endpoints(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from murmurent.core import lookout as lk
+    from murmurent.core import repo_inventory as inv
+    from murmurent.dashboard.server import create_app
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("MURMURENT_LAB_MGMT_REPO", str(tmp_path / "lab-mgmt"))
+    monkeypatch.setenv("MURMURENT_HOSTS_FILE", str(tmp_path / "hosts.yaml"))
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    monkeypatch.setattr(bw, "machine_setting", lambda path=None: None)
+    repo = _repo(tmp_path)
+    _profile(repo, [GOAL], "@pi", TODAY)
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / ".murmurent.yaml").write_text("murmurent: 1\n")
+    report = tmp_path / "report.yaml"
+    report.write_text(yaml.safe_dump({"rows": [{"name": "liver_sc", "clones": [
+        {"host": "local", "path": str(repo), "is_murmurent_ready": True}]}]}))
+    monkeypatch.setattr(inv, "latest_report_path", lambda: report)
+    seen = []
+    monkeypatch.setattr(lk, "recent_reports", lambda p, **kw: seen.append(kw.get("label")) or
+                        {"reports": [], "issues_url": "", "error": ""})
+    client = TestClient(create_app())
+    body = client.get("/api/watch/panel").json()
+    (e,) = body["repos"]
+    assert e["bookworm"]["state"]["run"] and e["lookout"]["state"]["waiting"]
+    assert seen == ["bookworm"]            # no GitHub call for the agent with no list
+    client.get("/api/watch/panel")
+    assert seen == ["bookworm"]            # kept for 15 minutes
+
+    r = client.post("/api/watch/switch", json={"path": str(repo), "agent": "bookworm", "on": False})
+    assert r.status_code == 200 and "push" in r.json()["note"]
+    assert yaml.safe_load((repo / ".murmurent.yaml").read_text())["bookworm_watch"] == "off"
+    e = client.get("/api/watch/panel").json()["repos"][0]
+    assert e["bookworm"]["state"]["asked"] is False     # shows at once, not after 15 minutes
+    r = client.post("/api/watch/switch", json={"path": str(repo), "agent": "lookout", "on": False})
+    assert yaml.safe_load((repo / ".murmurent.yaml").read_text())["lookout"] == "off"
+
+    # only a repository the inventory lists, and only the two agents
+    r = client.post("/api/watch/switch", json={"path": str(other), "agent": "lookout", "on": False})
+    assert r.status_code == 404
+    assert (other / ".murmurent.yaml").read_text() == "murmurent: 1\n"
+    r = client.post("/api/watch/switch", json={"path": str(repo), "agent": "agents", "on": False})
+    assert r.status_code == 400
+    # not from another site's page, and not as a plain form post
+    before = (repo / ".murmurent.yaml").read_text()
+    payload = {"path": str(repo), "agent": "lookout", "on": True}
+    r = client.post("/api/watch/switch", json=payload, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+    import json as _json
+    r = client.post("/api/watch/switch", content=_json.dumps(payload),
+                    headers={"Content-Type": "text/plain"})
+    assert r.status_code in (403, 422)
+    assert (repo / ".murmurent.yaml").read_text() == before
+    r = client.post("/api/watch/switch", json=payload, headers={"Origin": "http://testserver"})
+    assert r.status_code == 200
+
+
+def test_two_clones_of_one_name_keep_separate_reports(tmp_path):
+    a = tmp_path / "a" / "proj"
+    b = tmp_path / "b" / "proj"
+    assert w.reports_dir(a, "bookworm", tmp_path) != w.reports_dir(b, "bookworm", tmp_path)
+
+
+def test_switch_refuses_a_marker_that_is_a_link(tmp_path):
+    repo = tmp_path / "cloned"
+    repo.mkdir()
+    target = tmp_path / "settings.json"
+    target.write_text('{"murmurent": 1}')
+    (repo / ".murmurent.yaml").symlink_to(target)
+    with pytest.raises(FileNotFoundError):
+        w.set_repo_switch(repo, "lookout", True)
+    assert target.read_text() == '{"murmurent": 1}'

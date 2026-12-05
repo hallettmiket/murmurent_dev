@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -386,3 +387,102 @@ def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -
         raise ValueError("; ".join(blocking))
     stamp_approval(prof.path, handle, searches_hash(prof.goals), today=today)
     return prof.path
+
+
+# --- a repository's own switch -------------------------------------------------
+
+
+def set_repo_switch(repo: Path, key: str, on: bool) -> Path:
+    """Write ``<key>: on|off`` in the repository's ``.murmurent.yaml``, keeping a
+    block's other lines (``mode``, ``sensitive_ok_by``). Raises
+    ``FileNotFoundError`` when the repository has no marker. The file is
+    committed with the repository, so this changes the setting for every
+    member once it is pushed."""
+    from .repo_ready import read_marker, update_marker
+    repo = Path(repo).expanduser()
+    f = repo / ".murmurent.yaml"
+    if f.is_symlink() or (f.exists() and not f.is_file()):
+        # A cloned repository could ship its marker as a link to some other
+        # file, which this write would then replace.
+        raise FileNotFoundError(f"{f} is a link, not a file; not written")
+    marker = read_marker(repo)
+    if marker is None:
+        raise FileNotFoundError(f"{repo} has no .murmurent.yaml; make it murmurent-ready "
+                                "first (murmurent repo adopt)")
+    current = marker.get(key)
+    if isinstance(current, dict):
+        value: Any = dict(current)
+        value["enabled"] = "on" if on else "off"
+    else:
+        value = "on" if on else "off"
+    update_marker(repo, {key: value})
+    return repo / ".murmurent.yaml"
+
+
+# --- reports kept on this computer ---------------------------------------------
+#
+# A timed run files its report as a GitHub issue where that is safe. Where it
+# is not (the bookworm's watch in a public repository: the issue would show
+# what a project is reading), the report is kept here instead, and the
+# dashboard reads both.
+
+MAX_REPORT_BYTES = 200_000
+REPORTS_KEPT = 30
+
+
+def reports_dir(repo: Path, agent: str, root: Path | None = None) -> Path:
+    base = Path(root) if root is not None else Path.home() / ".murmurent" / "watch_reports"
+    full = Path(repo).expanduser().resolve()
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", full.name).strip("_") or "repo"
+    # The folder's whole path is part of the name, so two clones that share a
+    # folder name (one public, one private) never share reports.
+    tag = hashlib.sha256(str(full).encode("utf-8")).hexdigest()[:8]
+    return base / re.sub(r"[^a-z_]+", "", agent) / f"{name}_{tag}"
+
+
+def save_report(repo: Path, agent: str, text: str, *, now: _dt.datetime | None = None,
+                root: Path | None = None) -> Path:
+    """Keep one report on this computer; returns the file. Older ones beyond
+    ``REPORTS_KEPT`` are left alone (nothing here deletes)."""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("the report is empty")
+    if len(text.encode("utf-8")) > MAX_REPORT_BYTES:
+        raise ValueError(f"the report is over {MAX_REPORT_BYTES // 1000} kB")
+    folder = reports_dir(repo, agent, root)
+    for part in (folder.parent.parent, folder.parent, folder):
+        part.mkdir(parents=True, exist_ok=True, mode=0o700)
+    when = now or _dt.datetime.now().astimezone()
+    path = folder / (when.strftime("%Y-%m-%d_%H%M%S") + ".md")
+    n = 1
+    while path.exists():
+        n += 1
+        path = folder / (when.strftime("%Y-%m-%d_%H%M%S") + f"_{n}.md")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text + "\n")
+    return path
+
+
+def local_reports(repo: Path, agent: str, *, limit: int = 5,
+                  root: Path | None = None) -> list[dict]:
+    """The newest reports kept here, shaped like ``gh issue list --json`` rows
+    (no number, no url) so one summariser reads both."""
+    folder = reports_dir(repo, agent, root)
+    out: list[dict] = []
+    try:
+        files = sorted(folder.glob("*.md"), reverse=True)[:limit]
+    except OSError:
+        return out
+    for f in files:
+        m = re.match(r"(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})", f.name)
+        if not m:
+            continue
+        try:
+            body = f.read_text(encoding="utf-8")[:MAX_REPORT_BYTES]
+        except OSError:
+            continue
+        out.append({"number": None, "url": "", "state": "local", "title": "",
+                    "createdAt": f"{m.group(1)}T{m.group(2)}:{m.group(3)}:{m.group(4)}",
+                    "body": body, "comments": [], "local_path": str(f)})
+    return out

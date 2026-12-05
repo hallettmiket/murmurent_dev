@@ -50,20 +50,12 @@ def status_cmd(path: str | None) -> None:
 
 
 def _set_repo(path: str | None, on: bool) -> None:
-    from ..core.repo_ready import read_marker, update_marker
+    from ..core.watch import set_repo_switch
     repo = _repo(path)
-    marker = read_marker(repo)
-    if marker is None:
-        raise click.ClickException(
-            f"{repo} has no .murmurent.yaml; make it murmurent-ready first "
-            "(murmurent repo adopt)")
-    current = marker.get("lookout")
-    if isinstance(current, dict):
-        value = dict(current)
-        value["enabled"] = "on" if on else "off"
-    else:
-        value = "on" if on else "off"
-    update_marker(repo, {"lookout": value})
+    try:
+        set_repo_switch(repo, "lookout", on)
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
     d = _lk.decide(repo)
     click.echo(f"Lookout turned {'on' if on else 'off'} in {repo.name} "
                "(.murmurent.yaml; commit it so the scheduled run sees it).")

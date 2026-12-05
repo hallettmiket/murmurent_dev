@@ -379,15 +379,22 @@ abstracts read, items that came of it, so an empty report still says what
 was covered. The first line of the body is your verdict in bold, `**Found N
 sources.**`, then one sentence on the best one.
 
-**Where it goes.** By hand, your reply. On a timer, one issue in this
-repository, labelled `bookworm`, but **only when the repository is
-private**: check with `gh repo view --json isPrivate -q .isPrivate`, and when
-it says anything but `true` (public, or it could not tell), file nothing and
-say so in your reply. The issue's title carries counts only, `Bookworm
-watch: <date>: <N> papers for <M> goals`, never a finding; its body holds
-titles, links, DOIs, goal numbers and your judgement, never text copied from
-a repository file. Then one line through `murmurent project note`, naming
-only the issue and the count.
+**Where it goes.** By hand, your reply. On a timer, it depends on whether
+the repository is private. Check with `gh repo view --json isPrivate -q
+.isPrivate`.
+
+- **Private** (the answer is `true`): one issue in this repository, labelled
+  `bookworm`. Its title carries counts only, `Bookworm watch: <date>: <N>
+  papers for <M> goals`, never a finding; its body holds titles, links, DOIs,
+  goal numbers and your judgement, never text copied from a repository file.
+  Then one line through `murmurent project note`, naming only the issue and
+  the count.
+- **Anything else** (public, or it could not tell): file no issue, because it
+  would show the world what the project is reading. Keep the report on this
+  computer instead, where the dashboard shows it: write it to a file in your
+  scratch folder and run `murmurent bookworm watch save-report --file <that
+  file>`. The file begins with your verdict line, then the index and the
+  blocks as above. Post no note.
 
 ### What the watch never does
 

@@ -393,6 +393,7 @@ profile`, `searches` and `approve` until December 2026.
 | Command | What it does |
 |---|---|
 | `murmurent bookworm watch status [path]` | `RUN watch` or `STOP watch: <reason>`, with why and the state of the profile; exit 1 for STOP. |
+| `murmurent bookworm watch save-report [path] [--file F]` | Keep a watch report on this computer (from `--file` or standard input), where the dashboard shows it. For a timed run in a public repository, which files no issue. |
 | `murmurent bookworm watch on` / `off [path]` | Turn it on or off for this repository (`bookworm_watch:` in `.murmurent.yaml`). On unless turned off. |
 | `murmurent config bookworm-watch [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
 | `murmurent bookworm watch profile [path] [--template]` | List the profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank `bookworm_watch.md`. |

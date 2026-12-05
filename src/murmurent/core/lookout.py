@@ -462,7 +462,9 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
         state = {"asked": asked, "run": d.run, "waiting": d.waiting, "job": d.mode,
                  "reports": asked and d.mode == "dev",
                  "why": d.reasons[-1] if d.reasons else "",
-                 "profile": "", "profile_detail": ""}
+                 "profile": "", "profile_detail": "", "draft": [],
+                 "file": LIST_FILENAME, "approve": APPROVE,
+                 "machine_off": machine_setting() is False if machine is ... else machine is False}
         if d.mode == "watch" and asked:
             wl = read_list(repo)
             if wl is None:
@@ -472,6 +474,9 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
             elif not wl.ok:
                 state["profile"] = "not ready"
                 state["profile_detail"] = "; ".join(wl.problems)
+                state["draft"] = ([f"page: {s.name} ({s.page})" for s in wl.sources]
+                                  + [f"channel: {v.channel}" for v in wl.videos]
+                                  + [f"search: {s}" for s in wl.searches])[:40]
             else:
                 state["profile"] = "approved"
                 state["reports"] = True
@@ -491,7 +496,8 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
 REPORTS_SHOWN = 5          # issues read per repository
 ITEMS_SHOWN = 10           # items listed for one report (the agent caps at ten)
 _HEADLINE_RE = re.compile(r"^\*\*(Found [^*]+|Nothing new[^*]*|Unknown[^*]*)\*\*\s*(.*)$")
-_TITLE_PREFIX_RE = re.compile(r"^Lookout:\s*\d{4}-\d{2}-\d{2}:\s*")
+_PLAIN_HEADLINE_RE = re.compile(r"^(Found \d+ |Nothing new|Unknown)")
+_TITLE_PREFIX_RE = re.compile(r"^(?:Lookout|Bookworm watch):\s*\d{4}-\d{2}-\d{2}:\s*")
 _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
@@ -546,6 +552,9 @@ def summarise_report(issue: dict) -> dict:
         if m:
             headline = _strip_md(m.group(1) + " " + m.group(2))
             break
+        if not issue.get("title") and _PLAIN_HEADLINE_RE.match(line.strip()):
+            headline = _strip_md(line.strip())      # a report kept here: its verdict line
+            break
     if not headline:
         headline = _TITLE_PREFIX_RE.sub("", title).strip() or title
     items = _index_items(body)
@@ -562,6 +571,7 @@ def summarise_report(issue: dict) -> dict:
         "items": items[:ITEMS_SHOWN],
         "more_items": max(0, len(items) - ITEMS_SHOWN),
         "comments": len(comments),
+        "local": issue.get("state") == "local",
     }
 
 
@@ -580,8 +590,11 @@ def github_slug(repo: Path, runner=None) -> str | None:
     return f"{m.group(1)}/{m.group(2)}" if m else None
 
 
-def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> dict:
-    """The last ``limit`` lookout issues of one clone, summarised.
+def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None,
+                   label: str = "lookout", local_root: Path | None = None) -> dict:
+    """The last ``limit`` reports of one clone for one agent, summarised: its
+    GitHub issues with ``label`` (``lookout`` or ``bookworm``) and the reports
+    kept on this computer (``core.watch.save_report``), newest first.
 
     One ``gh`` call per repository. Never raises: a clone with no GitHub
     remote, or a ``gh`` that is missing, signed out or offline, gives an
@@ -594,15 +607,21 @@ def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> di
     repo = Path(repo).expanduser()
     out: dict[str, Any] = {"repo": repo.name, "path": str(repo), "slug": "",
                            "issues_url": "", "reports": [], "error": ""}
+    from .watch import local_reports
+    kept = local_reports(repo, label, limit=limit, root=local_root)
+    out["reports"] = [summarise_report(i) for i in kept]
+    if label not in ("lookout", "bookworm"):
+        return out
     slug = github_slug(repo, runner=run)
     if not slug:
-        out["error"] = "no GitHub remote, so there are no lookout issues to read"
+        if not kept:
+            out["error"] = f"no GitHub remote, so there are no {label} issues to read"
         return out
     out["slug"] = slug
-    out["issues_url"] = (f"https://github.com/{slug}/issues?q=label%3Alookout"
+    out["issues_url"] = (f"https://github.com/{slug}/issues?q=label%3A{label}"
                          "+sort%3Acreated-desc")
     try:
-        res = run(["gh", "issue", "list", "--repo", slug, "--label", "lookout",
+        res = run(["gh", "issue", "list", "--repo", slug, "--label", label,
                    "--state", "all", "--limit", str(limit),
                    "--json", "number,title,createdAt,url,state,body,comments"],
                   capture_output=True, text=True, timeout=20)
@@ -621,6 +640,7 @@ def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> di
     except ValueError:
         out["error"] = "GitHub's answer could not be read"
         return out
-    issues.sort(key=lambda i: i.get("createdAt") or "", reverse=True)
-    out["reports"] = [summarise_report(i) for i in issues[:limit]]
+    merged = [i for i in issues if isinstance(i, dict)] + kept
+    merged.sort(key=lambda i: (i.get("createdAt") or "")[:19], reverse=True)
+    out["reports"] = [summarise_report(i) for i in merged[:limit]]
     return out

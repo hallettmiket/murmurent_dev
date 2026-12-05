@@ -127,5 +127,34 @@ off`), that switch does not cover the Bookworm's watch: it has its own,
 `murmurent config bookworm-watch off`. The watch searches nothing anywhere
 until a person has approved a profile, so nothing starts by itself.
 
-The dashboard does not show the Bookworm's reports yet. Its lookout panel
-reads issues labelled `lookout` only.
+## Where its reports go, and the dashboard
+
+A run by hand answers in the session. A run on a timer files its report
+where it is safe to:
+
+| The repository is | The report goes |
+|---|---|
+| private on GitHub | a GitHub issue labelled `bookworm`, whose title carries counts only |
+| public, or the run could not tell | a file on your own computer (`murmurent bookworm watch save-report`), under `~/.murmurent/watch_reports/`, because an issue would show the world what the project is reading |
+
+The dashboard's **What the lookout and the bookworm found** panel shows
+both kinds, side by side with the lookout's reports for the same repository:
+the newest in full, the four before it a line each. A report kept on your
+computer is marked as such and is seen only there.
+
+The same panel shows where things stand for each repository:
+
+- **on**, in green, with its reports;
+- **on, waiting for approval**, in amber, with what the drafted profile would
+  send, and the command to run in a terminal;
+- **on, no list yet**: ask the Bookworm for a draft;
+- **stopped**, with the reason (your computer's switch, or the project's
+  sensitivity);
+- **off**.
+
+Each has a **turn off** or **turn on** button. It writes the same line in
+the repository's `.murmurent.yaml` as `murmurent bookworm watch off`. That
+file is committed, so once you commit and push it the change applies to
+everyone who works in the repository. To turn the watch off on your own
+computer only, use `murmurent config bookworm-watch off`. The dashboard never
+approves a profile: approval is in a terminal.

@@ -289,19 +289,34 @@ The dashboard's **Projects and repos** panel marks each repository where the
 lookout has not been turned off with **🔭 lookout**: green when it runs,
 amber when it is waiting for a person to approve its list (it reads nothing
 until then), grey when it is stopped by your computer's switch or the
-project's sensitivity.
-Hover over it for the reason.
+project's sensitivity. Hover over it for the reason.
 
-Near the bottom of the dashboard, **What the lookout found** shows the last
-five reports of each repository where the lookout runs, so a report
-is not missed when nobody opens GitHub: the newest in full (its one-line
-verdict, and each item with its label, the video step's items included), the
-four before it one line each, and a link to every report. It says how long
-ago the last report came, in amber when that is more than five days, since
-the scheduled run comes twice a week. It reads the issues with `gh`, keeps
-them for 15 minutes (**↻ refresh** reads them again), and is hidden when the
-lookout is on in no repository. A repository it cannot read (no GitHub
-remote, `gh` not signed in) says why in place of its reports.
+Near the bottom of the dashboard, **What the lookout and the bookworm
+found** lists every murmurent-ready repository on your computer with two
+halves, one for the lookout and one for the [Bookworm's
+watch](bookworm_watch.md). Each half shows:
+
+- where it stands: on (green), on and waiting for approval (amber, with what
+  the drafted list would send and the command to run), on with no list yet,
+  stopped (with the reason), or off;
+- a **turn off** or **turn on** button. It writes the same line in the
+  repository's `.murmurent.yaml` as `murmurent lookout off`. That file is
+  committed, so once you commit and push it the change applies to everyone
+  who works in the repository; the button says so before it acts. To turn
+  the lookout off on your own computer only, use `murmurent config lookout
+  off`;
+- its last five reports, so a report is not missed when nobody opens GitHub:
+  the newest in full (its one-line verdict, and each item with its label,
+  the video step's items included), the four before it one line each, and a
+  link to every report. It says how long ago the last one came, in amber
+  when that is more than five days for the lookout.
+
+Repositories where neither agent has a list yet are folded into one line
+each at the bottom. The panel reads issues with `gh` only for repositories
+that have an approved list, keeps them for 15 minutes (**↻ refresh** reads
+them again), and says why in place of the reports when a repository cannot
+be read (no GitHub remote, `gh` not signed in). The dashboard never approves
+a list: approval is in a terminal.
 
 Off on your computer wins over any repository's setting. The lookout checks
 first and stops with one line, so a scheduled task left behind does nothing;
