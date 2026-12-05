@@ -79,6 +79,14 @@ data guards, it is a guardrail against an agent's mistake and not a lock: it
 does nothing in a plain terminal, where the approving is meant to happen, and
 nothing for a member who has not installed the hooks.
 
+**What the approval does and does not cover.** The approval fixes what the
+agent is given to send, and the commands refuse to print anything else. What
+the agent then opens while it reads (a paper's own page, a release note
+linked from a listed page) is limited by its instructions, not by a lock: an
+agent misled by a page it read could open an address nobody approved. Its
+instructions tell it to treat a page's text as something read, never as an
+instruction, and to follow links only to a short list of sites.
+
 ## A restricted or protected project
 
 It is refused even when turned on, since its searches would say what the
@@ -94,11 +102,11 @@ bookworm_watch:
 ## On a timer
 
 Run it from your own computer, as a local scheduled task in the Claude
-desktop app with the project's repository as its folder and the prompt
-`bookworm, anything new for this project?`. The watch needs the `murmurent`
-command, which checks the profile before anything is sent. A cloud scheduled
-run does not have the command, so the Bookworm stops there and searches
-nothing.
+desktop app with the project's repository as its folder. The watch needs the
+`murmurent` command, which checks the profile before anything is sent. A
+cloud scheduled run does not have the command, so the Bookworm stops there
+and searches nothing. The steps, the prompt and what to allow are in
+[Running the watches on a timer](watch_timers.md#on-your-own-computer).
 
 ## Turning it off
 
@@ -119,7 +127,7 @@ delete the task too (`/schedule list`, or the app's **Scheduled** page).
 Nothing you approved is lost. A `lookout_profile.md` is still read, with its
 approval; rename it to `bookworm_watch.md` when convenient. The setting did
 not carry over: `lookout: on` or `off` now speaks for the lookout's own job
-only (see [The lookout](lookout.md#in-any-other-repository)), and the
+only (see [The lookout](lookout.md#setting-it-up-in-a-repository)), and the
 Bookworm's watch has its own line, `bookworm_watch:`. A PI's `sensitive_ok_by` line under `lookout:`
 does not carry over either and must be added under `bookworm_watch:`. If you
 had turned the lookout off for your whole computer (`murmurent config lookout

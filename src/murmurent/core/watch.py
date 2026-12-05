@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -257,7 +258,22 @@ _REFUSED_SHAPES = (
                 re.I), "a file name"),
     (re.compile(r"https?://|www\.|\S+@\S+\.\w+", re.I), "an address"),
     (re.compile(r"\b[A-Za-z]{1,5}[-_]?\d{4,}\b|\d{6,}"), "an identifier or a long number"),
+    # A search is put into a web address by whoever sends it; these would
+    # change what that address asks for.
+    (re.compile(r"[&#%=;<>{}|`$]"), "part of a web address or a command (one of & # % = ; < > { } | ` $)"),
 )
+
+#: A line break, a tab or any other control character. A value holding one
+#: could pass for a second line of a command's output, or hide part of
+#: itself on the screen where a person approves it.
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def one_line(value: object) -> tuple[str, bool]:
+    """``value`` as one line of text, and whether it had to be changed to get
+    there (it held a control character). Callers refuse the second case."""
+    text = str(value or "").strip()
+    return " ".join(CONTROL.sub(" ", text).split()), bool(CONTROL.search(text))
 
 
 def search_problems(search: str, private: set[str]) -> list[str]:
@@ -276,7 +292,18 @@ def search_problems(search: str, private: set[str]) -> list[str]:
 
 
 def searches_hash(goals: list[Goal]) -> str:
-    """A fingerprint of every search, so an edit after approval is noticed."""
+    """A fingerprint of every search and the goal it sits under, so an edit
+    after approval is noticed. Built from JSON, so two values never pass for
+    one."""
+    text = json.dumps([list(g.searches) for g in goals], ensure_ascii=True,
+                      separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _searches_hash_2026_11(goals: list[Goal]) -> str:
+    """The fingerprint written before 2026-12, still accepted so that an
+    approval given then stands. Safe to accept now that a search holding a
+    line break is refused before this is reached."""
     text = "\n".join(" ".join(s.split()) for g in goals for s in g.searches)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
@@ -315,8 +342,19 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
         if not isinstance(g, dict):
             prof.problems.append(f"goal {i}: must have a goal line and searches")
             continue
-        text = str(g.get("goal") or "").strip()
-        searches = [str(s).strip() for s in (g.get("searches") or []) if str(s or "").strip()]
+        text, bad = one_line(g.get("goal"))
+        if bad:
+            prof.problems.append(f"goal {i}: the goal line holds a line break, a tab or a "
+                                 "control character; write it on one line")
+        raw = g.get("searches") or []
+        searches = []
+        for s in (raw if isinstance(raw, list) else [raw]):
+            s, bad = one_line(s)
+            if bad:
+                prof.problems.append(f"goal {i}: a search holds a line break, a tab or a "
+                                     "control character; write it on one line")
+            if s:
+                searches.append(s)
         if not text:
             prof.problems.append(f"goal {i}: the goal line is empty")
         if not searches:
@@ -336,7 +374,7 @@ def read_profile(repo: Path, *, today: _dt.date | None = None,
         prof.problems.append(f"{len(prof.goals)} goals; at most {MAX_GOALS}")
     if not prof.approved_by or not prof.approved:
         prof.problems.append(f"not approved yet ({APPROVE})")
-    elif approved_hash != searches_hash(prof.goals):
+    elif approved_hash not in (searches_hash(prof.goals), _searches_hash_2026_11(prof.goals)):
         prof.problems.append("not approved yet: the searches changed after approval, or "
                              f"it was approved by hand ({APPROVE})")
     else:

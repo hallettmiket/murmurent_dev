@@ -52,6 +52,7 @@ from .watch import (LIST_FILENAME, MAX_SEARCH_CHARS, PROFILE_STALE_DAYS,  # noqa
                     SENSITIVE_TIERS, Decision, _front_matter, _norm, _private_words,
                     _word, machine_switch, repo_sensitivity, search_problems,
                     set_machine_switch, stamp_approval)
+from .watch import CONTROL as _CONTROL
 
 MODES = ("dev", "watch")
 DEFAULT_ON = {"dev": True, "watch": True}
@@ -261,7 +262,6 @@ _CHANNEL_ID = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 #: Endings of names that resolve inside a building, not on the public web.
 _PRIVATE_SUFFIXES = ("localhost", "local", "internal", "lan", "corp", "home", "intranet",
                      "home.arpa", "localdomain", "test", "invalid", "example")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
 
 
 def _private_host(host: str) -> bool:
