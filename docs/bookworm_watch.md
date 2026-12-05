@@ -51,6 +51,13 @@ report, in:
 | PubMed | directly, when Europe PMC does not answer |
 | arXiv | directly, for a goal about a computational method, a model or software |
 
+Each search is sent exactly as approved. arXiv matches every word and
+ignores short common ones, so a search containing "for", "of", "on" or
+"versus", or a hyphenated word, can return nothing there. The Bookworm does
+not reword it: it reports the search as returning nothing and suggests a
+wording, and you edit the profile and approve again. Writing a search as a
+few plain keywords ("prompt injection defense LLM agents") avoids this.
+
 It reads the abstract of every candidate, checks each DOI with
 `murmurent cite check`, and reports at most ten papers. Each is labelled
 `READ` (bears directly on a goal), `CONSIDER` (a method, tool or dataset

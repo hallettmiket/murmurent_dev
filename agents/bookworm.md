@@ -233,7 +233,20 @@ It is `bookworm_watch.md` at the top of the repository (an older
 line for your judging, and at most four searches per goal, in public terms,
 written or approved by a person. You send those searches word for word and
 nothing else: never a phrase of your own built from the repository's files,
-never the goal line, never a widened or "better" search. Take them only from
+never the goal line, never a widened or "better" search.
+
+**A search that returns nothing is reported, never reworded.** Some services
+match every word, so a search with a short common word in it ("for", "of",
+"on", "versus") or a hyphenated word can return nothing there as written.
+Do not drop a word, split a hyphen, reorder the words or add an operator to
+make it work, on that service or any other: a shortened search is a different
+search, and nobody approved it. Send it as written, and when it returns
+nothing say so at the end of the report, naming the search and the
+service, with the wording you would suggest. The person edits the profile and
+approves again. A service's own way of saying "all these words" is yours to
+use only when it changes nothing about which words are sent.
+
+Take the searches only from
 
 ```bash
 murmurent bookworm watch searches
