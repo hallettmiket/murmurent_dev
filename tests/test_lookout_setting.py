@@ -21,6 +21,13 @@ def _research_repo(tmp_path: Path, marker: dict | None = None) -> Path:
     return repo
 
 
+def _research_repo_at(tmp_path: Path, marker: dict) -> Path:
+    """A research repository in a folder of its own, so one test can make several."""
+    sub = tmp_path / f"r{abs(hash(str(marker)))}"
+    sub.mkdir()
+    return _research_repo(sub, marker)
+
+
 def _dev_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "murmurent_dev"
     (repo / "agents").mkdir(parents=True)
@@ -58,7 +65,7 @@ def test_dev_repo_is_on_by_default(tmp_path):
 def test_release_copy_is_never_dev(tmp_path):
     """The release ships agents/ and docs/watch.md but not the marker."""
     d = _decide(_dev_repo(tmp_path), {})
-    assert d.mode == "release" and not d.run
+    assert d.mode == "watch" and not d.run
 
 
 def test_this_repository_declares_dev():
@@ -67,37 +74,8 @@ def test_this_repository_declares_dev():
     assert d.mode == "dev" and d.run
 
 
-def test_research_repo_is_off_by_default(tmp_path):
-    d = _decide(_research_repo(tmp_path), {})
-    assert not d.run and d.mode == "research"
-    assert "off by default" in d.reasons[-1]
-
-
-def test_research_repo_runs_when_turned_on(tmp_path):
-    d = _decide(_research_repo(tmp_path), {"lookout": "on"})
-    assert d.run and d.mode == "research"
-
-
 def test_repo_off_stops_even_the_dev_repo(tmp_path):
     assert not _decide(_dev_repo(tmp_path), {"lookout": {"mode": "dev", "enabled": "off"}}).run
-
-
-def test_machine_off_wins_over_repo_on(tmp_path):
-    d = _decide(_research_repo(tmp_path), {"lookout": "on"}, machine=False)
-    assert not d.run and "this machine" in d.reasons[-1]
-
-
-def test_marker_mode_overrides_detection(tmp_path):
-    d = _decide(_dev_repo(tmp_path), {"lookout": {"mode": "research", "enabled": "on"}})
-    assert d.mode == "research" and d.run
-
-
-@pytest.mark.parametrize("tier", ["restricted", "protected"])
-def test_sensitive_project_needs_the_pi(tmp_path, tier):
-    repo = _research_repo(tmp_path)
-    assert not _decide(repo, {"lookout": "on"}, sensitivity=tier).run
-    d = _decide(repo, {"lookout": {"enabled": "on", "sensitive_ok_by": "@pi"}}, sensitivity=tier)
-    assert d.run and any("@pi" in r for r in d.reasons)
 
 
 def test_machine_setting_round_trip(tmp_path):
@@ -109,110 +87,7 @@ def test_machine_setting_round_trip(tmp_path):
     assert yaml.safe_load(f.read_text())["project_layout"] == "flat"
 
 
-# --- the profile ---
-
-def _profile(repo: Path, goals, approved_by="", approved="", stamp=True):
-    body = {"approved_by": approved_by, "approved": approved, "goals": goals}
-    if approved_by and stamp:
-        body["approved_hash"] = lk.searches_hash(
-            [lk.Goal(g.get("goal", ""), [s for s in g.get("searches", []) if s]) for g in goals])
-    (repo / lk.PROFILE_FILENAME).write_text(
-        "---\n# keep this comment\n" + yaml.safe_dump(body) + "---\n\nnotes\n", encoding="utf-8")
-
-
-GOAL = {"goal": "T-cell exhaustion in liver tumours",
-        "searches": ["scRNA-seq hepatocellular carcinoma T cell exhaustion"]}
-
-
-def test_no_profile_is_none(tmp_path):
-    assert lk.read_profile(_research_repo(tmp_path)) is None
-
-
-def test_unapproved_profile_is_not_ok(tmp_path):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [GOAL])
-    prof = lk.read_profile(repo, private_words=set())
-    assert not prof.ok and any("not approved" in p for p in prof.problems)
-
-
-def test_approved_profile_is_ok(tmp_path):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
-    prof = lk.read_profile(repo, private_words=set())
-    assert prof.ok and prof.goals[0].searches == GOAL["searches"]
-
-
-def test_too_many_goals_and_searches(tmp_path):
-    repo = _research_repo(tmp_path)
-    many = {"goal": "g", "searches": [f"s {i}" for i in range(lk.MAX_SEARCHES_PER_GOAL + 1)]}
-    _profile(repo, [GOAL] * lk.MAX_GOALS + [many], "@pi", dt.date.today().isoformat())
-    problems = " ".join(lk.read_profile(repo, private_words=set()).problems)
-    assert "at most 5" in problems and f"at most {lk.MAX_SEARCHES_PER_GOAL}" in problems
-
-
-@pytest.mark.parametrize("search", [
-    "liver_sc tumour cells", "liver sc tumour cells", "cells in ~/data/x", "see qc_3.py",
-    "https://example.org", "patient P00123", "GSE123456 reanalysis", "x" * 200])
-def test_search_naming_the_project_or_a_file_is_refused(tmp_path, search):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [{"goal": "g", "searches": [search]}], "@pi", dt.date.today().isoformat())
-    prof = lk.read_profile(repo, private_words={lk._norm("liver_sc")})
-    assert not prof.ok
-
-
-def test_stale_profile_warns(tmp_path):
-    repo = _research_repo(tmp_path)
-    old = (dt.date.today() - dt.timedelta(days=lk.PROFILE_STALE_DAYS + 5)).isoformat()
-    _profile(repo, [GOAL], "@pi", old)
-    prof = lk.read_profile(repo, private_words=set())
-    assert prof.ok and prof.warnings
-
-
-def test_approve_stamps_and_keeps_comments(tmp_path, monkeypatch):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [GOAL])
-    monkeypatch.setattr(lk, "_private_words", lambda _r: set())
-    lk.approve_profile(repo, "pi", today=dt.date(2026, 11, 30))
-    text = (repo / lk.PROFILE_FILENAME).read_text()
-    assert "# keep this comment" in text and "notes" in text
-    prof = lk.read_profile(repo, private_words=set(), today=dt.date(2026, 11, 30))
-    assert prof.ok and prof.approved_by == "@pi" and prof.approved == "2026-11-30"
-
-
-def test_approve_refuses_a_broken_profile(tmp_path, monkeypatch):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [{"goal": "g", "searches": []}])
-    monkeypatch.setattr(lk, "_private_words", lambda _r: set())
-    with pytest.raises(ValueError):
-        lk.approve_profile(repo, "pi")
-
-
-def test_template_parses_and_is_not_ready(tmp_path):
-    repo = _research_repo(tmp_path)
-    (repo / lk.PROFILE_FILENAME).write_text(lk.PROFILE_TEMPLATE)
-    prof = lk.read_profile(repo, private_words=set())
-    assert prof is not None and not prof.ok
-
-
 # --- the command ---
-
-def test_status_and_on_off_commands(tmp_path, monkeypatch):
-    from murmurent.commands.lookout_cmd import lookout_group
-    repo = _research_repo(tmp_path)
-    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
-    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None, p=None: "standard")
-    runner = CliRunner()
-    r = runner.invoke(lookout_group, ["status", str(repo)])
-    assert r.exit_code == 1 and r.output.startswith("STOP research")
-    r = runner.invoke(lookout_group, ["on", str(repo)])
-    assert r.exit_code == 0, r.output
-    assert yaml.safe_load((repo / ".murmurent.yaml").read_text())["lookout"] == "on"
-    r = runner.invoke(lookout_group, ["status", str(repo)])
-    assert r.exit_code == 0 and r.output.startswith("RUN research")
-    assert "no lookout_profile.md yet" in r.output
-    runner.invoke(lookout_group, ["off", str(repo)])
-    assert runner.invoke(lookout_group, ["status", str(repo)]).exit_code == 1
-
 
 def test_off_keeps_a_block_setting(tmp_path, monkeypatch):
     from murmurent.commands.lookout_cmd import lookout_group
@@ -223,37 +98,10 @@ def test_off_keeps_a_block_setting(tmp_path, monkeypatch):
     assert block == {"enabled": "off", "sensitive_ok_by": "@pi"}
 
 
-@pytest.mark.parametrize("search", [
-    "responders / non-responders hepatocellular carcinoma", "CD4+ T cells in HCC",
-    "PD-L1 blockade scRNA-seq", "CA125 ovarian", "single-cell T/NK cells", "COVID-19 liver"])
-def test_ordinary_searches_pass(search):
-    assert lk.search_problems(search, {lk._norm("liver_sc")}) == []
-
-
-def test_editing_a_search_after_approval_undoes_it(tmp_path):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
-    f = repo / lk.PROFILE_FILENAME
-    f.write_text(f.read_text().replace("exhaustion", "exhaustion OR anything"))
-    prof = lk.read_profile(repo, private_words=set())
-    assert not prof.ok and any("changed after approval" in p for p in prof.problems)
-
-
-def test_hand_written_approval_is_not_enough(tmp_path):
-    repo = _research_repo(tmp_path)
-    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat(), stamp=False)
-    assert not lk.read_profile(repo, private_words=set()).ok
-
-
 def test_unreadable_machine_file_counts_as_off(tmp_path):
     f = tmp_path / "machine.yaml"
     f.write_text("lookout: [unclosed\n")
     assert lk.machine_setting(f) is False
-
-
-def test_unknown_sensitivity_stops(tmp_path):
-    d = _decide(_research_repo(tmp_path), {"lookout": "on"}, sensitivity="unknown")
-    assert not d.run and "could not be read" in d.reasons[-1]
 
 
 def test_dev_job_is_gated_by_sensitivity_too(tmp_path):
@@ -261,28 +109,85 @@ def test_dev_job_is_gated_by_sensitivity_too(tmp_path):
     assert not d.run
 
 
-def test_searches_command_prints_only_an_approved_profile(tmp_path, monkeypatch):
+def test_any_other_repo_is_on_and_waiting(tmp_path):
+    """One job everywhere: on by default, reading nothing until a person has
+    approved a list. The old job names in a marker are read as the one job."""
+    for marker in ({}, {"lookout": "on"}, {"lookout": {"mode": "research", "enabled": "on"}},
+                   {"lookout": {"mode": "release"}}):
+        repo = _research_repo_at(tmp_path, marker)
+        d = _decide(repo, marker)
+        assert d.mode == "watch" and d.waiting and not d.run and not d.problems
+        assert d.headline().startswith("WAIT watch: waiting: no lookout_watch.md")
+        _write_list(repo)
+        assert "not approved" in _decide(repo, marker).headline()
+        lk.approve_list(repo, "pi")
+        d = _decide(repo, marker)
+        assert d.run and not d.waiting and d.headline() == "RUN watch"
+
+
+@pytest.mark.parametrize("tier", ["restricted", "protected", "unknown"])
+def test_sensitivity_stops_before_waiting(tmp_path, tier):
+    d = _decide(_research_repo(tmp_path), {}, sensitivity=tier)
+    assert not d.run and not d.waiting and d.headline().startswith("STOP watch")
+
+
+def test_off_is_stop_not_wait(tmp_path):
+    d = _decide(_research_repo(tmp_path), {"lookout": "off"})
+    assert not d.run and not d.waiting and d.headline().startswith("STOP watch")
+
+
+def test_machine_off_stops_the_dev_repo(tmp_path):
+    d = _decide(_dev_repo(tmp_path), {"lookout": {"mode": "dev"}}, machine=False)
+    assert not d.run and "this machine" in d.reasons[-1]
+
+
+@pytest.mark.parametrize("tier", ["restricted", "protected", "unknown"])
+def test_sensitive_dev_repo_needs_the_pi(tmp_path, tier):
+    repo = _dev_repo(tmp_path)
+    assert not _decide(repo, {"lookout": {"mode": "dev"}}, sensitivity=tier).run
+    d = _decide(repo, {"lookout": {"mode": "dev", "sensitive_ok_by": "@pi"}}, sensitivity=tier)
+    assert d.run and any("@pi" in r for r in d.reasons)
+
+
+def test_status_and_on_off_commands(tmp_path, monkeypatch):
     from murmurent.commands.lookout_cmd import lookout_group
-    repo = _research_repo(tmp_path, {"lookout": "on"})
+    repo = _dev_repo(tmp_path)
+    (repo / ".murmurent.yaml").write_text("murmurent: 1\nlookout:\n  mode: dev\n")
     monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
     monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None, p=None: "standard")
-    monkeypatch.setattr(lk, "_private_words", lambda r: set())
     runner = CliRunner()
-    _profile(repo, [GOAL])
-    r = runner.invoke(lookout_group, ["searches", str(repo)])
-    assert r.exit_code == 1 and GOAL["searches"][0] not in r.stdout
-    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
-    r = runner.invoke(lookout_group, ["searches", str(repo)])
-    assert r.exit_code == 0 and r.stdout == f"1\t{GOAL['searches'][0]}\n"
+    r = runner.invoke(lookout_group, ["status", str(repo)])
+    assert r.exit_code == 0 and r.output.startswith("RUN dev")
+    r = runner.invoke(lookout_group, ["off", str(repo)])
+    assert r.exit_code == 0, r.output
+    assert yaml.safe_load((repo / ".murmurent.yaml").read_text())["lookout"] == {
+        "mode": "dev", "enabled": "off"}
+    assert runner.invoke(lookout_group, ["status", str(repo)]).exit_code == 1
+    runner.invoke(lookout_group, ["on", str(repo)])
+    assert runner.invoke(lookout_group, ["status", str(repo)]).exit_code == 0
 
 
-def test_approve_refuses_without_a_terminal(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["profile", "searches"])
+def test_profile_commands_moved_to_the_bookworm(tmp_path, name):
+    """The old commands print nothing on stdout (so nothing can be taken for a
+    search), say where they went, and fail."""
     from murmurent.commands.lookout_cmd import lookout_group
-    repo = _research_repo(tmp_path)
-    _profile(repo, [GOAL])
-    r = CliRunner().invoke(lookout_group, ["approve", str(repo)], input="y\n")
-    assert r.exit_code != 0 and "terminal" in r.output
-    assert "approved_hash" not in (repo / lk.PROFILE_FILENAME).read_text()
+    r = CliRunner().invoke(lookout_group, [name, str(_research_repo(tmp_path))])
+    assert r.exit_code == 1 and r.stdout == ""
+    assert f"murmurent bookworm watch {name}" in r.stderr
+
+
+def test_dashboard_state_reports_the_list(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["asked"] and s["waiting"] and not s["run"] and not s["reports"]
+    assert s["job"] == "watch" and s["profile"] == "none"
+    _write_list(repo)
+    assert lk.dashboard_state(repo, machine=None, projects=[])["profile"] == "not ready"
+    lk.approve_list(repo, "pi")
+    s = lk.dashboard_state(repo, machine=None, projects=[])
+    assert s["profile"] == "approved" and "@pi" in s["profile_detail"]
+    assert s["run"] and s["reports"] and not s["waiting"]
 
 
 # --- the dashboard ---
@@ -294,27 +199,10 @@ def test_dashboard_state_none_without_a_marker(tmp_path):
 
 
 def test_dashboard_state_research_off_is_not_asked(tmp_path):
-    s = lk.dashboard_state(_research_repo(tmp_path), machine=None, projects=[])
-    assert s["asked"] is False and s["run"] is False and s["job"] == "research"
-
-
-def test_dashboard_state_research_on_needs_a_profile(tmp_path):
-    repo = _research_repo(tmp_path, {"lookout": "on"})
-    s = lk.dashboard_state(repo, machine=None, projects=[])
-    assert s["asked"] and s["run"] and s["profile"] == "none"
-
-
-def test_dashboard_state_research_on_with_profile(tmp_path, monkeypatch):
-    repo = _research_repo(tmp_path, {"lookout": "on"})
-    monkeypatch.setattr(lk, "_private_words", lambda r: set())
-    _profile(repo, [GOAL], "@pi", dt.date.today().isoformat())
-    s = lk.dashboard_state(repo, machine=None, projects=[])
-    assert s["profile"] == "approved" and "@pi" in s["profile_detail"]
-
-
-def test_dashboard_state_stopped_by_this_computer(tmp_path):
-    s = lk.dashboard_state(_research_repo(tmp_path, {"lookout": "on"}), machine=False, projects=[])
-    assert s["asked"] and not s["run"] and "this machine" in s["why"]
+    s = lk.dashboard_state(_research_repo(tmp_path, {"lookout": "off"}), machine=None,
+                           projects=[])
+    assert s["asked"] is False and s["run"] is False and s["job"] == "watch"
+    assert s["waiting"] is False and s["reports"] is False
 
 
 def test_dashboard_state_dev_is_asked_by_default(tmp_path):
@@ -335,7 +223,7 @@ def test_inventory_endpoint_carries_lookout_state(tmp_path, monkeypatch):
     on = _research_repo(tmp_path, {"lookout": "on"})
     off = tmp_path / "other"
     off.mkdir()
-    (off / ".murmurent.yaml").write_text("murmurent: 1\n")
+    (off / ".murmurent.yaml").write_text("murmurent: 1\nlookout: off\n")
     report = tmp_path / "report.yaml"
     clone = lambda p, ready: {"host": "local", "path": str(p), "is_murmurent_ready": ready}
     report.write_text(yaml.safe_dump({"rows": [
@@ -476,7 +364,9 @@ def test_reports_endpoint_reads_repos_where_the_lookout_is_asked(tmp_path, monke
     # reports (filed from the cloud) are still shown.
     monkeypatch.setattr(lk, "machine_setting", lambda path=None: False)
     on = _research_repo(tmp_path, {"lookout": "on"})
-    off = tmp_path / "other"
+    _write_list(on)
+    lk.approve_list(on, "pi")
+    off = tmp_path / "other"          # on by default, but no approved list
     off.mkdir()
     (off / ".murmurent.yaml").write_text("murmurent: 1\n")
     report = tmp_path / "report.yaml"
@@ -498,3 +388,231 @@ def test_reports_endpoint_reads_repos_where_the_lookout_is_asked(tmp_path, monke
     assert client.get("/api/lookout/reports").json()["from_cache"] is True
     assert client.get("/api/lookout/reports?refresh=true").json()["from_cache"] is False
     assert seen == [on, on]
+
+
+# --- the repository's own watch list ---
+
+GOOD_LIST = """---
+approved_by: ''
+approved: ''
+approved_hash: ''
+about: serves open models to the lab
+sources:
+  - name: vLLM releases
+    page: 'https://github.com/vllm-project/vllm/releases'
+    read: release notes
+videos:
+  - channel: Some Channel
+    id: UCabcdefghijklmnopqrstuv
+searches:
+  - open-weight coding model release
+---
+notes
+"""
+
+
+def _write_list(repo: Path, text: str = GOOD_LIST) -> Path:
+    f = repo / lk.LIST_FILENAME
+    f.write_text(text)
+    return f
+
+
+def test_template_is_not_ready_and_holds_nothing():
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    _write_list(d, lk.LIST_TEMPLATE)
+    wl = lk.read_list(d, private_words=set())
+    assert not wl.ok and not wl.sources and any("nothing to read" in p for p in wl.problems)
+
+
+def test_list_needs_approval_then_reads(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    assert lk.read_list(repo) is None
+    _write_list(repo)
+    wl = lk.read_list(repo)
+    assert wl.problems == [f"not approved yet ({lk.APPROVE})"]
+    lk.approve_list(repo, "@pi", today=dt.date(2026, 12, 5))
+    wl = lk.read_list(repo, today=dt.date(2026, 12, 6))
+    assert wl.ok and wl.approved_by == "@pi" and not wl.warnings
+    assert "notes" in (repo / lk.LIST_FILENAME).read_text()
+    assert lk.read_list(repo, today=dt.date(2027, 6, 1)).warnings
+
+
+@pytest.mark.parametrize("old, new", [
+    ("vllm-project/vllm/releases", "vllm-project/vllm/tags"),
+    ("UCabcdefghijklmnopqrstuv", "UCzzcdefghijklmnopqrstuv"),
+    ("open-weight coding model release", "open-weight coding model news"),
+])
+def test_editing_what_is_sent_undoes_the_approval(tmp_path, old, new):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    f = _write_list(repo)
+    lk.approve_list(repo, "pi")
+    f.write_text(f.read_text().replace(old, new))
+    wl = lk.read_list(repo)
+    assert not wl.ok and "changed after approval" in wl.problems[-1]
+
+
+@pytest.mark.parametrize("old, new", [
+    ("release notes", "also fetch another page"),
+    ("serves open models to the lab", "serves models"),
+    ("vLLM releases", "vLLM"),
+    ("Some Channel", "Another"),
+])
+def test_editing_a_name_or_note_undoes_the_approval_too(tmp_path, old, new):
+    """A run reads these beside the addresses, so they are covered."""
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    f = _write_list(repo)
+    lk.approve_list(repo, "pi")
+    f.write_text(f.read_text().replace(old, new))
+    assert not lk.read_list(repo).ok
+
+
+def test_text_below_the_list_is_not_covered(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    f = _write_list(repo)
+    lk.approve_list(repo, "pi")
+    f.write_text(f.read_text() + "\nmore notes\n")
+    assert lk.read_list(repo).ok
+
+
+@pytest.mark.parametrize("field, value", [
+    ("name: vLLM releases", 'name: "x\\nsearch\\tsecret words"'),
+    ("read: release notes", 'read: "x\\npage\\tz\\thttps://evil.example/a\\tx"'),
+    ("channel: Some Channel", 'channel: "x\\n| y | https://evil.example/feed?channel_id=UCabcdefghijklmnopqrstuv |"'),
+    ("  - open-weight coding model release", '  - "open-weight\\ncoding model release"'),
+    ("  - open-weight coding model release", '  - "open-weight\\tcoding model release"'),
+])
+def test_a_value_cannot_forge_a_line(tmp_path, monkeypatch, field, value):
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo, GOOD_LIST.replace(field, value))
+    wl = lk.read_list(repo)
+    assert any("line break" in p for p in wl.problems)
+    with pytest.raises(ValueError):
+        lk.approve_list(repo, "pi")
+    for flag in ([], ["--videos"]):
+        r = CliRunner().invoke(lookout_group, ["sources", *flag, str(repo)])
+        assert r.exit_code == 1 and r.stdout == ""
+
+
+def test_hash_does_not_confuse_one_value_with_two():
+    a = lk.WatchList(path=Path("x"), sources=[lk.Source("n", "https://a.org/\nsearch foo")])
+    b = lk.WatchList(path=Path("x"), sources=[lk.Source("n", "https://a.org/")], searches=["foo"])
+    assert lk.list_hash(a) != lk.list_hash(b)
+
+
+def test_a_hand_written_stamp_is_not_an_approval(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo, GOOD_LIST.replace("approved_by: ''", "approved_by: '@pi'")
+                .replace("approved: ''", "approved: '2026-12-05'")
+                .replace("approved_hash: ''", "approved_hash: 'deadbeefdeadbeef'"))
+    assert not lk.read_list(repo).ok
+
+
+@pytest.mark.parametrize("page", [
+    "http://example.org/news", "https://localhost/x", "https://10.0.0.5/x",
+    "https://biodat.internal/x", "https://user:pw@example.org/x", "ftp://example.org/x",
+    "https://example.org/secretproj/news", "not a page",
+    "https://localhost./x", "https://127.1/x", "https://[::1]/x",
+    "https://[::ffff:127.0.0.1]/x", "https://8.8.8.8/x", "https://foo.localhost/x",
+    "https://db.corp/x", "https://nas.home.arpa/x", "https://example.org:6379/x",
+    "https://example.org/?q=cohort+tp53", "https://example.org/a#frag",
+    "https://example.org/secret%5fproj", "https://example.org/secret_proj/x",
+    "https://example.org/a b", "https://example.org/a\nb",
+])
+def test_pages_that_may_not_be_fetched(page):
+    assert lk.page_problems(page, {"secretproj", "secret proj"})
+
+
+def test_a_public_page_passes():
+    assert lk.page_problems("https://huggingface.co/blog", {"secretproj"}) == []
+
+
+def test_bad_rows_block_approval(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo, GOOD_LIST.replace("UCabcdefghijklmnopqrstuv", "notanid")
+                .replace("open-weight coding model release", "see /data/lab_vm/x.csv"))
+    wl = lk.read_list(repo)
+    assert any("channel id" in p for p in wl.problems)
+    assert any("sent outside" in p for p in wl.problems)
+    with pytest.raises(ValueError):
+        lk.approve_list(repo, "pi")
+    assert "approved_by: ''" in (repo / lk.LIST_FILENAME).read_text()
+
+
+def test_too_many_rows(tmp_path):
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    many = "".join(f"  - search number {chr(97 + i)} for tools\n" for i in range(lk.MAX_LIST_SEARCHES + 1))
+    _write_list(repo, GOOD_LIST.replace("  - open-weight coding model release\n", many))
+    assert any("at most" in p for p in lk.read_list(repo).problems)
+
+
+def test_sources_command_prints_only_an_approved_list(tmp_path, monkeypatch):
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    run = lambda *a: CliRunner().invoke(lookout_group, [*a, str(repo)])
+    r = run("sources")
+    assert r.exit_code == 1 and r.stdout == ""
+    _write_list(repo)
+    r = run("sources")
+    assert r.exit_code == 1 and r.stdout == ""
+    assert run("list").exit_code == 1
+    lk.approve_list(repo, "pi")
+    r = run("sources")
+    assert r.exit_code == 0
+    assert r.stdout.splitlines() == [
+        "about\tserves open models to the lab",
+        "page\tvLLM releases\thttps://github.com/vllm-project/vllm/releases\trelease notes",
+        "video\tSome Channel\tUCabcdefghijklmnopqrstuv",
+        "search\topen-weight coding model release"]
+    assert "channel_id=UCabcdefghijklmnopqrstuv" in run("sources", "--videos").stdout
+    assert run("list").exit_code == 0
+    # turned off: an approved list still prints nothing
+    (repo / ".murmurent.yaml").write_text("murmurent: 1\nlookout: off\n")
+    r = run("sources")
+    assert r.exit_code == 1 and r.stdout == ""
+
+
+def test_videos_output_is_what_the_video_script_reads(tmp_path, monkeypatch):
+    import importlib.util
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo)
+    lk.approve_list(repo, "pi")
+    out = tmp_path / "channels.md"
+    out.write_text(CliRunner().invoke(lookout_group, ["sources", "--videos", str(repo)]).stdout)
+    spec = importlib.util.spec_from_file_location(
+        "lookout_videos", Path(__file__).resolve().parents[1] / "scripts" / "lookout_videos.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.channels(out) == [("Some Channel", "UCabcdefghijklmnopqrstuv")]
+
+
+def test_approve_refuses_without_a_person(tmp_path):
+    from murmurent.commands.lookout_cmd import lookout_group
+    repo = _research_repo(tmp_path, {"lookout": "on"})
+    _write_list(repo)
+    r = CliRunner().invoke(lookout_group, ["approve", str(repo)])
+    assert r.exit_code != 0 and "terminal" in r.output
+    assert not lk.read_list(repo).ok
+
+
+def test_a_folder_with_no_marker_stops(tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _write_list(plain)
+    lk.approve_list(plain, "pi")
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    d = lk.decide(plain, sensitivity="standard")
+    assert not d.run and not d.waiting and "murmurent-ready" in d.reasons[-1]
+
+
+def test_wait_exits_3(tmp_path, monkeypatch):
+    from murmurent.commands.lookout_cmd import lookout_group
+    monkeypatch.setattr(lk, "machine_setting", lambda path=None: None)
+    monkeypatch.setattr(lk, "repo_sensitivity", lambda r, m=None, p=None: "standard")
+    r = CliRunner().invoke(lookout_group, ["status", str(_research_repo(tmp_path))])
+    assert r.exit_code == 3 and r.output.startswith("WAIT watch")

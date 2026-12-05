@@ -90,7 +90,11 @@ What happens:
    libraries from taking every core. The command runs inside `stage` with
    `$MURMURENT_OUT` pointing at `../out`. **Write results to `$MURMURENT_OUT`**;
    that is the folder that comes back.
-3. `sbatch` submits it. A job card is written under `~/.murmurent/runs/`, the
+3. `sbatch` submits it, with every `SBATCH_*` variable from your login files
+   cleared first. The scheduler lets such a variable override the job script,
+   so a default account set in `~/.bashrc` (`SBATCH_ACCOUNT`) would otherwise
+   charge the job to that account instead of the lab's.
+   `murmurent cluster test` tells you when you have any set. A job card is written under `~/.murmurent/runs/`, the
    same store `murmurent jobs` reads, so cluster jobs appear beside local ones.
 4. A watcher starts in tmux and polls the scheduler every few minutes.
 

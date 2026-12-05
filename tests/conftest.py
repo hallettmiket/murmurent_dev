@@ -49,6 +49,18 @@ def _no_autokey(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_systemd_units(monkeypatch, tmp_path):
+    """Point ``XDG_CONFIG_HOME`` at a per-test temp dir, so no test can write a
+    timer into the real ``~/.config/systemd/user``.
+
+    A test that installs a schedule writes the unit files before it calls
+    ``systemctl``; run on the lab server, one such test replaced the weekly
+    space scan's unit with one pointing at pytest's temporary folders, and the
+    scan's reports went nowhere for five weeks."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "_xdg_config"))
+
+
+@pytest.fixture(autouse=True)
 def _isolate_wigamig_home(monkeypatch, tmp_path):
     """Point ``MURMURENT_HOME`` at a per-test temp dir. Everything that reads
     ``~/.murmurent`` at runtime — the dashboard's netname enforcement + card

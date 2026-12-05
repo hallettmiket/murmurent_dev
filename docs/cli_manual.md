@@ -97,6 +97,10 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent group-slack-share <group>` *PI* | Seal the lab's Slack bot token to each active member's attested card key and commit it to the lab records (`security/slack_bot_token.sealed.json`), so members can post notes from their own machines. Re-run after adding a member or rotating the token |
 | `murmurent group-slack-unlock <group>` | Member: open the token the PI shared, with this machine's key, and store it at `~/.config/murmurent/groups/<group>/slack-token`. `murmurent project note` tries this itself when the machine has no token; `--check` only reports |
 | `murmurent group-setup <group> --set <key>=<value>` *PI* | Fill in a group's post-creation details, written to its `lab.md` (repeatable `--set`; interactive without `--set`). Keys: `github`, `github_org`, `notebook_host`, `notebook_path`, `slack_workspace`, `slack_invite_url`, `data_host`, `data_raw`, `data_refined`. Setting `github=<org>/<repo>` also fills `github_org` when unset, clearing the "no GitHub org configured" warning |
+| `murmurent group-slack-setup <group> [--token T] [--invite-url URL]` *PI* | Connect your lab's own Slack workspace: walks you through making a bot token, checks it against Slack, and stores it at `~/.config/murmurent/groups/<group>/slack-token`. See [Group Slack setup](group_slack_setup.md) |
+| `murmurent group-reconcile <group> [--apply]` *PI* | Compare the group's members with its Slack workspace and GitHub repository and report who is missing. `--apply` adds the missing GitHub collaborators; Slack on a free plan cannot invite by program, so it prints the invite link |
+| `murmurent group-remove-member <group> <handle> [--delete] [--yes]` *PI* | Remove a member: out of the group's Slack channel, off its GitHub repository, and marked `removed` in the roster (`--delete` removes the roster file instead) |
+| `murmurent group-init-toolkit <group> [--dir D] [--create-repo OWNER/REPO]` *PI* | Create the group's private toolkit repository, `<group>_toolkit`, where group agents that replace the commons agents live. `--create-repo` also makes the private GitHub repository and records it on the group |
 
 ### Roles (PI-only commands marked)
 
@@ -127,6 +131,13 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent revoke-project --project <p>` | PI | Revoke every card issued for a project |
 | `murmurent member-audit` | PI | Check every roster member holds a valid certificate |
 | `murmurent crl` / `murmurent revoke` | PI/mayor | Inspect / extend the revocation list |
+| `murmurent identity-init [--rotate]` | anyone | Create this machine's signing key, your murmurent ID. Normally made for you on your first command; `--rotate` replaces it, after which you need a new card |
+| `murmurent identity-card <handle> [--out FILE]` | mayor | Write a card holding a member's netname and their own group's role, to hand to them |
+| `murmurent identity-import <card-file>` | member | Import the card the mayor gave you (`-` reads standard input), so this machine knows your role |
+| `murmurent issue-pi-card <enroll.json> [--handle H] [--out FILE]` | mayor | Sign a PI's card with the centre root key, after checking the enrollment and that the handle is a registered PI or leader |
+| `murmurent issue-project-card <enroll.json> --project <p> [--lab L] [--out FILE]` | PI | Sign a card that binds a member's key to one project of a lab you lead |
+| `murmurent project-repair-lead <project> [--lab L]` | PI | Repair an older project that refuses to add members with "no lead card for project"; revokes nothing and is safe to repeat |
+| `murmurent centre-pin <unique_name> [--hub-dir D] [--fingerprint F]` | member | Fetch a centre's published signing key and revocation list from your `murmurent_public` copy and trust it on this machine. Confirm the fingerprint with the mayor by another route and pass it as `--fingerprint` |
 
 ### Projects
 
@@ -360,18 +371,34 @@ The deterministic half of the [prospector](agents.md#prospector). Guide:
 
 ### The lookout
 
-Whether the [lookout](agents.md#lookout) runs in a repository, which job it
-does there, and the research profile a research run searches with. Guide:
-[`lookout.md`](lookout.md).
+Whether the [lookout](agents.md#lookout) runs in a repository, and the
+repository's own watch list. Guide: [`lookout.md`](lookout.md).
 
 | Command | What it does |
 |---|---|
-| `murmurent lookout status [path]` | `RUN <job>` or `STOP <job>: <reason>`, with why; exit 1 for STOP. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on), `release` (a copy of the release; off), `research` (any other repository; off until turned on). |
+| `murmurent lookout status [path]` | `RUN <job>`, `STOP <job>: <reason>` or `WAIT <job>: <reason>` (on, but its list is not approved yet), with why; exit 0, 1 and 3. Jobs: `dev` (murmurent_dev, which declares it in its `.murmurent.yaml`; on; its list is `docs/watch.md`) and `watch` (any other repository; on unless turned off; its list is its own `lookout_watch.md`). |
 | `murmurent lookout on` / `off [path]` | Turn it on or off for this repository (`lookout:` in `.murmurent.yaml`). |
+| `murmurent lookout list [path]` | Check the repository's `lookout_watch.md` and show what a run would read, with any problem; exit 1 when it is not ready. `--template` prints a blank one. |
+| `murmurent lookout sources [path]` | Print what a run may read, one per line (`page`, `video` or `search`, tab-separated). Only from an approved list in a repository where the lookout runs; otherwise nothing, and exit 1. `--videos` prints the channels in the form `scripts/lookout_videos.py` reads. |
+| `murmurent lookout approve [path]` | Show every page, channel and search and ask; then stamp the list as approved. Terminal only. |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
-| `murmurent lookout profile [path] [--template]` | List the research profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank one. |
-| `murmurent lookout searches [path]` | The searches a research run may send, as `goal<TAB>search`, only from a ready, approved profile; nothing and exit 1 otherwise. The lookout searches with this output only. |
-| `murmurent lookout approve [path]` | In a terminal: shows every search, asks, then stamps your handle, the date and a fingerprint of the searches. Editing a search afterwards undoes the approval. |
+
+### The Bookworm's literature watch
+
+Whether the [Bookworm](agents.md#bookworm) watches the literature for a
+repository's goals, and the profile a run searches with. Guide:
+[`bookworm_watch.md`](bookworm_watch.md). These were `murmurent lookout
+profile`, `searches` and `approve` until December 2026.
+
+| Command | What it does |
+|---|---|
+| `murmurent bookworm watch status [path]` | `RUN watch` or `STOP watch: <reason>`, with why and the state of the profile; exit 1 for STOP. |
+| `murmurent bookworm watch save-report [path] [--file F]` | Keep a watch report on this computer (from `--file` or standard input), where the dashboard shows it. For a timed run in a public repository, which files no issue. |
+| `murmurent bookworm watch on` / `off [path]` | Turn it on or off for this repository (`bookworm_watch:` in `.murmurent.yaml`). On unless turned off. |
+| `murmurent config bookworm-watch [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
+| `murmurent bookworm watch profile [path] [--template]` | List the profile's goals and the searches a run may send, and what is wrong with it; exit 1 when it is not ready. `--template` prints a blank `bookworm_watch.md`. |
+| `murmurent bookworm watch searches [path]` | The searches a run may send, as `goal<TAB>search`, only from a ready, approved profile and only where the watch is on; nothing and exit 1 otherwise. The Bookworm searches with this output only. |
+| `murmurent bookworm watch approve [path]` | In a terminal: shows every search and where it is sent, asks, then stamps your handle, the date and a fingerprint of the searches. Editing a search afterwards undoes the approval. |
 
 ### Clusters
 
@@ -500,6 +527,115 @@ The full guide is [Tidying a project's space](space_table.md).
 | `murmurent onboard <group> --profile <profile>` | One-shot setup for a new member: clone Murmurent, install agents per profile, configure MCP, generate age key, push key + member profile via PR |
 | `murmurent doctor` | Check the local install and print the one command that fixes each problem: Python version, whether `pip`/`python` on PATH match the interpreter murmurent runs under, agent/rule/skill links into the commons (including dangling ones), registered hooks and their interpreter, whether a clone's `origin` can still `git pull`, whether the Murmurent Dashboard icon exists, and whether this machine has the lab's records repository or, if not, whether your GitHub account can get it (invitation waiting, expired, never sent, or `gh` signed in as another account). Exit 0 = healthy (warnings allowed), 1 = something failed |
 | `murmurent offboard --member @<handle>` *PI* | Mirror of onboard: revoke roles, release from projects, archive age key, mark profile alumni |
+
+### This machine
+
+| Command | Effect |
+|---|---|
+| `murmurent setup` | Link the commons (agents, rules, skills) into `~/.claude/`. The same job as `scripts/setup.sh` |
+| `murmurent host add <name> --ssh-host <alias> [--remote-user U] [--project-root P] [--scan-dir D]` | Register another machine you reach over SSH, by its alias in `~/.ssh/config` |
+| `murmurent host list` / `test <name>` / `remove <name>` | List the registered machines; check SSH, murmurent, the data root and `gh` on one; drop one (`local` cannot be removed) |
+| `murmurent data migrate [--root R] [--dry-run]` | Rename an older data root's `raw/` to `immutable/` and `refined/` to `append_only/` |
+| `murmurent reconcile [--apply] [--slack-body]` | Report where murmurent's records and the disk disagree; `--apply` repairs what it can. See [Drift detection](reconcile.md) |
+
+### Harnesses, routes and sessions
+
+A **harness** is the program that lets a model read files, run commands and
+call tools: Claude Code, Antigravity, and others. Guide:
+[Which agent works where](harnesses.md).
+
+| Command | Effect |
+|---|---|
+| `murmurent harness list [--json]` | One row per harness murmurent knows: where it runs, whether its hooks can refuse a call, its command for running without a person, and whether it is installed here. `murmurent harnesses` is the same command |
+| `murmurent harness enable <name>` / `disable <name>` | Record in `~/.murmurent/machine.yaml` that this machine uses, or no longer uses, a harness. Nothing is installed or removed |
+| `murmurent harness smoke [name]` | Feed recorded calls from that harness through the data guards in a scratch data root and check each decision; exit 1 when one disagrees |
+| `murmurent route [kind] [--project P] [--command PROMPT] [--json]` | Which harness, model and place take a kind of task, from the lab's routing table and the project's sensitivity. Without a kind, every route the lab has declared. `--command` prints the command line that would run, without running it |
+| `murmurent sessions [--since YYYY-MM-DD] [--all] [--json]` | One row per session across every harness on this machine, since yesterday unless you say otherwise |
+
+### The Oracle
+
+Guide: [The Oracle](oracle-workflow.md).
+
+| Command | Effect |
+|---|---|
+| `murmurent oracle path` | Print where your personal Oracle is on this machine |
+| `murmurent oracle doctor` | Check that murmurent can read your Obsidian vault; names the macOS Full Disk Access problem on an iCloud vault |
+| `murmurent oracle vault-drafts` | List the drafts in your vault that are waiting to be published |
+| `murmurent oracle publish <slug> [--push] [--dry-run]` | Publish a vault draft to the Lab Oracle. Refuses `restricted` and `protected` entries |
+| `murmurent oracle drafts` | List Lab Oracle entries awaiting approval |
+| `murmurent oracle approve <slug>` / `decline <slug> --reason R` *PI* | Promote a draft to published, or decline it with a reason |
+| `murmurent slack mirror --channel <name> [--date D]` | Copy one channel's messages for one day (yesterday by default) into the lab records repository's `slack/` folder |
+| `murmurent slack distil --channel <name> [--date D]` | Turn one mirrored day into Oracle drafts |
+
+### Security
+
+Guides: [Security Guard and Millwright](guardians.md) and the
+[Security dashboard](security-dashboard.md).
+
+| Command | Effect |
+|---|---|
+| `murmurent security audit-me [--json]` | Run the personal security audit on this machine |
+| `murmurent security scan --host <name> [--json]` | Run the scanner on a registered machine, with your own permissions |
+| `murmurent security secrets-scan [paths] [--staged\|--tracked\|--history] [--strict]` | Search file contents for secrets: what is staged by default, or every tracked file, or the history. Exit 2 when it finds one that blocks a push |
+| `murmurent security acl-check [data_root]` | Report what the file system itself enforces on `immutable/` and `append_only/` |
+| `murmurent security project-access [--json]` *lead or PI* | Check that every project member can read and write the project's data folders and repositories on a shared server |
+
+### Keyring
+
+Shares a centre's secrets across one person's machines. Guide:
+[Keyring](keyring.md).
+
+| Command | Effect |
+|---|---|
+| `murmurent keyring init` | Create this machine's keyring identity and print its public recipient |
+| `murmurent keyring authorize <recipient> --label <name> --role mayor\|server [--push]` | Add a machine to the roster and lock the secrets again so it can open the ones its role allows |
+| `murmurent keyring revoke <label>` | Remove a machine from the roster and lock the secrets again without it |
+| `murmurent keyring set-secret <name> --target <path> --consumers <roles> [--file F] [--push]` | Add or update a secret, saying where it unpacks and which roles may open it |
+| `murmurent keyring rotate-secret <name>` | Store a new value for an existing secret, after you have regenerated the real one |
+| `murmurent keyring sync [--apply] [--no-pull]` | Pull, then unpack every secret this machine may open. Without `--apply` it only shows what it would write |
+| `murmurent keyring status` | This machine's identity, what it may open, and the size of the roster |
+| `murmurent keyring check` | Test this machine's setup end to end, including that secrets it may not open are refused |
+| `murmurent keyring verify` | Check the stored secrets are well formed. Needs no private key, so it runs anywhere |
+
+### Centres (mayor and registrar)
+
+Guides: [What a centre is](centre_overview.md),
+[Centre Slack setup](slack_setup.md) and
+[Public directory setup](hub_setup.md).
+
+| Command | Effect |
+|---|---|
+| `murmurent centre-init --name N --institution I [--unique-name U] [--join-email E]` | Create a new centre. Refuses when one already exists |
+| `murmurent centre-set KEY=VALUE ...` | Set fields of the centre's profile afterwards, such as the Slack workspace or its invite link |
+| `murmurent centre-status` | Print the centre's profile and the number of labs, cores and join requests |
+| `murmurent centre-root-keygen [--rotate]` | Create the centre's root signing key, which signs PI cards. `--rotate` replaces it, and every card must then be issued again. See [The centre root key](centre_root_key.md) |
+| `murmurent centre-age-keygen` | Create the key pair that join requests sent by email are encrypted to |
+| `murmurent centre-hub-publish [--hub-dir D] [--submit]` | Write this centre's row into the public directory. `--submit` publishes it: a push if you own the directory, otherwise a pull request |
+| `murmurent centre-slack-smoke [--channel C] [--public] [--keep]` | Check the Slack bot token can create a private channel, before you approve real join requests |
+| `murmurent centre-slack-setup [--mayor-email E]` | Create the centre's Slack channels: the private mayor channel and the wiring for broadcasts |
+| `murmurent join-request submit --kind lab\|core\|admin\|pi --name N --email E [--pi H]` | File a request to join the centre |
+| `murmurent join-request decrypt <file.age>` | Decrypt a join form sent by email and file it as a pending request |
+| `murmurent join-request ingest` | Read new join requests from the public directory's issues and file them. Safe to repeat |
+| `murmurent join-request list [--state S]` / `show <id>` | List the requests, or show one |
+| `murmurent join-request approve <id> [--no-provision]` / `decline <id> --reason R` | Approve a request and create its Slack channel, GitHub repository and file permissions (`--no-provision` records the approval only), or decline it |
+| `murmurent onboard-check [group]` | For each newly approved PI who has now joined Slack: add them to their group's channel and send them the onboarding steps. Reports each person once |
+| `murmurent centre-project declare --name N --primary-lab L [--member H] [--machine M]` | Declare a project that spans labs |
+| `murmurent centre-project list` / `show <name>` / `log <name>` | List the declared projects, show one, or show its history |
+| `murmurent centre-project reconcile <name> [--apply]` | Compare a project's declared members with Slack, GitHub and the file system; `--apply` makes the changes |
+| `murmurent broadcast send --to everyone\|pis\|leaders\|admin --message M [--apply]` | Send a centre-wide message. Without `--apply` it only shows what it would send |
+| `murmurent broadcast recent [--limit N]` | List the most recent broadcasts |
+| `murmurent common-sea submit --slug S --name N --kind service\|skill\|routine\|mcp\|dataset` | Add an entry to the centre's catalogue of shared services |
+| `murmurent common-sea list` / `show <slug>` / `archive <slug>` | List the catalogue, show one entry, or retire one |
+
+### Cores and contributions
+
+| Command | Effect |
+|---|---|
+| `murmurent core-calendar-auth --core <core> [--force]` | Connect a core leader's Google Calendar, once |
+| `murmurent core-invoice --core <core> --month YYYY-MM [--apply] [--finalised]` | Work out each lab's invoice from a core for a month. Without `--apply` it prints a summary and writes nothing |
+| `murmurent core-remind [--core C] [--apply]` | Find service bookings 24 hours and 1 hour away and send reminders. Without `--apply` it only lists them |
+| `murmurent contribution contract new` / `validate` | Write, or check, the file that says what a contribution to a choreography must produce |
+| `murmurent contribution spec new` / `validate` | Write, or check, a contribution's steps and transitions |
 
 ### Verbs (day-to-day)
 

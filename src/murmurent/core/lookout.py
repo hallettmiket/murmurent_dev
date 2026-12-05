@@ -1,29 +1,34 @@
 """
 Purpose: The lookout's deterministic half: whether it runs in a repository,
-         which of its jobs it does there, and the research profile that is the
-         only source of what a research run may search for.
+         and, outside murmurent's own repository, the watch list that is the
+         only source of what a run may read and search for.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-11-30
 Input: A repository's ``.murmurent.yaml`` (its ``lookout:`` setting and
        sensitivity), its project record, this machine's
        ``~/.murmurent/machine.yaml`` (``lookout: off``) and the repository's
-       ``lookout_profile.md``.
-Output: A :class:`Decision` (run or not, which job, why) and the profile's
-        goals and searches; ``murmurent lookout`` prints them.
+       ``lookout_watch.md``.
+Output: A :class:`Decision` (run or not, which job, why) and the watch list's
+        sources, video channels and searches; ``murmurent lookout`` prints them.
 
-The lookout has three jobs, picked by the repository it is run in:
+The lookout does one thing, for whatever repository it is run in: it reads
+the places where new tools, models, releases and techniques appear and
+reports the few that would improve that repository. Where its list comes
+from is the only difference:
 
 - ``dev``: murmurent's own development repository, which declares it in its
   ``.murmurent.yaml`` (``lookout: {mode: dev}``; the release withholds that
-  file). New agentic-AI techniques for murmurent itself, from the watch list.
-  On unless turned off.
-- ``research``: any other repository. New papers, preprints and tools for the
-  project's own goals, searched only with the searches a person approved in
-  ``lookout_profile.md``. Off unless turned on, because a search query leaves
-  the machine and a project's aims are often unpublished.
-- ``release``: a copy of the release (it carries ``agents/lookout.md`` but no
-  ``dev`` declaration), to be told what murmurent_dev has added since. Off;
-  the agent's instructions for it come later.
+  file). The list is ``docs/watch.md``, kept by the bookworm and reviewed
+  like any other page of that public repository. On unless turned off.
+- ``watch``: any other repository. The list is the repository's own
+  ``lookout_watch.md``: pages, video channels and searches, drafted by the
+  lookout and approved by a person in a terminal, because what it holds is
+  what leaves the machine. On unless turned off, and waiting (it reads
+  nothing) until that approval exists.
+
+The literature is not the lookout's: watching papers for a project is the
+bookworm's job (``core/bookworm_watch.py``). The approval rules are shared
+with it (``core/watch.py``).
 
 A member may turn the lookout off for every repository on their machine; that
 wins over any repository's setting.
@@ -33,75 +38,34 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import ipaddress
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 
-MODES = ("dev", "research", "release")
-DEFAULT_ON = {"dev": True, "research": False, "release": False}
-PROFILE_FILENAME = "lookout_profile.md"
-MAX_GOALS = 5
-MAX_SEARCHES_PER_GOAL = 4
-#: A profile older than this is still used, with a reminder to re-read the
-#: repository and re-approve: a project's goals drift.
-PROFILE_STALE_DAYS = 120
-MAX_SEARCH_CHARS = 150
-SENSITIVE_TIERS = ("restricted", "protected", "unknown")
+from .watch import (LIST_FILENAME, MAX_SEARCH_CHARS, PROFILE_STALE_DAYS,  # noqa: F401
+                    SENSITIVE_TIERS, Decision, _front_matter, _norm, _private_words,
+                    _word, machine_switch, repo_sensitivity, search_problems,
+                    set_machine_switch, stamp_approval)
+from .watch import CONTROL as _CONTROL
 
-_ON_WORDS = {"on", "true", "yes", "enabled"}
-_OFF_WORDS = {"off", "false", "no", "disabled"}
-
-
-@dataclass
-class Decision:
-    run: bool
-    mode: str
-    reasons: list[str] = field(default_factory=list)
-    problems: list[str] = field(default_factory=list)
-
-    def headline(self) -> str:
-        if self.run:
-            return f"RUN {self.mode}"
-        return f"STOP {self.mode}: {self.reasons[-1] if self.reasons else 'turned off'}"
-
-
-@dataclass
-class Goal:
-    goal: str
-    searches: list[str]
-
-
-@dataclass
-class Profile:
-    path: Path
-    goals: list[Goal]
-    approved_by: str = ""
-    approved: str = ""
-    problems: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return not self.problems
+MODES = ("dev", "watch")
+DEFAULT_ON = {"dev": True, "watch": True}
+#: Names a marker may still carry from before the jobs became one.
+_OLD_MODES = {"research": "watch", "release": "watch"}
+APPROVE = "murmurent lookout approve"
+MAX_SOURCES = 25
+MAX_VIDEOS = 15
+MAX_LIST_SEARCHES = 12
+MAX_PAGE_CHARS = 300
 
 
 # --- the setting -----------------------------------------------------------
-
-
-def _word(value: Any) -> bool | None:
-    """True for on, False for off, None for anything else."""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        v = value.strip().casefold()
-        if v in _ON_WORDS:
-            return True
-        if v in _OFF_WORDS:
-            return False
-    return None
 
 
 def parse_setting(raw: Any) -> tuple[bool | None, str, str, list[str]]:
@@ -125,6 +89,7 @@ def parse_setting(raw: Any) -> tuple[bool | None, str, str, list[str]]:
         if enabled is None:
             problems.append(f"lookout.enabled: {raw.get('enabled')!r} is not on or off; ignored")
     mode = str(raw.get("mode") or "").strip().casefold()
+    mode = _OLD_MODES.get(mode, mode)
     if mode and mode not in MODES:
         problems.append(f"lookout.mode: {mode!r} is not one of {', '.join(MODES)}; ignored")
         mode = ""
@@ -136,68 +101,22 @@ def parse_setting(raw: Any) -> tuple[bool | None, str, str, list[str]]:
 
 
 def detect_mode(repo: Path) -> str:
-    """The job for a repository whose marker names none.
+    """The job for a repository whose marker names none: always ``watch``.
 
     ``dev`` is never inferred: murmurent_dev declares it in its own
-    ``.murmurent.yaml`` (``lookout: {mode: dev}``), which the release withholds.
-    A repository that carries the lookout's own files without that declaration
-    is a copy of the release (``release``, off); anything else is ``research``.
+    ``.murmurent.yaml`` (``lookout: {mode: dev}``), which the release withholds,
+    so a copy of the release is an ordinary repository here.
     """
-    repo = Path(repo)
-    if (repo / "agents" / "lookout.md").is_file():
-        return "release"
-    return "research"
+    return "watch"
 
 
 def machine_setting(path: Path | None = None) -> bool | None:
     """This machine's ``lookout:`` line in machine.yaml: True, False or None."""
-    if path is None:
-        from .repo import MACHINE_SETTINGS_FILE
-        path = MACHINE_SETTINGS_FILE
-    path = Path(path)
-    if not path.exists():
-        return None
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return False          # a file that is there but cannot be read: off, to be safe
-    return _word(data.get("lookout")) if isinstance(data, dict) else False
+    return machine_switch("lookout", path)
 
 
 def set_machine_setting(on: bool, path: Path | None = None) -> Path:
-    if path is None:
-        from .repo import MACHINE_SETTINGS_FILE
-        path = MACHINE_SETTINGS_FILE
-    path = Path(path)
-    data: dict = {}
-    if path.is_file():
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-        data = loaded if isinstance(loaded, dict) else {}
-    data["lookout"] = "on" if on else "off"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    return path
-
-
-def repo_sensitivity(repo: Path, marker: dict | None = None,
-                     projects: list | None = None) -> str:
-    """The most sensitive of the marker's tier and the owning project's tier."""
-    from . import sensitivity as _sens
-    tiers: list[str] = []
-    if marker and marker.get("sensitivity"):
-        tiers.append(_sens.normalize(marker.get("sensitivity")))
-    try:
-        from .project_unit import owning_project
-        from .repo import repo_name
-        cp = owning_project(repo_name(repo), projects=projects)
-        if cp is not None:
-            tiers.append(_sens.normalize(cp.sensitivity))
-    except Exception:  # noqa: BLE001 - no records is [] and None; an error is not
-        return "unknown"
-    for tier in ("protected", "restricted"):
-        if tier in tiers:
-            return tier
-    return "standard"
+    return set_machine_switch("lookout", on, path)
 
 
 def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...,
@@ -210,13 +129,17 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     repo = Path(repo).expanduser()
     if marker is None:
         from .repo_ready import read_marker
-        marker = read_marker(repo) or {}
+        marker = read_marker(repo)
+        if marker is None:
+            d = Decision(run=False, mode="watch")
+            d.reasons.append("not a murmurent-ready repository (no .murmurent.yaml; "
+                             "murmurent repo adopt)")
+            return d
     enabled, mode, ok_by, problems = parse_setting(marker.get("lookout"))
     source = "the repository's .murmurent.yaml"
     if not mode:
         mode = detect_mode(repo)
-        why_mode = ("a copy of the murmurent release" if mode == "release"
-                    else "a research repository")
+        why_mode = "its own lookout_watch.md decides what is read"
     else:
         why_mode = f"lookout.mode in {source}"
     d = Decision(run=False, mode=mode, problems=problems)
@@ -247,201 +170,262 @@ def decide(repo: Path, *, marker: dict | None = None, machine: bool | None = ...
     if tier in SENSITIVE_TIERS:
         d.reasons.append(f"sensitivity {tier}; allowed by {ok_by}")
 
+    d.reasons.append("on" + (" (the default)" if enabled is None else ""))
+    if mode == "watch":
+        wl = read_list(repo)
+        if wl is None:
+            d.waiting = True
+            d.reasons.append(f"waiting: no {LIST_FILENAME} yet; ask the lookout to draft "
+                             f"one, then {APPROVE}")
+            return d
+        if not wl.ok:
+            d.waiting = True
+            d.reasons.append(f"waiting: {LIST_FILENAME} is not approved "
+                             f"({'; '.join(wl.problems)})")
+            return d
     d.run = True
-    d.reasons.append("on" + (" (the default for this job)" if enabled is None else ""))
     return d
 
 
-# --- the research profile ---------------------------------------------------
+# --- the repository's watch list ---------------------------------------------
 
 
-PROFILE_TEMPLATE = """\
+@dataclass
+class Source:
+    name: str
+    page: str
+    read: str = ""
+
+
+@dataclass
+class Video:
+    channel: str
+    id: str
+
+
+@dataclass
+class WatchList:
+    path: Path
+    about: str = ""
+    sources: list[Source] = field(default_factory=list)
+    videos: list[Video] = field(default_factory=list)
+    searches: list[str] = field(default_factory=list)
+    approved_by: str = ""
+    approved: str = ""
+    problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+LIST_TEMPLATE = """\
 ---
-# The lookout's research profile for this repository. A research run searches
-# with the searches below, word for word, and nothing else: they are the only
-# text about this project that leaves the machine. Write them in public terms
-# (a method, a tissue, a disease, a question), never the project's name, a
-# person's, a sample identifier or an unpublished result.
+# The lookout's watch list for this repository: where it looks for new
+# tools, models, releases and techniques that could improve the work here.
+# A run fetches the pages and channels below and sends the searches below,
+# word for word, and nothing else: they are what leaves the machine. Write
+# the searches in public terms (a tool, a method, a kind of model), never
+# the project's name, a person's, or anything unpublished.
 #
-# At most five goals, each with at most four searches. The goal line is for
-# the lookout's judging and stays here; only the searches are sent.
+# Papers are not for this list: the bookworm watches the literature
+# (murmurent bookworm watch).
+#
 # When you are happy with it: murmurent lookout approve (in a terminal; it
-# shows the searches and asks). Editing a search afterwards undoes the approval.
+# shows everything and asks). Editing anything between the two --- lines
+# afterwards undoes the approval. Write every value on one line.
 approved_by: ''
 approved: ''
 approved_hash: ''
-goals:
-  - goal: ''
-    searches:
-      - ''
+# One or two lines on what this repository is for. Read by the lookout when
+# it judges an item; never sent anywhere.
+about: ''
+# Pages to read: a changelog, a release page, a project's news page. A plain
+# public https:// address, with no ? or # part.
+sources:
+  - name: ''
+    page: 'https://'
+    read: ''
+# YouTube channels, read by their transcripts. The id is the 24 characters
+# after channel_id= in the channel's feed address.
+videos: []
+# Web searches, in public terms.
+searches: []
 ---
 
-This whole file is committed with the repository. Put nothing in it you
-would not publish: no unpublished result, no sample or cohort identifier.
-Notes for the lookout (optional, never searched): papers the project already
-cites, methods it already uses.
+This whole file is committed with the repository. Text down here is for
+people; a run does not read it.
 """
 
-
-def _front_matter(text: str) -> tuple[dict, str]:
-    if not text.startswith("---"):
-        return {}, text
-    end = text.find("\n---", 3)
-    if end < 0:
-        return {}, text
-    data = yaml.safe_load(text[3:end]) or {}
-    return (data if isinstance(data, dict) else {}), text[end + 4:]
+_CHANNEL_ID = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
+#: Endings of names that resolve inside a building, not on the public web.
+_PRIVATE_SUFFIXES = ("localhost", "local", "internal", "lan", "corp", "home", "intranet",
+                     "home.arpa", "localdomain", "test", "invalid", "example")
 
 
-def _norm(text: str) -> str:
-    """Lower case, with ``_``, ``-`` and ``.`` read as spaces."""
-    return " ".join(re.sub(r"[_\-.]+", " ", text.casefold()).split())
-
-
-def _private_words(repo: Path) -> set[str]:
-    """Names a search must not carry: the repository's, its project's and the
-    project's other repositories', normalised (see :func:`_norm`)."""
-    names: set[str] = set()
+def _private_host(host: str) -> bool:
+    host = host.rstrip(".").casefold()
+    if not host or "." not in host:
+        return True
     try:
-        from .repo import repo_name
-        names.add(repo_name(repo))
-    except Exception:  # noqa: BLE001
+        ipaddress.ip_address(host)
+        return True                       # any bare address, whatever its range
+    except ValueError:
         pass
-    names.add(Path(repo).name)
-    try:
-        from .project_unit import owning_project
-        cp = owning_project(Path(repo).name)
-        if cp is not None:
-            names.add(cp.name or "")
-            for r in getattr(cp, "repos", None) or []:
-                name = getattr(r, "name", None) or (r.get("name") if isinstance(r, dict) else r)
-                names.add(str(name or ""))
-    except Exception:  # noqa: BLE001
-        pass
-    return {_norm(n) for n in names if n and len(_norm(n)) >= 4}
+    if re.fullmatch(r"[0-9.x]+", host):   # 127.1, 0x7f.1 and the like
+        return True
+    return any(host == s or host.endswith("." + s) for s in _PRIVATE_SUFFIXES)
 
 
-#: What a search must not look like: a path or file, an address, or an
-#: identifier (a sample, a record, a long number).
-_REFUSED_SHAPES = (
-    (re.compile(r"(^|\s)(~|\.{1,2})?/\S|\\|\w/\w+/"), "a path"),
-    (re.compile(r"\b\w[\w-]*\.(py|r|rmd|csv|tsv|xlsx?|h5ad|h5|rds|ipynb|md|txt|bam|vcf|fastq|gz)\b",
-                re.I), "a file name"),
-    (re.compile(r"https?://|www\.|\S+@\S+\.\w+", re.I), "an address"),
-    (re.compile(r"\b[A-Za-z]{1,5}[-_]?\d{4,}\b|\d{6,}"), "an identifier or a long number"),
-)
-
-
-def search_problems(search: str, private: set[str]) -> list[str]:
-    """Why ``search`` may not be sent, or [] when it may."""
+def page_problems(page: str, private: set[str]) -> list[str]:
+    """Why ``page`` may not be fetched, or [] when it may."""
     out: list[str] = []
-    if len(search) > MAX_SEARCH_CHARS:
-        out.append(f"is {len(search)} characters; at most {MAX_SEARCH_CHARS}")
-    padded = f" {_norm(search)} "
-    hit = sorted(w for w in private if f" {w} " in padded or (len(w) >= 6 and w in padded))
+    if len(page) > MAX_PAGE_CHARS:
+        out.append(f"is {len(page)} characters; at most {MAX_PAGE_CHARS}")
+    if _CONTROL.search(page) or " " in page:
+        return out + ["holds a space or a control character"]
+    try:
+        parts = urlsplit(page)
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        return out + ["is not a web address"]
+    if parts.scheme != "https":
+        out.append("must begin https://")
+    if _private_host(host):
+        out.append("is not a public web address")
+    if parts.username or parts.password or "@" in parts.netloc:
+        out.append("carries a login")
+    if port not in (None, 443):
+        out.append("names a port; only the ordinary one is read")
+    if parts.query or parts.fragment or "?" in page or "#" in page:
+        out.append("carries a ? or # part; a page on this list is a plain address")
+    if "%" in page:
+        out.append("holds %-encoded characters; write the address plainly")
+    padded = f" {_norm(re.sub(r'[^A-Za-z0-9]+', ' ', page))} "
+    squeezed = re.sub(r"[^a-z0-9]+", "", page.casefold())
+    hit = sorted(w for w in private
+                 if f" {w} " in padded or (len(w) >= 6 and w.replace(" ", "") in squeezed))
     if hit:
         out.append(f"names the project ({', '.join(hit)})")
-    for pattern, what in _REFUSED_SHAPES:
-        if pattern.search(search):
-            out.append(f"looks like {what}")
     return out
 
 
-def searches_hash(goals: list[Goal]) -> str:
-    """A fingerprint of every search, so an edit after approval is noticed."""
-    text = "\n".join(" ".join(s.split()) for g in goals for s in g.searches)
+def list_hash(wl: WatchList) -> str:
+    """A fingerprint of everything ``murmurent lookout sources`` prints, so
+    any edit after approval is noticed: what a run fetches and sends, and
+    also the names and notes it reads beside them. Only the text below the
+    front matter is outside it, and a run does not read that."""
+    covered = {"about": wl.about,
+               "pages": [[s.name, s.page, s.read] for s in wl.sources],
+               "videos": [[v.channel, v.id] for v in wl.videos],
+               "searches": list(wl.searches)}
+    text = json.dumps(covered, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def read_profile(repo: Path, *, today: _dt.date | None = None,
-                 private_words: set[str] | None = None) -> Profile | None:
-    """The repository's research profile, checked, or None when there is none."""
+def read_list(repo: Path, *, today: _dt.date | None = None,
+              private_words: set[str] | None = None) -> WatchList | None:
+    """The repository's watch list, checked, or None when there is none."""
     repo = Path(repo).expanduser()
-    path = repo / PROFILE_FILENAME
+    path = repo / LIST_FILENAME
     if not path.is_file():
         return None
     try:
         data, _ = _front_matter(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
-        return Profile(path=path, goals=[], problems=[f"cannot read it: {exc}"])
-    prof = Profile(path=path, goals=[],
+        return WatchList(path=path, problems=[f"cannot read it: {exc}"])
+    wl = WatchList(path=path,
                    approved_by=str(data.get("approved_by") or "").strip(),
                    approved=str(data.get("approved") or "").strip())
     approved_hash = str(data.get("approved_hash") or "").strip()
-    raw_goals = data.get("goals") or []
-    if not isinstance(raw_goals, list):
-        prof.problems.append("goals: must be a list")
-        raw_goals = []
     private = private_words if private_words is not None else _private_words(repo)
-    for i, g in enumerate(raw_goals, 1):
-        if not isinstance(g, dict):
-            prof.problems.append(f"goal {i}: must have a goal line and searches")
+
+    def rows(key: str) -> list:
+        raw = data.get(key) or []
+        if not isinstance(raw, list):
+            wl.problems.append(f"{key}: must be a list")
+            return []
+        return raw
+
+    def clean(value: object, what: str) -> str:
+        """One line of text. A line break or tab inside a value could pass
+        for a second line of ``murmurent lookout sources``, so it is refused."""
+        text = str(value or "")
+        if _CONTROL.search(text.strip()) or "\t" in text:
+            wl.problems.append(f"{what}: holds a line break, a tab or a control "
+                               "character; write it on one line")
+        return " ".join(_CONTROL.sub(" ", text).split())
+
+    wl.about = clean(data.get("about"), "about")
+    for i, s in enumerate(rows("sources"), 1):
+        if not isinstance(s, dict):
+            wl.problems.append(f"source {i}: must have a name and a page")
             continue
-        text = str(g.get("goal") or "").strip()
-        searches = [str(s).strip() for s in (g.get("searches") or []) if str(s or "").strip()]
-        if not text:
-            prof.problems.append(f"goal {i}: the goal line is empty")
-        if not searches:
-            prof.problems.append(f"goal {i}: no searches")
-        if len(searches) > MAX_SEARCHES_PER_GOAL:
-            prof.problems.append(f"goal {i}: {len(searches)} searches; at most "
-                                 f"{MAX_SEARCHES_PER_GOAL}")
-        for s in searches:
-            for why in search_problems(s, private):
-                prof.problems.append(f"goal {i}: the search {s!r} {why}; searches are "
-                                     "sent outside")
-        if text or searches:
-            prof.goals.append(Goal(goal=text, searches=searches))
-    if not prof.goals:
-        prof.problems.append("no goals yet")
-    if len(prof.goals) > MAX_GOALS:
-        prof.problems.append(f"{len(prof.goals)} goals; at most {MAX_GOALS}")
-    if not prof.approved_by or not prof.approved:
-        prof.problems.append("not approved yet (murmurent lookout approve)")
-    elif approved_hash != searches_hash(prof.goals):
-        prof.problems.append("not approved yet: the searches changed after approval, or "
-                             "it was approved by hand (murmurent lookout approve)")
+        name, page = clean(s.get("name"), f"source {i}"), clean(s.get("page"), f"source {i}")
+        if not name and page in ("", "https://"):
+            continue                      # the template's blank row
+        if not name:
+            wl.problems.append(f"source {i}: no name")
+        for why in page_problems(page, private):
+            wl.problems.append(f"source {i}: the page {page!r} {why}")
+        wl.sources.append(Source(name=name, page=page, read=clean(s.get("read"), f"source {i}")))
+    for i, v in enumerate(rows("videos"), 1):
+        if not isinstance(v, dict):
+            wl.problems.append(f"video {i}: must have a channel and an id")
+            continue
+        channel, vid = clean(v.get("channel"), f"video {i}"), clean(v.get("id"), f"video {i}")
+        if not _CHANNEL_ID.match(vid):
+            wl.problems.append(f"video {i}: {vid!r} is not a YouTube channel id "
+                               "(UC and 22 more characters)")
+        wl.videos.append(Video(channel=channel or vid, id=vid))
+    for s in rows("searches"):
+        s = clean(s, "a search")
+        if not s:
+            continue
+        for why in search_problems(s, private):
+            wl.problems.append(f"the search {s!r} {why}; searches are sent outside")
+        wl.searches.append(s)
+
+    if not (wl.sources or wl.videos or wl.searches):
+        wl.problems.append("nothing to read yet: no page, channel or search")
+    for what, have, most in (("pages", len(wl.sources), MAX_SOURCES),
+                             ("channels", len(wl.videos), MAX_VIDEOS),
+                             ("searches", len(wl.searches), MAX_LIST_SEARCHES)):
+        if have > most:
+            wl.problems.append(f"{have} {what}; at most {most}")
+    if not wl.approved_by or not wl.approved:
+        wl.problems.append(f"not approved yet ({APPROVE})")
+    elif approved_hash != list_hash(wl):
+        wl.problems.append("not approved yet: the list changed after approval, or it "
+                           f"was approved by hand ({APPROVE})")
     else:
         try:
-            when = _dt.date.fromisoformat(prof.approved)
+            when = _dt.date.fromisoformat(wl.approved)
         except ValueError:
-            prof.problems.append(f"approved: {prof.approved!r} is not YYYY-MM-DD")
+            wl.problems.append(f"approved: {wl.approved!r} is not YYYY-MM-DD")
         else:
             age = ((today or _dt.date.today()) - when).days
             if age > PROFILE_STALE_DAYS:
-                prof.warnings.append(f"approved {age} days ago; the project may have "
-                                     "moved on (ask the lookout to re-draft it)")
-    return prof
+                wl.warnings.append(f"approved {age} days ago; the repository may have "
+                                   "moved on (ask the lookout to re-draft it)")
+    return wl
 
 
-def approve_profile(repo: Path, handle: str, *, today: _dt.date | None = None) -> Path:
-    """Stamp ``approved_by`` and ``approved`` in the profile, keeping the rest.
-
-    Only the three stamp lines are rewritten, so the person's own comments and layout
-    survive. Refuses a profile with problems other than not being approved.
-    """
+def approve_list(repo: Path, handle: str, *, today: _dt.date | None = None) -> Path:
+    """Stamp the watch list as approved, keeping the rest as the person wrote
+    it. Refuses a list with problems other than not being approved."""
     repo = Path(repo).expanduser()
-    prof = read_profile(repo)
-    if prof is None:
-        raise FileNotFoundError(f"no {PROFILE_FILENAME} in {repo}")
-    blocking = [p for p in prof.problems if not p.startswith("not approved")
+    wl = read_list(repo)
+    if wl is None:
+        raise FileNotFoundError(f"no {LIST_FILENAME} in {repo}")
+    blocking = [p for p in wl.problems if not p.startswith("not approved")
                 and not p.startswith("approved:")]
     if blocking:
         raise ValueError("; ".join(blocking))
-    handle = "@" + handle.strip().lstrip("@")
-    date = (today or _dt.date.today()).isoformat()
-    text = prof.path.read_text(encoding="utf-8")
-    end = text.find("\n---", 3)
-    head, rest = text[:end], text[end:]
-    for key, value in (("approved_by", f"'{handle}'"), ("approved", f"'{date}'"),
-                       ("approved_hash", f"'{searches_hash(prof.goals)}'")):
-        pattern = re.compile(rf"^{key}:.*$", re.M)
-        if pattern.search(head):
-            head = pattern.sub(f"{key}: {value}", head, count=1)
-        else:
-            head = head + f"\n{key}: {value}"
-    prof.path.write_text(head + rest, encoding="utf-8")
-    return prof.path
+    stamp_approval(wl.path, handle, list_hash(wl), today=today)
+    return wl.path
 
 
 # --- for the dashboard --------------------------------------------------------
@@ -454,13 +438,15 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
     ``None`` when the repository has no ``.murmurent.yaml`` (the lookout never
     runs there). Otherwise a small dict:
 
-    - ``asked``: the repository's own setting has the lookout on (turned on, or
-      the dev job, which is on unless turned off);
-    - ``run``: it would actually run now (``asked``, and neither this
-      computer's switch nor the sensitivity gate stops it);
+    - ``asked``: the repository's own setting has the lookout on (it is on
+      unless turned off);
+    - ``run``: it would actually run now (``asked``, neither this computer's
+      switch nor the sensitivity gate stops it, and its list is approved);
+    - ``waiting``: on, and stopped only for want of an approved list;
+    - ``reports``: worth reading its reports (the dev job, or an approved list);
     - ``job``, ``why`` (the last reason, in plain words);
-    - ``profile``: for the research job, ``none``, ``not ready`` or
-      ``approved``, with ``profile_detail``.
+    - ``profile``: for the watch job, the state of the repository's watch
+      list: ``none``, ``not ready`` or ``approved``, with ``profile_detail``.
 
     Never raises: a repository it cannot read gives ``None``.
     """
@@ -473,23 +459,31 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
         enabled, mode, _, _ = parse_setting(marker.get("lookout"))
         d = decide(repo, marker=marker, machine=machine, projects=projects)
         asked = enabled is True or (enabled is None and DEFAULT_ON[d.mode])
-        state = {"asked": asked, "run": d.run, "job": d.mode,
+        state = {"asked": asked, "run": d.run, "waiting": d.waiting, "job": d.mode,
+                 "reports": asked and d.mode == "dev",
                  "why": d.reasons[-1] if d.reasons else "",
-                 "profile": "", "profile_detail": ""}
-        if d.mode == "research" and asked:
-            prof = read_profile(repo)
-            if prof is None:
+                 "profile": "", "profile_detail": "", "draft": [],
+                 "file": LIST_FILENAME, "approve": APPROVE,
+                 "machine_off": machine_setting() is False if machine is ... else machine is False}
+        if d.mode == "watch" and asked:
+            wl = read_list(repo)
+            if wl is None:
                 state["profile"] = "none"
-                state["profile_detail"] = (f"no {PROFILE_FILENAME} yet: ask the lookout to "
-                                           "draft one; it searches nothing until then")
-            elif not prof.ok:
+                state["profile_detail"] = (f"no {LIST_FILENAME} yet: ask the lookout to "
+                                           "draft one; it reads nothing until then")
+            elif not wl.ok:
                 state["profile"] = "not ready"
-                state["profile_detail"] = "; ".join(prof.problems)
+                state["profile_detail"] = "; ".join(wl.problems)
+                state["draft"] = ([f"page: {s.name} ({s.page})" for s in wl.sources]
+                                  + [f"channel: {v.channel}" for v in wl.videos]
+                                  + [f"search: {s}" for s in wl.searches])[:40]
             else:
                 state["profile"] = "approved"
-                state["profile_detail"] = (f"{len(prof.goals)} goals, approved by "
-                                           f"{prof.approved_by} on {prof.approved}"
-                                           + (f"; {prof.warnings[0]}" if prof.warnings else ""))
+                state["reports"] = True
+                state["profile_detail"] = (
+                    f"{len(wl.sources)} pages, {len(wl.videos)} channels, "
+                    f"{len(wl.searches)} searches, approved by {wl.approved_by} on "
+                    f"{wl.approved}" + (f"; {wl.warnings[0]}" if wl.warnings else ""))
         return state
     except Exception:  # noqa: BLE001 - the panel must load whatever one repo holds
         return None
@@ -502,7 +496,8 @@ def dashboard_state(repo: Path, *, machine: bool | None = ...,
 REPORTS_SHOWN = 5          # issues read per repository
 ITEMS_SHOWN = 10           # items listed for one report (the agent caps at ten)
 _HEADLINE_RE = re.compile(r"^\*\*(Found [^*]+|Nothing new[^*]*|Unknown[^*]*)\*\*\s*(.*)$")
-_TITLE_PREFIX_RE = re.compile(r"^Lookout:\s*\d{4}-\d{2}-\d{2}:\s*")
+_PLAIN_HEADLINE_RE = re.compile(r"^(Found \d+ |Nothing new|Unknown)")
+_TITLE_PREFIX_RE = re.compile(r"^(?:Lookout|Bookworm watch):\s*\d{4}-\d{2}-\d{2}:\s*")
 _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
@@ -557,6 +552,9 @@ def summarise_report(issue: dict) -> dict:
         if m:
             headline = _strip_md(m.group(1) + " " + m.group(2))
             break
+        if not issue.get("title") and _PLAIN_HEADLINE_RE.match(line.strip()):
+            headline = _strip_md(line.strip())      # a report kept here: its verdict line
+            break
     if not headline:
         headline = _TITLE_PREFIX_RE.sub("", title).strip() or title
     items = _index_items(body)
@@ -573,6 +571,7 @@ def summarise_report(issue: dict) -> dict:
         "items": items[:ITEMS_SHOWN],
         "more_items": max(0, len(items) - ITEMS_SHOWN),
         "comments": len(comments),
+        "local": issue.get("state") == "local",
     }
 
 
@@ -591,8 +590,11 @@ def github_slug(repo: Path, runner=None) -> str | None:
     return f"{m.group(1)}/{m.group(2)}" if m else None
 
 
-def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> dict:
-    """The last ``limit`` lookout issues of one clone, summarised.
+def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None,
+                   label: str = "lookout", local_root: Path | None = None) -> dict:
+    """The last ``limit`` reports of one clone for one agent, summarised: its
+    GitHub issues with ``label`` (``lookout`` or ``bookworm``) and the reports
+    kept on this computer (``core.watch.save_report``), newest first.
 
     One ``gh`` call per repository. Never raises: a clone with no GitHub
     remote, or a ``gh`` that is missing, signed out or offline, gives an
@@ -605,15 +607,21 @@ def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> di
     repo = Path(repo).expanduser()
     out: dict[str, Any] = {"repo": repo.name, "path": str(repo), "slug": "",
                            "issues_url": "", "reports": [], "error": ""}
+    from .watch import local_reports
+    kept = local_reports(repo, label, limit=limit, root=local_root)
+    out["reports"] = [summarise_report(i) for i in kept]
+    if label not in ("lookout", "bookworm"):
+        return out
     slug = github_slug(repo, runner=run)
     if not slug:
-        out["error"] = "no GitHub remote, so there are no lookout issues to read"
+        if not kept:
+            out["error"] = f"no GitHub remote, so there are no {label} issues to read"
         return out
     out["slug"] = slug
-    out["issues_url"] = (f"https://github.com/{slug}/issues?q=label%3Alookout"
+    out["issues_url"] = (f"https://github.com/{slug}/issues?q=label%3A{label}"
                          "+sort%3Acreated-desc")
     try:
-        res = run(["gh", "issue", "list", "--repo", slug, "--label", "lookout",
+        res = run(["gh", "issue", "list", "--repo", slug, "--label", label,
                    "--state", "all", "--limit", str(limit),
                    "--json", "number,title,createdAt,url,state,body,comments"],
                   capture_output=True, text=True, timeout=20)
@@ -632,6 +640,7 @@ def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None) -> di
     except ValueError:
         out["error"] = "GitHub's answer could not be read"
         return out
-    issues.sort(key=lambda i: i.get("createdAt") or "", reverse=True)
-    out["reports"] = [summarise_report(i) for i in issues[:limit]]
+    merged = [i for i in issues if isinstance(i, dict)] + kept
+    merged.sort(key=lambda i: (i.get("createdAt") or "")[:19], reverse=True)
+    out["reports"] = [summarise_report(i) for i in merged[:limit]]
     return out

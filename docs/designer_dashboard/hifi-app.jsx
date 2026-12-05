@@ -1296,24 +1296,25 @@ function rowIsMurmurentInfra(row) {
 // out from the repos listed under it.
 const PROJECT_TINT = "rgba(111, 77, 168, 0.10)";
 
-// The lookout's state for one local clone (docs/lookout.md). Shown only
-// where the repo's own setting has it on; nothing for the default (off).
+// The lookout's state for one local clone (docs/lookout.md). The lookout is
+// on in every ready repository unless turned off, so the badge shows wherever
+// it has not been turned off.
 //   green  runs here
-//   amber  research job on, but no approved profile yet: it searches nothing
-//   grey   turned on, but stopped (this computer's switch, or sensitivity)
+//   amber  waiting: on, but no person has approved its list yet; it reads nothing
+//   grey   stopped (this computer's switch, or the project's sensitivity)
 function LookoutBadge({ state }) {
   if (!state || !state.asked) return null;
-  const needsProfile = state.run && state.job === "research" && state.profile !== "approved";
-  const colour = !state.run ? "var(--muted)" : needsProfile ? "var(--tiger)" : "var(--green)";
-  const label = !state.run ? "lookout stopped"
-              : needsProfile ? "lookout · needs profile"
-              : state.job === "research" ? "lookout · literature" : "lookout";
+  const colour = state.run ? "var(--green)" : state.waiting ? "var(--tiger)" : "var(--muted)";
+  const label = state.run ? "lookout"
+              : !state.waiting ? "lookout stopped"
+              : state.profile === "none" ? "lookout · no list yet" : "lookout · waiting for approval";
   const title = [
-    !state.run ? "The lookout is turned on here but does not run: " + state.why
-      : state.job === "research"
-        ? "The lookout watches the literature for this project's goals."
-        : "The lookout watches for new agent techniques for murmurent.",
-    state.profile_detail ? "Research profile: " + state.profile_detail : "",
+    state.run
+      ? (state.job === "dev" ? "The lookout watches for new agent techniques for murmurent."
+                             : "The lookout watches for new tools and models for this repository.")
+      : state.waiting ? "The lookout is on here and reads nothing yet: " + state.why
+      : "The lookout does not run here: " + state.why,
+    state.profile_detail ? "Watch list: " + state.profile_detail : "",
     "murmurent lookout status in the repo says more; murmurent lookout off turns it off.",
   ].filter(Boolean).join("\n");
   return (
@@ -1347,37 +1348,34 @@ function LookoutLabel({ label }) {
   );
 }
 
-function LookoutRepoReports({ r }) {
-  const newest = r.reports[0];
+// One agent's reports for one repository: the newest in full, the earlier
+// ones a line each. A report is a GitHub issue, or one kept on this computer
+// (the bookworm's, for a public repository). Plain text only.
+function WatchReports({ block, agent }) {
+  const reports = block.reports || [];
+  const newest = reports[0];
   const age = _lookoutAge(newest && newest.created);
+  const where = rep => rep.local ? "kept on this computer" : "#" + rep.number + " ↗";
   return (
-    <div style={{marginBottom:14}}>
-      <div style={{fontSize:13, marginBottom:6}}>
-        <b>{r.repo}</b>
-        {newest && (
-          <span style={{marginLeft:8, color: age.stale ? "var(--tiger)" : "var(--muted)"}}>
-            last report {age.text}{age.stale ? " (it usually runs twice a week)" : ""}
-          </span>
-        )}
-        {r.issues_url && (
-          <a href={r.issues_url} target="_blank" rel="noreferrer"
-             style={{marginLeft:10, fontSize:12}}>all reports ↗</a>
-        )}
-      </div>
-      {r.error && (
-        <div style={{color:"var(--muted)", fontSize:12}}>{r.error}</div>
-      )}
-      {!r.error && !newest && (
-        <div style={{color:"var(--muted)", fontSize:12}}>
-          No report yet. The lookout files one GitHub issue per run, labelled lookout.
+    <div>
+      {newest && (
+        <div style={{fontSize:12, marginBottom:4, color: age.stale && agent === "lookout" ? "var(--tiger)" : "var(--muted)"}}>
+          last report {age.text}
+          {block.issues_url && (
+            <a href={block.issues_url} target="_blank" rel="noreferrer" style={{marginLeft:10}}>all reports ↗</a>
+          )}
         </div>
+      )}
+      {block.error && <div style={{color:"var(--muted)", fontSize:12}}>{block.error}</div>}
+      {!block.error && !newest && (
+        <div style={{color:"var(--muted)", fontSize:12}}>No report yet.</div>
       )}
       {newest && (
         <div style={{borderLeft:"3px solid var(--green)", paddingLeft:10, marginBottom:8}}>
           <div style={{fontSize:12, marginBottom:4}}>
-            <a href={newest.url} target="_blank" rel="noreferrer">
-              {newest.date} · #{newest.number} ↗
-            </a>
+            {newest.local
+              ? <span>{newest.date} · kept on this computer</span>
+              : <a href={newest.url} target="_blank" rel="noreferrer">{newest.date} · #{newest.number} ↗</a>}
             {newest.comments > 0 && (
               <span style={{color:"var(--muted)", marginLeft:8}}>
                 {newest.comments} comment{newest.comments === 1 ? "" : "s"}
@@ -1394,17 +1392,17 @@ function LookoutRepoReports({ r }) {
                 </li>
               ))}
               {newest.more_items > 0 && (
-                <li style={{color:"var(--muted)"}}>and {newest.more_items} more in the issue</li>
+                <li style={{color:"var(--muted)"}}>and {newest.more_items} more in the report</li>
               )}
             </ul>
           )}
         </div>
       )}
-      {r.reports.slice(1).map(rep => (
-        <div key={rep.number} style={{fontSize:12, marginBottom:3, paddingLeft:13,
-                                      whiteSpace:"nowrap", overflow:"hidden",
-                                      textOverflow:"ellipsis"}}>
-          <a href={rep.url} target="_blank" rel="noreferrer">{rep.date} · #{rep.number}</a>
+      {reports.slice(1).map((rep, i) => (
+        <div key={i} style={{fontSize:12, marginBottom:3, paddingLeft:13, whiteSpace:"nowrap",
+                             overflow:"hidden", textOverflow:"ellipsis"}}>
+          {rep.local ? <span>{rep.date}</span>
+                     : <a href={rep.url} target="_blank" rel="noreferrer">{rep.date} · {where(rep)}</a>}
           <span style={{color:"var(--muted)", marginLeft:8}} title={rep.headline}>{rep.headline}</span>
         </div>
       ))}
@@ -1412,14 +1410,133 @@ function LookoutRepoReports({ r }) {
   );
 }
 
-function LookoutReportsPanel({ span = "c-12" }) {
+const WATCH_AGENTS = {
+  lookout:  { icon: "🔭", name: "Lookout",  does: "new tools, models and releases",
+              ask: "lookout, draft the watch list" },
+  bookworm: { icon: "📚", name: "Bookworm", does: "new papers and preprints",
+              ask: "bookworm, draft the watch profile" },
+};
+
+// The state of one agent in one repository, in one word and a colour.
+function _watchChip(state) {
+  if (!state.asked) return { text: "off", colour: "var(--muted)" };
+  if (state.run) return { text: "on", colour: "var(--green)" };
+  if (state.waiting) return { text: state.profile === "none" ? "on · no list yet" : "on · waiting for approval",
+                              colour: "var(--tiger)" };
+  return { text: "stopped", colour: "var(--muted)" };
+}
+
+// One agent's half of a repository's row: its state, the button that turns
+// it on or off, what it is waiting for, and its reports.
+function WatchAgentCell({ repo, agent, block, onSwitch, busy }) {
+  const A = WATCH_AGENTS[agent];
+  if (!block) return <div />;
+  const s = block.state;
+  const chip = _watchChip(s);
+  const turnOn = !s.asked;
+  return (
+    <div style={{minWidth:0}}>
+      <div style={{fontSize:12, marginBottom:6, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
+        <span>{A.icon} <b>{A.name}</b> <span style={{color:"var(--muted)"}}>· {A.does}</span></span>
+        <span style={{fontSize:10, padding:"1px 6px", borderRadius:4, color:chip.colour,
+                      border:"1px solid " + chip.colour, fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>
+          {chip.text}
+        </span>
+        <button className="btn sm ghost" disabled={busy}
+                title={"Writes one line in this repository's .murmurent.yaml. That file is committed, " +
+                       "so the change reaches everyone who works in the repository once it is pushed."}
+                onClick={() => onSwitch(repo, agent, turnOn)}>
+          {turnOn ? "turn on" : "turn off"}
+        </button>
+      </div>
+      {s.asked && !s.run && !s.waiting && (
+        <div style={{fontSize:12, color:"var(--muted)"}}>
+          It does not run here: {s.why}
+        </div>
+      )}
+      {s.waiting && s.profile === "none" && (
+        <div style={{fontSize:12, color:"var(--muted)"}}>
+          It reads nothing until a person approves a list. In a session in this
+          repository, ask: <code>{A.ask}</code>
+        </div>
+      )}
+      {s.waiting && s.profile !== "none" && (
+        <div style={{fontSize:12}}>
+          <div style={{color:"var(--tiger)", marginBottom:4}}>
+            Waiting for you: read <code>{s.file}</code>, then run <code>{s.approve}</code> in
+            a terminal in this repository. Nothing is sent until then.
+          </div>
+          {s.draft.length > 0 && (
+            <details>
+              <summary style={{cursor:"pointer", color:"var(--muted)"}}>
+                what it would send ({s.draft.length})
+              </summary>
+              <ul style={{margin:"4px 0 0", paddingLeft:16, color:"var(--muted)"}}>
+                {s.draft.map((d, i) => <li key={i} style={{wordBreak:"break-word"}}>{d}</li>)}
+              </ul>
+            </details>
+          )}
+          {s.profile_detail && (
+            <div style={{color:"var(--muted)", marginTop:4}}>{s.profile_detail}</div>
+          )}
+        </div>
+      )}
+      {s.run && <WatchReports block={block} agent={agent} />}
+      {s.asked && !s.run && s.reports && <WatchReports block={block} agent={agent} />}
+    </div>
+  );
+}
+
+function WatchRepoRow({ e, onSwitch, busy }) {
+  return (
+    <div style={{marginBottom:16, paddingBottom:12, borderBottom:"1px solid var(--line, rgba(128,128,128,0.2))"}}>
+      <div style={{fontSize:13, marginBottom:8}}><b>{e.repo}</b></div>
+      <div style={{display:"grid", gridTemplateColumns:"1fr 1fr", gap:18}}>
+        <WatchAgentCell repo={e} agent="lookout" block={e.lookout} onSwitch={onSwitch} busy={busy} />
+        <WatchAgentCell repo={e} agent="bookworm" block={e.bookworm} onSwitch={onSwitch} busy={busy} />
+      </div>
+    </div>
+  );
+}
+
+// A repository where neither agent has anything to show yet: one line, with
+// the two switches.
+function WatchQuietRow({ e, onSwitch, busy }) {
+  const cell = agent => {
+    const block = e[agent];
+    if (!block) return null;
+    const chip = _watchChip(block.state);
+    const turnOn = !block.state.asked;
+    return (
+      <span style={{marginLeft:14, whiteSpace:"nowrap"}} title={block.state.why}>
+        {WATCH_AGENTS[agent].icon} <span style={{color:chip.colour}}>{chip.text}</span>
+        <button className="btn sm ghost" disabled={busy} style={{marginLeft:6}}
+                onClick={() => onSwitch(e, agent, turnOn)}>
+          {turnOn ? "turn on" : "turn off"}
+        </button>
+      </span>
+    );
+  };
+  return (
+    <div style={{fontSize:12, marginBottom:5, display:"flex", alignItems:"center", flexWrap:"wrap"}}>
+      <b style={{minWidth:180}}>{e.repo}</b>{cell("lookout")}{cell("bookworm")}
+    </div>
+  );
+}
+
+// The two watches, repository by repository: the lookout (new tools, models
+// and releases) and the bookworm (new papers). Both are on in every ready
+// repository unless turned off, and neither reads anything until a person has
+// approved its list in a terminal.
+function WatchPanel({ span = "c-12" }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [note, setNote] = useState(null);
   const load = async (refresh) => {
     setBusy(true);
     try {
-      const r = await fetch("/api/lookout/reports" + (refresh ? "?refresh=true" : ""));
+      const r = await fetch("/api/watch/panel" + (refresh ? "?refresh=true" : ""));
       if (!r.ok) throw new Error("HTTP " + r.status);
       setData(await r.json());
       setErr(null);
@@ -1430,24 +1547,75 @@ function LookoutReportsPanel({ span = "c-12" }) {
     }
   };
   useEffect(() => { load(false); }, []);
-  // Nothing to show where no repository has the lookout on (most installs).
+  const onSwitch = async (e, agent, on) => {
+    const A = WATCH_AGENTS[agent];
+    const ok = window.confirm(
+      "Turn the " + A.name + " " + (on ? "on" : "off") + " in " + e.repo + "?\n\n" +
+      "This writes one line in the repository's .murmurent.yaml. That file is committed, " +
+      "so once you commit and push it the change applies to everyone who works in this " +
+      "repository, not only to you.\n\n" +
+      "To turn it off on this computer only, run: murmurent config " +
+      (agent === "lookout" ? "lookout" : "bookworm-watch") + " off");
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const r = await fetch("/api/watch/switch", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({ path: e.path, agent, on }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+      setNote(A.name + " turned " + (on ? "on" : "off") + " in " + e.repo + ". " + j.note);
+      setErr(null);
+    } catch (ex) {
+      setErr(String(ex.message || ex));
+    } finally {
+      setBusy(false);
+    }
+    load(false);
+  };
   if (!err && (!data || !(data.repos || []).length)) return null;
+  const repos = (data && data.repos) || [];
+  const active = b => b && (b.state.run || b.state.reports || (b.state.waiting && b.state.profile !== "none"));
+  const shown = repos.filter(e => active(e.lookout) || active(e.bookworm));
+  const quiet = repos.filter(e => !shown.includes(e));
+  const anyMachineOff = agent => repos.some(e => e[agent] && e[agent].state.machine_off);
   return (
     <div className={"panel " + span}>
       <header>
-        <h2>🔭 What the lookout found</h2>
+        <h2>🔭 📚 What the lookout and the bookworm found</h2>
         <button className="btn sm" disabled={busy} onClick={() => load(true)}
-                title="Read the reports from GitHub again">
+                title="Read the reports again">
           {busy ? "reading…" : "↻ refresh"}
         </button>
       </header>
       <div style={{padding:"10px 14px"}}>
         <div style={{color:"var(--muted)", fontSize:12, marginBottom:10}}>
-          The newest report in full, then the ones before it. Each is a GitHub
-          issue; open it for the reasons, links and what was set aside.
+          The lookout watches for new tools, models and releases that would improve a
+          repository; the bookworm watches for new papers on its goals. Both are on in
+          every repository unless turned off, and neither reads or searches anything
+          until a person has approved its list in a terminal.
         </div>
-        {err && <div style={{color:"var(--red)", fontSize:12}}>could not load: {err}</div>}
-        {data && data.repos.map(r => <LookoutRepoReports key={r.path} r={r} />)}
+        {(anyMachineOff("lookout") || anyMachineOff("bookworm")) && (
+          <div style={{fontSize:12, color:"var(--tiger)", marginBottom:10}}>
+            Turned off on this computer:
+            {anyMachineOff("lookout") ? " the lookout (murmurent config lookout on)" : ""}
+            {anyMachineOff("lookout") && anyMachineOff("bookworm") ? " and" : ""}
+            {anyMachineOff("bookworm") ? " the bookworm's watch (murmurent config bookworm-watch on)" : ""}.
+          </div>
+        )}
+        {err && <div style={{color:"var(--red)", fontSize:12, marginBottom:8}}>could not do that: {err}</div>}
+        {note && <div style={{color:"var(--green)", fontSize:12, marginBottom:8}}>{note}</div>}
+        {shown.map(e => <WatchRepoRow key={e.path} e={e} onSwitch={onSwitch} busy={busy} />)}
+        {quiet.length > 0 && (
+          <details open={shown.length === 0}>
+            <summary style={{cursor:"pointer", fontSize:12, color:"var(--muted)", marginBottom:8}}>
+              {quiet.length} repositor{quiet.length === 1 ? "y" : "ies"} with nothing yet
+              (no list drafted, or turned off)
+            </summary>
+            {quiet.map(e => <WatchQuietRow key={e.path} e={e} onSwitch={onSwitch} busy={busy} />)}
+          </details>
+        )}
       </div>
     </div>
   );
@@ -8483,10 +8651,10 @@ function App() {
           <AgentsPanel agents={D.agents} span="c-12" />
         </div>
 
-        {/* What the lookout found: its last few reports per repository where
-            it is on. Hidden where it is on nowhere. */}
+        {/* The lookout and the bookworm's watch, repository by repository:
+            state, on/off, what is waiting for approval, and their reports. */}
         <div className="grid" style={{marginBottom:14}}>
-          <LookoutReportsPanel span="c-12" />
+          <WatchPanel span="c-12" />
         </div>
 
         {/* This machine (and the others, read-only): rarely needed, so last. */}

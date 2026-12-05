@@ -139,6 +139,17 @@
         {
           "hooks": [
             {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.watch_approval_guard",
+              "name": "murmurent-watch-approval-guard",
+              "onFailure": "block",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|MultiEdit|Bash|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
               "command": "MURMURENT_PHI_HOOK_MODE=pre /opt/venv/bin/python -m murmurent.hooks.phi_check",
               "name": "murmurent-phi-pre",
               "type": "command"

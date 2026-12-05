@@ -94,6 +94,7 @@ and with which it must open its reply.
 | Artist | Figures, plots and presentation material for publication and communication | member | Rendered / Skipped / Failed |
 | Teacher | Explains methods, papers and decisions for a technically competent, adjacent-field audience | member | Explained / Gap |
 | Scribe | Writes and revises manuscript text in the PI's own scientific register, from a guide built on the PI's edits | member | Revised / Drafted / Gap |
+| Docent | Guide to a paper or thesis package: answers a reader's or examiner's questions about the work with a location for each, says what the work does not address, and walks the author through building the package | member | Located / Absent / Incomplete |
 | *Memory* | | | |
 | Oracle | Personal research memory: findings, hypotheses and experimental context across a member's projects | member | Found / Not found / Unsure |
 | Lab Oracle | Group memory of reviewed findings | group | Found / Not found / Unsure |
@@ -292,6 +293,18 @@ them. When Zotero API credentials are configured
 member's Zotero library. Which databases it favours and which starter
 reading list it emphasizes are tunable per lab, so a PI can bring a new
 trainee up to speed on the relevant literature quickly.
+
+It can also **watch the literature for a repository's own goals**, by hand or
+on a timer. It is on unless a member turns it off (`murmurent bookworm watch
+off`), and it searches nothing until a person has approved its searches.
+Its searches come only from the repository's `bookworm_watch.md`, at most
+five goals with at most four searches each, which it drafts and a person
+edits and approves (`murmurent bookworm watch approve`), because a search
+leaves the computer and a project's aims are often unpublished. It searches
+Europe PMC (PubMed, bioRxiv and medRxiv) and arXiv for what appeared since
+its last report, reads every abstract, checks each DOI, and reports at most
+ten papers as `READ`, `CONSIDER` or `WATCH`, each with the goal it serves.
+Guide: [The literature watch](bookworm_watch.md).
 
 ### Checking sources before they enter a project
 
@@ -826,6 +839,30 @@ can be forked like any reference agent.
 
 ---
 
+## Docent
+
+The Docent is the guide to a **paper package** or a **thesis package**: a
+manuscript kept together with a map (`paper.yaml` or `thesis.yaml`) that ties
+each claim to the code and the data behind it. It works out which of two
+people it is talking to from what they ask.
+
+- **A reader, reviewer or examiner.** Every answer comes with a location: the
+  section, the figure, the file under `exp/`, the data path. When the work
+  does not address a question it says `Absent`, and does not guess. Asked
+  about a number, it runs the code behind the claim again before reporting
+  it. Each question and its answer are added to `queries/<handle>/<date>.md`,
+  which is only ever added to.
+- **The author or candidate.** It walks them through `murmurent paper init`
+  or `murmurent thesis init`, then `check` and `build`, the defence talk
+  (`murmurent thesis talk`) and the institution's submission paperwork
+  (`murmurent thesis paperwork`), asking the Clerk for the steps that are
+  specific to the institution.
+
+It never grades and never edits the manuscript, the thesis or the data. It
+writes only under `build/` and `queries/`, and it works offline, because a
+thesis is not public. Everything about the packages:
+[`docs/paper_package.md`](paper_package.md).
+
 ## Clerk
 
 Ask the Clerk anything about your institution: who runs an office and how to
@@ -879,7 +916,9 @@ a sentence of a document or a person's name.
 
 ## Lookout
 
-The Lookout keeps murmurent current. Twice a week, as a routine, or whenever
+The Lookout keeps a repository current: it reads where new tools, models,
+releases and techniques appear and reports the few that would improve the
+repository it is run in. In murmurent's own repository, twice a week, as a routine, or whenever
 you ask it a question, it reads murmurent's own files first, then its own
 earlier reports, then every page on the **watch list** ([`docs/watch.md`](watch.md)):
 the Claude Code changelog and the Agent SDK, Anthropic's engineering notes,
@@ -900,19 +939,21 @@ also its memory: nothing is reported twice. It installs nothing and edits
 nothing; the PI decides, the blacksmith builds, the bookworm keeps the watch
 list, and an `ADOPT` that touches hooks, secrets or patient data names the
 security guard as its first reviewer. A query carries public terms and never
-the centre's name or a file path. The routine, the issue format and the
-by-hand questions: [`docs/lookout.md`](lookout.md).
+the centre's name or a file path. The guide: [`docs/lookout.md`](lookout.md); the
+timers: [`docs/watch_timers.md`](watch_timers.md).
 
-In a research repository it has a second job, off until a member turns it on
-(`murmurent lookout on`): it watches the literature for that project's goals.
-Its searches come only from the repository's `lookout_profile.md`, at most five
-goals with at most four searches each, which it drafts and a person edits and
-approves (`murmurent lookout approve`), because a search leaves the computer and
-a project's aims are often unpublished. It searches Europe PMC for what appeared
-since its last report, reads every abstract, checks each DOI, and reports at
-most ten papers as `READ`, `CONSIDER` or `WATCH`, each with the goal it serves.
-`murmurent config lookout off` turns it off on a computer, whatever the
-repositories say. Guide: [In a research project](lookout.md#in-a-research-project).
+**In any other repository** it is on unless turned off (`murmurent lookout
+off`), it reads nothing until a person has approved its list, and its list is that repository's own `lookout_watch.md`: pages, video
+channels and searches that a person approved in a terminal (`murmurent
+lookout approve`). It reads them through `murmurent lookout sources` and
+reads nothing else, judges each item against that repository's files, and
+with no list drafts one for a person to edit and approve. See
+[Setting it up in a repository](lookout.md#setting-it-up-in-a-repository).
+
+It does not read the literature for a project. That is the Bookworm's watch
+(see its own section above, and [The literature watch](bookworm_watch.md)).
+`murmurent config lookout off` turns the lookout off on a computer, whatever
+the repositories say.
 
 ## Detective
 

@@ -233,6 +233,14 @@ def test_register_connection_and_access_check(world, fake_cluster):
     assert client.work_root == "/scratch/hallett/murmurent"
 
 
+def test_sbatch_variables_in_the_login_files_are_reported(world, fake_cluster):
+    _calls, answers = fake_cluster
+    client = _cl.ClusterClient(_cl.find_cluster("dusky"))
+    assert client.sbatch_overrides() == []
+    answers["compgen -v SBATCH_"] = "SBATCH_PARTITION\nSBATCH_ACCOUNT\n"
+    assert client.sbatch_overrides() == ["SBATCH_ACCOUNT", "SBATCH_PARTITION"]
+
+
 def test_member_without_the_account_is_refused(world, fake_cluster):
     calls, answers = fake_cluster
     answers["sacctmgr -n -P show assoc user=hallett"] = "def-hallett-ab_cpu|hallett|\n"
@@ -264,6 +272,10 @@ def test_submit_stages_the_folder_and_writes_a_card(world, fake_cluster):
     assert rsyncs[0][-1] == f"dusky.example.ca:{card.requested['remote_dir']}/stage"
     script_call = next(c[-1] for c in calls if "MURMURENT_EOF" in c[-1])
     assert "#SBATCH --account=ctb-hallett" in script_call and "--gpus-per-node=l40s:1" in script_call
+    # A member's own SBATCH_ACCOUNT (or any SBATCH_* variable) would override the
+    # script, so the submit clears them all first (issue #381).
+    submit_call = next(c[-1] for c in calls if "job.sh" in c[-1] and "MURMURENT_EOF" not in c[-1])
+    assert "unset ${!SBATCH_@}; sbatch" in submit_call
     assert _cards.find_card(card.id) is not None
     # The card belongs to the cluster, so the local liveness check says nothing about it.
     assert _cards.supervisor_alive(card) is None

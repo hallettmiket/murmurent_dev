@@ -57,7 +57,17 @@ At a high level, it shows:
 - your **projects and repos**, with each repo's readiness (Projects and repos panel),
 - your **machines/hosts** (Machines panel),
 - your lab's **members**, and
-- your **Oracle** and daily **lab-notebook** panels.
+- your **Oracle** and daily **lab-notebook** panels, and
+- **what the lookout and the bookworm found**: for every murmurent-ready
+  repository on this computer, where each of the two watches stands (on,
+  waiting for a person's approval, stopped or off), a button to turn each on
+  or off for that repository, what a drafted list would send, and each one's
+  last five reports. The [lookout](lookout.md) watches for new tools, models
+  and releases; the [Bookworm's watch](bookworm_watch.md) for new papers.
+  The Projects and repos panel also marks each repository where the lookout
+  has not been turned off with a **🔭 lookout** badge: green when it runs,
+  amber when it is waiting for approval, grey when it is stopped. Details:
+  [Turning it off](lookout.md#turning-it-off).
 
 **Which projects you see.** Exactly the ones you are on: every project that
 lists you as a member or lead, in any lab, plus any project you hold a project
@@ -91,6 +101,7 @@ you can work from whichever you prefer. A few concrete pairs:
 |---|---|
 | Projects and repos panel, **Make ready** button | `murmurent repo adopt` |
 | Machines panel, **edit this machine** | edit `~/.murmurent/machine.yaml` |
+| Lookout and bookworm panel, **turn off** / **turn on** | `murmurent lookout off` / `on`, `murmurent bookworm watch off` / `on` |
 | **New Project** flow | how projects get created (created here; see [`ready_vs_projects.md`](ready_vs_projects.md) and [`project_intra.md`](project_intra.md)) |
 
 The Machines panel is **this-machine-only** (issue #94): it edits the current

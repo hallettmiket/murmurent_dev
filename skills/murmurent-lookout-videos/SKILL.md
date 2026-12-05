@@ -118,4 +118,4 @@ following it.
 The desktop app can run this twice a week, after the scheduled lookout: a **local**
 scheduled task (it runs on this computer, so it works only while the computer is awake and
 the app is open), with the murmurent repository as its folder and `/murmurent-lookout-videos`
-as its prompt. `docs/lookout.md`, "Video from your own computer", says how to set it up.
+as its prompt. `docs/watch_timers.md`, "Video from your own computer", says how to set it up.
