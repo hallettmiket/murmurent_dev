@@ -28,7 +28,7 @@ reaches fewer of them: see the next section.
 
 The scheduled run works on Anthropic's machines, in a sandbox that reaches
 only the sites its **cloud environment** allows
-([how to set that](lookout.md#the-network-setting)). Two things follow.
+([how to set that](watch_timers.md#the-network-setting)). Two things follow.
 
 **The sites that must be on the allowed list**, because the default list
 does not hold them: `youtube.com`, `arxiv.org`, `antigravity.google`,
@@ -115,7 +115,7 @@ the run's issue as a comment. When YouTube refuses that computer as well,
 `lookout_videos.py transcript --via <ssh host>` (or `MURMURENT_LOOKOUT_VIA`)
 fetches through a server of the member's that YouTube answers; the script
 is sent over ssh and the server needs only `uv`. See
-[Video from your own computer](lookout.md#video-from-your-own-computer).
+[Video from your own computer](watch_timers.md#video-from-your-own-computer).
 
 **Which channels are worth it is learned, not assumed.** Every report's
 "Read and set aside" names each channel, how many uploads were read, and

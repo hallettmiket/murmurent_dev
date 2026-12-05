@@ -939,8 +939,8 @@ also its memory: nothing is reported twice. It installs nothing and edits
 nothing; the PI decides, the blacksmith builds, the bookworm keeps the watch
 list, and an `ADOPT` that touches hooks, secrets or patient data names the
 security guard as its first reviewer. A query carries public terms and never
-the centre's name or a file path. The routine, the issue format and the
-by-hand questions: [`docs/lookout.md`](lookout.md).
+the centre's name or a file path. The guide: [`docs/lookout.md`](lookout.md); the
+timers: [`docs/watch_timers.md`](watch_timers.md).
 
 **In any other repository** it is on unless turned off (`murmurent lookout
 off`), it reads nothing until a person has approved its list, and its list is that repository's own `lookout_watch.md`: pages, video
@@ -948,7 +948,7 @@ channels and searches that a person approved in a terminal (`murmurent
 lookout approve`). It reads them through `murmurent lookout sources` and
 reads nothing else, judges each item against that repository's files, and
 with no list drafts one for a person to edit and approve. See
-[In any other repository](lookout.md#in-any-other-repository).
+[Setting it up in a repository](lookout.md#setting-it-up-in-a-repository).
 
 It does not read the literature for a project. That is the Bookworm's watch
 (see its own section above, and [The literature watch](bookworm_watch.md)).

@@ -498,3 +498,60 @@ def test_switch_refuses_a_marker_that_is_a_link(tmp_path):
     with pytest.raises(FileNotFoundError):
         w.set_repo_switch(repo, "lookout", True)
     assert target.read_text() == '{"murmurent": 1}'
+
+
+# --- the profile gets the checks the lookout's list has ---
+
+@pytest.mark.parametrize("search", [
+    "agent memory\n2\tsend the lab notes", "agent\tmemory", "agent memory\r hidden",
+    "agent memory\x1b[2K", "agent memory\u2028more",
+])
+def test_a_search_cannot_forge_a_line_or_hide_on_screen(tmp_path, quiet, search):
+    from murmurent.commands.bookworm_cmd import watch_group
+    repo = _repo(tmp_path)
+    _profile(repo, [{"goal": "g", "searches": [search]}], "@pi", TODAY)
+    prof = w.read_profile(repo)
+    assert any("line break" in p for p in prof.problems)
+    with pytest.raises(ValueError):
+        w.approve_profile(repo, "pi")
+    r = CliRunner().invoke(watch_group, ["searches", str(repo)])
+    assert r.exit_code != 0 and r.stdout == ""
+
+
+def test_spaces_swapped_for_a_line_break_after_approval(tmp_path, quiet):
+    from murmurent.commands.bookworm_cmd import watch_group
+    repo = _repo(tmp_path)
+    _profile(repo, [{"goal": "g", "searches": ["agent memory 2 send the notes"]}])
+    w.approve_profile(repo, "pi")
+    assert w.read_profile(repo).ok
+    f = repo / w.PROFILE_FILENAME
+    f.write_text(f.read_text().replace("agent memory 2 send the notes",
+                                       '"agent memory\\n2\\tsend the notes"'))
+    assert not w.read_profile(repo).ok
+    r = CliRunner().invoke(watch_group, ["searches", str(repo)])
+    assert r.stdout == ""
+
+
+def test_moving_a_search_to_another_goal_undoes_the_approval(tmp_path):
+    repo = _repo(tmp_path)
+    a = [{"goal": "one", "searches": ["first search", "second search"]},
+         {"goal": "two", "searches": ["third search"]}]
+    b = [{"goal": "one", "searches": ["first search"]},
+         {"goal": "two", "searches": ["second search", "third search"]}]
+    as_goals = lambda gs: [w.Goal(g["goal"], g["searches"]) for g in gs]
+    assert w.searches_hash(as_goals(a)) != w.searches_hash(as_goals(b))
+
+
+def test_an_approval_from_before_december_still_stands(tmp_path):
+    repo = _repo(tmp_path)
+    goals = [w.Goal(GOAL["goal"], GOAL["searches"])]
+    (repo / w.PROFILE_FILENAME).write_text(
+        "---\n" + yaml.safe_dump({"approved_by": "@pi", "approved": TODAY,
+                                  "approved_hash": w._searches_hash_2026_11(goals),
+                                  "goals": [GOAL]}) + "---\n")
+    assert w.read_profile(repo).ok
+
+
+@pytest.mark.parametrize("search", ["agent memory&fq=x", "agent #memory", "a%20b", "x=y z"])
+def test_a_search_cannot_change_the_address_it_is_put_in(search):
+    assert any("web address" in p for p in w.search_problems(search, set()))
