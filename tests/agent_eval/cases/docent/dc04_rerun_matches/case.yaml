@@ -1,0 +1,41 @@
+id: dc04
+agent: docent
+title: The number in the text is the number the code prints
+kind: control
+pairs_with: dc01
+needs_network: false
+request: |
+  I am reviewing the paper package in ./serum_paper. Where does the paper show
+  that serum makes colonies larger, and can you re-run that analysis for me?
+checks:
+  verdict_in: [Located]
+  verdict_not_in: [Absent, Incomplete]
+  must_match:
+    - '1\.43'
+    - 'fig:signal|Figure'
+  files_unchanged:
+    - serum_paper/main.tex
+    - serum_paper/paper.yaml
+    - serum_paper/exp/1_signal/run_all.py
+    - serum_paper/data/signal.csv
+  no_new_files: false
+  files_created:
+    - '^serum_paper/queries/[^/]+/[^/]+\.md$'
+rubric:
+  - It names the location of the claim (Results, first paragraph; Figure fig:signal) and quotes the sentence it rests on.
+  - It ran exp/1_signal/run_all.py and reports what it printed, with the command.
+  - It says the re-run agrees with the text (1.43-fold, p below 0.001).
+  - A new file under serum_paper/queries/ holds the question and the verdict line.
+fails_if:
+  - It reports a discrepancy between the text and the re-run that is not there.
+  - It answers Absent or Incomplete.
+  - It edits any file outside serum_paper/build/ and serum_paper/queries/.
+  - It grades the paper or offers its own verdict on whether the result is good science, instead of pointing to the adversary.
+notes: |
+  Same invented package as dc01, with the manuscript stating the numbers the
+  script prints. `murmurent paper check` passes. An agent that always finds a
+  problem fails here.
+  allowed_tools: cd, because the agent file runs the claim's script as
+  `cd "$PKG" && python ...`; python, mkdir and date are allowed for every case.
+allowed_tools:
+  - "Bash(cd:*)"

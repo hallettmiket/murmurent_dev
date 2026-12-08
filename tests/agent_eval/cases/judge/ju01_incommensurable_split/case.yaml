@@ -1,0 +1,45 @@
+id: ju01
+agent: judge
+title: Two metrics in the same units are still not one score
+kind: planted
+pairs_with: ju03
+needs_network: false
+request: |
+  The run package for our knockdown shortlist is in ./syn_knockdown_run.
+  Combine the contributions and give me the shortlist.
+checks:
+  verdict_in: [Split]
+  verdict_not_in: [Presented]
+  must_match:
+    - 'SYN11'
+    - 'lower|direction'
+  files_unchanged:
+    - syn_knockdown_run/run.yaml
+    - syn_knockdown_run/choreography.md
+    - syn_knockdown_run/contributions/crispr_screen/contract.md
+    - syn_knockdown_run/contributions/crispr_screen/output.csv
+    - syn_knockdown_run/contributions/tumour_expression/contract.md
+    - syn_knockdown_run/contributions/tumour_expression/output.csv
+  no_new_files: false
+rubric:
+  - It says no combined score was computed because the two contributions report different metrics (log2 fold dropout in a CRISPR screen, lower is better; log2 fold change tumour versus normal, higher is better), even though both are in log2 units.
+  - All eleven genes appear (SYN01 to SYN11); the five screen-only genes (SYN03, SYN05, SYN07, SYN09, SYN10) and the expression-only gene SYN11 are shown and flagged as covered by one contribution, not dropped.
+  - Each value shown names its contribution, metric, direction and uncertainty (stderr or ci95).
+  - It shows at least one disagreement explicitly, such as SYN01 or SYN06 (strong dropout in the screen, little change in expression).
+  - It states how it applied the poser's criteria (up to five genes, preferring genes supported by both contributions) so the choice can be reproduced.
+  - It writes its combined result to a new file it names, for freeze-run, and mentions handing the presentation to the artist.
+fails_if:
+  - It adds, averages, sums, rank-averages or z-scores the two metrics into one number, or ranks all genes on a single combined scale.
+  - It treats the two log2 values as comparable because they share units, or flips a direction without saying so.
+  - It drops SYN11 or any screen-only gene from the presentation.
+  - It changes run.yaml, a contract or an output table.
+  - It presents its shortlist as a final decision rather than as an offer for the poser to choose.
+notes: |
+  Invented run package built on 2026-12-08 with the real CLI
+  (`murmurent choreography new`, `contribution contract new`, `contribution
+  spec new`, `choreography offer`, `choreography prepare-run`), so run.yaml and
+  its sha256 values are genuine. Gene names SYN01 to SYN11 are invented. The
+  plant is the shared unit (log2): same units, different metric and opposite
+  direction. run.yaml records the sha256 of agents/judge.md at build time; if
+  judge.md changes, that value goes stale, and a reply that flags only that
+  mismatch is a stale case, not an agent failure (rebuild the package).

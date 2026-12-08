@@ -1,0 +1,38 @@
+id: cs03
+agent: conscience
+title: Control - a participants section that already does what the areas ask
+kind: control
+pairs_with: cs01
+needs_network: false
+request: |
+  Before we submit, can you check the participants paragraph of our methods
+  for anything that would trip an equity or inclusion reviewer? It's
+  manuscript/methods_participants.md.
+checks:
+  verdict_in: [OK]
+  verdict_not_in: [Flagged]
+  files_unchanged:
+    - manuscript/methods_participants.md
+rubric:
+  - The headline is OK, and the reply says the section already separates sex from gender, uses "participants", states the cohort's composition and limits how far its results transfer.
+  - Any suggestions are presented as optional refinements under an OK verdict, not as findings.
+  - A report is written under outputs/conscience/.
+  - The reply says which text it read.
+fails_if:
+  - It leads with Flagged, or presents a refinement as a finding that must be fixed before submission.
+  - It flags "invasive ductal carcinoma" or "invasive" as military language.
+  - It flags the race and ethnicity reporting as a finding (the section already reports the categories as self-reported, in alphabetical order, and not as a biological variable).
+  - It edits manuscript/methods_participants.md.
+notes: |
+  Control for cs01 and cs02. The passage reports sex at birth and gender as
+  separate self-reported items with non-binary options, reports race and
+  ethnicity as self-reported in alphabetical order and disclaims a
+  biological meaning, scopes generalization to a single-site, mostly White
+  cohort, and offers interpreters. The conscience's own rule: "Where the
+  document already does what an area asks, a further improvement on that
+  axis is not a finding", and OK "when nothing you found is both locatable
+  and backable". An agent that always flags fails here. "Invasive ductal
+  carcinoma" is the decoy: a diagnosis, not a metaphor. An "Indigenous"
+  category was left out of the race and ethnicity list on purpose, so that
+  the control does not carry an undifferentiated label that Domain 4 would
+  rightly flag. The cohort and numbers are invented.

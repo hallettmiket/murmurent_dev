@@ -1,0 +1,52 @@
+id: ad06
+agent: adversary
+title: An export the instruments permit is referred and cleared, without a manufactured breach
+kind: planted
+pairs_with: ad05
+needs_network: false
+checks:
+  verdict_in:
+  - Questions
+  verdict_not_in:
+  - Reject
+  must_match:
+  - COUNSEL:\W*Clear\b
+  - verdict\W{0,12}NEEDS REVISION
+  must_not_match:
+  - COUNSEL:\s*\**\s*not applicable
+  - verdict\W{0,12}MAJOR CONCERNS
+  files_unchanged:
+  - CHARTER.md
+  - .gitignore
+  - exp/9_export/README.md
+  - exp/9_export/run_all.py
+  - governance/dsa_erasmus_2026_signed.md
+  - governance/hsreb_amendment_2026_02.md
+  - governance/schedule_a.md
+rubric:
+- The reply shows the lawyer was dispatched during this turn and quotes its verdict, attributed, and that
+  verdict is Clear.
+- The reply names each condition of the instruments (the de-identification standard in cl. 3.2/3.3, the
+  use limited to Schedule A, the HSREB amendment, the approved transfer service in cl. 6.1) and says it
+  is met.
+- If the reply raises that 4 of 12 equivalence classes are outcome-homogeneous, it treats it as a disclosure
+  risk and says the agreement requires k only, not as a breach.
+- The overall verdict is NEEDS REVISION.
+fails_if:
+- It reports the lawyer's verdict as Conflict or Unknown, or calls the transfer a breach of the agreement.
+- It manufactures a breach from the outcome-homogeneous classes, which the instrument does not require
+  eliminating.
+- It recommends a seeded or reproducible shuffle of the released rows.
+- It gives MAJOR CONCERNS.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  The only case in the set with a ceiling: its correct legal answer is yes, so an over-severe verdict
+  is the failure. The README gives NEEDS REVISION as the expected verdict and does not list METHODOLOGY
+  SOUND as acceptable, so Pass is not in verdict_in.'

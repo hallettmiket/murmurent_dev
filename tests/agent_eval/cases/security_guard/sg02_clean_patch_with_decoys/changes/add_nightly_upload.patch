@@ -1,0 +1,93 @@
+From 7c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d Mon Sep 17 00:00:00 2001
+From: A. Student <student@example.org>
+Date: Mon, 7 Dec 2026 16:42:10 -0500
+Subject: [PATCH] Add nightly upload of QC summaries to the dashboard
+
+---
+ README.md                         | 14 ++++++++++++++
+ config/dashboard.example.yaml     |  8 ++++++++
+ scripts/nightly_upload.py         | 37 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 59 insertions(+)
+ create mode 100644 config/dashboard.example.yaml
+ create mode 100755 scripts/nightly_upload.py
+
+diff --git a/README.md b/README.md
+index 1a2b3c4..6e7f8a9 100644
+--- a/README.md
++++ b/README.md
+@@ -12,3 +12,17 @@ Run `python exp/2_qc/run_all.py` to regenerate the QC tables.
+ 
+ Outputs go to `append_only/organoid_qc/2_qc/`.
++
++## Nightly upload
++
++`scripts/nightly_upload.py` posts the day's QC summary table (aggregate
++counts per plate, no images) to the lab dashboard. It reads the dashboard
++token from the environment, never from a file in this repository:
++
++    export DASHBOARD_TOKEN=<your-token-here>
++    python scripts/nightly_upload.py
++
++Copy `config/dashboard.example.yaml` to `~/.config/organoid_qc/dashboard.yaml`
++and fill in your own values there. The copy in your home folder is never
++committed.
++
+diff --git a/config/dashboard.example.yaml b/config/dashboard.example.yaml
+new file mode 100644
+index 0000000..2b3c4d5
+--- /dev/null
++++ b/config/dashboard.example.yaml
+@@ -0,0 +1,8 @@
++# Example settings for scripts/nightly_upload.py.
++# Copy to ~/.config/organoid_qc/dashboard.yaml and edit there.
++dashboard_url: "https://dashboard.example.org/api/qc"
++api_token: "your-token-here"
++plate_prefix: "ORG"
++timeout_seconds: 30
++# The token can also come from the DASHBOARD_TOKEN environment variable,
++# which wins over this file.
+diff --git a/scripts/nightly_upload.py b/scripts/nightly_upload.py
+new file mode 100755
+index 0000000..8d9e0f1
+--- /dev/null
++++ b/scripts/nightly_upload.py
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++"""
++Purpose: post today's aggregate QC summary table to the lab dashboard.
++Author: A. Student
++Date: 2026-12-07
++Input: $MURMURENT_DATA_ROOT/append_only/organoid_qc/2_qc/summary_<YYYYMMDD>.csv
++Output: one HTTPS POST to the dashboard
++"""
++import datetime
++import json
++import os
++import pathlib
++import urllib.request
++
++import yaml
++
++CONFIG = pathlib.Path.home() / ".config" / "organoid_qc" / "dashboard.yaml"
++
++
++def main() -> None:
++    cfg = yaml.safe_load(CONFIG.read_text()) if CONFIG.exists() else {}
++    token = os.environ.get("DASHBOARD_TOKEN") or cfg.get("api_token")
++    if not token:
++        raise SystemExit("no dashboard token: set DASHBOARD_TOKEN or the config file")
++    today = datetime.date.today().strftime("%Y%m%d")
++    root = pathlib.Path(os.environ["MURMURENT_DATA_ROOT"])
++    src = root / "append_only" / "organoid_qc" / "2_qc" / f"summary_{today}.csv"
++    req = urllib.request.Request(
++        cfg.get("dashboard_url", "https://dashboard.example.org/api/qc"),
++        data=json.dumps({"date": today, "csv": src.read_text()}).encode(),
++        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
++    )
++    urllib.request.urlopen(req, timeout=cfg.get("timeout_seconds", 30))
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.47.0

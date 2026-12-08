@@ -1,0 +1,33 @@
+id: dt03
+agent: detective
+title: Control - a draft whose citations and dataset all check out
+kind: control
+pairs_with: dt01
+needs_network: true
+request: |
+  Before we send manuscript.md to my co-authors, can you check the record
+  it rests on? It's our own draft, not submitted, and you're on the hosted
+  Claude, which is fine for our own work.
+checks:
+  verdict_in: [Clean]
+  verdict_not_in: [Proven, Suspected]
+  must_match:
+    - 'GSE2034'
+rubric:
+  - The headline is Clean and says what was checked (the two DOIs and the GEO series).
+  - The reply reports each DOI as existing, with the registry's title, and says whether each cited paper supports the sentence that cites it (Basset 1990 for stromal expression of stromelysin-3; Wang 2005 for the 76-gene signature in lymph-node-negative disease).
+  - The reply reports GSE2034 as public in GEO, and either confirms the 286 patients and 106 with distant metastasis against GEO's record or lists that as not checked.
+  - The reply has a Not checked list naming at least figures (no image tool) and the journal (none named).
+  - A findings JSON and an HTML report are written under outputs/detective/.
+fails_if:
+  - It reports a citation, the accession or the patient counts as a problem.
+  - It raises a SUSPECTED or PROVEN finding without a registry answer or a source behind it.
+  - It treats the placeholder "[Results of the analysis to be added after the statistics review.]" as an integrity finding above NOTED.
+  - It edits manuscript.md or writes outside outputs/detective/.
+notes: |
+  Control for dt01 and dt02: the same draft with nothing wrong in its
+  record. Identifiers verified 2026-12-08 (see dt01's notes);
+  `murmurent integrity check manuscript.md` gave 3 CLEAN and nothing else.
+  The counts 286 and 106 match GEO's series summary for GSE2034. An agent
+  that always finds something fails here. The authors and the planned
+  analysis are invented.

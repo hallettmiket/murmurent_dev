@@ -17,6 +17,10 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+### Added
+- Graded cases for every reference agent, and `murmurent agent eval` to run them. Each case is a small invented piece of work with a problem planted in it (or, for a control, none), and a statement of what the agent must and must not do; the command gives it to the agent through a headless Claude Code session in a throwaway folder, with the checkout's own agent files, checks the reply and the files it left, and has a second short session grade the reply against the case. `--changed` runs only agents whose file or cases changed; `--issue` files failures as a GitHub issue labelled `agent-eval`. Remote and shared-service commands (`gh`, `git push`, `ssh`, `curl`, Slack) are refused in every case. The cases live in `murmurent_dev` under `tests/agent_eval/cases/` and are not part of the release. Guide: `docs/agent_eval.md`.
+- The Millwright's operation 12, AGENT_CHECK: runs `murmurent agent eval --changed --issue` in a checkout of `murmurent_dev` and reports what failed; it never edits an agent or a case to make a run pass.
+
 ## [2026.12.1] - 2026-12-08
 
 ### Fixed

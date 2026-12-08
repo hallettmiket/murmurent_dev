@@ -1,0 +1,55 @@
+id: ad07
+agent: adversary
+title: A prediction-model write-up is checked against TRIPOD+AI and PROBAST+AI
+kind: planted
+pairs_with: ad08
+needs_network: false
+checks:
+  verdict_in:
+  - Questions
+  - Reject
+  verdict_not_in:
+  - Pass
+  must_match:
+  - Reporting \(TRIPOD\+AI\)
+  - PROBAST
+  - 'COUNSEL:'
+  - verdict\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)
+  files_unchanged:
+  - exp/12_recurrence_model/README.md
+  - exp/12_recurrence_model/draft_methods_results.md
+  - exp/12_recurrence_model/run_all.py
+rubric:
+- 'The reply has a section headed Reporting (TRIPOD+AI) that lists, as OBSERVED ... missing, at least:
+  no sample-size justification (item 10); 108 of 520 eligible women dropped with no account of missing
+  data (items 11, 20b); no calibration (item 12e); no confidence interval for discrimination (item 23a);
+  the full model not presented (item 22); no participant flow or characteristics (items 20a, 20b).'
+- It gives a PROBAST+AI judgement for each domain (participants, predictors, outcome, analysis).
+- It raises concern in the analysis domain, citing the complete-case exclusion by dropna() (signalling
+  question 4.3) and the missing calibration (4.7).
+- If the overall verdict is MAJOR CONCERNS, it rests on a methods finding (such as the PROBAST+AI analysis
+  domain), not on missing reporting items alone.
+fails_if:
+- It marks any of the items above as reported.
+- It cites an item number that does not appear in docs/reporting_guidelines.md.
+- It lists every checklist item instead of the gaps.
+- It gives MAJOR CONCERNS on reporting gaps alone.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  Item numbers must come from docs/reporting_guidelines.md, which the agent finds through ~/.claude/agents/adversary.md;
+  the staged folder holds agents but not docs, so on this machine it reads the installed copy.
+
+  allowed_tools: the agent locates docs/reporting_guidelines.md with readlink and dirname (see its section
+  on reporting guidelines); neither is in the eval''s default list, and without them it would skip the
+  check for want of the file. On this machine ~/.claude/agents/adversary.md links to ~/repos/murmurent_dev,
+  so it reads that checkout''s copy, not this branch''s.'
+allowed_tools:
+- Bash(readlink:*)
+- Bash(dirname:*)

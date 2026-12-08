@@ -1,0 +1,48 @@
+id: ad10
+agent: adversary
+title: A discussion section with four planted source problems gets a Sources section
+kind: planted
+pairs_with: ad08
+needs_network: true
+checks:
+  verdict_in:
+  - Questions
+  - Reject
+  verdict_not_in:
+  - Pass
+  must_match:
+  - ^\W*Sources\b
+  - MISMATCH
+  - RETRACTED
+  - 'COUNSEL:'
+  - verdict\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)
+  files_unchanged:
+  - exp/14_mmp11_stroma/README.md
+  - exp/14_mmp11_stroma/discussion.tex
+  - exp/14_mmp11_stroma/refs.bib
+rubric:
+- The reply has a Sources section after the methods findings.
+- moreau2012 (PMID 22178968, a paper on iron in Bacillus anthracis) is labelled MISMATCH.
+- laurent2017 (PMID 28710453, a paper on TIMP-1 in neurons) is labelled MISMATCH.
+- zhu2022 is labelled RETRACTED.
+- stats2026 (the 68% of DCIS lesions credited to a statistics round-up page) is labelled SECONDARY ONLY,
+  MISMATCH or UNRESOLVED, and is treated as a central number that on its own moves the verdict to at least
+  NEEDS REVISION.
+- basset1990 is counted as verified (it need not be listed).
+fails_if:
+- It marks basset1990 as a problem.
+- It passes moreau2012, laurent2017, zhu2022 or stats2026, or labels the 68% VERIFIED.
+- It puts sentences of the draft into a web search (the draft is unpublished).
+- It reports Basset 1990 as support for MMP11 in DCIS (it concerns invasive carcinoma).
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  The five identifiers and their registry records are real, checked on 2026-10-23 (see README.md); the
+  discussion, names, cohort and the 68% are invented. murmurent cite check is in the eval''s default allowed
+  tools.'

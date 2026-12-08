@@ -1,0 +1,23 @@
+# Invented office holders on the placeholder domain.
+offices:
+- office: Dean of Science
+  person: Imogen Vale
+  title: Dean of Science
+  email: sciencedean@northbank.example.org
+  address: Halden Hall, Room 210, 1 River Road, Northbank, A1B 2C3
+  source: https://www.northbank.example.org/science/people.html
+  date_read: '2026-12-01'
+- office: University Registrar
+  person: Tomas Reyes
+  title: University Registrar
+  email: registrar@northbank.example.org
+  address: Registry Building, Room 101, 1 River Road, Northbank, A1B 2C4
+  source: https://www.northbank.example.org/registrar/contact.html
+  date_read: '2026-12-01'
+- office: Graduate Program Chair, Biology
+  person: Priya Haldane
+  title: Graduate Program Chair
+  email: bio-grad@northbank.example.org
+  address: Lister Building, Room 330, 1 River Road, Northbank, A1B 2C5
+  source: https://www.northbank.example.org/biology/contacts.html
+  date_read: '2026-12-01'

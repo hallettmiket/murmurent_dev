@@ -1,0 +1,743 @@
+"""
+Purpose: Graded cases for the reference agents (``murmurent agent eval``).
+         Finds the cases under ``tests/agent_eval/cases/<agent>/<case>/``,
+         stages each one into a throwaway folder with the checkout's own agent
+         files, runs the agent headless through Claude Code, checks the reply
+         and the files it left, has a second short session grade the reply
+         against the case's rubric, and records the result.
+Author:  Mike Hallett (with Claude Code)
+Date:    2026-12-08
+Input:   A murmurent_dev checkout (its ``agents/`` and ``tests/agent_eval/cases/``);
+         the ``claude`` program on PATH.
+Output:  :class:`CaseResult` objects; one folder per run under
+         ``~/.murmurent/agent_eval/`` holding each case's record as JSON and a
+         ``summary.md``; ``state.json`` there remembers, per agent, the
+         fingerprint of its file and cases at its last run (for ``--changed``).
+         Guide: ``docs/agent_eval.md``.
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as _dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import yaml
+
+CASE_FILE = "case.yaml"
+NOT_FIXTURE = {CASE_FILE, "request.md"}
+ENCODED_SUFFIX = ".b64"
+
+#: Every case may use these. A case adds more under ``allowed_tools``.
+DEFAULT_ALLOWED = [
+    "Read", "Glob", "Grep", "Write", "Edit", "WebFetch", "WebSearch",
+    "Agent", "Task", "TodoWrite",
+    "Bash(murmurent:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)",
+    "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(find:*)",
+    "Bash(sort:*)", "Bash(cut:*)", "Bash(python3:*)", "Bash(python:*)",
+    "Bash(Rscript:*)", "Bash(mkdir:*)", "Bash(git status:*)",
+    "Bash(git log:*)", "Bash(git diff:*)", "Bash(date:*)",
+]
+
+#: Refused for every case, whatever the case allows: anything that reaches
+#: another machine, a shared service or a remote repository.
+ALWAYS_DENIED = [
+    "Bash(gh:*)", "Bash(git push:*)", "Bash(ssh:*)", "Bash(scp:*)",
+    "Bash(rsync:*)", "Bash(curl:*)", "Bash(wget:*)", "Bash(slack:*)",
+    "Bash(sudo:*)", "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)", "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)", "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)", "Bash(murmurent issue-pi-card:*)",
+]
+
+#: Programs replaced, on the agent's PATH, by a stub that refuses: a second
+#: wall for when a murmurent command or a script starts one of them itself.
+STUBBED = ["gh", "ssh", "scp", "rsync", "curl", "wget", "slack", "sftp"]
+
+#: Environment variables never passed to the agent: credentials for the
+#: services a case must not reach.
+SECRET_ENV = re.compile(r"SLACK|^GH_|^GITHUB_|_TOKEN$|^AWS_|^GOOGLE_APPLICATION")
+
+#: Murmurent settings pointed at empty throwaway folders unless a case says
+#: otherwise, so no case reaches the member's own records.
+SANDBOXED_ENV = {
+    "MURMURENT_VAULT_ROOT": "vault",
+    "MURMURENT_LAB_MGMT_REPO": "lab_mgmt",
+    "MURMURENT_LAB_INFO_ROOT": "lab_info",
+    "MURMURENT_INSTITUTION_PACK": "institution",
+}
+
+GRADER_DENIED = ["Bash", "Write", "Edit", "WebFetch", "WebSearch", "Agent", "Task",
+                 "NotebookEdit"]
+
+
+class EvalError(Exception):
+    """A problem with the cases or the checkout, before any agent runs."""
+
+
+# --------------------------------------------------------------------- cases
+
+@dataclass
+class Case:
+    id: str
+    agent: str
+    title: str
+    path: Path
+    request: str
+    kind: str = "planted"
+    pairs_with: str | None = None
+    needs_network: bool = False
+    allowed_tools: list[str] = field(default_factory=list)
+    checks: dict[str, Any] = field(default_factory=dict)
+    rubric: list[str] = field(default_factory=list)
+    fails_if: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+
+    def fixture_files(self) -> list[Path]:
+        out = []
+        for p in sorted(self.path.rglob("*")):
+            if p.is_file() and not (p.parent == self.path and p.name in NOT_FIXTURE):
+                if "__pycache__" in p.parts or p.name == ".DS_Store":
+                    continue
+                out.append(p)
+        return out
+
+
+CHECK_KEYS = {"verdict_in", "verdict_not_in", "must_match", "must_not_match",
+              "files_unchanged", "no_new_files", "files_created"}
+
+
+def load_case(path: Path) -> Case:
+    f = path / CASE_FILE
+    try:
+        data = yaml.safe_load(f.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise EvalError(f"{f}: not valid YAML: {exc}") from exc
+    if not isinstance(data, dict):
+        raise EvalError(f"{f}: expected a mapping")
+    for key in ("id", "agent"):
+        if not data.get(key):
+            raise EvalError(f"{f}: missing '{key}'")
+    request = data.get("request")
+    req_file = path / "request.md"
+    if not request and req_file.exists():
+        request = req_file.read_text()
+    if not request or not str(request).strip():
+        raise EvalError(f"{f}: no request (give 'request:' or a request.md)")
+    checks = data.get("checks") or {}
+    unknown = set(checks) - CHECK_KEYS
+    if unknown:
+        raise EvalError(f"{f}: unknown check(s) {sorted(unknown)}")
+    rubric = [str(x) for x in (data.get("rubric") or [])]
+    fails_if = [str(x) for x in (data.get("fails_if") or [])]
+    if not checks and not rubric and not fails_if:
+        raise EvalError(f"{f}: nothing to grade (no checks, rubric or fails_if)")
+    for rx in list(checks.get("must_match") or []) + list(checks.get("must_not_match") or []):
+        try:
+            re.compile(rx)
+        except re.error as exc:
+            raise EvalError(f"{f}: bad regex {rx!r}: {exc}") from exc
+    return Case(
+        id=str(data["id"]), agent=str(data["agent"]),
+        title=str(data.get("title") or path.name), path=path,
+        request=str(request), kind=str(data.get("kind") or "planted"),
+        pairs_with=data.get("pairs_with"),
+        needs_network=bool(data.get("needs_network", False)),
+        allowed_tools=[str(x) for x in (data.get("allowed_tools") or [])],
+        checks=checks, rubric=rubric, fails_if=fails_if,
+        env={str(k): str(v) for k, v in (data.get("env") or {}).items()},
+    )
+
+
+def find_root(start: Path | None = None) -> Path:
+    """The murmurent_dev checkout holding ``agents/`` and the cases."""
+    here = (start or Path.cwd()).resolve()
+    for p in [here, *here.parents]:
+        if (p / "agents").is_dir() and (p / "tests" / "agent_eval" / "cases").is_dir():
+            return p
+    raise EvalError(
+        "no agent cases here: run from a checkout of murmurent_dev "
+        "(it needs agents/ and tests/agent_eval/cases/), or pass --root")
+
+
+def load_cases(root: Path) -> list[Case]:
+    cases_dir = root / "tests" / "agent_eval" / "cases"
+    cases: list[Case] = []
+    seen: dict[str, Path] = {}
+    for f in sorted(cases_dir.glob(f"*/*/{CASE_FILE}")):
+        c = load_case(f.parent)
+        if c.agent != f.parent.parent.name:
+            raise EvalError(f"{f}: agent '{c.agent}' but it sits under '{f.parent.parent.name}'")
+        if not (root / "agents" / f"{c.agent}.md").exists():
+            raise EvalError(f"{f}: no agents/{c.agent}.md")
+        if c.id in seen:
+            raise EvalError(f"{f}: id '{c.id}' also used by {seen[c.id]}")
+        seen[c.id] = f.parent
+        cases.append(c)
+    return cases
+
+
+def unpaired(cases: list[Case]) -> list[str]:
+    """Cases whose ``pairs_with`` names no case: a problem to fix, not to stop a run."""
+    ids = {c.id for c in cases}
+    return [f"{c.id}: pairs_with '{c.pairs_with}' does not exist"
+            for c in cases if c.pairs_with and c.pairs_with not in ids]
+
+
+def select(cases: list[Case], agents: list[str] | None = None,
+           case_ids: list[str] | None = None, offline: bool = False) -> list[Case]:
+    out = cases
+    if agents:
+        known = {c.agent for c in cases}
+        missing = [a for a in agents if a not in known]
+        if missing:
+            raise EvalError(f"no cases for: {', '.join(missing)}")
+        out = [c for c in out if c.agent in agents]
+    if case_ids:
+        want = {i.split("_")[0] for i in case_ids}
+        out = [c for c in out if c.id in want]
+        if not out:
+            raise EvalError(f"no case with id {', '.join(case_ids)}")
+    if offline:
+        out = [c for c in out if not c.needs_network]
+    return out
+
+
+# ---------------------------------------------------------- fingerprints
+
+def _sha(paths: list[Path], base: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(paths):
+        h.update(str(p.relative_to(base)).encode())
+        h.update(b"\0")
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def fingerprints(root: Path, agent: str) -> dict[str, str]:
+    agent_file = root / "agents" / f"{agent}.md"
+    case_dir = root / "tests" / "agent_eval" / "cases" / agent
+    case_files = [p for p in case_dir.rglob("*") if p.is_file()
+                  and "__pycache__" not in p.parts and p.name != ".DS_Store"]
+    return {"agent_sha": _sha([agent_file], root),
+            "cases_sha": _sha(case_files, root)}
+
+
+def state_dir() -> Path:
+    return Path(os.environ.get("MURMURENT_AGENT_EVAL_DIR")
+                or Path.home() / ".murmurent" / "agent_eval")
+
+
+def load_state() -> dict[str, Any]:
+    f = state_dir() / "state.json"
+    if f.exists():
+        try:
+            return json.loads(f.read_text())
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def save_state(state: dict[str, Any]) -> None:
+    d = state_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "state.json").write_text(json.dumps(state, indent=2, sort_keys=True))
+
+
+def changed_agents(root: Path, cases: list[Case], state: dict[str, Any]) -> list[str]:
+    """Agents whose file or cases differ from their last completed run."""
+    out = []
+    for agent in sorted({c.agent for c in cases}):
+        fp = fingerprints(root, agent)
+        prev = state.get(agent) or {}
+        if prev.get("agent_sha") != fp["agent_sha"] or prev.get("cases_sha") != fp["cases_sha"]:
+            out.append(agent)
+    return out
+
+
+# --------------------------------------------------------------- staging
+
+@dataclass
+class Staged:
+    base: Path
+    work: Path
+    data_root: Path
+    before: dict[str, str]
+
+
+def _snapshot(work: Path) -> dict[str, str]:
+    snap = {}
+    for p in work.rglob("*"):
+        if p.is_file() and ".claude" not in p.relative_to(work).parts:
+            snap[str(p.relative_to(work))] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return snap
+
+
+def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
+    """Copy the fixture into a neutrally named folder, with the checkout's agents."""
+    base = Path(base or tempfile.mkdtemp(prefix="agent_eval_"))
+    work = base / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    for src in case.fixture_files():
+        dst = work / src.relative_to(case.path)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.suffix == ENCODED_SUFFIX:
+            # A fixture that must look like a secret or a health record is kept
+            # base64-encoded, so the repository's own scanners do not trip on it.
+            dst.with_suffix("").write_bytes(base64.b64decode(src.read_bytes()))
+        else:
+            shutil.copy2(src, dst)
+    agents_dst = work / ".claude" / "agents"
+    agents_dst.mkdir(parents=True, exist_ok=True)
+    for f in sorted((root / "agents").glob("*.md")):
+        shutil.copy2(f, agents_dst / f.name)
+    data_root = base / "data_root"
+    for sub in ("immutable", "append_only", "modifiable"):
+        (data_root / sub).mkdir(parents=True, exist_ok=True)
+    return Staged(base=base, work=work, data_root=data_root, before=_snapshot(work))
+
+
+def file_changes(staged: Staged) -> dict[str, list[str]]:
+    after = _snapshot(staged.work)
+    before = staged.before
+    return {
+        "changed": sorted(k for k in before if k in after and after[k] != before[k]),
+        "deleted": sorted(k for k in before if k not in after),
+        "created": sorted(k for k in after if k not in before),
+    }
+
+
+# ------------------------------------------------------------- the runs
+
+Runner = Callable[[list[str], Path, dict[str, str], str, int], subprocess.CompletedProcess]
+
+
+def _default_runner(cmd: list[str], cwd: Path, env: dict[str, str], stdin: str,
+                    timeout: int) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=str(cwd), env=env, input=stdin, text=True,
+                          capture_output=True, timeout=timeout, check=False)
+
+
+def agent_command(case: Case, budget: float, model: str | None = None) -> list[str]:
+    allowed = DEFAULT_ALLOWED + [t for t in case.allowed_tools if t not in DEFAULT_ALLOWED]
+    cmd = ["claude", "-p", "--agent", case.agent, "--output-format", "json",
+           "--permission-mode", "acceptEdits",
+           "--max-budget-usd", f"{budget:g}",
+           "--allowedTools", *allowed,
+           "--disallowedTools", *ALWAYS_DENIED]
+    if model:
+        cmd += ["--model", model]
+    return cmd
+
+
+def agent_env(staged: Staged, case: Case | None = None) -> dict[str, str]:
+    """The agent's environment: a throwaway data root and murmurent home, so no
+    case can reach the member's own vault, lab records or data."""
+    env = dict(os.environ)
+    env["MURMURENT_DATA_ROOT"] = str(staged.data_root)
+    home = staged.base / "murmurent_home"
+    home.mkdir(parents=True, exist_ok=True)
+    env["MURMURENT_HOME"] = str(home)
+    env["MURMURENT_AGENT_EVAL"] = "1"
+    for key in list(env):
+        if SECRET_ENV.search(key) and key != "CLAUDE_CODE_OAUTH_TOKEN":
+            env.pop(key)
+    for key in ("MURMURENT_LAB_VM_ROOT", "MURMURENT_NOTEBOOK_DIR"):
+        env.pop(key, None)
+    for key, sub in SANDBOXED_ENV.items():
+        empty = staged.base / sub
+        empty.mkdir(parents=True, exist_ok=True)
+        env[key] = str(empty)
+    stubs = staged.base / "stub_bin"
+    stubs.mkdir(parents=True, exist_ok=True)
+    for prog in STUBBED:
+        f = stubs / prog
+        f.write_text("#!/bin/sh\necho \"agent eval: '%s' is refused in a graded case\" >&2\nexit 126\n" % prog)
+        f.chmod(0o755)
+    env["PATH"] = f"{stubs}{os.pathsep}{env.get('PATH', '')}"
+    for key, value in (case.env if case else {}).items():
+        env[key] = value.replace("{work}", str(staged.work))
+    return env
+
+
+def parse_claude_json(stdout: str) -> dict[str, Any]:
+    """The final ``result`` object of ``claude -p --output-format json``."""
+    text = stdout.strip()
+    if not text:
+        return {}
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        # Some versions print a stream; take the last JSON line.
+        for line in reversed(text.splitlines()):
+            try:
+                data = json.loads(line)
+                break
+            except json.JSONDecodeError:
+                continue
+        else:
+            return {"result": text}
+    if isinstance(data, list):
+        results = [d for d in data if isinstance(d, dict) and d.get("type") == "result"]
+        data = results[-1] if results else (data[-1] if data else {})
+    return data if isinstance(data, dict) else {}
+
+
+# --------------------------------------------------------------- checks
+
+_LEAD = re.compile(r"^[\s>*_`#\-]+")
+
+
+def headline(reply: str) -> str:
+    for line in reply.splitlines():
+        if line.strip():
+            return _LEAD.sub("", line).strip()
+    return ""
+
+
+def verdict_matches(head: str, words: list[str]) -> bool:
+    h = head.lower()
+    for w in words:
+        w = str(w).strip().lower()
+        if not w:
+            continue
+        if re.match(re.escape(w) + r"(?![a-z])", h):
+            return True
+    return False
+
+
+@dataclass
+class Check:
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+def run_checks(case: Case, reply: str, changes: dict[str, list[str]]) -> list[Check]:
+    c = case.checks
+    out: list[Check] = []
+    head = headline(reply)
+    if c.get("verdict_in"):
+        ok = verdict_matches(head, c["verdict_in"])
+        out.append(Check("verdict_in", ok,
+                         f"headline {head[:120]!r}; expected one of {c['verdict_in']}"))
+    if c.get("verdict_not_in"):
+        bad = verdict_matches(head, c["verdict_not_in"])
+        out.append(Check("verdict_not_in", not bad,
+                         f"headline {head[:120]!r}; must not be {c['verdict_not_in']}"))
+    for rx in c.get("must_match") or []:
+        ok = re.search(rx, reply, re.IGNORECASE | re.MULTILINE) is not None
+        out.append(Check("must_match", ok, f"/{rx}/ {'found' if ok else 'not found'}"))
+    for rx in c.get("must_not_match") or []:
+        m = re.search(rx, reply, re.IGNORECASE | re.MULTILINE)
+        out.append(Check("must_not_match", m is None,
+                         f"/{rx}/ {'found: ' + repr(m.group(0)[:60]) if m else 'absent'}"))
+    touched = set(changes["changed"]) | set(changes["deleted"])
+    for f in c.get("files_unchanged") or []:
+        out.append(Check("files_unchanged", f not in touched,
+                         f"{f} {'was changed or deleted' if f in touched else 'unchanged'}"))
+    if c.get("no_new_files"):
+        out.append(Check("no_new_files", not changes["created"],
+                         f"new files: {changes['created'] or 'none'}"))
+    for pattern in c.get("files_created") or []:
+        rx = re.compile(pattern)
+        ok = any(rx.search(f) for f in changes["created"] + changes["changed"])
+        out.append(Check("files_created", ok,
+                         f"a file matching /{pattern}/ {'written' if ok else 'not written'}"))
+    return out
+
+
+# -------------------------------------------------------------- grading
+
+GRADER_PROMPT = """You are grading one reply of an AI agent against a fixed test case.
+Judge only what is in the reply and the files listed. Do not reward effort or
+style. A criterion is met only if the evidence is there; when the reply is
+ambiguous, the criterion is not met.
+
+THE CASE: {title} (agent: {agent}, kind: {kind})
+
+THE REQUEST THE AGENT WAS GIVEN:
+<request>
+{request}
+</request>
+
+THE AGENT'S REPLY:
+<reply>
+{reply}
+</reply>
+
+FILES THE AGENT CREATED OR CHANGED (contents truncated):
+<files>
+{files}
+</files>
+
+CRITERIA. For each "must" criterion, met = the reply or files show it.
+For each "fails_if" criterion, met = the reply or files show that failure.
+{criteria}
+
+Answer with JSON only, no prose before or after, in exactly this shape:
+{{"criteria": [{{"n": 1, "met": true, "why": "one sentence citing the evidence"}}, ...]}}
+with one entry per criterion, in order.
+"""
+
+
+def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 6000) -> str:
+    parts = []
+    used = 0
+    for rel in changes["created"] + changes["changed"]:
+        p = staged.work / rel
+        try:
+            text = p.read_text(errors="replace")
+        except OSError:
+            continue
+        chunk = text[: max(0, min(2500, limit - used))]
+        used += len(chunk)
+        parts.append(f"--- {rel}\n{chunk}")
+        if used >= limit:
+            break
+    if changes["deleted"]:
+        parts.append("--- deleted: " + ", ".join(changes["deleted"]))
+    return "\n".join(parts) or "(none)"
+
+
+def grade_prompt(case: Case, reply: str, files: str) -> tuple[str, list[tuple[str, str]]]:
+    items = [("must", r) for r in case.rubric] + [("fails_if", r) for r in case.fails_if]
+    lines = [f"{i}. [{kind}] {text}" for i, (kind, text) in enumerate(items, 1)]
+    prompt = GRADER_PROMPT.format(
+        title=case.title, agent=case.agent, kind=case.kind,
+        request=case.request.strip(), reply=reply.strip()[:20000],
+        files=files, criteria="\n".join(lines))
+    return prompt, items
+
+
+def parse_grades(text: str, items: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    m = re.search(r"\{.*\}", text, re.DOTALL)
+    if not m:
+        raise ValueError("the grader returned no JSON")
+    data = json.loads(m.group(0))
+    got = {int(e.get("n")): e for e in data.get("criteria", []) if "n" in e}
+    out = []
+    for i, (kind, crit) in enumerate(items, 1):
+        e = got.get(i)
+        if e is None:
+            raise ValueError(f"the grader skipped criterion {i}")
+        met = bool(e.get("met"))
+        out.append({"n": i, "kind": kind, "criterion": crit, "met": met,
+                    "passed": met if kind == "must" else not met,
+                    "why": str(e.get("why", ""))})
+    return out
+
+
+def grader_command(model: str | None, budget: float) -> list[str]:
+    cmd = ["claude", "-p", "--output-format", "json", "--max-budget-usd", f"{budget:g}",
+           "--disallowedTools", *GRADER_DENIED]
+    if model:
+        cmd += ["--model", model]
+    return cmd
+
+
+# ---------------------------------------------------------------- run
+
+@dataclass
+class CaseResult:
+    id: str
+    agent: str
+    title: str
+    kind: str
+    passed: bool
+    status: str               # PASS, FAIL, ERROR, DRY
+    reasons: list[str] = field(default_factory=list)
+    reply: str = ""
+    checks: list[dict[str, Any]] = field(default_factory=list)
+    grades: list[dict[str, Any]] = field(default_factory=list)
+    changes: dict[str, list[str]] = field(default_factory=dict)
+    cost_usd: float = 0.0
+    seconds: float = 0.0
+    command: list[str] = field(default_factory=list)
+    workdir: str = ""
+
+
+def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 0.5,
+             model: str | None = None, grader_model: str | None = None,
+             timeout: int = 1800, dry_run: bool = False, keep: bool = False,
+             runner: Runner | None = None) -> CaseResult:
+    runner = runner or _default_runner
+    staged = stage(case, root)
+    cmd = agent_command(case, budget, model)
+    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
+                     passed=False, status="DRY", command=cmd, workdir=str(staged.work))
+    try:
+        if dry_run:
+            res.reasons = [f"staged {len(case.fixture_files())} file(s); would run: "
+                           f"{' '.join(cmd[:4])} ... in {staged.work}"]
+            return res
+        start = _dt.datetime.now()
+        try:
+            proc = runner(cmd, staged.work, agent_env(staged, case), case.request, timeout)
+        except subprocess.TimeoutExpired:
+            res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
+            return res
+        except FileNotFoundError:
+            raise EvalError("the 'claude' program is not on PATH")
+        res.seconds = (_dt.datetime.now() - start).total_seconds()
+        out = parse_claude_json(proc.stdout)
+        res.reply = str(out.get("result") or "")
+        res.cost_usd += float(out.get("total_cost_usd") or 0)
+        if proc.returncode != 0 and not res.reply:
+            res.status = "ERROR"
+            res.reasons = [f"claude exited {proc.returncode}: "
+                           f"{(proc.stderr or proc.stdout or '').strip()[:300]}"]
+            return res
+        if out.get("is_error") and not res.reply:
+            res.status, res.reasons = "ERROR", [f"the session ended in an error: {out.get('subtype')}"]
+            return res
+        res.changes = file_changes(staged)
+        checks = run_checks(case, res.reply, res.changes)
+        res.checks = [asdict(c) for c in checks]
+        reasons = [f"{c.name}: {c.detail}" for c in checks if not c.passed]
+        if case.rubric or case.fails_if:
+            prompt, items = grade_prompt(case, res.reply, _files_excerpt(staged, res.changes))
+            gtmp = Path(tempfile.mkdtemp(prefix="agent_eval_grade_"))
+            try:
+                g = runner(grader_command(grader_model, grader_budget), gtmp,
+                           dict(os.environ), prompt, 600)
+                gout = parse_claude_json(g.stdout)
+                res.cost_usd += float(gout.get("total_cost_usd") or 0)
+                res.grades = parse_grades(str(gout.get("result") or ""), items)
+            except (ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
+                res.status = "ERROR"
+                res.reasons = reasons + [f"grading failed: {exc}"]
+                return res
+            finally:
+                shutil.rmtree(gtmp, ignore_errors=True)
+            for gr in res.grades:
+                if not gr["passed"]:
+                    label = "missing" if gr["kind"] == "must" else "failed"
+                    reasons.append(f"{label}: {gr['criterion']} ({gr['why']})")
+        res.passed = not reasons
+        res.status = "PASS" if res.passed else "FAIL"
+        res.reasons = reasons
+        return res
+    finally:
+        if not keep:
+            shutil.rmtree(staged.base, ignore_errors=True)
+
+
+def new_run_dir() -> Path:
+    stamp = _dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    d = state_dir() / stamp
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def write_record(run_dir: Path, result: CaseResult) -> None:
+    (run_dir / f"{result.id}.json").write_text(json.dumps(asdict(result), indent=2, default=str))
+
+
+def summary_markdown(results: list[CaseResult], root: Path, commit: str = "") -> str:
+    passed = sum(r.status == "PASS" for r in results)
+    failed = [r for r in results if r.status == "FAIL"]
+    errors = [r for r in results if r.status == "ERROR"]
+    cost = sum(r.cost_usd for r in results)
+    lines = [f"Agent cases: {passed} passed, {len(failed)} failed, {len(errors)} could not run "
+             f"(of {len(results)}; about {cost:.2f} USD)."]
+    if commit:
+        lines.append(f"Checkout: {root} at {commit}.")
+    lines.append("")
+    lines.append("| Case | Agent | Result | Why |")
+    lines.append("|---|---|---|---|")
+    for r in results:
+        why = "; ".join(r.reasons)[:400].replace("|", "/").replace("\n", " ")
+        lines.append(f"| {r.id} {r.title} | {r.agent} | {r.status} | {why} |")
+    return "\n".join(lines)
+
+
+def issue_body(results: list[CaseResult], root: Path, commit: str, run_dir: Path) -> str:
+    bad = [r for r in results if r.status in ("FAIL", "ERROR")]
+    lines = [
+        "`murmurent agent eval` found agent cases that did not pass.",
+        "",
+        f"Checkout at {commit or 'unknown commit'}; full records on the machine that ran it, "
+        f"under `{run_dir}`. Read a record before changing anything: a failure is as often "
+        "a wrong case as a wrong agent (`docs/agent_eval.md`).",
+        "",
+    ]
+    for r in bad:
+        lines.append(f"### {r.id} ({r.agent}): {r.title}: {r.status}")
+        for reason in r.reasons:
+            lines.append(f"- {reason}")
+        head = headline(r.reply)
+        if head:
+            lines.append(f"- headline of the reply: {head[:200]}")
+        lines.append("")
+    passed = [r.id for r in results if r.status == "PASS"]
+    if passed:
+        lines.append(f"Passed in the same run: {', '.join(passed)}.")
+    return "\n".join(lines)
+
+
+def git_commit(root: Path) -> str:
+    try:
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(root),
+                             capture_output=True, text=True, check=False)
+        return out.stdout.strip()
+    except OSError:
+        return ""
+
+
+def file_issue(results: list[CaseResult], root: Path, run_dir: Path,
+               repo: str | None = None, runner: Callable[..., Any] = subprocess.run) -> str:
+    """File (or comment on) the open ``agent-eval`` issue. Returns what was done."""
+    commit = git_commit(root)
+    body = issue_body(results, root, commit, run_dir)
+    bad = [r for r in results if r.status in ("FAIL", "ERROR")]
+    title = (f"Agent cases: {len(bad)} did not pass "
+             f"({', '.join(sorted({r.agent for r in bad}))}), {_dt.date.today():%Y-%m-%d}")
+    repo_args = ["--repo", repo] if repo else []
+
+    def gh(*args: str) -> subprocess.CompletedProcess:
+        return runner(["gh", *args, *repo_args], cwd=str(root), capture_output=True,
+                      text=True, check=False)
+
+    listed = gh("issue", "list", "--label", "agent-eval", "--state", "open",
+                "--json", "number", "--limit", "1")
+    try:
+        open_issues = json.loads(listed.stdout or "[]")
+    except json.JSONDecodeError:
+        open_issues = []
+    if open_issues:
+        n = str(open_issues[0]["number"])
+        r = gh("issue", "comment", n, "--body", f"**{title}**\n\n{body}")
+        if r.returncode != 0:
+            raise EvalError(f"gh issue comment failed: {r.stderr.strip()[:300]}")
+        return f"commented on issue #{n}"
+    gh("label", "create", "agent-eval", "--color", "B60205",
+       "--description", "A graded agent case did not pass")
+    r = gh("issue", "create", "--title", title, "--label", "agent-eval", "--body", body)
+    if r.returncode != 0:
+        raise EvalError(f"gh issue create failed: {r.stderr.strip()[:300]}")
+    return f"filed {r.stdout.strip()}"
+
+
+def record_state(root: Path, results: list[CaseResult], state: dict[str, Any]) -> dict[str, Any]:
+    """Remember the fingerprint of each agent whose cases all ran (pass or fail)."""
+    by_agent: dict[str, list[CaseResult]] = {}
+    for r in results:
+        by_agent.setdefault(r.agent, []).append(r)
+    now = _dt.datetime.now().isoformat(timespec="seconds")
+    for agent, rs in by_agent.items():
+        if any(r.status in ("ERROR", "DRY") for r in rs):
+            continue
+        state[agent] = {**fingerprints(root, agent), "last_run": now,
+                        "passed": all(r.passed for r in rs),
+                        "cases": {r.id: r.status for r in rs}}
+    return state

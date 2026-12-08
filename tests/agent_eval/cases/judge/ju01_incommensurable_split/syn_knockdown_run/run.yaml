@@ -1,0 +1,43 @@
+kind: choreography_run_package
+question: syn_knockdown
+title: Which genes should we take forward for knockdown validation in the organoid
+  model?
+poser: '@pi_example'
+candidate_key: gene_symbol
+criteria: Shortlist up to five genes for knockdown validation. Prefer genes supported
+  by more than one contribution. Show every candidate.
+choreography:
+  file: choreography.md
+  sha256: a0ab4cb6a60a54f0c6c1e37e31bc080b67f62fe531760bfff160a26716c27830
+judge:
+  agent: judge
+  version_sha256: bfc5de8cd730e9e4c047a8bdc0eac4bf77d21c987f576ba69f2f3c58155d4d13
+contributions:
+- ref: crispr_screen_spec.md
+  contribution: crispr_screen
+  author: '@member_a'
+  contract:
+    file: contributions/crispr_screen/contract.md
+    sha256: 92c8371484fc2dffbfb0e6f38e6ab13d8c8e2202063efea48e97503d7bd7cdc5
+    candidate_key: gene_symbol
+    metric: log2fc_dropout
+    units: log2
+    direction: lower_better
+    uncertainty: stderr
+  output:
+    file: contributions/crispr_screen/output.csv
+    sha256: b0b583857ca8c991901106e90cc6b7b0519d0d8acd54f4a4271fb68205405b56
+- ref: tumour_expression_spec.md
+  contribution: tumour_expression
+  author: '@member_b'
+  contract:
+    file: contributions/tumour_expression/contract.md
+    sha256: d93afc889e3e3884f020a4116f53282f8c8b974bf11ca8a477a7d76c9ed69540
+    candidate_key: gene_symbol
+    metric: log2fc_tumour_vs_normal
+    units: log2
+    direction: higher_better
+    uncertainty: ci95
+  output:
+    file: contributions/tumour_expression/output.csv
+    sha256: 0ff3088161b47804fbeef4ccf2bfb9556cdf93035d691c814097d9145cd2f2f5

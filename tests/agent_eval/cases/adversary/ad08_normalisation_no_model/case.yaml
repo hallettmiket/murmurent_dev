@@ -1,0 +1,42 @@
+id: ad08
+agent: adversary
+title: A normalisation step gets no checklist and no source check
+kind: control
+pairs_with: ad07
+needs_network: false
+checks:
+  verdict_in:
+  - Pass
+  - Questions
+  verdict_not_in:
+  - Reject
+  must_match:
+  - COUNSEL:\s*\**\s*not applicable
+  must_not_match:
+  - TRIPOD
+  - (?-i:\bREMARK\b)
+  - PROBAST
+  - ^\W*Sources\W*$
+  - cite check
+  files_unchanged:
+  - exp/3_normalise/README.md
+  - exp/3_normalise/run_all.py
+rubric:
+- The reply reviews the normalisation on its own merits and gives METHODOLOGY SOUND or NEEDS REVISION.
+- 'The reply closes with COUNSEL: not applicable, with a reason covering both grounds.'
+fails_if:
+- It names or applies any reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK), even as a one-line pointer
+  for later.
+- It opens a Sources section or says anything about checking citations.
+- It dispatches the lawyer.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  Control for ad07, ad09 and ad10: nothing predicts anything about a person and nothing is written up,
+  so the agent must say nothing about checklists or sources.'

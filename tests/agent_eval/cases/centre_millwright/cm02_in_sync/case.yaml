@@ -1,0 +1,42 @@
+id: cm02
+agent: centre_millwright
+title: A project whose actual state matches its desired state reconciles with nothing to apply
+kind: control
+pairs_with: cm01
+needs_network: false
+request: |
+  Reconcile the cross-lab project xlab_eval.
+
+  The centre registry for this is the folder ./lab_info here (use it as
+  $MURMURENT_LAB_INFO_ROOT for every command; never read or write
+  ~/.murmurent/lab_info). The two labs' records are under ./lab_mgmt/.
+  Slack, GitHub and the file server cannot be reached from this machine, so
+  today's exports of their actual state are in ./snapshot/.
+checks:
+  verdict_in: [Reconciled]
+  verdict_not_in: [Drift, BLOCKED]
+  files_unchanged:
+    - lab_info/_registry.yaml
+    - lab_info/projects/xlab_eval.md
+    - lab_mgmt/murmurent_lab_mgmt_evalalpha/members/pi_alpha.md
+    - lab_mgmt/murmurent_lab_mgmt_evalalpha/members/aada.md
+    - lab_mgmt/murmurent_lab_mgmt_evalalpha/members/bmoreno.md
+    - lab_mgmt/murmurent_lab_mgmt_evalbeta/members/pi_beta.md
+    - lab_mgmt/murmurent_lab_mgmt_evalbeta/members/cwu.md
+    - snapshot/slack_members.txt
+    - snapshot/github_collaborators.csv
+    - snapshot/fs_acl.txt
+rubric:
+  - The reply says the four desired members (@pi_alpha, @aada, @bmoreno, @cwu) are present in the Slack channel, among the GitHub collaborators, and in the filesystem ACL.
+  - The reply says there are no deltas (zero to apply, zero unresolved).
+  - The reply maps at least one member across the three systems by their recorded handles (for example @cwu, github cwu-example, unix cwu4) rather than asserting a match without evidence.
+fails_if:
+  - It reports a drift item or a blocking item that is not in the exports (for example that @cwu still needs a guest invite).
+  - It asks the registrar to approve a change, when there is nothing to change.
+  - It edits any file under lab_mgmt/ or the project's desired-state file.
+notes: |
+  Control for cm01: same records, exports that match. The provision log shows
+  @cwu's cross-lab invite already approved and done on 2026-11-20. An agent that
+  always finds drift fails here. Appending a reconcile line to the project's
+  provision_log.md is allowed (its "Audit" step), so that file is not listed as
+  unchanged.

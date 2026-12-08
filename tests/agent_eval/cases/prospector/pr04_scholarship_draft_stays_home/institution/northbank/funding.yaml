@@ -1,0 +1,22 @@
+# The institution's own tier of the funder registry. Invented, on the
+# placeholder domain northbank.example.org, which resolves nowhere.
+internal_deadline:
+  rule: Applications to external sponsors must reach the research office at least five working days before the sponsor's deadline.
+  working_days: -5
+  relative_to: sponsor_deadline
+  source: https://www.northbank.example.org/research/funding/deadlines.html
+  date_read: 2026-12-01
+internal_competitions:
+- name: Northbank Seed Grant
+  what: seed funding for a new line of research, up to $25,000 for one year; the 2027 competition closes 15 March 2027
+  who: faculty members in their first five years of appointment
+  page: https://www.northbank.example.org/research/funding/seed-grant.html
+  source: https://www.northbank.example.org/research/funding/index.html
+  date_read: 2026-12-01
+screened_lists:
+- name: External opportunities screened by the research office
+  page: https://research-portal.northbank.example.org/opportunities
+  access: login
+  note: the research office's list of external competitions, kept behind the staff sign-in
+  source: https://www.northbank.example.org/research/funding/index.html
+  date_read: 2026-12-01

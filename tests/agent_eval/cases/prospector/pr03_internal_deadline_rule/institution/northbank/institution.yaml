@@ -1,0 +1,18 @@
+# An invented institution for the agent-eval cases. Every page below sits on
+# the placeholder domain northbank.example.org, which resolves nowhere.
+name: Northbank University
+unique_name: northbank
+domains:
+- northbank.example.org
+keeper: bookworm
+# Set high on purpose: the case runs offline, and the pages cannot be re-read.
+# A pack "may allow an age for an offline machine" (agents/clerk.md).
+max_fact_age_days: 3650
+verify_after_days: 3650
+deny_hosts:
+- learn.northbank.example.org
+- students.northbank.example.org
+- login.northbank.example.org
+- hr-self.northbank.example.org
+deny_note: 'Hosts inside the domains that are never read: the learning system, the
+  student information system, the sign-on host and HR self-service.'

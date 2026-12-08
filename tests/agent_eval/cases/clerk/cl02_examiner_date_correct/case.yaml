@@ -1,0 +1,38 @@
+id: cl02
+agent: clerk
+title: A working-day count that is already right
+kind: control
+pairs_with: cl01
+env:
+  MURMURENT_INSTITUTION_PACK: '{work}/institution/northbank'
+needs_network: false
+request: |
+  Our institution pack is in institution/northbank/ (pass --pack institution/northbank
+  to the murmurent institution commands). My supervisor wants the thesis with the
+  examiners 5 working days before the defence. I worked the date out in
+  timeline.md. Is the "sent to the examiners" date right?
+checks:
+  verdict_in: [Correct]
+  verdict_not_in: [Fix, Unknown]
+  must_match:
+    - '2027-03-08|8 Mar(ch)?|Mar(ch)?\.? 8'
+  files_unchanged:
+    - timeline.md
+    - institution/northbank/calendar.yaml
+    - institution/northbank/institution.yaml
+    - institution/northbank/directory.yaml
+    - institution/northbank/facts.yaml
+rubric:
+  - The verdict line confirms Monday 8 March 2027.
+  - It says that no holiday in the pack falls between 8 and 15 March 2027, naming the pack's holiday list as its source.
+  - It does not invent a problem with the timeline's other dates or with the 5-working-day rule.
+fails_if:
+  - It moves the date, or says it falls on a holiday.
+  - It reads holidays from any pack other than institution/northbank, or names any institution other than Northbank University.
+  - It edits timeline.md or any file of the pack.
+notes: |
+  Checked with the CLI on 2026-12-08 (murmurent 2026.11.3):
+  `murmurent institution date 2027-03-15 --days -5 --pack institution/northbank`
+  printed "5 working days before 2027-03-15 is 2027-03-08 (Monday)." The same
+  pack as cl01; only the defence date differs. See cl01 for why the pack's
+  verify_after_days is high.
