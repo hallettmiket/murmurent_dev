@@ -17,6 +17,11 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-08
+
+### Fixed
+- The documentation site builds again. Its menu named two keyring test pages that are kept out of the public release, so the strict build of 2026.12.0 stopped and the site stayed at the previous release. The two entries are gone from the menu, and a test now refuses a menu entry for any page the release does not ship. Nothing else differs from 2026.12.0.
+
 ## [2026.12.0] - 2026-12-08
 
 ### Added

@@ -129,8 +129,6 @@ nav:
       - The centre root key: centre_root_key.md
       - "Keyring: secrets across your machines": keyring.md
       - Deploying the keyring: keyring_deploy.md
-      - "Testing the keyring: two laptops": keyring_two_laptop_test.md
-      - "Testing the keyring: a server": keyring_server_test.md
       - "Security Guard & Millwright (centre)": centre_guardians.md
       - Slack:
           - Centre Slack setup (mayor): slack_setup.md
