@@ -374,6 +374,11 @@ def agent_group() -> None:
     pass
 
 
+from .commands.agent_eval_cmd import agent_eval as _agent_eval  # noqa: E402
+
+agent_group.add_command(_agent_eval)
+
+
 @agent_group.command("list", help="List installed agents with linked/forked + drift status.")
 def agent_list() -> None:
     """List every agent in ~/.claude/agents/ (linked vs forked, + drift)."""

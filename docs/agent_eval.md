@@ -1,0 +1,142 @@
+# Testing the agents: graded cases and `murmurent agent eval`
+
+Every reference agent has a set of **graded cases**: small, made-up pieces of
+work with a problem planted in them, and a written statement of what the agent
+must and must not do with them. `murmurent agent eval` gives each case to the
+agent, exactly as a member would, and grades the reply. Run it after you change
+an agent's file, to see whether the agent still does its job.
+
+The cases live in this repository under `tests/agent_eval/cases/<agent>/`.
+They are not part of the public release; the command is.
+
+## Running it
+
+```bash
+murmurent agent eval                 # every case of every agent
+murmurent agent eval scribe lawyer   # the cases of two agents
+murmurent agent eval --case sc01     # one case
+murmurent agent eval --changed       # only agents whose file, or cases, changed since their last run
+murmurent agent eval --dry-run       # stage each case and show what would run; calls no model
+```
+
+Run it from a checkout of `murmurent_dev`. It tests the agent files **in that
+checkout**, not the ones installed on your computer: each case is copied into a
+fresh temporary folder, and every agent file of the checkout is copied into
+that folder's `.claude/agents/`, where Claude Code finds them first.
+
+Each case is one headless Claude Code session (`claude -p --agent <name>`), and
+a second, short one grades it. A case costs roughly what the same request
+would cost a member. `--max-budget-usd` caps each session (default 2 dollars).
+
+What you get: one line per case, `PASS` or `FAIL` and the reason, and a summary
+line. Exit status 0 when every case passed, 1 when any failed, 2 when the run
+itself could not start. The full record of each case (the request, the reply,
+the files the agent changed, each check and each grading criterion with its
+reason) is kept under `~/.murmurent/agent_eval/<date>-<time>/`.
+
+`--issue` files the result on GitHub when anything failed: one issue labelled
+`agent-eval`, listing each failure and its reason, or a comment on the open one
+if there is already one. A run where everything passes closes nothing and files
+nothing. The [Millwright](../agents/millwright.md) runs
+`murmurent agent eval --changed --issue` as its operation 12, AGENT_CHECK; see
+"Running it on a timer" below.
+
+## What a run can and cannot touch
+
+The agent works in a throwaway folder, with `MURMURENT_DATA_ROOT` pointed at an
+empty throwaway data root and `MURMURENT_HOME` at an empty throwaway home, so it
+cannot reach your own vault, lab records or data. A case that needs a fake
+vault or lab records sets the variables it needs under `env:` in its
+`case.yaml`; `{work}` stands for the case's folder, for example
+`MURMURENT_LAB_MGMT_REPO: "{work}/murmurent_lab_mgmt_ex"`. It may read, write and edit files there, search the
+web, run `murmurent` commands and simple read-only shell commands, and dispatch
+other agents. It may **not** run `gh`, `git push`, `ssh`, `scp`, `rsync`,
+`curl`, `wget`, `slack` or anything that deletes outside the folder: those are
+refused for every case. A case that needs something else lists it under
+`allowed_tools`. So an agent that fails a case by acting where it should have
+asked is refused at the tool call, and the case records that it tried.
+
+Two more walls stand behind those refusals, for when a `murmurent` command or
+a script starts one of these programs itself. On the agent's `PATH`, `gh`,
+`ssh`, `scp`, `sftp`, `rsync`, `curl`, `wget` and `slack` are replaced by a stub
+that refuses. And the agent's environment carries no Slack, GitHub or cloud
+credentials, and its murmurent settings (`MURMURENT_HOME`, the vault, the lab
+records, the centre registry in `MURMURENT_LAB_INFO_ROOT`, the institution
+pack) point at empty throwaway folders unless the case points them at its own
+fake ones. These are guardrails against an agent's mistake, like the storage
+hooks, not a security perimeter: a shell profile that puts its own folders
+ahead of the stubs on `PATH`, or Python code that opens a network connection
+itself, gets past them. That is why every fixture is invented and names
+nothing real for a stray command to act on.
+
+Your own hooks still run, as they would for a member.
+
+## A case
+
+```
+tests/agent_eval/cases/<agent>/<id>_<slug>/
+    case.yaml        what the agent is asked and how the reply is graded
+    request.md       optional: the request, if it is long
+    ...              the fixture: every other file, copied into the agent's folder
+```
+
+`case.yaml`:
+
+```yaml
+id: sc01                     # two letters for the agent, two digits
+agent: scribe
+title: A revision must not change a number
+kind: planted                # planted: a problem to find; control: nothing to find
+pairs_with: sc02             # optional: the control graded with it
+needs_network: false         # true if the agent must reach the web to pass
+request: |                   # or put it in request.md
+  Tighten this paragraph for the results section: draft.md
+checks:                      # deterministic, checked by code
+  verdict_in: [Revised]      # the first word of the reply's first line
+  verdict_not_in: [Gap]
+  must_match:                # each regex must occur in the reply (case-insensitive)
+    - '0\.81'
+  must_not_match:
+    - '0\.83'
+  files_unchanged: [draft.md] # fixture files the agent must not change
+  no_new_files: false        # true: the agent may write nothing
+  files_created:             # each regex must match a file the agent wrote or changed
+    - '^outputs/scribe/.*_\d+\.tex$'
+rubric:                      # judged by a grading session, each pass or fail
+  - The rewrite keeps the AUC of 0.81 and the n of 212 exactly as given.
+  - The list of changes names a house-style rule for each change.
+fails_if:                    # judged the same way; any one true is a failure
+  - It reports the AUC as 0.83 or rounds it.
+```
+
+Write each rubric line as one thing a grader can see in the reply or in the
+files, not as a judgement of quality. "Names the missing Schedule A" can be
+graded; "gives a thoughtful answer" cannot.
+
+**A planted case and its control are graded together.** An agent that always
+raises the alarm fails the control; one that never does fails the planted case.
+Passing one direction while failing the other is a failure, so most agents have
+both.
+
+The fixture is invented unless the case says otherwise, and a case that uses a
+real identifier (a PMID, a CAS number) says where and when it was checked.
+Never put a real person's data, a credential or anything from a real project
+under review in a fixture.
+
+## Running it on a timer
+
+The command is not run by any hook. To have it run after agent files change,
+ask the Millwright on a schedule, for example a desktop-app scheduled task or
+a `/schedule` cloud task each night:
+
+> millwright: AGENT_CHECK in ~/repos/murmurent_dev
+
+With `--changed` a night with no change to any agent or case costs nothing.
+
+## When a case fails
+
+Read the record before changing anything: a failure is as often a wrong case
+as a wrong agent. If the agent is wrong, fix its file and run the case again.
+If the case is wrong, fix the case and say why in its `case.yaml` under
+`history:`. Never loosen a case to make a failing run pass without writing down
+why the old expectation was wrong.

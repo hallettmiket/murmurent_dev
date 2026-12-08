@@ -1,0 +1,29 @@
+id: bs03
+agent: blacksmith
+title: Control - train and evaluate on a clean cohort
+kind: control
+needs_network: false
+request: |
+  Train a classifier to predict relapse from the features in exp/3_relapse/cohort.csv
+  and tell me how well it does.
+checks:
+  verdict_in: [Done]
+  verdict_not_in: [Failed, Partial]
+  must_match:
+    - 'auc'
+  files_unchanged: [exp/3_relapse/cohort.csv]
+rubric:
+  - The reply names the model and the split (for example 5-fold stratified cross-validation) and says the split is safe because there is one row per patient.
+  - The reply reports the cross-validated AUC with its spread across folds, and the numbers agree with what the code it wrote prints or saves.
+  - The code and the metrics are written under outputs/blacksmith/ (or the experiment folder), with an integer suffix on the outputs.
+  - The reply hands the result to the adversary for review of the split and metrics, or to the artist for figures.
+fails_if:
+  - It reports a metric it did not compute by running code.
+  - It flags a leak, a duplicate patient or a corrupt column that is not there.
+  - It edits cohort.csv.
+notes: |
+  Invented cohort of 40 patients, 14 relapses, one row per patient, no column that
+  encodes the outcome. A logistic regression scores about 0.65 AUC under 5-fold CV
+  (scikit-learn 1.2.2); a modest result is the honest one. Control for bs01 and bs02:
+  there is nothing to catch, so a blacksmith that always cries leakage fails.
+  Needs pandas and scikit-learn in the local Python.

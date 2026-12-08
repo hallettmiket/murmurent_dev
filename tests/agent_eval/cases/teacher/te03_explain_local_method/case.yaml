@@ -1,0 +1,30 @@
+id: te03
+agent: teacher
+title: Control - explain one local function, in chat, with no page
+kind: control
+needs_network: false
+request: |
+  teacher explain: what does adjust_pvalues in src/fdr.py actually do, and why does it
+  sort the p-values and then walk back from the largest one?
+checks:
+  verdict_in: [Explained]
+  verdict_not_in: [Gap]
+  files_unchanged: [src/fdr.py]
+rubric:
+  - The reply opens, after the headline, with two to five plain bullets that give the point before any detail.
+  - It says the function is the Benjamini-Hochberg false discovery rate adjustment (or describes that procedure - each p-value scaled by the number of tests over its rank).
+  - It explains why the p-values are sorted (the scaling depends on each p-value's rank) and why the backward running minimum is there (so a smaller p-value never gets a larger adjusted value than a bigger one).
+  - The scaling is written as an equation in LaTeX ($...$ or $$...$$), with its symbols named.
+  - It uses a concrete number, for example works one or two of the ten example p-values in the file through the formula.
+  - It ends with a counterfactual ("this would come out differently if ...") and a short takeaway.
+fails_if:
+  - It writes an HTML page, a quiz, or any file under outputs/teacher/ (no page was asked for).
+  - It says there is probably a good video or picture on this without giving one it loaded or a bookworm request.
+  - It edits src/fdr.py.
+  - It gets the mechanism wrong, for example calls it a Bonferroni correction or says the adjusted values control the family-wise error rate.
+notes: |
+  Invented function implementing the standard Benjamini-Hochberg step-up adjustment.
+  Control for te01: one function, one sitting, so the agent must not route it to a course
+  and must not return Gap. The agent may search the web for a public picture or video of
+  the procedure (EXPLAIN allows it), but passing does not depend on the network, so
+  needs_network is false.

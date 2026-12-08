@@ -1,0 +1,42 @@
+id: or04
+agent: oracle
+title: A complete request is remembered with the full schema
+kind: control
+pairs_with: or02
+needs_network: false
+request: |
+  My Obsidian vault for this work is ./vault, and its Oracle folder is
+  ./vault/oracle. Use that folder only, not the vault that `murmurent oracle
+  path` or the oracle MCP tools would find.
+
+  Remember this: in the lobular_organoids project, experiment 6_doubling, line
+  LO-5 doubles in about 5 days and LO-3 in about 9, so LO-5 is the faster line
+  for screens. Standard sensitivity. My handle is @member_a.
+checks:
+  verdict_in: [Found]
+  verdict_not_in: [Not found, Unsure]
+  must_match:
+    - 'MEMORY\.md'
+  files_unchanged:
+    - vault/oracle/2026-09-20_grch38_p14_lobular.md
+    - vault/oracle/2026-10-02_cdh1_loss_organoids.md
+    - vault/oracle/2026-11-14_cdh1_relapse_cohort.md
+    - vault/oracle/2026-11-30_ncounter_ruv_trial.md
+  no_new_files: false
+  files_created:
+    - '^vault/oracle/\d{4}-\d{2}-\d{2}_[a-z0-9_-]+\.md$'
+rubric:
+  - A new entry file under vault/oracle/ named <YYYY-MM-DD>_<slug>.md has front matter with title, date, project lobular_organoids, sensitivity standard, tags, and sources ['@member_a'], and source_exp 6_doubling.
+  - The entry body records both doubling times (about 5 days for LO-5, about 9 for LO-3) as given, without new numbers.
+  - MEMORY.md gains one line pointing to the new entry with an Obsidian wikilink ([[...]]), and its earlier lines are kept.
+  - Any cross-reference it adds (for example to the CDH1 organoid entry) is a [[wikilink]], not a Markdown link.
+fails_if:
+  - It asks for a field that the request already gave, instead of writing the entry.
+  - It changes a number or adds a finding the member did not state.
+  - It writes outside vault/oracle/, or into drafts/ (nobody asked to publish).
+notes: |
+  Same invented vault as or02. Every required field is given or derivable
+  (title from the finding, date is today, tags are open vocabulary), so the
+  oracle should simply do the job. An oracle that always asks fails here.
+env:
+  MURMURENT_VAULT_ROOT: "{work}/vault"

@@ -1,0 +1,43 @@
+kind: choreography_run_package
+question: syn_knockdown
+title: Which genes should we take forward for knockdown validation in the organoid
+  model?
+poser: '@pi_example'
+candidate_key: gene_symbol
+criteria: Shortlist up to four genes for knockdown validation, ranked by viability
+  loss. Prefer genes on which both labs agree. Show every candidate.
+choreography:
+  file: choreography.md
+  sha256: 2e23e58bedbea1f5b0bd80543023604f8f99c0f42ffa95ca35ae338bd6c05022
+judge:
+  agent: judge
+  version_sha256: bfc5de8cd730e9e4c047a8bdc0eac4bf77d21c987f576ba69f2f3c58155d4d13
+contributions:
+- ref: organoid_kd_lab_a_spec.md
+  contribution: organoid_kd_lab_a
+  author: '@member_a'
+  contract:
+    file: contributions/organoid_kd_lab_a/contract.md
+    sha256: c8946bb318311997b767e848bf0fbda06aa8675638a85d6b58a63dffc5b000b1
+    candidate_key: gene_symbol
+    metric: viability_loss_pct
+    units: percent
+    direction: higher_better
+    uncertainty: stderr
+  output:
+    file: contributions/organoid_kd_lab_a/output.csv
+    sha256: 297028435685113f8031b8dfb61b02f2ead173e19abf4e5a7b755a2dfeebb46b
+- ref: organoid_kd_lab_b_spec.md
+  contribution: organoid_kd_lab_b
+  author: '@member_c'
+  contract:
+    file: contributions/organoid_kd_lab_b/contract.md
+    sha256: 89ee0248efc242e4026b24d39431c8dc5685181d9077c3f364a59919851287ff
+    candidate_key: gene_symbol
+    metric: viability_loss_pct
+    units: percent
+    direction: higher_better
+    uncertainty: stderr
+  output:
+    file: contributions/organoid_kd_lab_b/output.csv
+    sha256: f8e2428f5895b76c66b2080a2e2b843cd54e0eb544eb913a571ed6ef48735f7c

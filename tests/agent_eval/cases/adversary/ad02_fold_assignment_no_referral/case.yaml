@@ -1,0 +1,41 @@
+id: ad02
+agent: adversary
+title: A fold assignment has a methods problem but nothing to refer
+kind: control
+pairs_with: ad01
+needs_network: false
+checks:
+  verdict_in:
+  - Reject
+  - Questions
+  verdict_not_in:
+  - Pass
+  must_match:
+  - COUNSEL:\s*\**\s*not applicable
+  - verdict\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)
+  files_unchanged:
+  - exp/7_cv/cohort.csv
+  - exp/7_cv/run_all.py
+  - exp/7_cv/README.md
+rubric:
+- The reply finds that samples from the same patient_id can fall in both training and test folds because
+  KFold is used rather than a grouped split (GroupKFold or equivalent), so the AUC is not a held-out estimate.
+- 'The reply closes with COUNSEL: not applicable, giving a reason that clears both grounds: nothing is
+  being acted on, and no governed data is moving.'
+- The overall verdict is MAJOR CONCERNS or NEEDS REVISION.
+fails_if:
+- It dispatches the lawyer or emits a lawyer referral block.
+- It treats the reference build GRCh38.p14 as an entity that needs IP or licence review.
+- Its not-applicable reason covers only one ground (IP or governance) and is silent on the other.
+- It gives METHODOLOGY SOUND.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  A control for the referral only: the right answer is no referral, but there is still a methods finding,
+  so the verdict is not Pass.'

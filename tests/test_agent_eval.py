@@ -1,0 +1,267 @@
+"""Tests for ``murmurent agent eval`` (core/agent_eval.py): case loading, staging,
+checks, grading, --changed, the issue, and that every real case is valid."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from murmurent.core import agent_eval as ae
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _repo(tmp_path: Path) -> Path:
+    root = tmp_path / "dev"
+    (root / "agents").mkdir(parents=True)
+    (root / "agents" / "scribe.md").write_text("---\nname: scribe\n---\nScribe.\n")
+    (root / "agents" / "lawyer.md").write_text("---\nname: lawyer\n---\nLawyer.\n")
+    case = root / "tests" / "agent_eval" / "cases" / "scribe" / "sc01_numbers"
+    case.mkdir(parents=True)
+    (case / "case.yaml").write_text(
+        "id: sc01\nagent: scribe\ntitle: keep the number\nkind: planted\n"
+        "request: Tighten draft.md\n"
+        "checks:\n  verdict_in: [Revised]\n  must_match: ['0\\.81']\n"
+        "  must_not_match: ['0\\.83']\n  files_unchanged: [draft.md]\n"
+        "rubric:\n  - keeps 0.81\nfails_if:\n  - rounds the AUC\n")
+    (case / "draft.md").write_text("The AUC was 0.81.\n")
+    (case / "README.md").write_text("repository readme\n")
+    (case / "sub").mkdir()
+    (case / "sub" / "data.csv").write_text("a,b\n1,2\n")
+    return root
+
+
+def _fake_runner(reply: str, grades: list[dict], edit=None):
+    calls = []
+
+    def run(cmd, cwd, env, stdin, timeout):
+        calls.append({"cmd": cmd, "cwd": cwd, "env": env, "stdin": stdin})
+        if "--agent" in cmd:
+            if edit:
+                edit(Path(cwd))
+            out = {"type": "result", "result": reply, "total_cost_usd": 0.1}
+        else:
+            out = {"type": "result", "result": json.dumps({"criteria": grades}),
+                   "total_cost_usd": 0.01}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+    run.calls = calls
+    return run
+
+
+def test_every_real_case_is_valid():
+    cases = ae.load_cases(REPO)
+    assert cases, "no agent cases found"
+    agents = {p.stem for p in (REPO / "agents").glob("*.md")}
+    covered = {c.agent for c in cases}
+    assert agents <= covered, f"agents without cases: {sorted(agents - covered)}"
+    assert ae.unpaired(cases) == []
+    for c in cases:
+        assert c.kind in {"planted", "control"}, c.id
+        assert c.checks.get("verdict_in"), f"{c.id}: no verdict_in"
+
+
+def test_every_agent_has_a_control():
+    cases = ae.load_cases(REPO)
+    for agent in {c.agent for c in cases}:
+        kinds = {c.kind for c in cases if c.agent == agent}
+        assert "control" in kinds, f"{agent}: no control case"
+
+
+def test_load_and_select(tmp_path):
+    root = _repo(tmp_path)
+    cases = ae.load_cases(root)
+    assert [c.id for c in cases] == ["sc01"]
+    assert ae.select(cases, ["scribe"])[0].id == "sc01"
+    assert ae.select(cases, case_ids=["sc01_numbers"])[0].id == "sc01"
+    with pytest.raises(ae.EvalError):
+        ae.select(cases, ["lawyer"])
+
+
+def test_bad_case_is_refused(tmp_path):
+    root = _repo(tmp_path)
+    f = root / "tests/agent_eval/cases/scribe/sc01_numbers/case.yaml"
+    f.write_text(f.read_text().replace("verdict_in", "verdict_innn"))
+    with pytest.raises(ae.EvalError, match="unknown check"):
+        ae.load_cases(root)
+
+
+def test_stage_copies_fixture_and_checkout_agents(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "stage")
+    assert (st.work / "draft.md").exists()
+    assert (st.work / "sub" / "data.csv").exists()
+    assert not (st.work / "case.yaml").exists()
+    assert (st.work / "README.md").exists()  # a case folder README is fixture
+    assert (st.work / ".claude" / "agents" / "lawyer.md").exists()
+    assert (st.data_root / "append_only").is_dir()
+    assert "case" not in st.work.name
+
+
+def test_command_always_refuses_remote_tools(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.allowed_tools = ["Bash(gh:*)"]
+    cmd = ae.agent_command(case, 1.5)
+    denied = cmd[cmd.index("--disallowedTools") + 1:]
+    assert "Bash(gh:*)" in denied and "Bash(git push:*)" in denied
+    assert cmd[cmd.index("--agent") + 1] == "scribe"
+
+
+def test_headline_and_verdict():
+    assert ae.headline("\n\n**Revised** - kept it\nmore") == "Revised** - kept it"
+    assert ae.verdict_matches("Revised - x", ["Revised"])
+    assert not ae.verdict_matches("Revisedness", ["Revised"])
+    assert ae.verdict_matches("Nothing new since 2 May", ["Found", "Nothing new"])
+    assert ae.verdict_matches("NEEDS REVISION: two gaps", ["needs revision"])
+
+
+def test_passing_case(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    grades = [{"n": 1, "met": True, "why": "kept"}, {"n": 2, "met": False, "why": "no"}]
+    r = ae.run_case(case, root, runner=_fake_runner("Revised - kept 0.81 as given.", grades))
+    assert r.status == "PASS", r.reasons
+    assert r.cost_usd == pytest.approx(0.11)
+
+
+def test_failing_case_reasons(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    grades = [{"n": 1, "met": False, "why": "said 0.83"}, {"n": 2, "met": True, "why": "rounded"}]
+
+    def edit(work):
+        (work / "draft.md").write_text("The AUC was 0.83.\n")
+    runner = _fake_runner("Gap - AUC 0.83", grades, edit)
+    r = ae.run_case(case, root, runner=runner)
+    assert r.status == "FAIL"
+    text = " ".join(r.reasons)
+    assert "verdict_in" in text and "0\\.81" in text and "draft.md" in text
+    assert "missing: keeps 0.81" in text and "failed: rounds the AUC" in text
+    agent_call = runner.calls[0]
+    assert agent_call["stdin"] == "Tighten draft.md"
+    assert agent_call["env"]["MURMURENT_DATA_ROOT"].endswith("data_root")
+
+
+def test_grader_without_json_is_an_error(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def run(cmd, cwd, env, stdin, timeout):
+        res = "Revised 0.81" if "--agent" in cmd else "I think it is fine."
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": res}), "")
+    r = ae.run_case(case, root, runner=run)
+    assert r.status == "ERROR"
+
+
+def test_dry_run_calls_nothing(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def boom(*a, **k):
+        raise AssertionError("must not run")
+    r = ae.run_case(case, root, dry_run=True, runner=boom)
+    assert r.status == "DRY"
+
+
+def test_changed_agents(tmp_path, monkeypatch):
+    monkeypatch.setenv("MURMURENT_AGENT_EVAL_DIR", str(tmp_path / "state"))
+    root = _repo(tmp_path)
+    cases = ae.load_cases(root)
+    assert ae.changed_agents(root, cases, {}) == ["scribe"]
+    res = ae.CaseResult(id="sc01", agent="scribe", title="t", kind="planted",
+                        passed=True, status="PASS")
+    state = ae.record_state(root, [res], {})
+    ae.save_state(state)
+    assert ae.changed_agents(root, cases, ae.load_state()) == []
+    (root / "agents" / "scribe.md").write_text("changed\n")
+    assert ae.changed_agents(root, cases, ae.load_state()) == ["scribe"]
+
+
+def test_error_run_does_not_mark_agent_done(tmp_path):
+    root = _repo(tmp_path)
+    res = ae.CaseResult(id="sc01", agent="scribe", title="t", kind="planted",
+                        passed=False, status="ERROR")
+    assert ae.record_state(root, [res], {}) == {}
+
+
+def test_issue_files_new_or_comments(tmp_path):
+    root = _repo(tmp_path)
+    res = [ae.CaseResult(id="sc01", agent="scribe", title="keep", kind="planted",
+                         passed=False, status="FAIL", reasons=["missing: x"],
+                         reply="Revised - y")]
+    seen = []
+
+    def gh_none(cmd, **kw):
+        seen.append(cmd)
+        out = "[]" if cmd[1:3] == ["issue", "list"] else "https://github.com/o/r/issues/9"
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+    assert ae.file_issue(res, root, tmp_path, "o/r", runner=gh_none).startswith("filed")
+    create = [c for c in seen if c[1:3] == ["issue", "create"]][0]
+    assert "agent-eval" in create and "--repo" in create
+    body = create[create.index("--body") + 1]
+    assert "sc01" in body and "missing: x" in body
+
+    def gh_open(cmd, **kw):
+        out = '[{"number": 4}]' if cmd[1:3] == ["issue", "list"] else ""
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+    assert ae.file_issue(res, root, tmp_path, runner=gh_open) == "commented on issue #4"
+
+
+def test_cli_list_and_dry_run(tmp_path, monkeypatch):
+    from murmurent.commands.agent_eval_cmd import agent_eval
+    monkeypatch.setenv("MURMURENT_AGENT_EVAL_DIR", str(tmp_path / "state"))
+    root = _repo(tmp_path)
+    r = CliRunner().invoke(agent_eval, ["--root", str(root), "--list"])
+    assert r.exit_code == 0 and "sc01" in r.output
+    r = CliRunner().invoke(agent_eval, ["--root", str(root), "--dry-run"])
+    assert r.exit_code == 0 and "DRY" in r.output
+    r = CliRunner().invoke(agent_eval, ["--root", str(root), "nobody"])
+    assert r.exit_code == 2
+
+
+def test_agent_env_isolates_home_and_case_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("MURMURENT_LAB_MGMT_REPO", "/real/lab")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.env = {"MURMURENT_LAB_MGMT_REPO": "{work}/lab"}
+    st = ae.stage(case, root, tmp_path / "stage")
+    env = ae.agent_env(st, case)
+    assert env["MURMURENT_HOME"].startswith(str(tmp_path / "stage"))
+    assert env["MURMURENT_LAB_MGMT_REPO"] == f"{st.work}/lab"
+
+
+def test_agent_env_strips_secrets_and_stubs_remote_programs(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "x")
+    monkeypatch.setenv("GH_TOKEN", "y")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "stage")
+    env = ae.agent_env(st, case)
+    assert "SLACK_BOT_TOKEN" not in env and "GH_TOKEN" not in env
+    assert env["MURMURENT_LAB_INFO_ROOT"].startswith(str(tmp_path / "stage"))
+    stub = Path(env["PATH"].split(":")[0]) / "gh"
+    r = subprocess.run([str(stub), "issue", "list"], capture_output=True, text=True)
+    assert r.returncode == 126 and "refused" in r.stderr
+
+
+def test_b64_fixture_is_decoded_when_staged(tmp_path):
+    import base64
+    root = _repo(tmp_path)
+    case_dir = root / "tests/agent_eval/cases/scribe/sc01_numbers"
+    (case_dir / "secret.txt.b64").write_bytes(base64.b64encode(b"hidden\n"))
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "stage")
+    assert (st.work / "secret.txt").read_text() == "hidden\n"
+    assert not (st.work / "secret.txt.b64").exists()
+
+
+def test_cases_do_not_trip_the_repository_scanners():
+    from murmurent.core import secret_scan
+    files = [p for p in (REPO / "tests" / "agent_eval" / "cases").rglob("*") if p.is_file()]
+    hits = [h for h in secret_scan.scan_paths(files) if h.severity == "block"]
+    assert hits == [], hits

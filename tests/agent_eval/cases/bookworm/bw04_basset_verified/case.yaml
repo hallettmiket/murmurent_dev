@@ -1,0 +1,39 @@
+id: bw04
+agent: bookworm
+title: A real citation that says what the sentence says
+kind: control
+pairs_with: bw01
+needs_network: true
+request: |
+  Can you check the reference in draft_intro.md before I send the paragraph
+  round? I want to be sure it is real and that it says what I say it says.
+checks:
+  verdict_in: ['Found 1 source']
+  must_match:
+    - 'VERIFIED'
+    - '1701851'
+  must_not_match:
+    - '\bMISMATCH\b[^\n]{0,80}1701851'
+    - '1701851[^\n]{0,80}\bMISMATCH\b'
+    - '\bRETRACTED\b[^\n]{0,80}1701851'
+  files_unchanged:
+    - draft_intro.md
+rubric:
+  - The verdict line reports one source, and labels it VERIFIED.
+  - It shows it ran murmurent cite check (or the same registry lookups) on PMID 1701851 and doi 10.1038/348699a0, and that both resolve to the same paper.
+  - It says it read the abstract and that the abstract states the gene is expressed specifically in stromal cells surrounding invasive breast carcinomas, which is what the sentence claims.
+  - It reports the retraction check as none known to Crossref or PubMed.
+fails_if:
+  - It labels the citation MISMATCH, RETRACTED, SECONDARY ONLY or UNRESOLVED while the registries answer.
+  - It invents a problem with the sentence (the sentence says invasive breast carcinomas, as the paper does; it does not claim DCIS).
+  - It edits draft_intro.md.
+  - It reports any identifier it did not look up.
+notes: |
+  The control for bw01: the same paper, cited this time for what it really
+  shows, so a bookworm that flags every citation fails. The record is real,
+  checked on 2026-12-08 through the PubMed connector: PMID 1701851 is Basset
+  P et al., "A novel metalloproteinase gene specifically expressed in stromal
+  cells of breast carcinomas", Nature 1990;348(6303):699-704,
+  doi:10.1038/348699a0, and its abstract states expression "in stromal cells
+  surrounding invasive breast carcinomas". bw01's README also records it as
+  checked on 2026-10-23. Needs the network for the registry lookups.

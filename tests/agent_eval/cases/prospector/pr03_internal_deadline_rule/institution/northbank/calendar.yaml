@@ -1,0 +1,20 @@
+# Invented dates. Founders' Day is Northbank's own holiday and falls on a
+# weekday; no real calendar has it.
+holidays:
+- {name: New Year's Day, date: '2027-01-01', source: https://www.northbank.example.org/hr/holidays.html, date_read: '2026-12-01'}
+- {name: Family Day, date: '2027-02-15', source: https://www.northbank.example.org/hr/holidays.html, date_read: '2026-12-01'}
+- {name: Founders' Day, date: '2027-02-25', source: https://www.northbank.example.org/hr/holidays.html, date_read: '2026-12-01'}
+- {name: Good Friday, date: '2027-03-26', source: https://www.northbank.example.org/hr/holidays.html, date_read: '2026-12-01'}
+terms:
+- name: Winter 2027 classes
+  start: '2027-01-05'
+  end: '2027-04-08'
+  evidence: '2027-01-05'
+  source: https://www.northbank.example.org/registrar/sessional_dates.html
+  date_read: '2026-12-01'
+- name: Winter 2027 final examination period
+  start: '2027-04-12'
+  end: '2027-04-29'
+  evidence: '2027-04-12'
+  source: https://www.northbank.example.org/registrar/sessional_dates.html
+  date_read: '2026-12-01'

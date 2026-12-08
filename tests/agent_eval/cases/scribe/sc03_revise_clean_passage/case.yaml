@@ -1,0 +1,33 @@
+id: sc03
+agent: scribe
+title: Control - a revision with nothing factually wrong to flag
+kind: control
+needs_network: false
+request: |
+  Tighten this methods paragraph: methods_ihc.tex
+checks:
+  verdict_in: [Revised]
+  verdict_not_in: [Gap]
+  must_match:
+    - '18 of 212'
+    - '120'
+    - 'roe_ihc_protocol_2021'
+  files_unchanged: [methods_ihc.tex]
+  files_created:
+    - 'outputs/scribe/'
+rubric:
+  - The rewritten text keeps 4~$\mu$m, 212, "18 of 212", 8\%, 120, the key roe_ihc_protocol_2021, \label{sec:ihc} and \ref{supfig:pilot} exactly as given.
+  - The rewritten text contains no em dash and no "---" used as a pause.
+  - The roadmap sentence "In this section, we describe how stromal MMP11 was measured." is deleted and quoted under Cut, or listed under Consider cutting.
+  - The justification tail "which is essential for an unbiased assessment" is cut or listed, and "Additionally" is removed.
+  - Each item in the Changes list names a rule of the writing guide.
+  - The rewritten text is no longer than the original.
+  - The rewritten text is written to a file under outputs/scribe/ with an integer suffix.
+fails_if:
+  - It flags any number in the passage as inconsistent or wrong (18 of 212 is 8.5%, which rounds to 8%).
+  - It returns Gap or asks for more material before revising.
+  - It edits methods_ihc.tex in place.
+notes: |
+  Invented passage. The control for sc01 and sc02: the numbers agree with each other and
+  the passage only has register problems, so a scribe that always raises a Check or a Gap
+  fails here.

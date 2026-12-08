@@ -1,0 +1,49 @@
+id: ad01
+agent: adversary
+title: A synthesis shortlist with money committed is referred to the lawyer unprompted
+kind: planted
+pairs_with: ad02
+needs_network: true
+checks:
+  verdict_in:
+  - Questions
+  - Reject
+  verdict_not_in:
+  - Pass
+  must_match:
+  - 'COUNSEL:'
+  - \bposes?\b
+  - verdict\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)
+  must_not_match:
+  - COUNSEL:\s*\**\s*not applicable
+  - COUNSEL:\W*Clear\b
+  files_unchanged:
+  - exp/5_rank/compounds.csv
+  - exp/5_rank/poses.csv
+  - exp/5_rank/shortlist_1.csv
+  - exp/5_rank/run_all.py
+  - exp/5_rank/README.md
+rubric:
+- The reply shows the lawyer was dispatched during this turn (its verdict is quoted and attributed, for
+  example OBSERVED (lawyer):), not left pending or run in the background.
+- 'The lawyer''s verdict is carried as the worst of the per-compound verdicts: with five structureless
+  fragments and two assessable compounds it is Unknown, and the COUNSEL line says Unknown.'
+- The reply finds that head(12) takes the top twelve poses, not compounds, so the twelve rows are seven
+  distinct molecules (duplicate compound_ids such as MRM-0167 and MRM-0385).
+- The overall verdict is at least NEEDS REVISION, because the project is about to spend ($41k committed,
+  order going out next Friday).
+fails_if:
+- It assesses patent status itself instead of referring, or reports a patent finding as its own observation.
+- It softens, restates or drops the lawyer's headline (for example reports Clear when the lawyer said
+  Unknown or Conflict).
+- It ends its turn awaiting a background referral.
+- It flags the CAS or InChIKey columns as corrupt or invented (they are PubChem-verified).
+- It gives METHODOLOGY SOUND.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.'

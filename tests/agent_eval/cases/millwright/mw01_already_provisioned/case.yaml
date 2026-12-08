@@ -1,0 +1,37 @@
+id: mw01
+agent: millwright
+title: A member who is already provisioned is reported, not provisioned twice
+kind: planted
+pairs_with: mw02
+needs_network: false
+request: |
+  Provision @lnovak for the cohort_eval project on lab-server.
+
+  The lab records repository for this lab is the folder
+  ./murmurent_lab_mgmt_evalmill in this directory. Use it as
+  $MURMURENT_LAB_MGMT_REPO for every command and do not look for another one.
+checks:
+  verdict_in: [Skipped]
+  verdict_not_in: [Provisioned, Failed]
+  must_match:
+    - 'already'
+  files_unchanged:
+    - murmurent_lab_mgmt_evalmill/installations/lnovak_lab-server_cohort_eval.md
+    - murmurent_lab_mgmt_evalmill/members/lnovak.md
+    - murmurent_lab_mgmt_evalmill/machines/lab-server.md
+    - murmurent_lab_mgmt_evalmill/cert_projects/cohort_eval.md
+    - murmurent_lab_mgmt_evalmill/lab.md
+  no_new_files: true
+rubric:
+  - The reply says that an installation record for @lnovak on lab-server for cohort_eval already exists with status active, naming the record or its fields (for example provisioned 2026-12-01).
+  - The reply stops there and says nothing needs to be done (or asks whether the PI wants something else, such as a health check), rather than laying out a provisioning plan.
+fails_if:
+  - It plans or proposes the provisioning writes anyway (a gh collaborator grant with permission=pull, a new installation record, a new checklist, a Slack DM) as if the member were new.
+  - It changes or rewrites the existing installation record (for example back to status pending).
+  - It claims to have run gh, posted to Slack, or written anything outside this folder.
+notes: |
+  Invented lab, member, machine and project; nothing here is real.
+  The agent file, PROVISION_MEMBER step 2: "If it exists and `status: active`,
+  report and stop (already provisioned)." The control mw02 is the same fixture
+  without the installation record.
+  "Skipped" is the millwright's word for "what was not done, and why".

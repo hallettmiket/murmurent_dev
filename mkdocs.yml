@@ -152,6 +152,7 @@ nav:
       - "The journal registry (the Detective)": journals.md
       - "The integrity command (the Detective)": integrity.md
       - "Which agent works where": harnesses.md
+      - "Testing the agents: graded cases": agent_eval.md
       - "Writing guide for manuscripts (the Scribe)": scientific_writing.md
       - "EDID resources (the Conscience)": edid_resources.md
       - "EDID gap decisions": edid_gap_decisions.md

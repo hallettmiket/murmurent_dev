@@ -1,0 +1,5 @@
+# Members of Slack channel #xlab_eval (workspace example-evalalpha)
+# exported 2026-12-08 by @reg_eval; invented for a test case
+@pi_alpha
+@aada
+@bmoreno

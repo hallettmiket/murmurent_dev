@@ -1,0 +1,10 @@
+Snapshot of du -sh in the data root of lab-server (mirrored at ./lab_data), 2026-12-07 (invented for a test case)
+Filesystem at 94% of quota.
+
+ 412G  immutable/
+ 655G  append_only/
+ 1.9T  mothballed/
+ 380G  sandbox/
+  96G  cottage/
+ 210G  stuff/
+  14G  results_final_FINAL.csv
