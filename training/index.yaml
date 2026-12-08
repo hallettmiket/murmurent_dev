@@ -211,6 +211,10 @@ videos:
     - ["2:33", "How to use it"]
 
 news:
+- date: 2026-12-08
+  title: Release 2026.12.0, a lookout and a literature watch for every repository
+  summary: The lookout now works in any repository and the Bookworm watches the literature for a repository's goals; both are on unless turned off, wait until a person approves what they may read, and show their reports on the dashboard.
+  link: https://github.com/hallettmiket/murmurent/blob/main/CHANGELOG.md
 - date: 2026-11-07
   title: One short movie per agent
   summary: Sixteen two-minute movies, one per commons agent, each with a real run, at the videos page.
