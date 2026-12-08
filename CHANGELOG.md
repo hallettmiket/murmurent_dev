@@ -17,6 +17,8 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-08
+
 ### Added
 - The dashboard's report panel is now **What the lookout and the bookworm found**: every murmurent-ready repository on the computer, with one half for the lookout and one for the Bookworm's literature watch. Each half shows where it stands (on, waiting for a person's approval with what the drafted list would send, stopped with the reason, or off), a button that turns it on or off for that repository (the same line in `.murmurent.yaml` as `murmurent lookout off` and `murmurent bookworm watch off`; the button says first that the file is committed and so applies to everyone), and its last five reports. The dashboard never approves a list.
 - The Bookworm's timed watch now reports in a public repository too: with no GitHub issue to file safely, it keeps the report on the member's own computer (`murmurent bookworm watch save-report`, under `~/.murmurent/watch_reports/`, readable by that member only), and the dashboard shows it beside the issues.
