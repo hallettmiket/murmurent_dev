@@ -266,3 +266,13 @@ def test_cli_history_flag_exits_2_on_block_hit(tmp_path):
         result = runner.invoke(cli, ["security", "secrets-scan", "--history"])
     assert result.exit_code == 2
     assert FAKE_AWS not in result.output  # never leak the raw secret
+
+
+def test_anthropic_key_and_health_card_block(tmp_path):
+    from murmurent.core.secret_scan import scan_paths
+    key = "sk-" + "ant-" + "api03-" + "A1b2C3d4" * 4
+    (tmp_path / "notes.md").write_text(f"the key is {key}\n")
+    (tmp_path / "t.csv").write_text("id,card\n1," + "1234-567-890-" + "AB\n")
+    rules = {(h.path.rsplit('/', 1)[-1], h.rule, h.severity) for h in scan_paths([tmp_path])}
+    assert ("notes.md", "ANTHROPIC-API-KEY", "block") in rules
+    assert ("t.csv", "HEALTH-CARD-NUMBER", "block") in rules

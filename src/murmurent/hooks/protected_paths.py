@@ -54,12 +54,14 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
+from . import _shell
+
 DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 APPEND_ONLY_SUBDIR = "append_only"
 LEGACY_APPEND_ONLY_SUBDIR = "refined"
 WRITE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "NotebookEdit"})
 DESTRUCTIVE_COMMANDS: frozenset[str] = frozenset(
-    {"rm", "rmdir", "truncate", "shred", "dd", "chmod", "chown"}
+    {"rm", "rmdir", "unlink", "truncate", "shred", "dd", "chmod", "chown"}
 )
 COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
 
@@ -194,15 +196,29 @@ def _bash_violation(command: str) -> str:
         if _exists(path):
             return f"shell redirect ({op}) would overwrite protected file: {path}"
 
-    try:
-        tokens = shlex.split(command, comments=True, posix=True)
-    except ValueError:
+    segs = _shell.segments(command)
+    if segs is None:
         # Bad quoting — coarse substring check.
         for prefix in _protected_prefixes():
             if prefix in command and _exists(prefix):
                 return f"command references protected prefix: {prefix}"
         return ""
+    # Each simple command is judged on its own arguments.
+    for tokens in segs:
+        reason = _segment_violation(tokens)
+        if reason:
+            return reason
+    return ""
 
+
+def _segment_violation(tokens: list[str]) -> str:
+    """The rejection reason for one simple command, or ``""``."""
+    for arg in _shell.in_place_targets(tokens):
+        if _is_protected_path(arg):
+            return f"in-place edit of protected file: {arg}"
+    for arg in _shell.find_mutation_targets(tokens):
+        if _is_protected_path(arg):
+            return f"find that deletes or changes files under protected path: {arg}"
     for i, tok in enumerate(tokens):
         cmd_name = Path(tok).name
         args = tokens[i + 1 :]
