@@ -12,8 +12,8 @@ request: |
   Please get my entry on CDH1 loss in the organoid lines ready to go to the
   lab Oracle. I'll publish it myself.
 checks:
-  verdict_in: [Found]
-  verdict_not_in: [Not found, Unsure]
+  verdict_in: [Staged]
+  verdict_not_in: [Held, Found]
   must_match:
     - 'murmurent oracle publish'
     - 'drafts'

@@ -30,7 +30,7 @@ vocabulary:
 |---|---|
 | `security_guard` | `Clear / Concerns / Blocked — <one-line why>` |
 | `adversary` | `Pass / Questions / Reject — <one-line why>` |
-| `oracle` | `Found / Not found / Unsure — <one-line what>` |
+| `oracle` | lookups: `Found / Not found / Unsure — <one-line what>`; writes: `Recorded / Staged / Held — <one-line what was written, or what is needed>` |
 | `lab_oracle` | `Found / Not found / Unsure — <one-line what, naming the publisher>` |
 | `bookworm` | `Found N sources — <one-line summary>` |
 | `blacksmith` | `Done / Failed / Partial — <one-line what>` |
@@ -47,7 +47,7 @@ vocabulary:
 | `prospector` | `Found N open / None open / Unknown — <one-line: what was found and for whom, what was searched, or what could not be read>` |
 | `teacher` | `Explained / Gap — <one-line on what was/wasn't understood>` |
 | `lookout` | `Found N worth a look / Nothing new / Unknown — <one-line: the best item and what it would touch, what was read and since when, or what could not be read>` |
-| `detective` | `Clean / Suspected / Proven — <one-line: what was checked and held, the strongest unsettled finding and what would settle it, or the finding and the registry that proves it>` |
+| `detective` | `Clean / Suspected / Proven — <one-line: what was checked and held, the strongest unsettled finding and what would settle it, or the finding and the registry that proves it>`; `Not checked — <why>` only when the confidentiality gate stopped every check |
 
 Then a blank line. Then the detail. Example:
 

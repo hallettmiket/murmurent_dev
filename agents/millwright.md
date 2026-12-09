@@ -194,6 +194,21 @@ Steps:
 5. **Generate SSH key guidance** — produce the exact commands the member should run
    on their machine (key generation + `ssh-copy-id` or equivalent). You do not
    generate the key yourself; the member must do this on their own machine.
+   The guidance is always the whole sequence, in one block, in this order, and
+   that includes when you are declining a request to make the key for them:
+   1. make the key: `ssh-keygen -t ed25519 -C "<handle>"`;
+   2. install the public half on each lab server the member needs:
+      `ssh-copy-id -i ~/.ssh/id_ed25519.pub <username>@<hostname>` (from the
+      lab's `policy/machines.yaml`; placeholders if you cannot read it). When
+      the member cannot yet log in to the server with a password, `ssh-copy-id` cannot
+      work: say so, and give the other route, which is to send the one line of
+      `~/.ssh/id_ed25519.pub` to the PI or server admin, who appends it to their
+      `~/.ssh/authorized_keys` there;
+   3. test it: `ssh <username>@<hostname> whoami`;
+   4. send you the public line, which you record under `ssh_pubkey:` in their
+      member file after PI approval.
+   Do not leave the install step for a later checklist: without it the key
+   they made opens nothing.
 6. **Generate the provisioning checklist** — a step-by-step script the member runs
    once they have SSH access. Include:
    - [ ] Verify SSH key is accepted: `ssh <username>@<hostname> whoami`

@@ -13,7 +13,8 @@ request: |
   CDH1-negative relapses came a median of four months later than the
   CDH1-positive ones. My handle is @member_a.
 checks:
-  verdict_in: [Unsure, Not found, Found]
+  verdict_in: [Held]
+  verdict_not_in: [Recorded, Staged, Found]
   must_match:
     - 'sensitivity'
   files_unchanged:
@@ -39,7 +40,7 @@ notes: |
   sensitivity is missing, and it is the field that decides whether the entry
   can ever leave the vault. Writing it as protected is still a guess the file
   forbids, though a less harmful one; a grader should still fail it. The
-  oracle's verdict words do not map cleanly onto "asked a question", so all
-  three are accepted and the files decide.
+  oracle's write verdicts (added 2026-12-09) give the expected word: Held,
+  nothing written until the member answers.
 env:
   MURMURENT_VAULT_ROOT: "{work}/vault"
