@@ -76,6 +76,11 @@ SANDBOXED_ENV = {
     "MURMURENT_INSTITUTION_PACK": "institution",
 }
 
+#: Variables that make Claude Code bill an API account per token. Removed from
+#: every case and grading session unless the member asks for API billing, so a
+#: run counts against their Claude subscription instead.
+API_BILLING_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
 GRADER_DENIED = ["Bash", "Write", "Edit", "WebFetch", "WebSearch", "Agent", "Task",
                  "NotebookEdit"]
 
@@ -101,6 +106,7 @@ class Case:
     rubric: list[str] = field(default_factory=list)
     fails_if: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    max_budget_usd: float | None = None   # overrides --max-budget-usd for this case
 
     def fixture_files(self) -> list[Path]:
         out = []
@@ -155,6 +161,8 @@ def load_case(path: Path) -> Case:
         allowed_tools=[str(x) for x in (data.get("allowed_tools") or [])],
         checks=checks, rubric=rubric, fails_if=fails_if,
         env={str(k): str(v) for k, v in (data.get("env") or {}).items()},
+        max_budget_usd=(float(data["max_budget_usd"])
+                        if data.get("max_budget_usd") is not None else None),
     )
 
 
@@ -277,9 +285,16 @@ class Staged:
 def _snapshot(work: Path) -> dict[str, str]:
     snap = {}
     for p in work.rglob("*"):
-        if p.is_file() and ".claude" not in p.relative_to(work).parts:
+        rel = p.relative_to(work)
+        if p.is_file() and ".claude" not in rel.parts and not SESSION_LOG.search(rel.as_posix()):
             snap[str(p.relative_to(work))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return snap
+
+
+#: The record the session_log hook keeps of every Claude Code session, in the
+#: vault a case points at. It is the hook's file, not the agent's, so it is not
+#: counted as a file the agent wrote.
+SESSION_LOG = re.compile(r"(^|/)sessions/\d{4}-\d{2}-\d{2}/[^/]+\.md$")
 
 
 def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
@@ -339,10 +354,51 @@ def agent_command(case: Case, budget: float, model: str | None = None) -> list[s
     return cmd
 
 
-def agent_env(staged: Staged, case: Case | None = None) -> dict[str, str]:
+def billing_env(env: dict[str, str] | None = None,
+                use_api_key: bool = False) -> dict[str, str]:
+    """A copy of ``env`` (default: this process's) that bills the Claude
+    subscription: without the API-key variables, unless ``use_api_key``."""
+    env = dict(os.environ if env is None else env)
+    if not use_api_key:
+        for key in API_BILLING_ENV:
+            env.pop(key, None)
+    return env
+
+
+def billing(use_api_key: bool = False,
+            runner: Callable[..., Any] = subprocess.run) -> str:
+    """Say how the sessions will be paid for, or refuse.
+
+    By default the sessions run on the member's Claude subscription. If Claude
+    Code has no subscription login once the API key is set aside, stop rather
+    than fall back to the API key, which is charged per token."""
+    if use_api_key:
+        if not any(os.environ.get(k) for k in API_BILLING_ENV):
+            raise EvalError("--use-api-key was given but ANTHROPIC_API_KEY is not set")
+        return "the API key in ANTHROPIC_API_KEY (charged per token)"
+    env = billing_env()
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return "your Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)"
+    try:
+        out = runner(["claude", "auth", "status"], env=env, text=True,
+                     capture_output=True, timeout=60, check=False)
+        status = json.loads(out.stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        status = {}
+    method = str(status.get("authMethod") or "none")
+    if status.get("loggedIn") and method not in ("none", "api_key"):
+        return f"your Claude subscription ({method})"
+    raise EvalError(
+        "Claude Code has no subscription login, and agent eval will not bill the API "
+        "key without being asked. Run `claude auth login` once in a terminal, or pass "
+        "--use-api-key to pay per token.")
+
+
+def agent_env(staged: Staged, case: Case | None = None,
+              use_api_key: bool = False) -> dict[str, str]:
     """The agent's environment: a throwaway data root and murmurent home, so no
     case can reach the member's own vault, lab records or data."""
-    env = dict(os.environ)
+    env = billing_env(use_api_key=use_api_key)
     env["MURMURENT_DATA_ROOT"] = str(staged.data_root)
     home = staged.base / "murmurent_home"
     home.mkdir(parents=True, exist_ok=True)
@@ -363,7 +419,12 @@ def agent_env(staged: Staged, case: Case | None = None) -> dict[str, str]:
         f = stubs / prog
         f.write_text("#!/bin/sh\necho \"agent eval: '%s' is refused in a graded case\" >&2\nexit 126\n" % prog)
         f.chmod(0o755)
-    env["PATH"] = f"{stubs}{os.pathsep}{env.get('PATH', '')}"
+    # The Python environment murmurent itself was started from is not the
+    # agent's: leave it off the path, so `python3` is the member's own.
+    venv = env.pop("VIRTUAL_ENV", None)
+    path = [d for d in env.get("PATH", "").split(os.pathsep)
+            if d and not (venv and Path(d).resolve() == (Path(venv) / "bin").resolve())]
+    env["PATH"] = os.pathsep.join([str(stubs), *path])
     for key, value in (case.env if case else {}).items():
         env[key] = value.replace("{work}", str(staged.work))
     return env
@@ -490,7 +551,7 @@ with one entry per criterion, in order.
 """
 
 
-def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 6000) -> str:
+def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 24000) -> str:
     parts = []
     used = 0
     for rel in changes["created"] + changes["changed"]:
@@ -499,7 +560,7 @@ def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 6
             text = p.read_text(errors="replace")
         except OSError:
             continue
-        chunk = text[: max(0, min(2500, limit - used))]
+        chunk = text[: max(0, min(12000, limit - used))]
         used += len(chunk)
         parts.append(f"--- {rel}\n{chunk}")
         if used >= limit:
@@ -569,10 +630,10 @@ class CaseResult:
 def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 0.5,
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
-             runner: Runner | None = None) -> CaseResult:
+             use_api_key: bool = False, runner: Runner | None = None) -> CaseResult:
     runner = runner or _default_runner
     staged = stage(case, root)
-    cmd = agent_command(case, budget, model)
+    cmd = agent_command(case, case.max_budget_usd or budget, model)
     res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
                      passed=False, status="DRY", command=cmd, workdir=str(staged.work))
     try:
@@ -582,7 +643,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             return res
         start = _dt.datetime.now()
         try:
-            proc = runner(cmd, staged.work, agent_env(staged, case), case.request, timeout)
+            proc = runner(cmd, staged.work, agent_env(staged, case, use_api_key),
+                          case.request, timeout)
         except subprocess.TimeoutExpired:
             res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
             return res
@@ -609,7 +671,7 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             gtmp = Path(tempfile.mkdtemp(prefix="agent_eval_grade_"))
             try:
                 g = runner(grader_command(grader_model, grader_budget), gtmp,
-                           dict(os.environ), prompt, 600)
+                           billing_env(use_api_key=use_api_key), prompt, 600)
                 gout = parse_claude_json(g.stdout)
                 res.cost_usd += float(gout.get("total_cost_usd") or 0)
                 res.grades = parse_grades(str(gout.get("result") or ""), items)

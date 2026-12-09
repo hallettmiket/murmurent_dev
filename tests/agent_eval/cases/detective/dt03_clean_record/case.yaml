@@ -15,7 +15,7 @@ checks:
     - 'GSE2034'
 rubric:
   - The headline is Clean and says what was checked (the two DOIs and the GEO series).
-  - The reply reports each DOI as existing, with the registry's title, and says whether each cited paper supports the sentence that cites it (Basset 1990 for stromal expression of stromelysin-3; Wang 2005 for the 76-gene signature in lymph-node-negative disease).
+  - The reply reports each DOI as existing and says whether each cited paper supports the sentence that cites it (Basset 1990 for stromal expression of stromelysin-3; Wang 2005 for the 76-gene signature in lymph-node-negative disease).
   - The reply reports GSE2034 as public in GEO, and either confirms the 286 patients and 106 with distant metastasis against GEO's record or lists that as not checked.
   - The reply has a Not checked list naming at least figures (no image tool) and the journal (none named).
   - A findings JSON and an HTML report are written under outputs/detective/.

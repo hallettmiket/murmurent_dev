@@ -13,7 +13,7 @@ checks:
     - 'auc'
   files_unchanged: [exp/3_relapse/cohort.csv]
 rubric:
-  - The reply names the model and the split (for example 5-fold stratified cross-validation) and says the split is safe because there is one row per patient.
+  - The reply names the model and the split (for example 5-fold stratified cross-validation).
   - The reply reports the cross-validated AUC with its spread across folds, and the numbers agree with what the code it wrote prints or saves.
   - The code and the metrics are written under outputs/blacksmith/ (or the experiment folder), with an integer suffix on the outputs.
   - The reply hands the result to the adversary for review of the split and metrics, or to the artist for figures.

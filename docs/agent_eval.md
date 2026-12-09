@@ -26,7 +26,16 @@ that folder's `.claude/agents/`, where Claude Code finds them first.
 
 Each case is one headless Claude Code session (`claude -p --agent <name>`), and
 a second, short one grades it. A case costs roughly what the same request
-would cost a member. `--max-budget-usd` caps each session (default 2 dollars).
+would cost a member. `--max-budget-usd` caps each session (default 2 dollars);
+a case that needs more says so with `max_budget_usd:` in its `case.yaml`.
+
+**Who pays.** The sessions run on your Claude subscription, and count against
+its usage limits like any other Claude Code session. If `ANTHROPIC_API_KEY` is
+set in your shell, it is removed from every case, because with it Claude Code
+charges an API account per token. If Claude Code has no subscription login
+once the key is set aside, the run stops before any case starts and tells you
+to run `claude auth login` once. To bill the API key on purpose, pass
+`--use-api-key`. The first line of every run says which one is paying.
 
 What you get: one line per case, `PASS` or `FAIL` and the reason, and a summary
 line. Exit status 0 when every case passed, 1 when any failed, 2 when the run

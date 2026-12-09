@@ -265,3 +265,68 @@ def test_cases_do_not_trip_the_repository_scanners():
     files = [p for p in (REPO / "tests" / "agent_eval" / "cases").rglob("*") if p.is_file()]
     hits = [h for h in secret_scan.scan_paths(files) if h.severity == "block"]
     assert hits == [], hits
+
+
+# ---------------------------------------------------------------- billing
+
+def test_api_key_is_removed_unless_asked(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "tok-test")
+    assert "ANTHROPIC_API_KEY" not in ae.billing_env()
+    assert "ANTHROPIC_AUTH_TOKEN" not in ae.billing_env()
+    assert ae.billing_env(use_api_key=True)["ANTHROPIC_API_KEY"] == "sk-test"
+
+
+def test_agent_env_has_no_api_key_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    assert "ANTHROPIC_API_KEY" not in ae.agent_env(st, case)
+    assert ae.agent_env(st, case, use_api_key=True)["ANTHROPIC_API_KEY"] == "sk-test"
+
+
+def _status(payload):
+    def run(cmd, **kw):
+        assert "ANTHROPIC_API_KEY" not in kw["env"]
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
+    return run
+
+
+def test_billing_uses_subscription_login(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    said = ae.billing(runner=_status({"loggedIn": True, "authMethod": "claude.ai"}))
+    assert "subscription" in said
+
+
+def test_billing_refuses_to_fall_back_to_the_api_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    with pytest.raises(ae.EvalError, match="claude auth login"):
+        ae.billing(runner=_status({"loggedIn": False, "authMethod": "none"}))
+    assert "per token" in ae.billing(use_api_key=True)
+
+
+def test_session_log_is_not_counted_as_the_agents_file(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    log = st.work / "vault" / "sessions" / "2026-12-09" / "abc.md"
+    log.parent.mkdir(parents=True)
+    log.write_text("session")
+    (st.work / "vault" / "note.md").write_text("agent wrote this")
+    assert ae.file_changes(st)["created"] == ["vault/note.md"]
+
+
+def test_agent_env_leaves_murmurents_own_venv_off_the_path(tmp_path, monkeypatch):
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+    monkeypatch.setenv("PATH", f"{venv / 'bin'}:/usr/bin")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    env = ae.agent_env(ae.stage(case, root, tmp_path / "s"), case)
+    assert str(venv / "bin") not in env["PATH"].split(":")
+    assert "/usr/bin" in env["PATH"].split(":")
+    assert "VIRTUAL_ENV" not in env
