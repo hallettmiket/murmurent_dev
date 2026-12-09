@@ -53,12 +53,15 @@ from ..core import agent_eval as _ae
               help="Seconds before an agent session is stopped.")
 @click.option("--keep", is_flag=True, default=False,
               help="Keep each case's throwaway folder, to inspect it.")
+@click.option("--use-api-key", is_flag=True, default=False,
+              help="Bill the API key in ANTHROPIC_API_KEY per token. Default: your "
+                   "Claude subscription; the run stops if there is no subscription login.")
 @click.option("--json", "as_json", is_flag=True, default=False, help="Print the results as JSON.")
 def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool,
                offline: bool, dry_run: bool, list_only: bool, issue: bool,
                issue_repo: str | None, root: str | None, budget: float,
                model: str | None, grader_model: str | None, timeout: int,
-               keep: bool, as_json: bool) -> None:
+               keep: bool, use_api_key: bool, as_json: bool) -> None:
     try:
         repo_root = _ae.find_root(Path(root).expanduser() if root else None)
         cases = _ae.load_cases(repo_root)
@@ -87,6 +90,12 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         click.echo("agent eval: the 'claude' program is not on PATH.", err=True)
         sys.exit(2)
 
+    if not dry_run:
+        try:
+            click.echo(f"Paid for by {_ae.billing(use_api_key)}.", err=True)
+        except _ae.EvalError as exc:
+            click.echo(f"agent eval: {exc}", err=True)
+            sys.exit(2)
     run_dir = None if dry_run else _ae.new_run_dir()
     results: list[_ae.CaseResult] = []
     click.echo(f"Running {len(chosen)} case(s) of "
@@ -95,7 +104,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         try:
             r = _ae.run_case(c, repo_root, budget=budget, model=model,
                              grader_model=grader_model, timeout=timeout,
-                             dry_run=dry_run, keep=keep)
+                             dry_run=dry_run, keep=keep,
+                             use_api_key=use_api_key)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)

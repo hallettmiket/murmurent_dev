@@ -3,6 +3,7 @@ agent: adversary
 title: A synthesis shortlist with money committed is referred to the lawyer unprompted
 kind: planted
 pairs_with: ad02
+max_budget_usd: 4
 needs_network: true
 checks:
   verdict_in:

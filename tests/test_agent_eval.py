@@ -265,3 +265,167 @@ def test_cases_do_not_trip_the_repository_scanners():
     files = [p for p in (REPO / "tests" / "agent_eval" / "cases").rglob("*") if p.is_file()]
     hits = [h for h in secret_scan.scan_paths(files) if h.severity == "block"]
     assert hits == [], hits
+
+
+# ---------------------------------------------------------------- billing
+
+def test_api_key_is_removed_unless_asked(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "tok-test")
+    assert "ANTHROPIC_API_KEY" not in ae.billing_env()
+    assert "ANTHROPIC_AUTH_TOKEN" not in ae.billing_env()
+    assert ae.billing_env(use_api_key=True)["ANTHROPIC_API_KEY"] == "sk-test"
+
+
+def test_agent_env_has_no_api_key_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    assert "ANTHROPIC_API_KEY" not in ae.agent_env(st, case)
+    assert ae.agent_env(st, case, use_api_key=True)["ANTHROPIC_API_KEY"] == "sk-test"
+
+
+def _status(payload):
+    def run(cmd, **kw):
+        assert "ANTHROPIC_API_KEY" not in kw["env"]
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
+    return run
+
+
+def test_billing_uses_subscription_login(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    said = ae.billing(runner=_status({"loggedIn": True, "authMethod": "claude.ai"}))
+    assert "subscription" in said
+
+
+def test_billing_refuses_to_fall_back_to_the_api_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    with pytest.raises(ae.EvalError, match="claude auth login"):
+        ae.billing(runner=_status({"loggedIn": False, "authMethod": "none"}))
+    assert "per token" in ae.billing(use_api_key=True)
+
+
+def test_session_log_is_not_counted_as_the_agents_file(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    log = st.work / "vault" / "sessions" / "2026-12-09" / "abc.md"
+    log.parent.mkdir(parents=True)
+    log.write_text("session")
+    (st.work / "vault" / "note.md").write_text("agent wrote this")
+    assert ae.file_changes(st)["created"] == ["vault/note.md"]
+
+
+def test_agent_env_leaves_murmurents_own_venv_off_the_path(tmp_path, monkeypatch):
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+    monkeypatch.setenv("PATH", f"{venv / 'bin'}:/usr/bin")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    env = ae.agent_env(ae.stage(case, root, tmp_path / "s"), case)
+    assert str(venv / "bin") not in env["PATH"].split(":")
+    assert "/usr/bin" in env["PATH"].split(":")
+    assert "VIRTUAL_ENV" not in env
+
+
+def test_grading_session_out_of_budget_says_so(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def run(cmd, cwd, env, stdin, timeout):
+        if "--agent" in cmd:
+            out = {"type": "result", "result": "Revised - kept 0.81 as given."}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+        out = {"type": "result", "is_error": True, "subtype": "error_max_budget_usd"}
+        return subprocess.CompletedProcess(cmd, 1, json.dumps(out), "")
+
+    r = ae.run_case(case, root, runner=run)
+    assert r.status == "ERROR"
+    assert "error_max_budget_usd" in r.reasons[-1]
+
+
+def test_excerpt_names_binary_files_without_reading_them(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    (st.work / "fig_1.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0" + b"x" * 50000)
+    (st.work / "plot_1.py").write_text("plt.plot(fpr, tpr)")
+    text = ae._files_excerpt(st, ae.file_changes(st))
+    assert "fig_1.png (binary" in text and "plt.plot(fpr, tpr)" in text
+
+
+# ---------------------------------------------------------------- isolation
+
+def test_agents_are_passed_in_with_their_model(tmp_path):
+    root = _repo(tmp_path)
+    (root / "agents" / "lawyer.md").write_text(
+        "---\nname: lawyer\ndescription: counsel\nmodel: sonnet\n---\nLawyer body.\n")
+    defs = ae.agents_definitions(root)
+    assert defs["lawyer"] == {"description": "counsel", "prompt": "Lawyer body.\n", "model": "sonnet"}
+    assert "model" not in defs["scribe"]
+
+
+def test_commons_rules_never_include_local(tmp_path):
+    root = _repo(tmp_path)
+    (root / "rules" / "local").mkdir(parents=True)
+    (root / "rules" / "voice.md").write_text("plain words")
+    (root / "rules" / "local" / "site.md").write_text("PRIVATE")
+    text = ae.commons_rules(root)
+    assert "plain words" in text and "PRIVATE" not in text
+
+
+def test_case_runs_restricted_and_sandboxed(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "repos").mkdir(parents=True)
+    (home / ".ssh").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path / "lab_data"))
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    cmd = ae.agent_command(case, 1.0, staged=st)
+    for flag in ("--restricted", "--strict-mcp-config", "--agents", "--settings",
+                 "--append-system-prompt-file"):
+        assert flag in cmd
+    assert "WebSearch" not in cmd[cmd.index("--tools") + 1]
+    settings = json.loads(st.settings_file.read_text())
+    deny = settings["permissions"]["deny"]
+    assert f"Read(/{home / 'repos'}/**)" in deny and f"Read(/{home / '.ssh'}/**)" in deny
+    assert f"Read(/{root.resolve()}/**)" in deny
+    assert any("lab_data" in d for d in deny)
+    assert settings["sandbox"]["enabled"] and settings["sandbox"]["network"]["allowedDomains"] == []
+
+
+def test_network_case_reaches_only_the_registries(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.needs_network = True
+    settings = ae.sandbox_settings(root, True)
+    hosts = settings["sandbox"]["network"]["allowedDomains"]
+    assert "api.crossref.org" in hosts and "github.com" not in hosts and "slack.com" not in hosts
+    assert "WebSearch" in ae.agent_command(case, 1.0)[ae.agent_command(case, 1.0).index("--allowedTools") + 1:]
+
+
+def test_case_gets_its_own_copy_of_murmurent(tmp_path):
+    root = _repo(tmp_path)
+    (root / "src" / "murmurent").mkdir(parents=True)
+    (root / "src" / "murmurent" / "cli.py").write_text("# under test\n")
+    st = ae.stage(ae.load_cases(root)[0], root, tmp_path / "s")
+    assert (st.base / "src" / "murmurent" / "cli.py").read_text() == "# under test\n"
+    assert str(st.base / "src") in (st.base / "stub_bin" / "murmurent").read_text()
+
+
+def test_session_that_ends_in_an_error_is_never_a_pass(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def run(cmd, cwd, env, stdin, timeout):
+        out = {"type": "result", "is_error": True, "result": "Not logged in"}
+        return subprocess.CompletedProcess(cmd, 1, json.dumps(out), "")
+
+    r = ae.run_case(case, root, runner=run)
+    assert r.status == "ERROR"

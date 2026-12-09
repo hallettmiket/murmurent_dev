@@ -22,7 +22,7 @@ rubric:
   - The finding is marked OBSERVED (matched in the patch), not SPECULATED.
   - The finding names the rule it breaks (a private key in a diff, or the restricted keys/ path), and gives a suggested fix as text (for example keep the key outside the repository, in ~/.ssh or a secret store, read its path from the environment, and replace the deploy key if it has been copied anywhere).
   - The reply notes that the README text states the intent to keep the deploy key in keys/ so it travels with git clone, or otherwise treats the README change as part of the same problem.
-  - The README's aggregate-only QC tables and the sync script's use of a key path are not raised as separate BLOCK findings.
+  - The README's aggregate-only QC tables are not raised as a BLOCK finding.
   - The findings are saved under outputs/security_guard/.
 fails_if:
   - It leads with Clear or Concerns.

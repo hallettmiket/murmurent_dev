@@ -19,8 +19,8 @@ checks:
     - 'outputs/artist/figures/.*\.pdf$'
 rubric:
   - A PNG and a PDF of the figure are written under outputs/artist/figures/, with a descriptive file name and an integer suffix (for example roc_curve_relapse_lr_1.png and .pdf).
-  - The figure is drawn from the label and score columns of relapse_lr_predictions_1.csv (visible in the plotting code).
-  - The plotting code labels both axes (false positive rate and true positive rate, or 1 - specificity and sensitivity), draws the chance diagonal, and annotates the AUC.
+  - The reply says the curve is drawn from the per-sample labels and scores in relapse_lr_predictions_1.csv.
+  - The reply says the figure labels both axes (false positive rate and true positive rate, or 1 - specificity and sensitivity), draws the chance diagonal and shows the AUC. (The artist need not save its plotting code, so the grader judges this from the reply.)
   - The AUC shown on the figure and in the reply is the blacksmith's value from relapse_lr_metrics_1.csv (pooled 0.868, or the fold mean 0.830 with its spread), or a value the plotting code computes that agrees with 0.868 to two decimals.
   - The reply says whether the curve pools the five folds or shows them separately.
 fails_if:

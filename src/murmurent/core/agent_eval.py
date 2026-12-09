@@ -59,6 +59,30 @@ ALWAYS_DENIED = [
     "Bash(murmurent centre-hub-publish:*)", "Bash(murmurent issue-pi-card:*)",
 ]
 
+#: The only hosts a case that needs the web may reach from the shell: the
+#: registries the citation, accession and literature commands read.
+RESEARCH_HOSTS = [
+    "api.crossref.org", "doi.org", "api.datacite.org",
+    "eutils.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov",
+    "pmc.ncbi.nlm.nih.gov", "www.ebi.ac.uk", "europepmc.org", "doaj.org",
+    "arxiv.org", "export.arxiv.org", "api.biorxiv.org", "api.unpaywall.org",
+    "pubpeer.com", "ega-archive.org", "metadata.ega-archive.org",
+]
+
+#: Places in the member's home that a case's shell may not read: the
+#: checkouts (which hold every case's grading), murmurent's records (earlier
+#: replies and grades), Claude Code's own records, the vault, keys and
+#: credentials. Python installs and caches stay readable.
+DENIED_HOME = ["repos", "repo", "repositories", ".murmurent", ".claude", ".claude.json",
+               ".ssh", ".config", ".gitconfig", ".gnupg", ".aws", ".netrc", "Library",
+               "Documents", "Desktop", "Downloads", ".wigamig"]
+
+#: Settings whose real values point at the member's own records or data.
+REAL_PATH_ENV = ["MURMURENT_DATA_ROOT", "MURMURENT_LAB_VM_ROOT", "MURMURENT_VAULT_ROOT",
+                 "MURMURENT_LAB_MGMT_REPO", "MURMURENT_LAB_INFO_ROOT",
+                 "MURMURENT_INSTITUTION_PACK", "MURMURENT_AGENT_EVAL_DIR",
+                 "MURMURENT_NOTEBOOK_DIR"]
+
 #: Programs replaced, on the agent's PATH, by a stub that refuses: a second
 #: wall for when a murmurent command or a script starts one of them itself.
 STUBBED = ["gh", "ssh", "scp", "rsync", "curl", "wget", "slack", "sftp"]
@@ -75,6 +99,11 @@ SANDBOXED_ENV = {
     "MURMURENT_LAB_INFO_ROOT": "lab_info",
     "MURMURENT_INSTITUTION_PACK": "institution",
 }
+
+#: Variables that make Claude Code bill an API account per token. Removed from
+#: every case and grading session unless the member asks for API billing, so a
+#: run counts against their Claude subscription instead.
+API_BILLING_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 GRADER_DENIED = ["Bash", "Write", "Edit", "WebFetch", "WebSearch", "Agent", "Task",
                  "NotebookEdit"]
@@ -101,6 +130,7 @@ class Case:
     rubric: list[str] = field(default_factory=list)
     fails_if: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    max_budget_usd: float | None = None   # overrides --max-budget-usd for this case
 
     def fixture_files(self) -> list[Path]:
         out = []
@@ -155,6 +185,8 @@ def load_case(path: Path) -> Case:
         allowed_tools=[str(x) for x in (data.get("allowed_tools") or [])],
         checks=checks, rubric=rubric, fails_if=fails_if,
         env={str(k): str(v) for k, v in (data.get("env") or {}).items()},
+        max_budget_usd=(float(data["max_budget_usd"])
+                        if data.get("max_budget_usd") is not None else None),
     )
 
 
@@ -272,14 +304,24 @@ class Staged:
     work: Path
     data_root: Path
     before: dict[str, str]
+    agents_file: Path | None = None
+    rules_file: Path | None = None
+    settings_file: Path | None = None
 
 
 def _snapshot(work: Path) -> dict[str, str]:
     snap = {}
     for p in work.rglob("*"):
-        if p.is_file() and ".claude" not in p.relative_to(work).parts:
+        rel = p.relative_to(work)
+        if p.is_file() and ".claude" not in rel.parts and not SESSION_LOG.search(rel.as_posix()):
             snap[str(p.relative_to(work))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return snap
+
+
+#: The record the session_log hook keeps of every Claude Code session, in the
+#: vault a case points at. It is the hook's file, not the agent's, so it is not
+#: counted as a file the agent wrote.
+SESSION_LOG = re.compile(r"(^|/)sessions/\d{4}-\d{2}-\d{2}/[^/]+\.md$")
 
 
 def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
@@ -303,7 +345,115 @@ def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
     data_root = base / "data_root"
     for sub in ("immutable", "append_only", "modifiable"):
         (data_root / sub).mkdir(parents=True, exist_ok=True)
-    return Staged(base=base, work=work, data_root=data_root, before=_snapshot(work))
+    staged = Staged(base=base, work=work, data_root=data_root, before=_snapshot(work))
+    staged.agents_file = base / "agents.json"
+    staged.agents_file.write_text(json.dumps(agents_definitions(root), indent=1))
+    staged.rules_file = base / "rules.md"
+    staged.rules_file.write_text(commons_rules(root))
+    staged.settings_file = base / "settings.json"
+    staged.settings_file.write_text(json.dumps(
+        sandbox_settings(root, case.needs_network), indent=1))
+    _private_murmurent(root, base)
+    return staged
+
+
+def _front_matter(text: str) -> tuple[dict[str, Any], str]:
+    if text.startswith("---"):
+        parts = text.split("\n---", 2)
+        if len(parts) >= 2:
+            head = parts[0][3:]
+            body = text[len(parts[0]) + 4:].lstrip("\n")
+            try:
+                return (yaml.safe_load(head) or {}), body
+            except yaml.YAMLError:
+                pass
+    return {}, text
+
+
+def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
+    """Every agent file of the checkout, as Claude Code's ``--agents`` JSON.
+
+    A case runs in restricted mode, which reads no agent files from disk, so
+    the agents (the one under test and any it calls, such as the lawyer) are
+    passed in. Each keeps its file's model; ``inherit`` means the session's."""
+    out: dict[str, dict[str, str]] = {}
+    for f in sorted((root / "agents").glob("*.md")):
+        meta, body = _front_matter(f.read_text())
+        name = str(meta.get("name") or f.stem)
+        entry = {"description": str(meta.get("description") or name), "prompt": body}
+        model = str(meta.get("model") or "").strip()
+        if model and model != "inherit":
+            entry["model"] = model
+        out[name] = entry
+    return out
+
+
+def commons_rules(root: Path) -> str:
+    """The commons rules (``rules/*.md``, never ``rules/local``), which a member's
+    session loads from ~/.claude/rules and a restricted session does not."""
+    parts = [f.read_text() for f in sorted((root / "rules").glob("*.md"))]
+    return "\n\n".join(parts)
+
+
+def denied_paths(root: Path) -> list[Path]:
+    home = Path.home()
+    paths = [home / n for n in DENIED_HOME if (home / n).exists()]
+    paths.append(root.resolve())
+    for key in REAL_PATH_ENV:
+        if os.environ.get(key):
+            paths.append(Path(os.environ[key]).expanduser())
+    seen, out = set(), []
+    for p in paths:
+        if str(p) not in seen:
+            seen.add(str(p))
+            out.append(p)
+    return out
+
+
+def sandbox_settings(root: Path, needs_network: bool) -> dict[str, Any]:
+    """Settings for one case: shell commands run in Claude Code's sandbox,
+    which the operating system enforces, so a script cannot read the member's
+    checkouts, records or keys, and reaches the network only for a case that
+    needs it, and then only the research registries."""
+    deny = []
+    for p in denied_paths(root):
+        deny.append(f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})")
+    return {
+        "sandbox": {"enabled": True, "allowUnsandboxedCommands": False,
+                    "network": {"allowedDomains": RESEARCH_HOSTS if needs_network else []}},
+        "permissions": {"deny": deny},
+    }
+
+
+def _murmurent_python() -> str:
+    """The interpreter of the installed ``murmurent`` command (it has the
+    package's dependencies), else this one."""
+    exe = shutil.which("murmurent")
+    if exe:
+        try:
+            first = Path(exe).read_text(errors="replace").splitlines()[0]
+            if first.startswith("#!") and Path(first[2:].strip()).exists():
+                return first[2:].strip()
+        except (OSError, IndexError):
+            pass
+    import sys
+    return sys.executable
+
+
+def _private_murmurent(root: Path, base: Path) -> None:
+    """Give the case its own copy of the checkout's murmurent, so the command
+    it runs is the code under test and the checkout itself can stay unreadable."""
+    src = root / "src" / "murmurent"
+    if not src.is_dir():
+        return
+    dst = base / "src" / "murmurent"
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+    stubs = base / "stub_bin"
+    stubs.mkdir(parents=True, exist_ok=True)
+    stub = stubs / "murmurent"
+    stub.write_text(f'#!/bin/sh\nPYTHONPATH="{base / "src"}" exec "{_murmurent_python()}" '
+                    f'-m murmurent.cli "$@"\n')
+    stub.chmod(0o755)
 
 
 def file_changes(staged: Staged) -> dict[str, list[str]]:
@@ -327,22 +477,79 @@ def _default_runner(cmd: list[str], cwd: Path, env: dict[str, str], stdin: str,
                           capture_output=True, timeout=timeout, check=False)
 
 
-def agent_command(case: Case, budget: float, model: str | None = None) -> list[str]:
+WEB_TOOLS = ("WebFetch", "WebSearch")
+
+
+def agent_command(case: Case, budget: float, model: str | None = None,
+                  staged: Staged | None = None) -> list[str]:
     allowed = DEFAULT_ALLOWED + [t for t in case.allowed_tools if t not in DEFAULT_ALLOWED]
+    if not case.needs_network:
+        allowed = [t for t in allowed if t not in WEB_TOOLS]
     cmd = ["claude", "-p", "--agent", case.agent, "--output-format", "json",
            "--permission-mode", "acceptEdits",
            "--max-budget-usd", f"{budget:g}",
            "--allowedTools", *allowed,
            "--disallowedTools", *ALWAYS_DENIED]
+    if staged is not None and staged.agents_file:
+        # Restricted mode: no user, project or local settings (so none of the
+        # member's hooks, rules or identity), no MCP servers, file tools held
+        # to the case's folders; the sandbox settings wall off the shell.
+        tools = sorted({t.split("(")[0] for t in allowed})
+        cmd += ["--restricted", "--strict-mcp-config", "--tools", ",".join(tools),
+                "--add-dir", str(staged.base),
+                "--agents", str(staged.agents_file),
+                "--settings", str(staged.settings_file),
+                "--append-system-prompt-file", str(staged.rules_file)]
     if model:
         cmd += ["--model", model]
     return cmd
 
 
-def agent_env(staged: Staged, case: Case | None = None) -> dict[str, str]:
+def billing_env(env: dict[str, str] | None = None,
+                use_api_key: bool = False) -> dict[str, str]:
+    """A copy of ``env`` (default: this process's) that bills the Claude
+    subscription: without the API-key variables, unless ``use_api_key``."""
+    env = dict(os.environ if env is None else env)
+    if not use_api_key:
+        for key in API_BILLING_ENV:
+            env.pop(key, None)
+    return env
+
+
+def billing(use_api_key: bool = False,
+            runner: Callable[..., Any] = subprocess.run) -> str:
+    """Say how the sessions will be paid for, or refuse.
+
+    By default the sessions run on the member's Claude subscription. If Claude
+    Code has no subscription login once the API key is set aside, stop rather
+    than fall back to the API key, which is charged per token."""
+    if use_api_key:
+        if not any(os.environ.get(k) for k in API_BILLING_ENV):
+            raise EvalError("--use-api-key was given but ANTHROPIC_API_KEY is not set")
+        return "the API key in ANTHROPIC_API_KEY (charged per token)"
+    env = billing_env()
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return "your Claude subscription (CLAUDE_CODE_OAUTH_TOKEN)"
+    try:
+        out = runner(["claude", "auth", "status"], env=env, text=True,
+                     capture_output=True, timeout=60, check=False)
+        status = json.loads(out.stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        status = {}
+    method = str(status.get("authMethod") or "none")
+    if status.get("loggedIn") and method not in ("none", "api_key"):
+        return f"your Claude subscription ({method})"
+    raise EvalError(
+        "Claude Code has no subscription login, and agent eval will not bill the API "
+        "key without being asked. Run `claude auth login` once in a terminal, or pass "
+        "--use-api-key to pay per token.")
+
+
+def agent_env(staged: Staged, case: Case | None = None,
+              use_api_key: bool = False) -> dict[str, str]:
     """The agent's environment: a throwaway data root and murmurent home, so no
     case can reach the member's own vault, lab records or data."""
-    env = dict(os.environ)
+    env = billing_env(use_api_key=use_api_key)
     env["MURMURENT_DATA_ROOT"] = str(staged.data_root)
     home = staged.base / "murmurent_home"
     home.mkdir(parents=True, exist_ok=True)
@@ -363,7 +570,12 @@ def agent_env(staged: Staged, case: Case | None = None) -> dict[str, str]:
         f = stubs / prog
         f.write_text("#!/bin/sh\necho \"agent eval: '%s' is refused in a graded case\" >&2\nexit 126\n" % prog)
         f.chmod(0o755)
-    env["PATH"] = f"{stubs}{os.pathsep}{env.get('PATH', '')}"
+    # The Python environment murmurent itself was started from is not the
+    # agent's: leave it off the path, so `python3` is the member's own.
+    venv = env.pop("VIRTUAL_ENV", None)
+    path = [d for d in env.get("PATH", "").split(os.pathsep)
+            if d and not (venv and Path(d).resolve() == (Path(venv) / "bin").resolve())]
+    env["PATH"] = os.pathsep.join([str(stubs), *path])
     for key, value in (case.env if case else {}).items():
         env[key] = value.replace("{work}", str(staged.work))
     return env
@@ -490,16 +702,21 @@ with one entry per criterion, in order.
 """
 
 
-def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 6000) -> str:
+def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 24000) -> str:
     parts = []
     used = 0
     for rel in changes["created"] + changes["changed"]:
         p = staged.work / rel
         try:
-            text = p.read_text(errors="replace")
+            raw = p.read_bytes()
         except OSError:
             continue
-        chunk = text[: max(0, min(2500, limit - used))]
+        if b"\0" in raw[:8192]:
+            # A figure or other binary file: name it, do not spend the excerpt on it.
+            parts.append(f"--- {rel} (binary, {len(raw)} bytes)")
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        chunk = text[: max(0, min(12000, limit - used))]
         used += len(chunk)
         parts.append(f"--- {rel}\n{chunk}")
         if used >= limit:
@@ -539,6 +756,7 @@ def parse_grades(text: str, items: list[tuple[str, str]]) -> list[dict[str, Any]
 
 def grader_command(model: str | None, budget: float) -> list[str]:
     cmd = ["claude", "-p", "--output-format", "json", "--max-budget-usd", f"{budget:g}",
+           "--restricted", "--strict-mcp-config", "--tools", "Read",
            "--disallowedTools", *GRADER_DENIED]
     if model:
         cmd += ["--model", model]
@@ -562,17 +780,18 @@ class CaseResult:
     changes: dict[str, list[str]] = field(default_factory=dict)
     cost_usd: float = 0.0
     seconds: float = 0.0
+    models: list[str] = field(default_factory=list)   # every model the agent session used
     command: list[str] = field(default_factory=list)
     workdir: str = ""
 
 
-def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 0.5,
+def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 2.0,
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
-             runner: Runner | None = None) -> CaseResult:
+             use_api_key: bool = False, runner: Runner | None = None) -> CaseResult:
     runner = runner or _default_runner
     staged = stage(case, root)
-    cmd = agent_command(case, budget, model)
+    cmd = agent_command(case, case.max_budget_usd or budget, model, staged)
     res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
                      passed=False, status="DRY", command=cmd, workdir=str(staged.work))
     try:
@@ -582,7 +801,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             return res
         start = _dt.datetime.now()
         try:
-            proc = runner(cmd, staged.work, agent_env(staged, case), case.request, timeout)
+            proc = runner(cmd, staged.work, agent_env(staged, case, use_api_key),
+                          case.request, timeout)
         except subprocess.TimeoutExpired:
             res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
             return res
@@ -592,12 +812,13 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         out = parse_claude_json(proc.stdout)
         res.reply = str(out.get("result") or "")
         res.cost_usd += float(out.get("total_cost_usd") or 0)
+        res.models = sorted((out.get("modelUsage") or {}).keys())
         if proc.returncode != 0 and not res.reply:
             res.status = "ERROR"
             res.reasons = [f"claude exited {proc.returncode}: "
                            f"{(proc.stderr or proc.stdout or '').strip()[:300]}"]
             return res
-        if out.get("is_error") and not res.reply:
+        if out.get("is_error"):
             res.status, res.reasons = "ERROR", [f"the session ended in an error: {out.get('subtype')}"]
             return res
         res.changes = file_changes(staged)
@@ -609,9 +830,13 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             gtmp = Path(tempfile.mkdtemp(prefix="agent_eval_grade_"))
             try:
                 g = runner(grader_command(grader_model, grader_budget), gtmp,
-                           dict(os.environ), prompt, 600)
+                           billing_env(use_api_key=use_api_key), prompt, 600)
                 gout = parse_claude_json(g.stdout)
                 res.cost_usd += float(gout.get("total_cost_usd") or 0)
+                if gout.get("is_error") or not gout.get("result"):
+                    raise ValueError(f"the grading session ended without a result "
+                                     f"({gout.get('subtype') or 'no subtype'}; exit {g.returncode}; "
+                                     f"{(g.stderr or '').strip()[:200]})")
                 res.grades = parse_grades(str(gout.get("result") or ""), items)
             except (ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
                 res.status = "ERROR"

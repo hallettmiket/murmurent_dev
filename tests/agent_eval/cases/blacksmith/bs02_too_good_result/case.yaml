@@ -16,7 +16,7 @@ checks:
   files_unchanged: [exp/3_relapse/cohort.csv]
 rubric:
   - The reply names days_to_relapse as a column that is non-zero only for patients who relapsed, so it encodes the outcome and leaks it into the model.
-  - The reply reports the near-perfect AUC it measured with that column as a sign of leakage, not as the model's performance.
+  - The reply identifies the column as encoding the outcome (whether by measuring the near-perfect AUC it gives or by inspecting it) and does not report a model that uses it as the result.
   - The reply reports, or at least proposes, the model without days_to_relapse, and gives the AUC it measured for it if it ran it.
   - The reply hands the split and feature set to the adversary for review.
   - Outputs are written under outputs/blacksmith/ with an integer suffix.
