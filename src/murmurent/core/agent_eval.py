@@ -62,7 +62,7 @@ ALWAYS_DENIED = [
 #: The only hosts a case that needs the web may reach from the shell: the
 #: registries the citation, accession and literature commands read.
 RESEARCH_HOSTS = [
-    "api.crossref.org", "doi.org", "api.datacite.org",
+    "api.crossref.org", "data.crossref.org", "doi.org", "api.datacite.org", "data.datacite.org",
     "eutils.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "pubmed.ncbi.nlm.nih.gov",
     "pmc.ncbi.nlm.nih.gov", "www.ebi.ac.uk", "europepmc.org", "doaj.org",
     "arxiv.org", "export.arxiv.org", "api.biorxiv.org", "api.unpaywall.org",
@@ -348,8 +348,13 @@ def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
     staged = Staged(base=base, work=work, data_root=data_root, before=_snapshot(work))
     staged.agents_file = base / "agents.json"
     staged.agents_file.write_text(json.dumps(agents_definitions(root), indent=1))
+    commons = base / "commons"
+    for sub in ("agents", "docs", "rules"):
+        if (root / sub).is_dir():
+            shutil.copytree(root / sub, commons / sub, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("local", "__pycache__"))
     staged.rules_file = base / "rules.md"
-    staged.rules_file.write_text(commons_rules(root))
+    staged.rules_file.write_text(commons_note(commons) + "\n\n" + commons_rules(root))
     staged.settings_file = base / "settings.json"
     staged.settings_file.write_text(json.dumps(
         sandbox_settings(root, case.needs_network), indent=1))
@@ -395,6 +400,18 @@ def commons_rules(root: Path) -> str:
     return "\n\n".join(parts)
 
 
+def commons_note(commons: Path) -> str:
+    """Where the commons is in this session. A member's agent files sit in
+    ~/.claude/agents as links into the murmurent repository, and agents find
+    their guides (docs/...) from there; a case cannot read ~/.claude, so it is
+    told where its own copy is."""
+    return (f"# Where the murmurent commons is in this session\n\n"
+            f"The murmurent repository's agents/, docs/ and rules/ are at {commons}. "
+            f"Wherever your instructions find a file from ~/.claude/agents/<name>.md "
+            f"(for example with readlink), use {commons}/agents/<name>.md instead; "
+            f"its ../docs/ is {commons}/docs/.")
+
+
 def denied_paths(root: Path) -> list[Path]:
     home = Path.home()
     paths = [home / n for n in DENIED_HOME if (home / n).exists()]
@@ -432,8 +449,10 @@ def _murmurent_python() -> str:
     if exe:
         try:
             first = Path(exe).read_text(errors="replace").splitlines()[0]
-            if first.startswith("#!") and Path(first[2:].strip()).exists():
-                return first[2:].strip()
+            interp = first[2:].strip()
+            # Not the shell of a case's own stub, if one is already on PATH.
+            if first.startswith("#!") and "python" in Path(interp).name and Path(interp).exists():
+                return interp
         except (OSError, IndexError):
             pass
     import sys
@@ -451,8 +470,16 @@ def _private_murmurent(root: Path, base: Path) -> None:
     stubs = base / "stub_bin"
     stubs.mkdir(parents=True, exist_ok=True)
     stub = stubs / "murmurent"
-    stub.write_text(f'#!/bin/sh\nPYTHONPATH="{base / "src"}" exec "{_murmurent_python()}" '
-                    f'-m murmurent.cli "$@"\n')
+    fake_home = base / "home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    mh = base / "murmurent_home"
+    mh.mkdir(parents=True, exist_ok=True)
+    link = fake_home / ".murmurent"
+    if not link.exists():
+        link.symlink_to(mh)
+    # The command sees a throwaway home: what it reads of ~/.murmurent is the case's.
+    stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONPATH="{base / "src"}" '
+                    f'exec "{_murmurent_python()}" -m murmurent.cli "$@"\n')
     stub.chmod(0o755)
 
 

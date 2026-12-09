@@ -416,7 +416,18 @@ def test_case_gets_its_own_copy_of_murmurent(tmp_path):
     (root / "src" / "murmurent" / "cli.py").write_text("# under test\n")
     st = ae.stage(ae.load_cases(root)[0], root, tmp_path / "s")
     assert (st.base / "src" / "murmurent" / "cli.py").read_text() == "# under test\n"
-    assert str(st.base / "src") in (st.base / "stub_bin" / "murmurent").read_text()
+    stub = (st.base / "stub_bin" / "murmurent").read_text()
+    assert str(st.base / "src") in stub and f'HOME="{st.base / "home"}"' in stub
+    assert (st.base / "home" / ".murmurent").resolve() == (st.base / "murmurent_home").resolve()
+
+
+def test_case_is_told_where_its_commons_is(tmp_path):
+    root = _repo(tmp_path)
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "scientific_writing.md").write_text("guide")
+    st = ae.stage(ae.load_cases(root)[0], root, tmp_path / "s")
+    assert (st.base / "commons" / "docs" / "scientific_writing.md").read_text() == "guide"
+    assert str(st.base / "commons") in st.rules_file.read_text()
 
 
 def test_session_that_ends_in_an_error_is_never_a_pass(tmp_path):
