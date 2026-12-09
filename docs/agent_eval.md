@@ -88,7 +88,11 @@ murmurent's records (earlier replies and grades), Claude Code's records, your
 vault, your keys or your data root. A case that does not need the web reaches no
 network at all; one that does (`needs_network: true`) reaches only the research
 registries listed in `RESEARCH_HOSTS`. The `murmurent` command a case runs is a
-private copy of the checkout's own code, so the case tests that code.
+private copy of the checkout's own code, so the case tests that code. That command runs with a throwaway home folder, so what it reads of
+`~/.murmurent` is the case's own. Because a member's agents find their guides
+(`docs/...`) through the links in `~/.claude/agents`, which a case cannot read,
+each case gets a copy of the commons' `agents/`, `docs/` and `rules/` and is
+told where it is.
 
 What still gets through: the sign-in Claude Code uses tells each session the
 email address of the account, and the operating system tells a script your
