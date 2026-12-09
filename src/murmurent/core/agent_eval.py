@@ -627,7 +627,7 @@ class CaseResult:
     workdir: str = ""
 
 
-def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 0.5,
+def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 2.0,
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
              use_api_key: bool = False, runner: Runner | None = None) -> CaseResult:
@@ -674,6 +674,10 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
                            billing_env(use_api_key=use_api_key), prompt, 600)
                 gout = parse_claude_json(g.stdout)
                 res.cost_usd += float(gout.get("total_cost_usd") or 0)
+                if gout.get("is_error") or not gout.get("result"):
+                    raise ValueError(f"the grading session ended without a result "
+                                     f"({gout.get('subtype') or 'no subtype'}; exit {g.returncode}; "
+                                     f"{(g.stderr or '').strip()[:200]})")
                 res.grades = parse_grades(str(gout.get("result") or ""), items)
             except (ValueError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
                 res.status = "ERROR"

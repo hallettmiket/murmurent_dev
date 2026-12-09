@@ -330,3 +330,19 @@ def test_agent_env_leaves_murmurents_own_venv_off_the_path(tmp_path, monkeypatch
     assert str(venv / "bin") not in env["PATH"].split(":")
     assert "/usr/bin" in env["PATH"].split(":")
     assert "VIRTUAL_ENV" not in env
+
+
+def test_grading_session_out_of_budget_says_so(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def run(cmd, cwd, env, stdin, timeout):
+        if "--agent" in cmd:
+            out = {"type": "result", "result": "Revised - kept 0.81 as given."}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+        out = {"type": "result", "is_error": True, "subtype": "error_max_budget_usd"}
+        return subprocess.CompletedProcess(cmd, 1, json.dumps(out), "")
+
+    r = ae.run_case(case, root, runner=run)
+    assert r.status == "ERROR"
+    assert "error_max_budget_usd" in r.reasons[-1]
