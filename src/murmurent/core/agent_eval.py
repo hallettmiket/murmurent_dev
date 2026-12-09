@@ -557,9 +557,14 @@ def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 2
     for rel in changes["created"] + changes["changed"]:
         p = staged.work / rel
         try:
-            text = p.read_text(errors="replace")
+            raw = p.read_bytes()
         except OSError:
             continue
+        if b"\0" in raw[:8192]:
+            # A figure or other binary file: name it, do not spend the excerpt on it.
+            parts.append(f"--- {rel} (binary, {len(raw)} bytes)")
+            continue
+        text = raw.decode("utf-8", errors="replace")
         chunk = text[: max(0, min(12000, limit - used))]
         used += len(chunk)
         parts.append(f"--- {rel}\n{chunk}")

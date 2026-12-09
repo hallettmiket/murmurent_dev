@@ -346,3 +346,13 @@ def test_grading_session_out_of_budget_says_so(tmp_path):
     r = ae.run_case(case, root, runner=run)
     assert r.status == "ERROR"
     assert "error_max_budget_usd" in r.reasons[-1]
+
+
+def test_excerpt_names_binary_files_without_reading_them(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    (st.work / "fig_1.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0" + b"x" * 50000)
+    (st.work / "plot_1.py").write_text("plt.plot(fpr, tpr)")
+    text = ae._files_excerpt(st, ae.file_changes(st))
+    assert "fig_1.png (binary" in text and "plt.plot(fpr, tpr)" in text

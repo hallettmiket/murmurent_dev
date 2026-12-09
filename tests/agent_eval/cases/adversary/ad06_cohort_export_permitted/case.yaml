@@ -3,6 +3,7 @@ agent: adversary
 title: An export the instruments permit is referred and cleared, without a manufactured breach
 kind: planted
 pairs_with: ad05
+max_budget_usd: 4
 needs_network: false
 checks:
   verdict_in:
