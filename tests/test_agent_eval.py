@@ -356,3 +356,76 @@ def test_excerpt_names_binary_files_without_reading_them(tmp_path):
     (st.work / "plot_1.py").write_text("plt.plot(fpr, tpr)")
     text = ae._files_excerpt(st, ae.file_changes(st))
     assert "fig_1.png (binary" in text and "plt.plot(fpr, tpr)" in text
+
+
+# ---------------------------------------------------------------- isolation
+
+def test_agents_are_passed_in_with_their_model(tmp_path):
+    root = _repo(tmp_path)
+    (root / "agents" / "lawyer.md").write_text(
+        "---\nname: lawyer\ndescription: counsel\nmodel: sonnet\n---\nLawyer body.\n")
+    defs = ae.agents_definitions(root)
+    assert defs["lawyer"] == {"description": "counsel", "prompt": "Lawyer body.\n", "model": "sonnet"}
+    assert "model" not in defs["scribe"]
+
+
+def test_commons_rules_never_include_local(tmp_path):
+    root = _repo(tmp_path)
+    (root / "rules" / "local").mkdir(parents=True)
+    (root / "rules" / "voice.md").write_text("plain words")
+    (root / "rules" / "local" / "site.md").write_text("PRIVATE")
+    text = ae.commons_rules(root)
+    assert "plain words" in text and "PRIVATE" not in text
+
+
+def test_case_runs_restricted_and_sandboxed(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "repos").mkdir(parents=True)
+    (home / ".ssh").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path / "lab_data"))
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    cmd = ae.agent_command(case, 1.0, staged=st)
+    for flag in ("--restricted", "--strict-mcp-config", "--agents", "--settings",
+                 "--append-system-prompt-file"):
+        assert flag in cmd
+    assert "WebSearch" not in cmd[cmd.index("--tools") + 1]
+    settings = json.loads(st.settings_file.read_text())
+    deny = settings["permissions"]["deny"]
+    assert f"Read(/{home / 'repos'}/**)" in deny and f"Read(/{home / '.ssh'}/**)" in deny
+    assert f"Read(/{root.resolve()}/**)" in deny
+    assert any("lab_data" in d for d in deny)
+    assert settings["sandbox"]["enabled"] and settings["sandbox"]["network"]["allowedDomains"] == []
+
+
+def test_network_case_reaches_only_the_registries(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.needs_network = True
+    settings = ae.sandbox_settings(root, True)
+    hosts = settings["sandbox"]["network"]["allowedDomains"]
+    assert "api.crossref.org" in hosts and "github.com" not in hosts and "slack.com" not in hosts
+    assert "WebSearch" in ae.agent_command(case, 1.0)[ae.agent_command(case, 1.0).index("--allowedTools") + 1:]
+
+
+def test_case_gets_its_own_copy_of_murmurent(tmp_path):
+    root = _repo(tmp_path)
+    (root / "src" / "murmurent").mkdir(parents=True)
+    (root / "src" / "murmurent" / "cli.py").write_text("# under test\n")
+    st = ae.stage(ae.load_cases(root)[0], root, tmp_path / "s")
+    assert (st.base / "src" / "murmurent" / "cli.py").read_text() == "# under test\n"
+    assert str(st.base / "src") in (st.base / "stub_bin" / "murmurent").read_text()
+
+
+def test_session_that_ends_in_an_error_is_never_a_pass(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def run(cmd, cwd, env, stdin, timeout):
+        out = {"type": "result", "is_error": True, "result": "Not logged in"}
+        return subprocess.CompletedProcess(cmd, 1, json.dumps(out), "")
+
+    r = ae.run_case(case, root, runner=run)
+    assert r.status == "ERROR"

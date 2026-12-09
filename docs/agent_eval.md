@@ -72,13 +72,30 @@ that refuses. And the agent's environment carries no Slack, GitHub or cloud
 credentials, and its murmurent settings (`MURMURENT_HOME`, the vault, the lab
 records, the centre registry in `MURMURENT_LAB_INFO_ROOT`, the institution
 pack) point at empty throwaway folders unless the case points them at its own
-fake ones. These are guardrails against an agent's mistake, like the storage
-hooks, not a security perimeter: a shell profile that puts its own folders
-ahead of the stubs on `PATH`, or Python code that opens a network connection
-itself, gets past them. That is why every fixture is invented and names
-nothing real for a stray command to act on.
+fake ones.
 
-Your own hooks still run, as they would for a member.
+**The case cannot see your computer.** Each case runs in Claude Code's
+restricted mode, so none of your own settings, hooks, rules or connectors load:
+nothing of yours (your handle, your lab's local rules) reaches the agent, and a
+case cannot pass or fail because of how your computer is set up. What a member's
+session would load from the commons is passed in instead: every agent file of
+the checkout (with `--agents`, keeping each file's model, so an agent can still
+call the lawyer) and the commons rules (`rules/*.md`, never `rules/local`). The
+file tools work only inside the case's throwaway folder. Every shell command
+runs in Claude Code's sandbox, which the operating system enforces, so even a
+Python script cannot read your repositories (which hold the cases' own grading),
+murmurent's records (earlier replies and grades), Claude Code's records, your
+vault, your keys or your data root. A case that does not need the web reaches no
+network at all; one that does (`needs_network: true`) reaches only the research
+registries listed in `RESEARCH_HOSTS`. The `murmurent` command a case runs is a
+private copy of the checkout's own code, so the case tests that code.
+
+What still gets through: the sign-in Claude Code uses tells each session the
+email address of the account, and the operating system tells a script your
+login name. The cases are invented so that neither matters. Python and its
+libraries come from your own installs, so a case that needs a library you do
+not have fails. Headless sessions have no `WebFetch`, so an agent that would
+read a page reads it through a `murmurent` command or not at all.
 
 ## A case
 
