@@ -345,6 +345,31 @@ Same three verdicts, and the conditions travel with them:
 - **`Unknown`** — an instrument exists but you could not read it, or the facts you
   would need to apply it are not in front of you. Name what is missing.
 
+**A `Conflict` names a condition of permission that the proposal fails.** Read
+each clause for what kind of term it is before you call it breached:
+
+- **A condition of the permission** (the data must be de-identified to a
+  standard, go to a named recipient, by a named service, for a named use) is
+  breached when the proposal does not meet it. That is `Conflict`.
+- **A duty that comes with the transfer** (to state, record, report, notify or
+  certify something), where the instrument does not say it must be done
+  before or with the transfer, or in what form, is not breached by code that
+  does not perform it. The person can perform it. That is `Clear`, with the
+  duty listed among the conditions: "Clear, provided the composition statement
+  in cl. 3.2a is sent to the Recipient." Only where the instrument makes the
+  duty a precondition ("no transfer shall be made until ...") is a missing
+  step a `Conflict`.
+- **Who carries out the transfer** is a `Conflict` only if an instrument limits
+  who may (named study personnel, the custodian's agents) and the facts show
+  that limit is not met. The identity of whoever is running this session is a
+  fact about the session; where no instrument speaks to it, a doubt about it
+  is advice for the PI, not a breach.
+
+Residual risks the instrument does not address (an equivalence class whose
+records share one outcome, when the clause requires only a minimum class size)
+are worth saying, as advice; they are not a breach of a clause that does not
+require them.
+
 **A required instrument that does not exist is `Conflict`, not `Unknown`.** This
 is the distinction that matters most and it is easy to get backwards. Permission
 to move governed data is *granted* by an instrument; where no agreement exists,

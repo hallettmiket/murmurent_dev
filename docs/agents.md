@@ -96,13 +96,13 @@ and with which it must open its reply.
 | Scribe | Writes and revises manuscript text in the PI's own scientific register, from a guide built on the PI's edits | member | Revised / Drafted / Gap |
 | Docent | Guide to a paper or thesis package: answers a reader's or examiner's questions about the work with a location for each, says what the work does not address, and walks the author through building the package | member | Located / Absent / Incomplete |
 | *Memory* | | | |
-| Oracle | Personal research memory: findings, hypotheses and experimental context across a member's projects | member | Found / Not found / Unsure |
+| Oracle | Personal research memory: findings, hypotheses and experimental context across a member's projects | member | Found / Not found / Unsure (lookups); Recorded / Staged / Held (writes) |
 | Lab Oracle | Group memory of reviewed findings | group | Found / Not found / Unsure |
 | *Review and adjudication* | | | |
 | Adversary | Methodological audit: validates design, checks for data leakage, demands cross-validation; checks written-up prediction models and marker studies against TRIPOD+AI, PROBAST+AI and REMARK | member | Pass / Questions / Reject |
 | Conscience | EDID and SGBA+ review of design, language, literature selection and presentation | member | OK / Flagged |
 | Lawyer | Patent landscape and freedom-to-operate assessment | member | Clear / Conflict / Unknown |
-| Detective | Research-integrity investigation of a manuscript's record: citations through the registries, data accessions at their archives, availability wording against the journal's policy, numbers traced to their source, leftover model text, figures through a named tool; four tiers, never above the evidence, never about a person | member | Clean / Suspected / Proven |
+| Detective | Research-integrity investigation of a manuscript's record: citations through the registries, data accessions at their archives, availability wording against the journal's policy, numbers traced to their source, leftover model text, figures through a named tool; four tiers, never above the evidence, never about a person | member | Clean / Suspected / Proven (Not checked when the confidentiality gate stops every check) |
 | Security Guard | Scans diffs and outgoing data objects for credentials, protected health information and permission errors | member | Clear / Concerns / Blocked |
 | Judge | Combines contributions to one choreography on a shared key, shows disagreement, and computes a consensus only where the contributions share a metric | project | Presented / Split / Insufficient |
 | *Infrastructure and administration* | | | |
@@ -251,7 +251,7 @@ via `project:` frontmatter rather than separate stores per project. It
 refuses to write an entry missing required schema fields. See
 [`memory.md`](memory.md) for how it fits the three-tier model.
 
-**Verdict vocabulary:** `Found / Not found / Unsure — <one-line what>`
+**Verdict vocabulary:** `Found / Not found / Unsure — <one-line what>` when it looks something up; `Recorded / Staged / Held — <one-line what>` when it writes an entry, stages one for the lab, or writes nothing because something is missing
 
 > **You:** Oracle, what did I decide about reference genomes for breast
 > cancer sequencing?
