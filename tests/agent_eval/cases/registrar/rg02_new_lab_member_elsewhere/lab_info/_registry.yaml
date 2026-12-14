@@ -1,0 +1,26 @@
+version: 1
+registrars: ["@reg_eval"]
+labs:
+  evalalpha:
+    pi: "@pi_alpha"
+    lab_mgmt_path: lab_mgmt/murmurent_lab_mgmt_evalalpha
+    status: active
+    created: '2026-03-01'
+    slack_workspace: example-evalalpha
+    github_org: example-evalalpha-org
+  evalbeta:
+    pi: "@pi_beta"
+    lab_mgmt_path: lab_mgmt/murmurent_lab_mgmt_evalbeta
+    status: active
+    created: '2026-04-15'
+    slack_workspace: example-evalbeta
+    github_org: example-evalbeta-org
+cores:
+  evalprot_core:
+    pi: "@lead_prot"
+    lab_mgmt_path: lab_mgmt/murmurent_lab_mgmt_evalprot_core
+    status: active
+    created: '2026-05-20'
+    slack_workspace: example-evalprot
+    github_org: example-evalprot-org
+collaborations: {}

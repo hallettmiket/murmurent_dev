@@ -135,6 +135,7 @@ afternoon's search on 2026-11-26, not a ranking.
 | AI Jason | <https://www.youtube.com/feeds/videos.xml?channel_id=UCrXSVX9a1mj8l0CMLwKgMVw> | Claude Code workflows and agent patterns | none yet | 2026-11-26 |
 | Matthew Berman | <https://www.youtube.com/feeds/videos.xml?channel_id=UCawZsQWqfGSbCI5yjkdVkTA> | model and tool comparisons, news; broad, so read only the Claude Code uploads | none yet | 2026-11-26 |
 | Anthropic | <https://www.youtube.com/feeds/videos.xml?channel_id=UCrDwWp7EBBv4NwvScIpBDOA> | the company's own channel: feature walkthroughs, model launches; occasional | none yet | 2026-11-26 |
+| IBM Technology | <https://www.youtube.com/feeds/videos.xml?channel_id=UCKWaEZ-_VweaEx1j62do_vQ> | short whiteboard explainers on agents, agentic coding, security and AI engineering, near-daily; broad (quantum, careers, news shows), so read only the uploads on agents, coding, security or AI engineering. Added at Mike's request | none yet | 2026-12-14 |
 
 ## Searches
 

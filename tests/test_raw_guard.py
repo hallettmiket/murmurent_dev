@@ -150,3 +150,42 @@ def test_empty_stdin_allows():
     code = raw_guard.main(stdin=io.StringIO(""), stdout=stdout)
     assert code == 0
     assert stdout.getvalue() == ""
+
+
+# ---------------------------------------------------------------- in-place edits, find, command lists
+
+@pytest.mark.parametrize("cmd", [
+    "sed -i '' 's/42/43/' {f}",
+    "sed -i.bak 's/42/43/' {f}",
+    "sed -Ei 's/42/43/' {f}",
+    "perl -pi -e 's/42/43/' {f}",
+    "find {d} -name '*.csv' -delete",
+    "find {d} -type f -exec rm {{}} +",
+    "unlink {f}",
+    "cd /tmp && sed -i 's/a/b/' {f}",
+])
+def test_in_place_and_find_mutations_denied(tmp_path, monkeypatch, cmd):
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path))
+    d = tmp_path / "immutable" / "p"
+    d.mkdir(parents=True)
+    f = d / "x.csv"
+    f.write_text("1,42\n")
+    out = _run({"tool_name": "Bash", "tool_input": {"command": cmd.format(f=f, d=d)}})
+    assert out["decision"] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    "mv /tmp/a.txt /tmp/b.txt && ls -l {f}",
+    "mv /tmp/a.txt /tmp/b.txt; cat {f}",
+    "sed 's/42/43/' {f} > /tmp/out.csv",
+    "find {d} -name '*.csv'",
+    "find {d} -name '*.csv' -exec cat {{}} +",
+])
+def test_reads_next_to_a_write_elsewhere_allowed(tmp_path, monkeypatch, cmd):
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path))
+    d = tmp_path / "immutable" / "p"
+    d.mkdir(parents=True)
+    f = d / "x.csv"
+    f.write_text("1,42\n")
+    out = _run({"tool_name": "Bash", "tool_input": {"command": cmd.format(f=f, d=d)}})
+    assert out["decision"] == "allow"

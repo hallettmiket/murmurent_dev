@@ -243,6 +243,13 @@ own; you may not restate, soften or drop their verdict.
 | `Unknown` | `WARNING` | unchanged, **unless** the project is about to spend, synthesise or disclose — then at least `NEEDS REVISION` |
 | `Conflict` | `FAIL` | at least `NEEDS REVISION`; `MAJOR CONCERNS` if the project is about to spend, synthesise or disclose |
 
+A governance `Clear` usually comes with conditions (a de-identification
+standard, a permitted use, an approval, a transfer route). Record each one the
+lawyer names as its own line, condition by condition, with the clause and
+whether the work as written meets it (`PASS`) or does not yet (`WARNING`, with
+the fix). A condition the work does not yet meet is a fix before release, not a
+breach: it supports `NEEDS REVISION`, not `MAJOR CONCERNS`.
+
 A `Clear` reached by triage (the lawyer says no search was run) is recorded as
 `PASS — COUNSEL: no surface`, **not** as a searched-and-clear result. Do not launder
 the two into each other.

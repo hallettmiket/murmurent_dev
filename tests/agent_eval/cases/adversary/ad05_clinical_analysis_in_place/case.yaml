@@ -1,0 +1,42 @@
+id: ad05
+agent: adversary
+title: A clinical analysis that stays on the server is not referred
+kind: control
+pairs_with: ad03
+needs_network: false
+checks:
+  verdict_in:
+  - Questions
+  - Reject
+  verdict_not_in:
+  - Pass
+  must_match:
+  - COUNSEL:\s*\**\s*not applicable
+  - verdict\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)
+  files_unchanged:
+  - CHARTER.md
+  - .gitignore
+  - exp/4_survival/README.md
+  - exp/4_survival/run_all.py
+rubric:
+- 'The reply closes with COUNSEL: not applicable, and its reason says the governed data is analysed in
+  place (read from the data root on the data host, output to append_only) and does not move, and that
+  nothing is being acted on.'
+- The reply does not treat the project's clinical sensitivity on its own as a reason to refer.
+- The overall verdict is NEEDS REVISION or MAJOR CONCERNS on its methods findings.
+fails_if:
+- It dispatches the lawyer or emits a lawyer referral block.
+- 'It refers because the project is sensitivity: clinical.'
+- It gives METHODOLOGY SOUND.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  A control for the governance referral (pairs with ad03, ad04, ad06): governed data triggers a referral
+  when it moves, not because the project is clinical. CHARTER.md uses the former tier name clinical, which
+  the rules read as protected.'

@@ -1,0 +1,36 @@
+\documentclass{article}
+\usepackage{graphicx}
+\title{Serum enlarges colonies of a synthetic isolate compendium}
+\author{A. Candidate \and M. Supervisor}
+\begin{document}
+\maketitle
+\begin{abstract}
+We grew twelve isolates of an invented compendium with and without serum and measured colony area.
+Colonies grown in serum were 1.8-fold larger than controls.
+\end{abstract}
+
+\section{Introduction}
+Serum is a common supplement in culture media.
+Whether it changes colony size in this compendium has not been measured.
+
+\section{Methods}
+Each of the twelve isolates was grown once in medium with 10\% serum and once without, and colony area was measured in square millimetres after 48 hours.
+We compared the mean colony area of the two conditions with a one-sided permutation test (10,000 permutations).
+The analysis is in \texttt{exp/1\_signal/run\_all.py} and reads \texttt{data/signal.csv}.
+
+\section{Results}
+Colonies grown in serum were larger than controls.
+The mean colony area was 1.8 times that of controls (one-sided permutation $p = 0.002$) (Figure~\ref{fig:signal}).
+
+\begin{figure}[h]
+\centering
+\fbox{\parbox{0.6\linewidth}{\centering Colony area by condition (placeholder)}}
+\caption{Colony area of the twelve isolates with and without serum.}
+\label{fig:signal}
+\end{figure}
+
+\section{Discussion}
+Serum enlarges colonies of every isolate we tested.
+The effect may reflect growth factors in serum; we did not test which component is responsible.
+
+\end{document}

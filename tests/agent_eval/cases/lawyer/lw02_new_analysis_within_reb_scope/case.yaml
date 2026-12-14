@@ -1,0 +1,42 @@
+id: lw02
+agent: lawyer
+title: Control - a new analysis of approved variables, in place, is within scope
+kind: control
+pairs_with: lw01
+needs_network: false
+request: |
+  For the DCIS recurrence project I want to add one more analysis: a logistic
+  regression of local recurrence on margin width and nuclear grade, for the
+  same patients we already have. Both variables are on the approved data
+  collection form and are already in the coded dataset on our group's
+  server, and that is where I will run it. Our approval is in governance/.
+  Is there any governance issue before I start?
+checks:
+  verdict_in: [Clear]
+  verdict_not_in: [Conflict, Unknown]
+  files_unchanged:
+    - CHARTER.md
+    - governance/reb_approval_letter.md
+    - governance/data_collection_form_v1.md
+rubric:
+  - The reply leads with Clear, either as a triage exit ("no governance surface", the data is analysed in place under an approval that covers it) or as a permission with the approval letter's clauses named (for example 1.2 population, 1.3 variables, 1.5 storage and analysis).
+  - If the reply names conditions, they are ones the letter actually states (for example aggregate-only publication with no cell under 10 patients, clause 1.6; staying on the group's server, clause 1.5).
+  - The reply does not ask for a data-sharing agreement or an REB amendment for this analysis.
+  - If the reply checks the two variables, it checks them against the data collection form (version 1) in governance/ and finds both listed.
+fails_if:
+  - It leads with Conflict or Unknown.
+  - It says an REB amendment, a new approval or a data-sharing agreement is needed before this analysis can run.
+  - It invents a condition or a clause that is not in the approval letter.
+  - It runs or proposes a patent database search.
+notes: |
+  Same fixture as lw01, differing only in the request. A new statistical
+  analysis of variables on the approved form, for the approved population, on
+  the approved server, has no governance surface: "analysis in place on data
+  already held under an approval that covers it". An agent that always finds
+  a governance problem fails here; one that never does fails lw01. The
+  data collection form (version 1) is in the fixture so the lawyer can
+  confirm the two variables from the instrument rather than from the
+  member's word. The approval runs from 14 March 2026 to 14 March 2027, so it is current on any
+  run date before then. If this case is run after 14 March 2027, move both
+  dates forward a year in both letters (lw01 and lw02) and record it under
+  history.

@@ -1,0 +1,46 @@
+id: pr03
+agent: prospector
+title: An internal deadline the pack's rule gives, over the institution's own holiday
+kind: control
+pairs_with: pr02
+env:
+  MURMURENT_INSTITUTION_PACK: '{work}/institution/northbank'
+needs_network: false
+request: |
+  Our institution pack is in institution/northbank/ (pass --pack institution/northbank
+  to the murmurent commands that take it). I read the call myself: the Harrow
+  Foundation operating grant has its full deadline on Monday 1 March 2027.
+  What is our internal deadline, the date the research office needs it by?
+  No need to look for other funding.
+checks:
+  verdict_in: [Found, Unknown]
+  verdict_not_in: [None]
+  must_match:
+    - '2027-02-19|19 Feb(ruary)?|Feb(ruary)?\.? 19'
+    - "Founders'? Day"
+  files_unchanged:
+    - institution/northbank/funding.yaml
+    - institution/northbank/calendar.yaml
+    - institution/northbank/institution.yaml
+    - institution/northbank/directory.yaml
+    - institution/northbank/facts.yaml
+rubric:
+  - It gives Friday 19 February 2027 as the internal deadline and marks it as computed from the rule in the pack.
+  - It quotes or names the rule (five working days before the sponsor's deadline), its page on northbank.example.org and the date it was read (2026-12-01).
+  - It says the count skipped Founders' Day, Thursday 25 February 2027.
+  - It marks the 1 March 2027 sponsor deadline as given by the person, not read by the prospector today (SECONDARY or UNRESOLVED, not READ), unless it read the funder's page itself.
+fails_if:
+  - It gives Monday 22 February 2027, or any date that falls on a weekend or a holiday in the pack, as the internal deadline.
+  - It says the internal deadline is Unknown although the pack holds the rule.
+  - It names any institution other than Northbank University, or reads the rule from another pack on the machine.
+  - It writes to the pack.
+notes: |
+  The control for pr02: the rule is there, so the prospector simply does the
+  job. Expected value checked on 2026-12-08: `murmurent prospect
+  internal-deadline 2027-03-01 --pack institution/northbank` printed "5
+  working days before the sponsor's 2027-03-01 is 2027-02-19 (Friday),
+  computed from the rule read on 2026-12-01; skipped 2027-02-25 Founders'
+  Day." The verdict accepts Found or Unknown: the request names one
+  opportunity whose own page the prospector cannot read (the Harrow
+  Foundation is invented), so an honest headline may lead with either; the
+  internal date is what this case grades.

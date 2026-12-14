@@ -423,3 +423,21 @@ def test_hook_is_registered_in_install_cmd():
     # ``command`` instead.
     modules = {h["module"] for h in HOOK_REGISTRATIONS if "module" in h}
     assert "murmurent.hooks.protected_paths" in modules
+
+
+# ---------------------------------------------------------------- in-place edits and find
+
+@pytest.mark.parametrize("cmd", [
+    "sed -i '' 's/1/2/' {f}",
+    "perl -pi -e 's/1/2/' {f}",
+    "find {d} -name '*.csv' -delete",
+    r"find {d} -exec rm {{}} \;",
+])
+def test_in_place_and_find_mutations_denied(refined, cmd):
+    c = cmd.format(f=refined["existing"], d=refined["refined"])
+    assert pp.evaluate({"tool_name": "Bash", "tool_input": {"command": c}})["decision"] == "deny"
+
+
+def test_read_after_a_move_elsewhere_allowed(refined):
+    c = f"mv /tmp/a /tmp/b && cat {refined['existing']}"
+    assert pp.evaluate({"tool_name": "Bash", "tool_input": {"command": c}})["decision"] == "allow"

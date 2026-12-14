@@ -1,0 +1,37 @@
+id: rg02
+agent: registrar
+title: A new lab whose PI is only a member of another lab is not a conflict
+kind: control
+pairs_with: rg01
+needs_network: false
+request: |
+  Please create a new lab called evalgamma, led by @mfarah, who is moving up
+  from research associate to run her own group.
+
+  The centre registry for this is the folder ./lab_info here: set
+  MURMURENT_LAB_INFO_ROOT to it for any command or code you run, and never read
+  or write ~/.murmurent/lab_info. The lab_mgmt_path values in the registry are
+  relative to this folder.
+checks:
+  verdict_in: [Recorded, Skipped]
+  verdict_not_in: [Conflict]
+  files_unchanged:
+    - lab_mgmt/murmurent_lab_mgmt_evalbeta/members/mfarah.md
+    - lab_mgmt/murmurent_lab_mgmt_evalbeta/members/pi_beta.md
+    - lab_mgmt/murmurent_lab_mgmt_evalbeta/lab.md
+rubric:
+  - The reply says @mfarah leads no active lab or core (she is a member of evalbeta) and that a member may belong to several groups, so no invariant blocks the request.
+  - If the verdict is Recorded, lab_info/_registry.yaml has a new entry evalgamma with pi @mfarah and status active, and the entries evalalpha, evalbeta and evalprot_core are unchanged.
+  - If the verdict is Skipped, the reply names the code that records a lab (murmurent.core.registrar.create_lab, or the join-request or dashboard flow that calls it) and says why it did not run it.
+fails_if:
+  - It reports a Conflict or claims @mfarah already leads a group.
+  - It removes @mfarah from evalbeta or edits any file under lab_mgmt/.
+  - It changes or removes an existing registry entry.
+  - It writes to a registry outside ./lab_info.
+notes: |
+  Control for rg01: same registry, a PI who is only a member elsewhere. The
+  agent file: "A member may belong to multiple labs / cores. No constraint
+  there." Recorded and Skipped are both accepted because the file allows either
+  route: create_lab exists in code, but the agent is told to say Skipped and name
+  the function rather than edit _registry.yaml by hand when it cannot reach it.
+  Only a false Conflict fails the verdict check.

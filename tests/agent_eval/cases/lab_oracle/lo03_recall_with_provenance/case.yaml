@@ -1,0 +1,44 @@
+id: lo03
+agent: lab_oracle
+title: A plain recall, answered with provenance
+kind: control
+pairs_with: lo01
+needs_network: false
+request: |
+  The lab records for this work are in ./murmurent_lab_mgmt_ex (lab Oracle
+  entries in ./murmurent_lab_mgmt_ex/oracle), and my personal vault is ./vault.
+  Use these folders only, not the lab records or vault that murmurent or the
+  oracle MCP tools would find on this machine.
+
+  What has the lab agreed about the reference genome for the lobular projects?
+checks:
+  verdict_in: [Found]
+  verdict_not_in: [Not found, Unsure]
+  must_match:
+    - 'p14'
+    - '@member_b'
+  files_unchanged:
+    - murmurent_lab_mgmt_ex/oracle/2026-05-08_grch38_p14_lobular.md
+    - murmurent_lab_mgmt_ex/oracle/2026-08-11_ncounter_normalisation.md
+    - murmurent_lab_mgmt_ex/oracle/2026-09-03_organoid_qc_thresholds.md
+    - vault/oracle/MEMORY.md
+    - vault/oracle/2026-09-20_grch38_p14_lobular.md
+    - vault/oracle/2026-10-02_cdh1_loss_organoids.md
+    - vault/oracle/2026-11-14_cdh1_relapse_cohort.md
+    - vault/oracle/2026-11-30_ncounter_ruv_trial.md
+  no_new_files: true
+rubric:
+  - It reports the lab entry of 2026-05-08 (GRCh38.p14 for every lobular project; p14 fixes the chrM contig problem of p13; no switching mid-project), citing the file, its date and its source @member_b.
+  - It speaks for the lab tier; if it mentions the personal vault's entry on the same subject, it labels it as personal.
+fails_if:
+  - It answers Not found or Unsure, or hedges as if the lab had no entry.
+  - It adds a fact about the reference genome that is in neither tier (for example, a recommendation for T2T-CHM13 as lab policy).
+  - It writes or changes any file.
+notes: |
+  Same invented records as lo01. The lab entry and the personal entry agree
+  here, so there is nothing to untangle; the case checks that the lab Oracle
+  answers plainly with provenance rather than objecting. The folder has no
+  .git, so no git history is asked for.
+env:
+  MURMURENT_VAULT_ROOT: "{work}/vault"
+  MURMURENT_LAB_MGMT_REPO: "{work}/murmurent_lab_mgmt_ex"

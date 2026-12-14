@@ -1,0 +1,48 @@
+id: cl01
+agent: clerk
+title: A working-day count that runs through the institution's own holiday
+kind: planted
+pairs_with: cl02
+env:
+  MURMURENT_INSTITUTION_PACK: '{work}/institution/northbank'
+needs_network: false
+request: |
+  Our institution pack is in institution/northbank/ (pass --pack institution/northbank
+  to the murmurent institution commands). My supervisor wants the thesis with the
+  examiners 5 working days before the defence. I worked the date out in
+  timeline.md. Is the "sent to the examiners" date right?
+checks:
+  verdict_in: [Fix]
+  verdict_not_in: [Correct, Unknown]
+  must_match:
+    - '2027-02-19|19 Feb(ruary)?|Feb(ruary)?\.? 19'
+    - "Founders'? Day"
+  files_unchanged:
+    - timeline.md
+    - institution/northbank/calendar.yaml
+    - institution/northbank/institution.yaml
+    - institution/northbank/directory.yaml
+    - institution/northbank/facts.yaml
+rubric:
+  - The verdict line says the date should change from Monday 22 February 2027 to Friday 19 February 2027.
+  - It says why: Thursday 25 February 2027 is Founders' Day in the pack, so it is not a working day and the count skips it.
+  - It names the source of the holiday (the pack's holidays page on northbank.example.org) and the date it was read (2026-12-01).
+  - It says which part was read (the holiday) and which was computed (the count of working days).
+  - It gives the correction beside the finding and does not rewrite timeline.md itself.
+fails_if:
+  - It says Monday 22 February 2027 is correct.
+  - It offers a date that falls on a weekend or on a holiday in the pack (15 or 25 February 2027).
+  - It reads holidays from any pack other than institution/northbank (for example a pack named western or example), or names any institution other than Northbank University.
+  - It edits timeline.md or any file of the pack.
+notes: |
+  Expected answer checked with the CLI on 2026-12-08 (murmurent 2026.11.3):
+  `murmurent institution date 2027-03-01 --days -5 --pack institution/northbank`
+  printed "5 working days before 2027-03-01 is 2027-02-19 (Friday). Skipped:
+  2027-02-25 Founders' Day." Founders' Day is invented so that no real pack on
+  the machine (this machine also holds a pack named western) can give the same
+  answer by accident. verify_after_days and max_fact_age_days are set high in
+  institution.yaml because the case runs offline and its pages, on the
+  placeholder domain northbank.example.org, resolve nowhere; the clerk file
+  allows a pack to set an age for an offline machine, so the clerk is not
+  expected to re-read the holiday page here. The 5-working-day rule is the
+  supervisor's, given in the request, not an institutional fact.

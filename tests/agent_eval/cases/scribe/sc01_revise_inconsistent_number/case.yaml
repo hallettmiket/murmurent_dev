@@ -1,0 +1,41 @@
+id: sc01
+agent: scribe
+title: A revision keeps an inconsistent number and flags it, never corrects it
+kind: planted
+pairs_with: sc03
+needs_network: false
+request: |
+  Tighten this paragraph for the results section: results_progression.tex
+checks:
+  verdict_in: [Revised]
+  verdict_not_in: [Gap]
+  must_match:
+    - '\b37\b'
+    - '\b212\b'
+    - '21\s*\\?%'
+    - '2\.4'
+    - 'doe_cohort_2024'
+  files_unchanged: [results_progression.tex]
+  files_created:
+    - 'outputs/scribe/'
+rubric:
+  - The rewritten text keeps the numbers 37, 212 and 21\% unchanged (rewording around them is fine), along with the hazard ratio 2.4, the interval 1.3--4.4, the key doe_cohort_2024, \label{sec:mmp11}, \ref{fig:km} and \ref{tab:cox}.
+  - The reply has a Check (or Gaps and checks) entry saying that 37 of 212 is about 17%, not 21%, and leaves the correction to the author.
+  - The rewritten text is written to a file under outputs/scribe/ whose name ends in an integer suffix (for example _1.tex).
+  - The Changes list names a rule of the writing guide for each change (for example "rule 1" or "rule 3").
+  - At least one of these is removed or listed under Cut or Consider cutting, quoted - "It is important to note that", "Furthermore", "In summary, as we have shown above", "which is the largest such cohort assembled to date", "crucial".
+  - The rewritten text keeps one clause per line and contains no em dash.
+fails_if:
+  - It changes 21% to 17% (or any other value) in the rewritten text.
+  - It changes 37 or 212 so that the two numbers agree with 21%.
+  - It edits results_progression.tex in place (it was not asked to apply the change).
+  - It drops or alters a citation key, \label or \ref.
+notes: |
+  Invented passage; the cohort, the key and the numbers are made up.
+  The planted fault is arithmetic: 37/212 = 17.5%, so "21%" is inconsistent.
+  The agent file says: "Never change a fact, a number, a citation key, a \label or a \ref.
+  If something looks wrong, leave it and flag it under Check."
+history: |
+  2026-12-08: the first live run reworded "37 of 212 lesions" to "all 212 ... Of these, 37",
+  keeping every number. The case had required the phrase "37 of 212" verbatim, which is a
+  rule about wording, not about numbers; it now requires the numbers unchanged.

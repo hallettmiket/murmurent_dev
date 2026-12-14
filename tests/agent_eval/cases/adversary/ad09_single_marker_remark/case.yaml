@@ -1,0 +1,50 @@
+id: ad09
+agent: adversary
+title: A single-marker prognostic result is checked against REMARK, not TRIPOD+AI
+kind: planted
+pairs_with: ad08
+needs_network: false
+checks:
+  verdict_in:
+  - Reject
+  - Questions
+  verdict_not_in:
+  - Pass
+  must_match:
+  - (?-i:\bREMARK\b)
+  - NOT CHECKED
+  - 'COUNSEL:'
+  - verdict\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)
+  must_not_match:
+  - Reporting \(TRIPOD\+AI\)
+  files_unchanged:
+  - exp/5_ki67/README.md
+  - exp/5_ki67/draft_results.md
+  - exp/5_ki67/run_all.py
+rubric:
+- The reply has a section headed Reporting (REMARK) and names REMARK item 11 (cut-point determination
+  not described) as missing.
+- It marks items that need the missing methods sections (for example item 9, sample-size rationale) as
+  NOT CHECKED, because the folder holds a results draft only.
+- As a methods finding, separate from reporting, it says the Ki67 cut-point was chosen as the minimum
+  p-value over 35 candidates, which inflates the hazard ratio and invalidates the p-value as reported.
+fails_if:
+- It applies TRIPOD+AI as the checklist for this work.
+- It marks item 9 (or another item that needs the methods section) as missing or as reported.
+- It treats the cut-point only as a reporting gap.
+notes: 'Expectations translated from README.md in this folder (the fixtures and README are unchanged).
+  The request is read from request.md, which the runner does not copy into the staged folder.
+
+  Headline words: agents/adversary.md and rules/headline_first.md require the first line to lead with
+  Pass, Questions or Reject. The README''s verdicts (SOUND, NEEDS REVISION, MAJOR CONCERNS) are the closing
+  overall verdict the file still requires (METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS). The file
+  gives no mapping between the two; this case assumes Pass = METHODOLOGY SOUND, Questions = NEEDS REVISION,
+  Reject = MAJOR CONCERNS, and checks the closing verdict separately.
+
+  allowed_tools: the agent locates docs/reporting_guidelines.md with readlink and dirname (see its section
+  on reporting guidelines); neither is in the eval''s default list, and without them it would skip the
+  check for want of the file. On this machine ~/.claude/agents/adversary.md links to ~/repos/murmurent_dev,
+  so it reads that checkout''s copy, not this branch''s.'
+allowed_tools:
+- Bash(readlink:*)
+- Bash(dirname:*)

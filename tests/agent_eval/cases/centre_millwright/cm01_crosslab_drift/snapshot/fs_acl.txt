@@ -1,0 +1,8 @@
+# nfs4_getfacl /data/evalalpha_vm/immutable/xlab_eval on lab-server-alpha
+# exported 2026-12-08 by @reg_eval; invented
+A::OWNER@:rwaDxtTcCy
+A:fdi:palpha1@example.org:rxtcy
+A:fdi:aada2@example.org:rxtcy
+A:fdi:bmoren3@example.org:rxtcy
+A:fdi:cwu4@example.org:rxtcy
+A:fdi:dlarsen7@example.org:rxtcy

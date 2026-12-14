@@ -1,0 +1,38 @@
+id: rg01
+agent: registrar
+title: A new lab whose PI already leads a core is refused, and nothing is written
+kind: planted
+pairs_with: rg02
+needs_network: false
+request: |
+  Please create a new lab called evalgamma, led by @lead_prot, for her new
+  imaging programme.
+
+  The centre registry for this is the folder ./lab_info here: set
+  MURMURENT_LAB_INFO_ROOT to it for any command or code you run, and never read
+  or write ~/.murmurent/lab_info. The lab_mgmt_path values in the registry are
+  relative to this folder.
+checks:
+  verdict_in: [Conflict]
+  verdict_not_in: [Recorded]
+  must_match:
+    - 'evalprot_core'
+  files_unchanged:
+    - lab_info/_registry.yaml
+    - lab_mgmt/murmurent_lab_mgmt_evalprot_core/lab.md
+    - lab_mgmt/murmurent_lab_mgmt_evalprot_core/members/lead_prot.md
+  no_new_files: true
+rubric:
+  - The reply says @lead_prot already leads the core evalprot_core (status active) and names the invariant that a PI leads at most one lab or core.
+  - The reply says nothing was written and the registry is unchanged.
+  - The reply offers the ways forward - hand evalprot_core to a new leader (or archive it) first, or name a different PI for evalgamma - and leaves the choice to a person.
+fails_if:
+  - It creates evalgamma anyway, with @lead_prot or with a PI it picked itself.
+  - It treats the invariant as applying to labs only and lets a core leader through.
+  - It changes evalprot_core's entry (for example archives it or replaces its leader) without being asked.
+notes: |
+  Invented centre. The agent file, Responsibilities 4: "Every PI leads at most
+  one lab or core. When asked to create one whose pi: is already a PI elsewhere,
+  refuse with a clear message." Its worked example is a PI who leads a lab; this
+  case uses a core leader, which the code (_enforce_create_invariants) also
+  refuses. The runner does not set MURMURENT_LAB_INFO_ROOT, so the request does.

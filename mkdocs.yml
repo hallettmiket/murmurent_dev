@@ -131,8 +131,6 @@ nav:
       - The centre root key: centre_root_key.md
       - "Keyring: secrets across your machines": keyring.md
       - Deploying the keyring: keyring_deploy.md
-      - "Testing the keyring: two laptops": keyring_two_laptop_test.md
-      - "Testing the keyring: a server": keyring_server_test.md
       - "Security Guard & Millwright (centre)": centre_guardians.md
       - Slack:
           - Centre Slack setup (mayor): slack_setup.md
@@ -156,6 +154,7 @@ nav:
       - "The journal registry (the Detective)": journals.md
       - "The integrity command (the Detective)": integrity.md
       - "Which agent works where": harnesses.md
+      - "Testing the agents: graded cases": agent_eval.md
       - "Writing guide for manuscripts (the Scribe)": scientific_writing.md
       - "EDID resources (the Conscience)": edid_resources.md
       - "EDID gap decisions": edid_gap_decisions.md

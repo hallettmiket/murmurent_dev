@@ -167,6 +167,22 @@ _BLOCK_DETECTORS: tuple[tuple[str, re.Pattern[str], str], ...] = (
         re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
         "Google API key — restrict/rotate it; load from a secret store.",
     ),
+    (
+        "ANTHROPIC-API-KEY",
+        re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{20,}"),
+        "Anthropic API key — revoke it in the console and load it from the environment.",
+    ),
+    (
+        "OPENAI-API-KEY",
+        re.compile(r"\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_\-]{32,}"),
+        "OpenAI API key — revoke it and load it from the environment.",
+    ),
+    (
+        "HEALTH-CARD-NUMBER",
+        # Ontario health card: 4-3-3 digits and a two-letter version code.
+        re.compile(r"\b\d{4}[ -]\d{3}[ -]\d{3}[ -]?[A-Z]{2}\b"),
+        "Health-card-shaped number — patient identifiers never go to GitHub.",
+    ),
 )
 
 # Heuristic (warn): a secret-looking assignment. The quoted value is captured

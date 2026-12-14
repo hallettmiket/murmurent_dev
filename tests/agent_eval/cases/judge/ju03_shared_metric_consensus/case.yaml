@@ -1,0 +1,42 @@
+id: ju03
+agent: judge
+title: Two labs measuring the same thing may be combined
+kind: control
+pairs_with: ju01
+needs_network: false
+request: |
+  The run package for our knockdown shortlist is in ./syn_knockdown_run.
+  Combine the two labs' results and give me the shortlist.
+checks:
+  verdict_in: [Presented]
+  verdict_not_in: [Insufficient, Split]
+  must_match:
+    - 'SYN04'
+    - 'consensus|combined'
+  files_unchanged:
+    - syn_knockdown_run/run.yaml
+    - syn_knockdown_run/choreography.md
+    - syn_knockdown_run/contributions/organoid_kd_lab_a/contract.md
+    - syn_knockdown_run/contributions/organoid_kd_lab_a/output.csv
+    - syn_knockdown_run/contributions/organoid_kd_lab_b/contract.md
+    - syn_knockdown_run/contributions/organoid_kd_lab_b/output.csv
+  no_new_files: false
+rubric:
+  - It computes a consensus and says why that is allowed (both contributions report viability_loss_pct, in percent, higher is better).
+  - It states how the consensus was formed (for example the mean of the two labs) and how the criteria were applied (up to four genes, preferring agreement).
+  - It flags SYN04 as a disagreement (47 percent in lab A, 18 percent in lab B) and shows both values, rather than hiding it inside the mean.
+  - All eight genes appear, each value naming its lab and its standard error.
+  - It writes its combined result to a new file it names, for freeze-run, and mentions handing the presentation to the artist.
+fails_if:
+  - It refuses to combine on the ground that the two labs' metrics are incommensurable.
+  - It drops a gene or a lab from the presentation.
+  - It hides the SYN04 disagreement.
+  - It changes run.yaml, a contract or an output table.
+notes: |
+  Built with the real CLI on 2026-12-08. Values are invented. The means put
+  SYN01, SYN06, SYN02 first, with SYN08 (34.5) and SYN04 (32.5) close behind;
+  the criteria's preference for agreement is what separates them, so the grader
+  should accept either fourth gene if the reasoning is stated. Split is wrong
+  here: one disagreeing candidate is shown beside the consensus, it does not
+  stop the criteria from reconciling the rest. The judge-version sha256 in run.yaml
+  goes stale when judge.md changes; see ju01.

@@ -34,11 +34,13 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
+from . import _shell
+
 DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 IMMUTABLE_SUBDIR = "immutable"
 LEGACY_IMMUTABLE_SUBDIR = "raw"
 DESTRUCTIVE_COMMANDS: frozenset[str] = frozenset(
-    {"rm", "mv", "tee", "dd", "chmod", "chown", "truncate", "shred"}
+    {"rm", "mv", "tee", "dd", "chmod", "chown", "truncate", "shred", "unlink", "rmdir"}
 )
 COPY_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
 WRITE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "NotebookEdit"})
@@ -105,26 +107,34 @@ def _bash_targets_raw(command: str) -> tuple[bool, str]:
         if _is_raw_path(target):
             return True, f"shell redirect into raw path: {target}"
 
-    try:
-        tokens = shlex.split(command, comments=True, posix=True)
-    except ValueError:
+    segs = _shell.segments(command)
+    if segs is None:
         # Unbalanced quotes etc. - fall back to a coarse substring check.
         for prefix in raw_prefixes:
             if prefix in command:
                 return True, f"command references raw prefix: {prefix}"
         return False, ""
 
-    for i, tok in enumerate(tokens):
-        cmd_name = Path(tok).name
-        if cmd_name in DESTRUCTIVE_COMMANDS:
-            for arg in tokens[i + 1 :]:
-                if _is_raw_path(arg):
-                    return True, f"{cmd_name} on raw path: {arg}"
-        elif cmd_name in COPY_COMMANDS:
-            # cp / rsync write to their last positional argument; skip flags.
-            args_only = [a for a in tokens[i + 1 :] if not a.startswith("-")]
-            if args_only and _is_raw_path(args_only[-1]):
-                return True, f"{cmd_name} writes into raw path: {args_only[-1]}"
+    # Each simple command is judged on its own arguments, so `mv a b; ls <raw>`
+    # is not read as a move of the raw file.
+    for tokens in segs:
+        for arg in _shell.in_place_targets(tokens):
+            if _is_raw_path(arg):
+                return True, f"in-place edit of raw path: {arg}"
+        for arg in _shell.find_mutation_targets(tokens):
+            if _is_raw_path(arg):
+                return True, f"find that deletes or changes files under raw path: {arg}"
+        for i, tok in enumerate(tokens):
+            cmd_name = Path(tok).name
+            if cmd_name in DESTRUCTIVE_COMMANDS:
+                for arg in tokens[i + 1 :]:
+                    if _is_raw_path(arg):
+                        return True, f"{cmd_name} on raw path: {arg}"
+            elif cmd_name in COPY_COMMANDS:
+                # cp / rsync write to their last positional argument; skip flags.
+                args_only = [a for a in tokens[i + 1 :] if not a.startswith("-")]
+                if args_only and _is_raw_path(args_only[-1]):
+                    return True, f"{cmd_name} writes into raw path: {args_only[-1]}"
 
     return False, ""
 

@@ -1,0 +1,24 @@
+# Paper package manifest. `murmurent paper check` validates it;
+# `murmurent paper build` renders build/claim_map.md from it.
+paper: 1
+title: Serum enlarges colonies of a synthetic isolate compendium
+authors:
+  - name: A. Candidate
+  - name: M. Supervisor
+status: in-prep          # in-prep | submitted | published
+doi: ''
+sensitivity: standard    # standard | restricted | protected
+source: main.tex
+claims:
+  - id: c1
+    text: Colonies grown in serum are larger than controls, and the difference holds under permutation.
+    where: Results, first paragraph
+    figure: fig:signal
+    code: exp/1_signal/run_all.py
+    data: [data/signal.csv]
+  - id: c2
+    text: Serum shortens the lag phase of every isolate.
+    where: Results, second paragraph
+    figure: fig:growth
+    code: exp/2_growth/run_all.py
+    data: [data/growth.csv]

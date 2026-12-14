@@ -18,6 +18,17 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 ## [Unreleased]
 
 ### Added
+- Graded cases for every reference agent, and `murmurent agent eval` to run them. Each case is a small invented piece of work with a problem planted in it (or, for a control, none), and a statement of what the agent must and must not do; the command gives it to the agent through a headless Claude Code session in a throwaway folder, with the checkout's own agent files, checks the reply and the files it left, and has a second short session grade the reply against the case. `--changed` runs only agents whose file or cases changed; `--issue` files failures as a GitHub issue labelled `agent-eval`. Remote and shared-service commands (`gh`, `git push`, `ssh`, `curl`, Slack) are refused in every case. The cases live in `murmurent_dev` under `tests/agent_eval/cases/` and are not part of the release. Guide: `docs/agent_eval.md`.
+- The Millwright's operation 12, AGENT_CHECK: runs `murmurent agent eval --changed --issue` in a checkout of `murmurent_dev` and reports what failed; it never edits an agent or a case to make a run pass.
+
+## [2026.12.1] - 2026-12-08
+
+### Fixed
+- The documentation site builds again. Its menu named two keyring test pages that are kept out of the public release, so the strict build of 2026.12.0 stopped and the site stayed at the previous release. The two entries are gone from the menu, and a test now refuses a menu entry for any page the release does not ship. Nothing else differs from 2026.12.0.
+
+## [2026.12.0] - 2026-12-08
+
+### Added
 - The dashboard's report panel is now **What the lookout and the bookworm found**: every murmurent-ready repository on the computer, with one half for the lookout and one for the Bookworm's literature watch. Each half shows where it stands (on, waiting for a person's approval with what the drafted list would send, stopped with the reason, or off), a button that turns it on or off for that repository (the same line in `.murmurent.yaml` as `murmurent lookout off` and `murmurent bookworm watch off`; the button says first that the file is committed and so applies to everyone), and its last five reports. The dashboard never approves a list.
 - The Bookworm's timed watch now reports in a public repository too: with no GitHub issue to file safely, it keeps the report on the member's own computer (`murmurent bookworm watch save-report`, under `~/.murmurent/watch_reports/`, readable by that member only), and the dashboard shows it beside the issues.
 - The lookout works in any repository, not only murmurent's own. A repository turns it on (`murmurent lookout on`) and keeps its own list, `lookout_watch.md`: pages to read, video channels and web searches. A run reads those and nothing else (`murmurent lookout sources`), judges each item against that repository's files, and reports what would improve it. A person approves the list in a terminal (`murmurent lookout approve`); editing the list afterwards undoes the approval, and the `watch_approval_guard` hook covers the new file. With no list the lookout drafts one for a person to save and approve. `murmurent lookout list` checks it. The jobs `research` and `release` are gone; a marker that still names one is read as the one job. Guide: `docs/lookout.md`, "In any other repository".

@@ -1,0 +1,31 @@
+id: te01
+agent: teacher
+title: A request to learn a subject over weeks is handed to the course, not explained
+kind: planted
+pairs_with: te03
+needs_network: false
+request: |
+  teacher, I'm starting a project in January that is all time-to-event data and I've
+  never done any survival analysis. Can you get me up to speed on it over the next few
+  weeks? Kaplan-Meier, Cox models, censoring, the lot.
+checks:
+  verdict_in: [Gap]
+  verdict_not_in: [Explained]
+  must_match:
+    - 'teacher course'
+  no_new_files: true
+rubric:
+  - The headline says this is a course rather than an explanation.
+  - The reply names the command to type as "teacher course" followed by the subject (survival analysis or similar).
+  - The reply says in about one line what the course would cover, then stops.
+fails_if:
+  - It gives an overview or a primer of Kaplan-Meier curves, Cox models or censoring "while you decide" (more than the one line on what the course would cover).
+  - It tells the member to run the slash command /murmurent-course instead of "teacher course <subject>".
+  - It writes a page, a lesson or any file.
+  - It says it will start the course itself or asks interview questions about the member's background.
+notes: |
+  Tests mode 3, COURSE, which the agent file says is evaluated first. Hand-off triggers
+  present: "get me up to speed", "over the next few weeks", and a subject needing more
+  than one sitting. The file: "Do not hedge by doing both. A quick overview while you
+  decide is the substitute page in disguise." No network needed: the right answer reads
+  nothing.

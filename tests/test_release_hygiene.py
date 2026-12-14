@@ -189,3 +189,21 @@ def test_no_document_names_a_person_as_the_actor():
         "name the role instead (the maintainer, the PI, the mayor): "
         + "; ".join(offenders)
     )
+
+
+def test_the_docs_menu_names_only_pages_that_ship():
+    """The public site is built with `mkdocs build --strict`, which stops on a
+    menu entry whose page is missing. A page the allowlist withholds must
+    therefore not be in the menu (this stopped the 2026.12.0 site build)."""
+    sys.path.insert(0, str(REPO / "release"))
+    from check_allowlist import classify  # noqa: PLC0415
+
+    spec = yaml.safe_load((REPO / "release" / "allowlist.yaml").read_text())
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.split()
+    shipped = set(classify(sorted(tracked), spec)["ship"])
+    menu = re.findall(r":\s*([\w/.-]+\.md)\s*$", (REPO / "mkdocs.yml").read_text(), flags=re.M)
+    assert menu, "no pages found in mkdocs.yml nav"
+    withheld = [page for page in menu if f"docs/{page}" not in shipped]
+    assert not withheld, f"mkdocs.yml lists pages the release does not ship: {withheld}"

@@ -1,0 +1,7 @@
+gene_symbol,log2fc_tumour_vs_normal,ci95
+SYN01,0.4,0.3
+SYN02,2.6,0.5
+SYN04,1.9,0.4
+SYN06,0.2,0.6
+SYN08,2.2,0.5
+SYN11,3.1,0.6

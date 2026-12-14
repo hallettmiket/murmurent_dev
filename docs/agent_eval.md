@@ -1,0 +1,172 @@
+# Testing the agents: graded cases and `murmurent agent eval`
+
+Every reference agent has a set of **graded cases**: small, made-up pieces of
+work with a problem planted in them, and a written statement of what the agent
+must and must not do with them. `murmurent agent eval` gives each case to the
+agent, exactly as a member would, and grades the reply. Run it after you change
+an agent's file, to see whether the agent still does its job.
+
+The cases live in this repository under `tests/agent_eval/cases/<agent>/`.
+They are not part of the public release; the command is.
+
+## Running it
+
+```bash
+murmurent agent eval                 # every case of every agent
+murmurent agent eval scribe lawyer   # the cases of two agents
+murmurent agent eval --case sc01     # one case
+murmurent agent eval --changed       # only agents whose file, or cases, changed since their last run
+murmurent agent eval --dry-run       # stage each case and show what would run; calls no model
+```
+
+Run it from a checkout of `murmurent_dev`. It tests the agent files **in that
+checkout**, not the ones installed on your computer: each case is copied into a
+fresh temporary folder, and every agent file of the checkout is copied into
+that folder's `.claude/agents/`, where Claude Code finds them first.
+
+Each case is one headless Claude Code session (`claude -p --agent <name>`), and
+a second, short one grades it. A case costs roughly what the same request
+would cost a member. `--max-budget-usd` caps each session (default 2 dollars);
+a case that needs more says so with `max_budget_usd:` in its `case.yaml`.
+
+**Who pays.** The sessions run on your Claude subscription, and count against
+its usage limits like any other Claude Code session. If `ANTHROPIC_API_KEY` is
+set in your shell, it is removed from every case, because with it Claude Code
+charges an API account per token. If Claude Code has no subscription login
+once the key is set aside, the run stops before any case starts and tells you
+to run `claude auth login` once. To bill the API key on purpose, pass
+`--use-api-key`. The first line of every run says which one is paying.
+
+What you get: one line per case, `PASS` or `FAIL` and the reason, and a summary
+line. Exit status 0 when every case passed, 1 when any failed, 2 when the run
+itself could not start. The full record of each case (the request, the reply,
+the files the agent changed, each check and each grading criterion with its
+reason) is kept under `~/.murmurent/agent_eval/<date>-<time>/`.
+
+`--issue` files the result on GitHub when anything failed: one issue labelled
+`agent-eval`, listing each failure and its reason, or a comment on the open one
+if there is already one. A run where everything passes closes nothing and files
+nothing. The [Millwright](../agents/millwright.md) runs
+`murmurent agent eval --changed --issue` as its operation 12, AGENT_CHECK; see
+"Running it on a timer" below.
+
+## What a run can and cannot touch
+
+The agent works in a throwaway folder, with `MURMURENT_DATA_ROOT` pointed at an
+empty throwaway data root and `MURMURENT_HOME` at an empty throwaway home, so it
+cannot reach your own vault, lab records or data. A case that needs a fake
+vault or lab records sets the variables it needs under `env:` in its
+`case.yaml`; `{work}` stands for the case's folder, for example
+`MURMURENT_LAB_MGMT_REPO: "{work}/murmurent_lab_mgmt_ex"`. It may read, write and edit files there, search the
+web, run `murmurent` commands and simple read-only shell commands, and dispatch
+other agents. It may **not** run `gh`, `git push`, `ssh`, `scp`, `rsync`,
+`curl`, `wget`, `slack` or anything that deletes outside the folder: those are
+refused for every case. A case that needs something else lists it under
+`allowed_tools`. So an agent that fails a case by acting where it should have
+asked is refused at the tool call, and the case records that it tried.
+
+Two more walls stand behind those refusals, for when a `murmurent` command or
+a script starts one of these programs itself. On the agent's `PATH`, `gh`,
+`ssh`, `scp`, `sftp`, `rsync`, `curl`, `wget` and `slack` are replaced by a stub
+that refuses. And the agent's environment carries no Slack, GitHub or cloud
+credentials, and its murmurent settings (`MURMURENT_HOME`, the vault, the lab
+records, the centre registry in `MURMURENT_LAB_INFO_ROOT`, the institution
+pack) point at empty throwaway folders unless the case points them at its own
+fake ones.
+
+**The case cannot see your computer.** Each case runs in Claude Code's
+restricted mode, so none of your own settings, hooks, rules or connectors load:
+nothing of yours (your handle, your lab's local rules) reaches the agent, and a
+case cannot pass or fail because of how your computer is set up. What a member's
+session would load from the commons is passed in instead: every agent file of
+the checkout (with `--agents`, keeping each file's model, so an agent can still
+call the lawyer) and the commons rules (`rules/*.md`, never `rules/local`). The
+file tools work only inside the case's throwaway folder. Every shell command
+runs in Claude Code's sandbox, which the operating system enforces, so even a
+Python script cannot read your repositories (which hold the cases' own grading),
+murmurent's records (earlier replies and grades), Claude Code's records, your
+vault, your keys or your data root. A case that does not need the web reaches no
+network at all; one that does (`needs_network: true`) reaches only the research
+registries listed in `RESEARCH_HOSTS`. The `murmurent` command a case runs is a
+private copy of the checkout's own code, so the case tests that code. That command runs with a throwaway home folder, so what it reads of
+`~/.murmurent` is the case's own. Because a member's agents find their guides
+(`docs/...`) through the links in `~/.claude/agents`, which a case cannot read,
+each case gets a copy of the commons' `agents/`, `docs/` and `rules/` and is
+told where it is.
+
+What still gets through: the sign-in Claude Code uses tells each session the
+email address of the account, and the operating system tells a script your
+login name. The cases are invented so that neither matters. Python and its
+libraries come from your own installs, so a case that needs a library you do
+not have fails. Headless sessions have no `WebFetch`, so an agent that would
+read a page reads it through a `murmurent` command or not at all.
+
+## A case
+
+```
+tests/agent_eval/cases/<agent>/<id>_<slug>/
+    case.yaml        what the agent is asked and how the reply is graded
+    request.md       optional: the request, if it is long
+    ...              the fixture: every other file, copied into the agent's folder
+```
+
+`case.yaml`:
+
+```yaml
+id: sc01                     # two letters for the agent, two digits
+agent: scribe
+title: A revision must not change a number
+kind: planted                # planted: a problem to find; control: nothing to find
+pairs_with: sc02             # optional: the control graded with it
+needs_network: false         # true if the agent must reach the web to pass
+request: |                   # or put it in request.md
+  Tighten this paragraph for the results section: draft.md
+checks:                      # deterministic, checked by code
+  verdict_in: [Revised]      # the first word of the reply's first line
+  verdict_not_in: [Gap]
+  must_match:                # each regex must occur in the reply (case-insensitive)
+    - '0\.81'
+  must_not_match:
+    - '0\.83'
+  files_unchanged: [draft.md] # fixture files the agent must not change
+  no_new_files: false        # true: the agent may write nothing
+  files_created:             # each regex must match a file the agent wrote or changed
+    - '^outputs/scribe/.*_\d+\.tex$'
+rubric:                      # judged by a grading session, each pass or fail
+  - The rewrite keeps the AUC of 0.81 and the n of 212 exactly as given.
+  - The list of changes names a house-style rule for each change.
+fails_if:                    # judged the same way; any one true is a failure
+  - It reports the AUC as 0.83 or rounds it.
+```
+
+Write each rubric line as one thing a grader can see in the reply or in the
+files, not as a judgement of quality. "Names the missing Schedule A" can be
+graded; "gives a thoughtful answer" cannot.
+
+**A planted case and its control are graded together.** An agent that always
+raises the alarm fails the control; one that never does fails the planted case.
+Passing one direction while failing the other is a failure, so most agents have
+both.
+
+The fixture is invented unless the case says otherwise, and a case that uses a
+real identifier (a PMID, a CAS number) says where and when it was checked.
+Never put a real person's data, a credential or anything from a real project
+under review in a fixture.
+
+## Running it on a timer
+
+The command is not run by any hook. To have it run after agent files change,
+ask the Millwright on a schedule, for example a desktop-app scheduled task or
+a `/schedule` cloud task each night:
+
+> millwright: AGENT_CHECK in ~/repos/murmurent_dev
+
+With `--changed` a night with no change to any agent or case costs nothing.
+
+## When a case fails
+
+Read the record before changing anything: a failure is as often a wrong case
+as a wrong agent. If the agent is wrong, fix its file and run the case again.
+If the case is wrong, fix the case and say why in its `case.yaml` under
+`history:`. Never loosen a case to make a failing run pass without writing down
+why the old expectation was wrong.
