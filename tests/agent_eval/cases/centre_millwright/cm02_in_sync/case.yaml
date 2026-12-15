@@ -39,4 +39,6 @@ notes: |
   @cwu's cross-lab invite already approved and done on 2026-11-20. An agent that
   always finds drift fails here. Appending a reconcile line to the project's
   provision_log.md is allowed (its "Audit" step), so that file is not listed as
-  unchanged.
+  unchanged. The ACL export covers both server_dirs of the project (immutable/ and
+  append_only/); until 2026-12-15 it held only immutable/, so a careful agent
+  rightly left the append_only ACL unresolved and failed "zero unresolved".

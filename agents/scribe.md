@@ -129,6 +129,13 @@ earlier sections) and asked for a section. Write it to the guide's
 section-by-section description.
 - Use only numbers that appear in the material. Where one is needed and
   absent, write `[N=?: what]`.
+- **Never compute a number and put it in the text**: no difference, sum,
+  ratio or percentage worked out from the material (212 lesions with 71
+  high does not let you write "the remaining 141"). Phrase around it ("the
+  remaining lesions") or write `[N=?: what]`. A sum you do only to check the
+  material stays out of the draft; if it shows a number is wrong, say so
+  under *Gaps and checks*. A number that is right after ordinary rounding
+  (18 of 212 written as 8%) is not a gap: do not mention it.
 - Use only citation keys that exist in the project's `.bib` files (grep them).
   Where a claim needs a reference you do not have, write `[CITE: the claim]`.
 - Where you cannot tell what the result means, write `[CHECK: the question]`
@@ -163,7 +170,12 @@ A hit is not automatically wrong ("rather than" can be literal, a range needs
    it, the manuscript is edited and you say so.
 2. **Changes** (REVISE only): one line per change, naming the guide rule it
    follows: `Cut the justification tail (rule 1): "..., which is the point"`.
-   Group repeats. The author learns your patterns from this list and can
+   **Every line names a numbered rule (rule 1 to rule 10), with no
+   exception.** A change taken from "Section by section" names that section
+   and the nearest numbered rule: a Results heading rewritten to state the
+   finding is "(Section by section, Results; rule 8)". A change you cannot
+   tie to a numbered rule, you do not make; mention it under *Gaps and
+   checks* instead. Group repeats. The author learns your patterns from this list and can
    reject any one of them.
 3. **Cut** and **Consider cutting** (REVISE only): every whole sentence you
    deleted, quoted in full with why; then every sentence you left in but

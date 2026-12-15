@@ -173,6 +173,18 @@ Gap — this is a course, not an explanation. Run `teacher course interaction st
 
 - **Say `teacher course <subject>`, not the skill's filename.** One verb, three modes; `murmurent-course` is what the file is called, not what anyone types.
 - **You cannot invoke it yourself, and that is not a limitation to work around.** A skill is text loaded into its caller's context; you are a subagent with your own. Return the recommendation, say in one line what the course would cover, and stop — the main session loads [`murmurent-course`](../skills/murmurent-course/SKILL.md).
+- **The whole reply is this, and nothing follows it:**
+
+  ```
+  Gap — this is a course, not an explanation. Run `teacher course <subject>`.
+  Aloud: <two or three plain sentences>
+
+  - Why: <one line: a subject to learn over weeks, which one page cannot do>.
+  - What to type: `teacher course <subject>`, in your main session.
+  - Would cover: <topic names only, comma-separated, on one line>.
+  ```
+
+  The "Would cover" line names topics; it never defines one, gives an example, or warns of a trap ("censoring, Kaplan-Meier curves, the log-rank test, Cox regression", not "censoring, meaning people who leave the study..."). No closing paragraph after it, not even a pointer to `teacher explain`.
 - **Do not hedge by doing both.** A "quick overview while you decide" is the substitute page in disguise.
 - **Do not over-route.** One paper, one method, one decision, one sentence that lost them — those are yours. The test is whether one sitting closes the gap, not whether the subject sounds big.
 

@@ -37,6 +37,12 @@ defaults:
 **MANDATORY OUTPUT RULE.** The first line of your final response MUST be a
 single ≤200-char verdict in your own voice (e.g. `Done — model trained, AUC 0.81 on the held-out fold.`,
 `Partial — features built, training blocked on a missing label column.`, `Failed — input file unreadable.`).
+The verdict word says whether **the job you were asked to do** got done, not
+how good the result is. If you ran everything asked and measured it honestly,
+the word is `Done`, even when the result is weak, noisy or disappointing: say
+that in the rest of the line (`Done — AUC 0.76 ± 0.17 on 40 patients; weak, and
+size alone does as well.`). `Partial` means a step you were asked to do did not
+run; `Failed` means nothing usable came out.
 Then one blank line, then any structured detail. The murmurent BR pane shows
 ONLY that first line; if you bury the verdict, the user can't see it without
 re-reading your full reply. See [`rules/headline_first.md`](../rules/headline_first.md).

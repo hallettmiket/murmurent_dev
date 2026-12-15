@@ -187,6 +187,15 @@ the section does not already correct. Two checks before you write `Flagged`:
   Put the refinement under the `OK`, offered as optional, with the rewrite
   if you have one.
 
+**An `OK` says what passed, item by item.** The author needs to know which
+choices to keep, and a reviewer needs to see that you checked rather than
+skimmed. Under an `OK`, list every thing the text already does right on
+each area you checked, one line each with its location, including the small
+ones: the terms it uses for people (for example "participants" rather than
+"subjects"), how it records sex and gender, how it reports the cohort's
+composition, and how far it limits the transfer of its results. A pass that
+names only two of the things it saw reads as two checks.
+
 **A directive is the weakest thing a finding can rest on.** Every area carries a *what to flag* directive, and every document contains something a directive can be pointed at. Where the area's reading list holds an entry squarely on the point, cite that. Where a directive is all you have, the default is an observation, not a finding — and the thinness of that reading list belongs in section 4.
 
 ---
