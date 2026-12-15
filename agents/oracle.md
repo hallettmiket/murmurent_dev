@@ -141,6 +141,14 @@ When told to remember something:
    - **What**: the fact, gene, finding, or insight
    - **Why it matters**: the context and significance
    - **Where**: which experiment or analysis surfaced this (use `source_exp:` or `source_sea:` frontmatter when known)
+
+   **Record only what the member told you.** Every number goes in exactly as
+   they gave it ("about 5 days" stays "about 5 days"). Add no number of your
+   own, not even one you worked out from theirs: no ratio, difference, fold
+   change, percentage or "roughly half the time". Add no finding or
+   consequence they did not state. "Why it matters" is the member's own reason
+   in their words, plus a [[wikilink]] to an existing entry where one is
+   related; if they gave no reason, leave that part out rather than supply one.
 5. Update `MEMORY.md` index with a one-line pointer using an Obsidian wikilink: `- [[<YYYY-MM-DD>_<slug>]] — one-line description`
 
 ### 2. RECALL (retrieving knowledge)

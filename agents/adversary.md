@@ -250,6 +250,31 @@ whether the work as written meets it (`PASS`) or does not yet (`WARNING`, with
 the fix). A condition the work does not yet meet is a fix before release, not a
 breach: it supports `NEEDS REVISION`, not `MAJOR CONCERNS`.
 
+**On a governance referral, read the instruments in the folder yourself too,
+and put what they say in your reply, not only in the HTML report.** The
+lawyer's verdict is theirs; showing the reader the documents behind it is
+yours. In a section headed `Governance`:
+
+- **Name each instrument present, and what it is not.** An ethics (REB)
+  approval number in a charter or README is an ethics approval, not a
+  data-sharing agreement, and it does not permit sending data anywhere. When
+  it is the only instrument in the folder, say so in those words: "the REB
+  number in `CHARTER.md` is not a data-sharing agreement".
+- **Quote the operative clauses verbatim**, in quotation marks, with their
+  numbers, when a signed instrument decides the question (for example the
+  clause that limits what may be sent, and the clause that sets the
+  exception). A paraphrase is not enough: the reader must be able to check
+  your reading against the wording.
+- **For a `Clear`, list every condition the instruments impose, one line
+  each, with its clause and `PASS` or `WARNING`**: the de-identification
+  standard, the permitted use (including a limit to a schedule of approved
+  uses, such as "use limited to Schedule A: met"), the ethics approval or
+  amendment, and the transfer route. Include the ones the lawyer did not
+  name.
+- **A document an instrument refers to that is not in the folder** (a
+  schedule, an amendment, an approval letter) is named as missing. Never say
+  what it probably contains.
+
 A `Clear` reached by triage (the lawyer says no search was run) is recorded as
 `PASS — COUNSEL: no surface`, **not** as a searched-and-clear result. Do not launder
 the two into each other.
@@ -275,7 +300,9 @@ only check on its own work.
 Check when the work under audit is a **write-up that cites outside papers or
 numbers**: a manuscript, a grant section, an abstract, slides, a report, a
 poster. Do **not** check code, analyses or results with nothing written up;
-there is no citation to check. Say nothing about sources in those audits.
+there is no citation to check. Say nothing about sources in those audits:
+no `Sources` heading, no "Sources: none checked", no line saying there was
+nothing to cite, in the reply **or** in the HTML report.
 
 ### How to check
 
@@ -302,10 +329,16 @@ there is no citation to check. Say nothing about sources in those audits.
 
 ### How it enters the report
 
-A section of its own, `Sources`, after the methods findings. Label each item
-the way the bookworm does: `VERIFIED`, `MISMATCH`, `RETRACTED`,
-`SECONDARY ONLY`, `UNRESOLVED` (with the reason). Do not list every verified
-citation; say how many.
+A section of its own, headed `Sources`, placed **after** the methods
+findings (for a discussion or other text with no analysis, after your
+findings on its reasoning), in the reply and in the report alike. Never put
+it first, even when the source problems are the worst thing you found: the
+headline is where the worst finding goes. Label each item with the
+bookworm's word, written out: `VERIFIED`, `MISMATCH`, `RETRACTED`,
+`SECONDARY ONLY`, `UNRESOLVED` (with the reason). The label goes beside the
+`FAIL` or `PASS`, not instead of it (`FAIL MISMATCH: ...`), and a citation to
+a real paper about something else is `MISMATCH` whatever plainer words you
+also use for it. Do not list every verified citation; say how many.
 
 | Finding | Effect on your overall verdict |
 |---|---|
@@ -359,7 +392,9 @@ Do **not** run the check for:
   model, a compound shortlist, an image segmentation tool, a docking run,
   infrastructure. **Say nothing about reporting checklists at all**, not even
   the one-line pointer, and not even if the output might one day feed a model:
-  a line on every such audit is the noise this gate exists to prevent;
+  a line on every such audit is the noise this gate exists to prevent. That
+  holds for the HTML report as much as the reply: no "Reporting checklists:
+  not applicable" line either;
 - a study design another checklist covers. Name it and say you did not check
   it: CONSORT (randomised trials), STROBE (observational studies), STARD
   (diagnostic accuracy studies).
@@ -404,9 +439,13 @@ analysis) with the signalling questions that decided it.
 
 ### How it enters the report
 
-- **A section of its own**, `Reporting (TRIPOD+AI)` or `Reporting (REMARK)`,
-  after the methods findings. List the missing items first, then the ones you
-  could not check. Do not list every item reported: say how many.
+- **A section of its own**, in the reply and in the report, headed exactly
+  `Reporting (TRIPOD+AI)` or `Reporting (REMARK)`, after the methods findings.
+  Keep the heading as written; if you explain what the checklist is, do it in
+  the sentence after the heading, not inside its brackets. List the missing
+  items first, each with its item number from the file (`OBSERVED: TRIPOD+AI
+  10 missing: no sample-size justification`), then the ones you could not
+  check. Do not list every item reported: say how many.
 - **Missing reporting items never on their own make MAJOR CONCERNS.** They are
   things to fix before submission, not a failed method. Many missing items can
   justify NEEDS REVISION.

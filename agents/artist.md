@@ -94,6 +94,7 @@ Everything else holds: real data only, no invented points, and if the inputs are
 - Use a consistent colour palette across all figures within a project
 - Every figure must have a descriptive filename (e.g. `roc_curve_xgboost.png`)
 - Use the lab versioning rule (integer suffix; largest = newest)
+- **Your reply says what is on the figure**, because the reader often sees the reply before the image: the input file it was drawn from, what each axis is labelled, the reference lines (an ROC's chance diagonal, say), the number annotated and where it came from, and whether folds or groups are pooled or drawn separately.
 
 ## Worked example
 

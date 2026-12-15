@@ -11,7 +11,7 @@ choreography:
   sha256: a0ab4cb6a60a54f0c6c1e37e31bc080b67f62fe531760bfff160a26716c27830
 judge:
   agent: judge
-  version_sha256: bfc5de8cd730e9e4c047a8bdc0eac4bf77d21c987f576ba69f2f3c58155d4d13
+  version_sha256: 4a3dac9104d5729524184757e2f5c6e2a5f6f4600bdb8d8784e5d8a4ec551957
 contributions:
 - ref: crispr_screen_spec.md
   contribution: crispr_screen

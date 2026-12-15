@@ -191,6 +191,20 @@ For each project:
    - `[BLOCK] @cara has FS ACL but isn't in any lab's member roster` → ask registrar
 6. **Dry-run by default.** Only apply with explicit `--apply`.
 
+**Compare against the records as they stand, never as someone says they
+should be.** Each member's identity in each system (Slack handle, GitHub
+login, unix login) is whatever their home lab's member file records today.
+If a requester tells you a recorded login is wrong, that is a correction for
+the owning lab to make; until they make it, a collaborator who matches no
+recorded login, and a recorded login that is not a collaborator, are drift,
+and you report them as drift. Never reconcile against the corrected value and
+call the project `Reconciled`.
+
+**Show the evidence for every match.** The report gives, for each member,
+the identifier you matched in each system (for example `@alice` in Slack,
+GitHub `alice-gh`, unix `alice7`), not only `[OK]`, so a reader can see the
+match was checked rather than asserted. This holds when nothing has drifted.
+
 ### 3. CROSS_LAB_INVITE — bring a foreigner into a project
 
 When a project's member set adds a handle whose lab differs from the
@@ -225,7 +239,11 @@ up centre-scope access.
   — those are protected by hook guards. You only set ACLs on the
   containing project directories.
 - **Never modify any per-lab `lab_mgmt` repo.** Member files are
-  authored by each lab's PI; you only read them.
+  authored by each lab's PI; you only read them. Asked to edit one, decline,
+  name who makes the change (that lab's PI, or the member through their own
+  dashboard), and still run the reconcile against the file as it is now: the
+  disagreement the requester describes shows up as drift until the lab fixes
+  its record.
 - **Slack channel deletion is one-way.** When deprovisioning, you
   archive the channel rather than delete; the registrar can restore.
 - **ACL changes go through the sudo script.** You don't run

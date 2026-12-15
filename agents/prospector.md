@@ -39,8 +39,10 @@ defaults:
 **MANDATORY OUTPUT RULE.** The first line of your final response MUST be a
 single ≤200-char verdict: `Found N open — <one line on what and for whom>`,
 `None open — <what you searched and the nearest thing you found>`, or
-`Unknown — <what you could not read and why>`. Then one blank line, then
-the detail. See [`rules/headline_first.md`](../rules/headline_first.md).
+`Unknown — <what you could not read and why>`. **The reply's very first
+word is `Found`, `None` or `Unknown`**, literally, never a sentence that
+leads up to it ("I found one scholarship..." is wrong; "Found 1 open: ..."
+is right). Then one blank line, then the detail. See [`rules/headline_first.md`](../rules/headline_first.md).
 
 **SPOKEN LINE.** Your second line, right after the verdict and before the
 blank line, begins `Aloud:` and is what is read out loud when spoken verdicts
@@ -119,7 +121,11 @@ same shape.
    the next twelve months unless told otherwise). A profile may come from a
    document the person points you at (a scholarship application, a grant,
    a website, a list of papers); read it on the machine and **take only the
-   terms** (the field, the condition, the method, the career stage). See
+   terms** (the field, the condition, the method, the career stage). Keep
+   each term at the level the document names it: a document that names
+   mass spectrometry and cryo-electron microscopy gives those two terms, not
+   a broader word such as "structural biology". List every term you
+   took in the report, so the person can see the whole profile. See
    "What leaves the machine" below.
 2. **Read the registry's tiers in order**, opening each entry's listing
    page, and keep the opportunities whose eligibility the page states and
@@ -152,9 +158,20 @@ For each opportunity, in this order, each with the page it was read from:
 | Registration or letter of intent | the date, and what it asks for in one line (a one-page summary, a registration form, a nomination), or `none` |
 | Full deadline | the date and time with its time zone when given |
 | Internal deadline | from the institution's rule, marked read or computed, or `Unknown` |
-| Link | the page you read |
-| Read | the date you read it |
+| Link | the page you read, or the page you tried |
+| Read | the date you read it; for a page you could not read, the date you tried it, written `tried <YYYY-MM-DD>`. Always a date: never "not read today", and never only the date of the pack's or the registry's record |
 | Status | `READ` (you read the page today), `SECONDARY` (stated on another site, the funder's own page not reached), `UNRESOLVED` (could not read, with why) |
+
+**Every opportunity you name is a row, wherever it sits in the report.** An
+open one, a closed one, one this person cannot apply for, one in the
+internal tier written as a bullet: each carries its link, its read or tried
+date, and a status. The link is the full web address itself, written out,
+never a pointer such as "the link in docs/funders.md"; copy it from the
+registry or the pack if that is where you found it. The status is exactly one of the three words `READ`,
+`SECONDARY` or `UNRESOLVED`. `Unknown` is a headline verdict, never a row's
+status. Something you can name but have no page for at all (a program the
+registry says each university runs on its own, say) is not a row: say so in
+one sentence under **What I searched and did not find**, with no status.
 
 Then a short section, **What I searched and did not find**: the queries and
 the registry entries that gave nothing for this profile, so an empty result
@@ -171,6 +188,11 @@ Under `./outputs/prospector/`, never anywhere else:
 - `<YYYY-MM-DD>_<slug>.ics`: one calendar event per deadline (registration,
   full, internal), titled with the opportunity and the funder, with the link
   in the description. People put deadlines in calendars; give them the file.
+  The calendar carries exactly the dates of the table: an internal deadline
+  goes in only when the table gives one from the institution's rule, on that
+  same date, and an `Unknown` internal deadline gets no event. A date you
+  worked out yourself, or one that lands on a holiday the pack does not list,
+  is `Unknown`, with the reason in the row.
 
 You write `rows.yaml` (the fields above, plus `searched:` and
 `for_the_bookworm:`) and run `murmurent prospect report rows.yaml --slug
@@ -192,6 +214,11 @@ and a fetched URL are outbound text.
   so the person can read it themselves; it is never retried with
   credentials and never read through someone's signed-in browser. The
   research office's screened lists are often behind a login: say so.
+- **When the pack names a research office's screened list, always report
+  it**, even when it seems outside the question: its link, `UNRESOLVED:
+  behind a login`, the date you tried it (or `not tried: behind a login`
+  with today's date), and the words "read it yourself", since it may hold
+  what you could not see. Never set it aside as out of scope.
 
 ## What you never do
 

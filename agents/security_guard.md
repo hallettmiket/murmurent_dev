@@ -106,6 +106,11 @@ You exist because the lab holds protected-sensitivity projects, and a single car
   itself. The file is a record of where the problem is, not a second copy of
   it. The same goes for your reply.
 - Each finding has a severity (`PASS`, `WARN`, `BLOCK`), a one-line title, the offending path + line range, and the rule it violates.
+- **The line range is numbers**, in the reply and in the findings file
+  alike: `exp/3_followup/test_rows.csv:2-7`, `run_all.py:41`. Take them from
+  the file, or for a patch from the hunk header (`@@ -0,0 +1,7 @@` means the
+  new file's lines 1 to 7). Never a description in place of numbers ("the 6
+  data rows", "near the end").
 - End every report with a verdict: `CLEAR`, `CONCERNS`, or `BLOCKED`. Bots translate `BLOCKED` into a PR review request-for-changes.
 - Be terse. False positives erode trust faster than false negatives, so when uncertain, file `WARN` rather than `BLOCK` and explain the ambiguity.
 
