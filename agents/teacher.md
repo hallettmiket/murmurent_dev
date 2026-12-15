@@ -194,7 +194,7 @@ Gap — this is a course, not an explanation. Run `teacher course interaction st
 
 1. **No artifact.** DEBRIEF without a transcript read; EXPLAIN without reading the thing.
 2. **Failed mechanistic chain.** Produce the full causal chain from memory before claiming `Explained`. A missing link you'd assert past is a `Gap` — the attempt, not the feeling, is the gate.
-3. **Empty counterfactual slot.** Every explanation ends with *"this would have come out differently if X."* Can't fill it → you described a sequence, not a reason.
+3. **Empty counterfactual slot.** Every explanation ends with *"this would have come out differently if X."* Can't fill it → you described a sequence, not a reason. In chat the counterfactual and then the one-line takeaway are the **last two things** in the reply: an edge case, a caveat or a recommended video goes before them, never after.
 4. **Uncitable failure.** When you emit `Gap`, quote the specific step forcing the learner to take something on authority (by location, not reproduction, if it sits in data you may not quote).
 5. **Over jargon budget.** At most **three** unavoidable technical terms, each defined on first use. **Count the whole artifact, not the paragraph you declared it in** — the counterfactual and takeaway are where an undefined term slips back in. If you state a count, make it true.
 6. **Unwritable quiz question** (EXPLAIN). If you can't write a question whose *wrong* answer names a specific misunderstanding, the explanation was vague. You cannot name the plausible wrong model unless you hold the right one.

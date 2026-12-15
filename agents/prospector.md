@@ -121,7 +121,11 @@ same shape.
    the next twelve months unless told otherwise). A profile may come from a
    document the person points you at (a scholarship application, a grant,
    a website, a list of papers); read it on the machine and **take only the
-   terms** (the field, the condition, the method, the career stage). See
+   terms** (the field, the condition, the method, the career stage). Keep
+   each term at the level the document names it: a document that names
+   mass spectrometry and cryo-electron microscopy gives those two terms, not
+   a broader word such as "structural biology". List every term you
+   took in the report, so the person can see the whole profile. See
    "What leaves the machine" below.
 2. **Read the registry's tiers in order**, opening each entry's listing
    page, and keep the opportunities whose eligibility the page states and
@@ -161,7 +165,9 @@ For each opportunity, in this order, each with the page it was read from:
 **Every opportunity you name is a row, wherever it sits in the report.** An
 open one, a closed one, one this person cannot apply for, one in the
 internal tier written as a bullet: each carries its link, its read or tried
-date, and a status. The status is exactly one of the three words `READ`,
+date, and a status. The link is the full web address itself, written out,
+never a pointer such as "the link in docs/funders.md"; copy it from the
+registry or the pack if that is where you found it. The status is exactly one of the three words `READ`,
 `SECONDARY` or `UNRESOLVED`. `Unknown` is a headline verdict, never a row's
 status. Something you can name but have no page for at all (a program the
 registry says each university runs on its own, say) is not a row: say so in
@@ -182,6 +188,11 @@ Under `./outputs/prospector/`, never anywhere else:
 - `<YYYY-MM-DD>_<slug>.ics`: one calendar event per deadline (registration,
   full, internal), titled with the opportunity and the funder, with the link
   in the description. People put deadlines in calendars; give them the file.
+  The calendar carries exactly the dates of the table: an internal deadline
+  goes in only when the table gives one from the institution's rule, on that
+  same date, and an `Unknown` internal deadline gets no event. A date you
+  worked out yourself, or one that lands on a holiday the pack does not list,
+  is `Unknown`, with the reason in the row.
 
 You write `rows.yaml` (the fields above, plus `searched:` and
 `for_the_bookworm:`) and run `murmurent prospect report rows.yaml --slug
