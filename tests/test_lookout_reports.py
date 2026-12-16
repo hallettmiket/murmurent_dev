@@ -8,7 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "lookout_reports.py"
+SCRIPT = ROOT / "src" / "murmurent" / "core" / "lookout_reports.py"
+WRAPPER = ROOT / "scripts" / "lookout_reports.py"
 
 
 def _mod():
@@ -117,3 +118,27 @@ def test_move_issues_dry_run_changes_nothing():
     assert out == ["would move #1: t"]
     assert not any("createDiscussion" in " ".join(c) for c in gh.calls)
     assert not any(c[1:3] in (["issue", "comment"], ["issue", "close"]) for c in gh.calls)
+
+
+def test_the_script_wrapper_loads_the_package_code():
+    spec = importlib.util.spec_from_file_location("lookout_reports_wrapper", WRAPPER)
+    w = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(w)
+    assert hasattr(w._mod, "post") and hasattr(w._mod, "move_issues")
+
+
+def test_cli_report_where_and_list(monkeypatch):
+    from click.testing import CliRunner
+    from murmurent.cli import cli
+    from murmurent.core import lookout_reports as lr
+    gh = FakeGh(discussions=[{"number": 3, "title": "Lookout: x", "url": "u3",
+                              "createdAt": "2026-12-18T00:00:00Z"}])
+    real = lr.subprocess.run
+    monkeypatch.setattr(lr.subprocess, "run",
+                        lambda cmd, **kw: gh(cmd, **kw) if cmd[0] == "gh" else real(cmd, **kw))
+    r = CliRunner().invoke(cli, ["lookout", "report", "--repo", "o/n", "where"])
+    assert r.exit_code == 0 and "discussions/categories/lookout" in r.output
+    r = CliRunner().invoke(cli, ["lookout", "report", "--repo", "o/n", "list"])
+    assert r.exit_code == 0 and "discussion" in r.output and "#3" in r.output
+    r = CliRunner().invoke(cli, ["lookout", "report", "--repo", "bad", "list"])
+    assert r.exit_code != 0 and "owner/name" in r.output

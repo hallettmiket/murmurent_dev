@@ -2,7 +2,7 @@
 name: murmurent-lookout-videos
 description: The lookout's video step, run from your own computer because YouTube refuses transcript requests from the cloud machines the scheduled lookout runs on. Lists what the watch list's channels uploaded since the last lookout report, reads the relevant ones by their transcripts (through a server of yours when YouTube refuses this computer too), has the lookout judge them, and adds what it found as a comment on that report. Use when a member types /murmurent-lookout-videos, or from the desktop app's scheduled task that runs it after the twice-weekly lookout.
 argument-hint: "[dry-run]"
-allowed-tools: Bash(gh repo view*), Bash(python3 *lookout_reports.py list*), Bash(python3 *lookout_reports.py view*), Bash(python3 *lookout_reports.py comment*), Bash(gh issue list*), Bash(gh issue view*), Bash(gh issue comment*), Bash(mktemp -d*), Bash(uv run -q --no-project --with youtube-transcript-api python3 *), Write
+allowed-tools: Bash(gh repo view*), Bash(murmurent lookout report list*), Bash(murmurent lookout report view*), Bash(murmurent lookout report comment*), Bash(gh issue list*), Bash(gh issue view*), Bash(gh issue comment*), Bash(mktemp -d*), Bash(uv run -q --no-project --with youtube-transcript-api python3 *), Write
 ---
 
 # /murmurent-lookout-videos: the lookout's video channels, read from here
@@ -35,7 +35,7 @@ post nothing.
 
 ```bash
 gh repo view --json nameWithOwner -q .nameWithOwner
-python3 ${CLAUDE_SKILL_DIR}/../../scripts/lookout_reports.py list --limit 2
+murmurent lookout report list --limit 2
 ```
 
 The newest report (a discussion in the Lookout category, or an older issue labelled
@@ -43,7 +43,7 @@ The newest report (a discussion in the Lookout category, or an older issue label
 scheduled run may not have filed yet): say which one in the comment's first line. No report
 at all: say so and stop.
 
-Then read it with its comments: `python3 ${CLAUDE_SKILL_DIR}/../../scripts/lookout_reports.py view <url>`. An earlier comment
+Then read it with its comments: `murmurent lookout report view <url>`. An earlier comment
 from this skill ends in a line `Videos read: <ids>`; those videos are done. **Since** is the
 date the report's own video lines start from ("uploads since `YYYY-MM-DD`"), which is the
 date of the lookout report before it; not the report's own date, which would miss the
@@ -107,7 +107,7 @@ Write the body (everything after the lookout's headline lines) to `comment.md` i
 temporary folder with the Write tool, then:
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/../../scripts/lookout_reports.py comment <url> --body-file <folder>/comment.md
+murmurent lookout report comment <url> --body-file <folder>/comment.md
 ```
 
 Report in one or two lines: the comment's link, how many videos were read and from where,
