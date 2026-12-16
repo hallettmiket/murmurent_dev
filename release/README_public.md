@@ -21,6 +21,13 @@ AI assistants for research groups, built on Claude Code. Each lab keeps
 control of its own people and data, and can share with other labs when that
 helps.
 
+> **The version described in the paper.** The Murmurent article describes
+> release **2026.12.1**. To use exactly that version, install it with
+> `uv tool install murmurent==2026.12.1`, or read its code at the tag
+> [v2026.12.1](https://github.com/hallettmiket/murmurent/releases/tag/v2026.12.1).
+> Later releases add to it; their changes are listed in the
+> [changelog](CHANGELOG.md).
+
 **▶ [Watch the 7-minute getting-started video](https://mikehallett.science/assets/videos/murmurent_getting_started.html)**
 
 **📖 [Read the documentation](https://mikehallett.science/murmurent/)**: getting
