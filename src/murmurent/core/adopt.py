@@ -100,8 +100,7 @@ def adopt_clone(
     one-repository project is written for it (issue #151); the outcome's
     ``project`` probe says which happened. Failing to write that record
     never fails the adoption. ``record_project=False`` skips that step, for
-    a caller that was told not to make a project (``choreography init
-    --no-project``, #227).
+    a caller that was told not to make a project (#227).
 
     Raises :class:`AdoptError`; never touches HTTP.
     """

@@ -596,8 +596,7 @@ def render_markdown(snapshot: DashboardSnapshot) -> str:
         for p in snapshot.projects:
             lines.append(
                 f"- **{p.name}** — sensitivity: {p.sensitivity}; "
-                f"lead: {p.lead}; "
-                f"choreography: {p.choreography or '—'}"
+                f"lead: {p.lead}"
             )
     lines.append("")
 

@@ -90,7 +90,7 @@ What to check:
 - `--finalize` opens a real PR (needs `gh auth status` healthy and project repo on GH).
 - The adversary-stub workflow posts a comment on the PR within ~30s.
 
-## Day 3 — finalisation choreography (collaborative)
+## Day 3 — finalisation (collaborative)
 
 All three students together. Goal: walk SEA #3 (Allie's methodology review with @the_pi) through `examine -> conclude`.
 
@@ -192,7 +192,7 @@ makes sense inside this tutorial.
 | `murmurent project list / describe / sensitivity / admit` | 2 | Local + lab-mgmt registry. |
 | `murmurent experiment new / list / status / ingest` | 2 | Ingest does the classification + chmod-readonly dance. |
 | `murmurent sea request / list / claim / complete / decline` | 3 | Per-project IDs. |
-| `murmurent sea examine / conclude / reopen` | 3 | Drives the finalisation choreography on a SEA. |
+| `murmurent sea examine / conclude / reopen` | 3 | Drives finalisation on a SEA. |
 | `murmurent finalize sea <id>` | 3 | Umbrella — examine then conclude. |
 | `murmurent push <p> [--finalize / --refined]` | 3 | Personal branches; PR via `gh`. |
 | `murmurent dashboard [--snapshot / --outstanding]` | 5 | Streamlit + markdown + terminal-friendly summary. |

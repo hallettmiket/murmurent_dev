@@ -1,5 +1,5 @@
 ---
-kind: choreography
+kind: question
 question: syn_knockdown
 poser: '@pi_example'
 title: Which genes should we take forward for knockdown validation in the organoid

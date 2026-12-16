@@ -3,7 +3,7 @@ Purpose: Single chokepoint for "make this clone a murmurent project".
 Author: Mike Hallett (with Claude Code)
 Date: 2026-05-17
 Input: Path to a git working tree on this machine + project metadata
-       (lead, members, sensitivity, choreography, agents) + the
+       (lead, members, sensitivity, agents) + the
        installation context (machine_type, hostname, username,
        lab_base, raw/refined/notebook paths, optional ssh_remote).
 Output: ``ProjectizeResult`` — list of :class:`preflight.Probe` rows
@@ -75,7 +75,6 @@ def make_wigamig_project(
     members: list[str],
     sensitivity: str = "standard",
     description: str = "",
-    choreography: str | None = None,
     agents: list[str] | None = None,
     member: str = "",
     machine_type: str = "laptop",
@@ -121,7 +120,6 @@ def make_wigamig_project(
             members=members,
             sensitivity=sensitivity,
             description=description or f"Adopted clone at {clone_path}.",
-            choreography=choreography,
             reb_number=reb_number,
             reb_expires=reb_expires,
             data_residency=data_residency,
@@ -189,7 +187,6 @@ def make_wigamig_project(
         path=clone_path,
         sensitivity=sensitivity,
         lead=lead,
-        choreography=choreography,
         members=members,
     )
     # Register the project in the cert-project registry — the authoritative

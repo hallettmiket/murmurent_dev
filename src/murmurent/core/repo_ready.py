@@ -157,7 +157,7 @@ def readiness(repo: Path) -> Readiness:
 
 
 #: The marker fields readiness owns. Every other field belongs to someone else
-#: (a choreography's ``kind: choreography`` declaration, for one) and is kept.
+#: (a ``kind:`` or ``name:`` line, or the ``update_me:`` block) and is kept.
 READINESS_FIELDS: tuple[str, ...] = (
     "murmurent", "lab", "ready_since", "bootstrap_version", "agents",
 )
@@ -169,8 +169,7 @@ def _write_marker(repo: Path, *, lab: str, agents: list[str],
 
     This used to write the five readiness fields and nothing else, so
     ``repo upgrade`` (and ``adopt --all-agents`` on a ready repo) silently
-    erased a choreography's declaration, after which ``choreography install``
-    refused the repo as not being one.
+    erased every other field a repository had written there.
     """
     existing = read_marker(repo) or {}
     marker = {
@@ -198,8 +197,8 @@ def _write_marker(repo: Path, *, lab: str, agents: list[str],
 def update_marker(repo: Path, fields: dict) -> Path:
     """Merge ``fields`` into an existing marker, leaving readiness fields alone.
 
-    For a caller that owns fields other than readiness, such as the choreography
-    declaration. Refuses to create a marker: a repo is made ready by
+    For a caller that owns fields other than readiness, such as a repository's
+    ``slack_channel`` or ``output_tier``. Refuses to create a marker: a repo is made ready by
     :func:`make_ready`, not by acquiring unrelated fields.
     """
     repo = Path(repo).expanduser()

@@ -87,7 +87,6 @@ class ProjectSeed:
     lead: str
     members: tuple[str, ...]
     description: str
-    choreography: str | None
     reb_number: str | None = None
     reb_expires: str | None = None
     data_residency: str | None = None
@@ -107,7 +106,6 @@ PROJECT_SEEDS: tuple[ProjectSeed, ...] = (
             "uniform integers. Used to exercise the clinical-sensitivity controls "
             "(REB-bounded access, PHI hooks, raw-data guard) without touching real PHI."
         ),
-        choreography="clinical_cohort",
         reb_number="WREM-2026-9999",
         reb_expires="2027-09-01",
         data_residency="ca",
@@ -126,9 +124,8 @@ PROJECT_SEEDS: tuple[ProjectSeed, ...] = (
         description=(
             "Blood-brain-barrier drug-screen tutorial project for the murmurent "
             "smoke-test. All compound data is clearly fake (FAKE_CMP_NNNN). "
-            "Used to exercise the drug-discovery LitL choreography."
+            "Used to exercise the drug-discovery workflow."
         ),
-        choreography="drug_discovery_litl",
         experiments=(ExperimentSeed("pharmacophore_alignment", "@bob", "complete", "concluded"),),
     ),
 )
@@ -592,7 +589,6 @@ def seed_project(seed: ProjectSeed, *, skip_github: bool) -> Path:
         members_csv=members_csv,
         description=seed.description,
         sensitivity=seed.sensitivity,
-        choreography=seed.choreography,
         reb_number=seed.reb_number,
         reb_expires=seed.reb_expires,
         data_residency=seed.data_residency,

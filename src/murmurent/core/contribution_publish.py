@@ -5,13 +5,13 @@ contributions a member owns and the contributions their group has been offered.
 A **contribution** is authored privately in a member's personal vault
 (``<vault>/contributions/`` — see :mod:`contribution_spec` / :mod:`contribution_contract`). To
 make it *known to the group* — an offered service or experiment other members
-can build a choreography from — the member "states" it: the spec **and** its
+can build a question from — the member "states" it: the spec **and** its
 contract are copied into the group's governance repo under ``contributions/`` (a
-sibling of ``choreographies/``, which is likewise group-shared). Two things
+sibling of ``questions/``, which is likewise group-shared). Two things
 then work that could not before:
 
   * other members see the offered contribution (the dashboard's group contribution pool), and
-  * a choreography (also in the group repo) can resolve the contribution to check
+  * a question (also in the group repo) can resolve the contribution to check
     joinability, because the spec + contract now sit beside it.
 
 This mirrors the Oracle publish flow (personal vault → group), and keeps the
@@ -39,7 +39,7 @@ class ContributionPublishError(RuntimeError):
 def group_contributions_dir() -> Path:
     """The group governance repo's ``contributions/`` folder (stated contributions live here).
 
-    Sibling of ``choreographies/`` in ``murmurent_lab_mgmt_<lab>``; resolved the
+    Sibling of ``questions/`` in ``murmurent_lab_mgmt_<lab>``; resolved the
     same way (via :func:`repo.lab_mgmt_repo_root`). Not guaranteed to exist yet —
     :func:`state_contribution_to_group` creates it on first publish.
     """

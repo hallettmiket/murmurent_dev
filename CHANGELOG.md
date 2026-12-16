@@ -17,6 +17,13 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+### Removed
+- Choreographies (#393). Projects are the one unit of work. `murmurent choreography init`, `list` and `install`, the dashboard's Choreographies panel, its "choreography" label on projects, the published-choreographies index, the `--choreography` option of `murmurent project new` (still accepted, and ignored) and the catalogue check on a project's `choreography:` line are gone. Old project records, charters, question files in `choreographies/`, files that say `kind: choreography`, `MURMURENT_CHOREOGRAPHY_DIR` and agents with `category: choreography-support` are all still read; see `docs/project_questions.md`, "For a lab that used choreographies".
+
+### Changed
+- A project's question, its contributions and the judge's run are now `murmurent project question new`, `offer`, `validate`, `show`, `prepare-run` and `freeze-run` (formerly `murmurent choreography ...`), and the dashboard panel is "Project questions". New questions go in `questions/`; a run package's copy of the question is `question.md`. The judge's category is `question-support`.
+- `murmurent project new`, and so every approved project request, now gives the project's code repository `decisions/`, `how_this_project_breaks.md` and `src/ready_to_delete.md`, which only `choreography init` used to write.
+
 ### Added
 - Graded cases for every reference agent, and `murmurent agent eval` to run them. Each case is a small invented piece of work with a problem planted in it (or, for a control, none), and a statement of what the agent must and must not do; the command gives it to the agent through a headless Claude Code session in a throwaway folder, with the checkout's own agent files, checks the reply and the files it left, and has a second short session grade the reply against the case. `--changed` runs only agents whose file or cases changed; `--issue` files failures as a GitHub issue labelled `agent-eval`. Remote and shared-service commands (`gh`, `git push`, `ssh`, `curl`, Slack) are refused in every case. The cases live in `murmurent_dev` under `tests/agent_eval/cases/` and are not part of the release. Guide: `docs/agent_eval.md`.
 - The Millwright's operation 12, AGENT_CHECK: runs `murmurent agent eval --changed --issue` in a checkout of `murmurent_dev` and reports what failed; it never edits an agent or a case to make a run pass.

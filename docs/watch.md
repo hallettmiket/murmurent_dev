@@ -149,7 +149,7 @@ person's name, a project's name or a file path.
 | `agent memory` | the oracle, the lab oracle and the notebook: how agents keep and retrieve what they learned |
 | `agent evaluation harness` | the agent tests and the harness matrix: how agent files are checked |
 | `LLM agent security hooks` | the three data-root hooks and the security guard |
-| `multi-agent orchestration research` | the choreographies and the judge |
+| `multi-agent orchestration research` | project questions and the judge |
 | `MCP server bioinformatics` | the bookworm's databases and the four data services |
 | `LLM scientific literature verification` | the bookworm's citation checker and the detective |
 | `agentic AI life science research` | the mandate itself |

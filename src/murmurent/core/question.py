@@ -1,29 +1,29 @@
 """
-Purpose: The compositional choreography object — a posed question that
+Purpose: A project's question: a posed question that
          contributors answer by offering contributions. A member (the *poser*) states
          the question, the candidate-identity space, and the judging criteria;
          members then attach contributions (:mod:`murmurent.core.contribution_spec`). The
          KEY invariant this module enforces is *joinability*: every contributed
-         contribution's output contract must share the choreography's ``candidate_key``
+         contribution's output contract must share the question's ``candidate_key``
          so the contributions can be aligned + combined later by the judge.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-07-21
-Input: Keyword args (posing a choreography) or a schema-validated markdown entry
+Input: Keyword args (posing a question) or a schema-validated markdown entry
        (YAML frontmatter + optional body).
-Output: :class:`Choreography` instances; markdown serialization via
+Output: :class:`Question` instances; markdown serialization via
         ``to_markdown()`` / ``from_markdown()`` / ``from_file()``; operations to
         pose, attach a contribution, and ``validate()`` (incl. the candidate-key
         joinability check across all attached contributions).
 
-Boundary: this module defines, poses, and validates the choreography artefact
-only. It does NOT run the choreography, invoke the judge, or express results —
-those are later phases. See ``docs/choreography.md`` / ``docs/contributions.md``.
+Boundary: this module defines, poses, and validates the question artefact
+only. It does NOT run the contributions, invoke the judge, or express results.
+See ``docs/project_questions.md`` / ``docs/contributions.md``.
 
 Path resolution (for the default write location):
-  - ``$MURMURENT_CHOREOGRAPHY_DIR`` if set, else
-  - the lab-management repo's ``choreographies/`` folder (choreographies are
+  - ``$MURMURENT_QUESTION_DIR`` if set, else
+  - the lab-management repo's ``questions/`` folder (questions are
     group-shared), else
-  - ``<personal-vault>/choreographies/`` (beside the Oracle dir), else
+  - ``<personal-vault>/questions/`` (beside the Oracle dir), else
   - ``None`` — the caller falls back to an explicit ``--out`` path or stdout.
 """
 
@@ -48,20 +48,22 @@ REQUIRED_FIELDS: tuple[str, ...] = (
 )
 
 #: Marker written into the frontmatter so tooling can recognise the artefact.
-KIND = "choreography"
+#: Files written by an older murmurent say ``kind: choreography``; the kind is
+#: not checked on reading, so they still load.
+KIND = "question"
 
 slugify = _pc.slugify
 
 
-class ChoreographyError(ValueError):
-    """Raised when a choreography cannot be parsed from markdown."""
+class QuestionError(ValueError):
+    """Raised when a question cannot be parsed from markdown."""
 
 
 @dataclass
-class Choreography:
-    """A posed compositional question with its attached contribution contributions.
+class Question:
+    """A question a project poses, with the contributions offered to answer it.
 
-    ``candidate_key`` is the identity space for the whole choreography (same
+    ``candidate_key`` is the identity space for the whole question (same
     vocabulary as :class:`~murmurent.core.contribution_contract.ContributionContract`); it
     is the join column that makes the contributed contributions combinable. ``contributions``
     holds references (path or slug) to the contributed contribution specs.
@@ -74,7 +76,7 @@ class Choreography:
     criteria: str
     contributions: list[str] = field(default_factory=list)
     notes: str = ""
-    #: The choreography repository this question belongs to, by repo name.
+    #: The project's code repository this question belongs to, by repo name.
     #: Optional: a question can be posed without a repository behind it.
     repo: str = ""
     #: Set by :meth:`from_file`; base dir for resolving contribution references.
@@ -105,7 +107,7 @@ class Choreography:
           - ``candidate_key`` is in the shared vocabulary (or an ``other:``
             escape);
           - **joinability**: each attached contribution resolves to a valid spec whose
-            output contract's ``candidate_key`` equals this choreography's
+            output contract's ``candidate_key`` equals this question's
             ``candidate_key``. Any contribution whose contract key differs (or whose
             spec/contract cannot be resolved) is reported.
         """
@@ -153,7 +155,7 @@ class Choreography:
             if contract.candidate_key != self.candidate_key:
                 problems.append(
                     f"contribution {ref!r}: contract candidate_key "
-                    f"{contract.candidate_key!r} does not join the choreography's "
+                    f"{contract.candidate_key!r} does not join the question's "
                     f"{self.candidate_key!r} — contributions are not combinable"
                 )
         return problems
@@ -172,7 +174,7 @@ class Choreography:
     # -- serialization -----------------------------------------------------
 
     def to_frontmatter(self) -> dict[str, Any]:
-        """The ordered frontmatter mapping this choreography serializes to."""
+        """The ordered frontmatter mapping this question serializes to."""
         return {
             "kind": KIND,
             "question": self.question,
@@ -194,10 +196,10 @@ class Choreography:
     @classmethod
     def from_meta(
         cls, meta: dict[str, Any], body: str = "", source: Path | None = None
-    ) -> "Choreography":
-        """Build a choreography from a parsed frontmatter mapping + body text."""
+    ) -> "Question":
+        """Build a question from a parsed frontmatter mapping + body text."""
         if not isinstance(meta, dict):
-            raise ChoreographyError("choreography frontmatter must be a mapping")
+            raise QuestionError("question frontmatter must be a mapping")
         contributions_raw = meta.get("contributions") or []
         if isinstance(contributions_raw, str):
             contributions = [p.strip() for p in contributions_raw.split(",") if p.strip()]
@@ -216,23 +218,23 @@ class Choreography:
         )
 
     @classmethod
-    def from_markdown(cls, text: str) -> "Choreography":
-        """Parse a choreography from a markdown string (frontmatter + body)."""
+    def from_markdown(cls, text: str) -> "Question":
+        """Parse a question from a markdown string (frontmatter + body)."""
         doc = parse_text(text)
         if not doc.meta:
-            raise ChoreographyError(
-                "no YAML frontmatter found — a choreography needs a '---' block"
+            raise QuestionError(
+                "no YAML frontmatter found — a question needs a '---' block"
             )
         return cls.from_meta(doc.meta, doc.body)
 
     @classmethod
-    def from_file(cls, path: str | Path) -> "Choreography":
-        """Read + parse a choreography file (records ``source`` for resolution)."""
+    def from_file(cls, path: str | Path) -> "Question":
+        """Read + parse a question file (records ``source`` for resolution)."""
         p = Path(path)
         doc = parse_file(p)
         if not doc.meta:
-            raise ChoreographyError(
-                f"no YAML frontmatter found in {path} — not a choreography"
+            raise QuestionError(
+                f"no YAML frontmatter found in {path} — not a question"
             )
         return cls.from_meta(doc.meta, doc.body, source=p)
 
@@ -249,9 +251,9 @@ def pose(
     title: str,
     candidate_key: str,
     criteria: str,
-) -> Choreography:
-    """Pose a new choreography (no contributions attached yet)."""
-    return Choreography(
+) -> Question:
+    """Pose a new question (no contributions attached yet)."""
+    return Question(
         question=question,
         poser=poser,
         title=title,
@@ -264,19 +266,31 @@ def pose(
 # Default write location
 # ---------------------------------------------------------------------------
 
-ENV_CHOREOGRAPHY_DIR = "MURMURENT_CHOREOGRAPHY_DIR"
+ENV_QUESTION_DIR = "MURMURENT_QUESTION_DIR"
+
+#: Names an older murmurent used for the same setting and folder. Read only,
+#: so a lab whose questions are still in ``choreographies/`` keeps them.
+LEGACY_ENV_DIR = "MURMURENT_CHOREOGRAPHY_DIR"
+LEGACY_FOLDER = "choreographies"
 
 
-def default_choreography_dir() -> Path | None:
-    """Where ``murmurent choreography new`` writes by default.
+def _folder_in(parent: Path) -> Path:
+    """``parent/questions``, or ``parent/choreographies`` when only that exists."""
+    new, old = parent / "questions", parent / LEGACY_FOLDER
+    return old if (old.is_dir() and not new.exists()) else new
 
-    ``$MURMURENT_CHOREOGRAPHY_DIR`` wins; otherwise, because choreographies are
-    group-shared, a ``choreographies/`` folder in the lab-management repo if one
-    resolves; failing that a ``choreographies/`` folder beside the personal
+
+def default_question_dir() -> Path | None:
+    """Where ``murmurent project question new`` writes by default.
+
+    ``$MURMURENT_QUESTION_DIR`` wins; otherwise, because questions are
+    group-shared, a ``questions/`` folder in the lab-management repo if one
+    resolves; failing that a ``questions/`` folder beside the personal
     Oracle dir. Returns ``None`` when neither resolves, so the caller can fall
     back to an explicit ``--out`` path or stdout.
     """
-    pin = os.environ.get(ENV_CHOREOGRAPHY_DIR, "").strip()
+    pin = (os.environ.get(ENV_QUESTION_DIR, "").strip()
+           or os.environ.get(LEGACY_ENV_DIR, "").strip())
     if pin:
         return Path(pin).expanduser()
     # Group-shared: prefer the lab-mgmt repo when it is resolvable on disk.
@@ -285,19 +299,19 @@ def default_choreography_dir() -> Path | None:
 
         root = lab_mgmt_repo_root()
         if root and root.exists():
-            return root / "choreographies"
+            return _folder_in(root)
     except Exception:
         pass
     # Fall back to the personal vault (beside the Oracle dir).
     try:
         from . import oracle_publish as _op  # deferred: optional dashboard deps
 
-        return _op.personal_oracle_dir().parent / "choreographies"
+        return _folder_in(_op.personal_oracle_dir().parent)
     except Exception:
         return None
 
 
-def default_choreography_filename(question: str) -> str:
-    """The default basename for a choreography file, from the question slug."""
-    slug = slugify(question) or "choreography"
+def default_question_filename(question: str) -> str:
+    """The default basename for a question file, from the question slug."""
+    slug = slugify(question) or "question"
     return f"{slug}.md"

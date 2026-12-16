@@ -1,22 +1,22 @@
 """
-Purpose: Assemble + freeze a compositional-choreography *run*. Combining contribution
+Purpose: Assemble + freeze the *run* of a project question. Combining contribution
          outputs is the judge's job — an agent that reasons in a Claude Code
-         session — so this module does NOT compute the combination. It mirrors
-         the finalisation choreography's shape: ASSEMBLE the inputs the judge
+         session — so this module does NOT compute the combination. It
+         works in two steps: ASSEMBLE the inputs the judge
          needs (prepare-run), then FREEZE the run for reproducibility once the
          judge has produced its combined presentation (freeze-run).
 Author: Mike Hallett (with Claude Code)
 Date: 2026-07-21
-Input: A validated choreography file (its attached contributions must each carry a
+Input: A validated question file (its attached contributions must each carry a
        produced ``output`` table), and — for freezing — the judge's result file.
-Output: :func:`prepare_run` writes a *run package* (choreography + each contribution's
+Output: :func:`prepare_run` writes a *run package* (question + each contribution's
         contract + output + the judge-definition version) and returns its path;
         :func:`freeze_run` copies that package together with the judge's result
         into an append-only *run record* and returns its path.
 
-Reproducibility (see ``docs/choreography.md`` § Reproducibility): a run record
+Reproducibility (see ``docs/project_questions.md`` § Reproducibility): a run record
 freezes the judge's definition version, the poser's criteria, and every contribution's
-declared output, so the same choreography can be re-run and reconstructed.
+declared output, so the same question can be re-run and reconstructed.
 
 Boundary: assemble + freeze only. No judging, no aligning, no consensus — that
 is :doc:`agents/judge`. Library code here takes an injected ``timestamp`` and
@@ -36,18 +36,18 @@ import yaml
 from . import contribution_contract as _pc
 from . import contribution_output as _po
 from . import contribution_spec as _ps
-from .choreography import Choreography
+from .question import Question
 from .lab_vm import append_only_root
 from .notebook import sha256_file
 
 #: Manifest / record markers so tooling can recognise the artefacts.
-PACKAGE_KIND = "choreography_run_package"
-RECORD_KIND = "choreography_run_record"
+PACKAGE_KIND = "question_run_package"
+RECORD_KIND = "question_run_record"
 
 #: Basenames used inside a package / record.
 MANIFEST_NAME = "run.yaml"
 RECORD_MANIFEST_NAME = "record.yaml"
-CHOREOGRAPHY_COPY = "choreography.md"
+QUESTION_COPY = "question.md"
 
 #: Folder names inside the project's ``append_only/<project>/`` folder. Every
 #: folder directly under ``append_only/`` is named after a project (#228).
@@ -55,7 +55,7 @@ PACKAGE_SUBDIR = "runs"
 RECORD_SUBDIR = "records"
 
 #: Name stem of the temporary fallback when this machine has no data root.
-TEMP_PREFIX = "murmurent_choreography_"
+TEMP_PREFIX = "murmurent_question_"
 
 #: The commons agent whose definition version is frozen into every run.
 JUDGE_AGENT = "judge"
@@ -123,31 +123,30 @@ def _resolve_run_root(
     if ao.exists():
         if not project:
             raise RunError(
-                "cannot tell which project this choreography belongs to: its "
+                "cannot tell which project this question belongs to: its "
                 "question file has no repo: line, and it is not inside a "
-                "choreography repository. Add repo: <project> to the question "
+                "project's repository. Add repo: <project> to the question "
                 f"file, or pass --out {ao}/<project>/{subdir}/<name>"
             )
         return ao / project / subdir
     return Path(tempfile.gettempdir()) / f"{TEMP_PREFIX}{subdir}"
 
 
-def _project_of(choreo: Choreography, ch_path: Path) -> str:
-    """The project a choreography's runs belong to.
+def _project_of(q: Question, q_path: Path) -> str:
+    """The project a question's runs belong to.
 
-    The question file's ``repo:`` names the choreography repository, which is
-    the project. A question file without one that sits inside a choreography
-    repository takes that repository's declared name.
+    The question file's ``repo:`` names the project's code repository, which
+    is named after the project. A question file without one that sits inside
+    a murmurent-ready repository takes that repository's name (the ``name:``
+    in its ``.murmurent.yaml`` when there is one, else its folder's name).
     """
-    if choreo.repo:
-        return choreo.repo
-    from . import choreography_registry as _cr
-    for parent in ch_path.resolve().parents:
-        if (parent / _cr.MARKER).is_file():
-            try:
-                return _cr.read_marker(parent).name
-            except _cr.ChoreographyError:
-                return ""
+    if q.repo:
+        return q.repo
+    from . import repo_ready as _rr
+    for parent in q_path.resolve().parents:
+        if (parent / _rr.MARKER_FILENAME).is_file():
+            marker = _rr.read_marker(parent) or {}
+            return str(marker.get("name") or parent.name)
     return ""
 
 
@@ -164,13 +163,13 @@ def _unique_dir(root: Path, stem: str) -> Path:
     return dest
 
 
-def _gather_contribution_inputs(choreo: Choreography, base: Path) -> list[_ContributionInputs]:
+def _gather_contribution_inputs(q: Question, base: Path) -> list[_ContributionInputs]:
     """Resolve each attached contribution's spec, contract, and produced output.
 
     Raises :class:`RunError` if a contribution cannot be resolved or has no output.
     """
     gathered: list[_ContributionInputs] = []
-    for ref in choreo.contributions:
+    for ref in q.contributions:
         spec_path = _ps.resolve_spec_reference(ref, base)
         if spec_path is None:
             raise RunError(f"contribution {ref!r}: spec could not be resolved")
@@ -211,19 +210,19 @@ def _gather_contribution_inputs(choreo: Choreography, base: Path) -> list[_Contr
 
 
 def prepare_run(
-    choreography_path: str | Path,
+    question_path: str | Path,
     *,
     out_dir: str | Path | None = None,
     timestamp: str | None = None,
     env: dict[str, str] | None = None,
 ) -> Path:
-    """Assemble a run package for a valid choreography; return its directory.
+    """Assemble a run package for a valid question; return its directory.
 
-    The choreography must pass ``validate()`` (joinability holds) and every
+    The question must pass ``validate()`` (joinability holds) and every
     attached contribution must carry a produced ``output`` table conforming to its
     contract; otherwise :class:`RunError` is raised. The package contains:
 
-      - ``choreography.md`` — a copy of the choreography (question, poser,
+      - ``question.md`` — a copy of the question (question, poser,
         candidate_key, criteria, attached contributions);
       - ``contributions/<slug>/contract.md`` + the contribution's output table, for each
         contributed contribution;
@@ -232,34 +231,34 @@ def prepare_run(
         for each frozen file. ``timestamp`` is recorded when supplied (callers
         inject it; library code never reads the clock).
     """
-    ch_path = Path(choreography_path).expanduser()
+    ch_path = Path(question_path).expanduser()
     if not ch_path.is_file():
-        raise RunError(f"no such choreography file: {ch_path}")
-    choreo = Choreography.from_file(ch_path)
+        raise RunError(f"no such question file: {ch_path}")
+    q = Question.from_file(ch_path)
     base = ch_path.parent
 
-    problems = choreo.validate()
+    problems = q.validate()
     if problems:
         joined = "\n  - ".join(problems)
         raise RunError(
-            f"choreography is invalid; refusing to prepare a run:\n  - {joined}"
+            f"question is invalid; refusing to prepare a run:\n  - {joined}"
         )
-    if not choreo.contributions:
-        raise RunError("choreography has no attached contributions; nothing to run")
+    if not q.contributions:
+        raise RunError("question has no attached contributions; nothing to run")
 
-    contributions = _gather_contribution_inputs(choreo, base)
+    contributions = _gather_contribution_inputs(q, base)
 
     root = _resolve_run_root(out_dir, PACKAGE_SUBDIR, env,
-                             project=_project_of(choreo, ch_path))
+                             project=_project_of(q, ch_path))
     root.mkdir(parents=True, exist_ok=True)
-    stem = f"{_pc.slugify(choreo.question) or 'choreography'}_run"
+    stem = f"{_pc.slugify(q.question) or 'question'}_run"
     if timestamp:
         stem = f"{stem}_{_pc.slugify(timestamp)}"
     dest = _unique_dir(root, stem)
     (dest / "contributions").mkdir(parents=True)
 
-    # Copy the choreography itself.
-    shutil.copyfile(ch_path, dest / CHOREOGRAPHY_COPY)
+    # Copy the question itself.
+    shutil.copyfile(ch_path, dest / QUESTION_COPY)
 
     contribution_entries: list[dict[str, Any]] = []
     for pin in contributions:
@@ -293,14 +292,14 @@ def prepare_run(
 
     manifest: dict[str, Any] = {
         "kind": PACKAGE_KIND,
-        "question": choreo.question,
-        "title": choreo.title,
-        "poser": choreo.poser,
-        "candidate_key": choreo.candidate_key,
-        "criteria": choreo.criteria,
-        "choreography": {
-            "file": CHOREOGRAPHY_COPY,
-            "sha256": sha256_file(dest / CHOREOGRAPHY_COPY),
+        "question": q.question,
+        "title": q.title,
+        "poser": q.poser,
+        "candidate_key": q.candidate_key,
+        "criteria": q.criteria,
+        "question_file": {
+            "file": QUESTION_COPY,
+            "sha256": sha256_file(dest / QUESTION_COPY),
         },
         "judge": {
             "agent": JUDGE_AGENT,
@@ -326,7 +325,7 @@ def _iter_files(root: Path) -> list[Path]:
 
 
 def freeze_run(
-    choreography_path: str | Path,
+    question_path: str | Path,
     *,
     result_path: str | Path,
     run_package: str | Path | None = None,
@@ -336,7 +335,7 @@ def freeze_run(
 ) -> Path:
     """Freeze a run as an append-only record; return the record directory.
 
-    Copies the run package (choreography, each contribution's contract + output, the
+    Copies the run package (question, each contribution's contract + output, the
     judge-definition version, the criteria) together with the judge's produced
     ``result_path`` (the combined presentation) into a new record directory, and
     writes ``record.yaml`` summarising the frozen files with their sha256s.
@@ -354,22 +353,22 @@ def freeze_run(
         if not (pkg / MANIFEST_NAME).is_file():
             raise RunError(
                 f"{pkg} is not a run package (no {MANIFEST_NAME}); "
-                f"run 'choreography prepare-run' first"
+                f"run 'murmurent project question prepare-run' first"
             )
     else:
         pkg = prepare_run(
-            choreography_path, out_dir=out_dir, timestamp=timestamp, env=env
+            question_path, out_dir=out_dir, timestamp=timestamp, env=env
         )
 
     manifest = yaml.safe_load((pkg / MANIFEST_NAME).read_text(encoding="utf-8")) or {}
     question = str(manifest.get("question") or "")
 
-    ch_path = Path(choreography_path).expanduser()
-    project = (_project_of(Choreography.from_file(ch_path), ch_path)
+    ch_path = Path(question_path).expanduser()
+    project = (_project_of(Question.from_file(ch_path), ch_path)
                if ch_path.is_file() else "")
     root = _resolve_run_root(out_dir, RECORD_SUBDIR, env, project=project)
     root.mkdir(parents=True, exist_ok=True)
-    stem = f"{_pc.slugify(question) or 'choreography'}_record"
+    stem = f"{_pc.slugify(question) or 'question'}_record"
     if timestamp:
         stem = f"{stem}_{_pc.slugify(timestamp)}"
     dest = _unique_dir(root, stem)

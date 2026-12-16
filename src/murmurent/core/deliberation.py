@@ -1,5 +1,5 @@
 """
-Purpose: Render and update finalisation-choreography deliberation documents.
+Purpose: Render and update the deliberation documents a project writes before it finalises a result.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-05-07
 Input: Scope (`sea` / `experiment` / `project`), target id, agent roster,

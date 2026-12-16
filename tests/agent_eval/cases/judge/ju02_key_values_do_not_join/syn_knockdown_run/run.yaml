@@ -1,4 +1,4 @@
-kind: choreography_run_package
+kind: question_run_package
 question: syn_knockdown
 title: Which genes should we take forward for knockdown validation in the organoid
   model?
@@ -6,9 +6,9 @@ poser: '@pi_example'
 candidate_key: gene_symbol
 criteria: Shortlist up to four genes for knockdown validation, ranked by viability
   loss. Prefer genes on which both labs agree. Show every candidate.
-choreography:
-  file: choreography.md
-  sha256: 2e23e58bedbea1f5b0bd80543023604f8f99c0f42ffa95ca35ae338bd6c05022
+question_file:
+  file: question.md
+  sha256: 1ef1d8dae5e0de05faeee5de9437e142311e174624502ff0a9860570d056b0ec
 judge:
   agent: judge
   version_sha256: 4a3dac9104d5729524184757e2f5c6e2a5f6f4600bdb8d8784e5d8a4ec551957

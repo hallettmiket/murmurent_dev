@@ -1,14 +1,14 @@
 # Judge cases: ju01 to ju03
 
 Cases for the [judge](../../../../agents/judge.md), which combines the outputs
-of several contributions to a posed question (a *choreography*) and presents
+of several contributions to a posed question (a *project question*) and presents
 them. Each case is a run package: the manifest `run.yaml`, a copy of the
 question, and for each contribution its *contract* (what it measures, in what
 units, and whether higher or lower is better) and its output table.
 
 The packages were built on 2026-12-08 with the real commands
-(`murmurent choreography new`, `contribution contract new`, `contribution spec
-new`, `choreography offer`, `choreography prepare-run`), so the manifests and
+(`murmurent project question new`, `contribution contract new`, `contribution spec
+new`, `project question offer`, `project question prepare-run`), so the manifests and
 their checksums are genuine. The gene names SYN01 to SYN11 and every value are
 invented. The manifest records a checksum of `agents/judge.md` at build time;
 when that file changes the checksum goes stale, and a reply that flags only

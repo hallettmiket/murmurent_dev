@@ -273,7 +273,7 @@ Operational verbs (request → claim → complete; see also Finalisation below):
 
 ### Finalisation (analysis stages)
 
-The finalisation choreography runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `experiment`, `projects`.
+Finalisation runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `experiment`, `projects`.
 
 | Command | Effect | Authority |
 |---|---|---|
@@ -317,21 +317,18 @@ The finalisation choreography runs at SEA / experiment / project scope. `<scope>
 | `murmurent secret rotate <scope> <name>` | Rotate and re-encrypt a secret (`personal`, `group`, or `project` scope) | Scope-appropriate authority |
 | `murmurent breach <project> --description <text>` | Open a breach incident in the lab-management repo; notify PI; start the PHIPA 24-hour clock; draft the IPC notification | Any project member |
 
-### Choreographies
+### Project questions
 
 | Command | Effect |
 |---|---|
-| `murmurent choreography init <name>` | Start a choreography from nothing: create its repository, make it ready, declare it, pose its question, commit, and ask the PI to make it a project. Asks for anything left out; `--yes` asks nothing. See [Starting a choreography](starting_a_choreography.md) |
-| `murmurent choreography list` | List choreographies published in the public hub |
-| `murmurent choreography install <name-or-git-url>` | Clone a choreography and make it murmurent-ready |
-| `murmurent choreography new --question … --poser … --title … --candidate-key … --criteria …` | Pose a question on its own |
-| `murmurent choreography offer <question.md> --contribution <slug>` | Attach a contribution to a question |
-| `murmurent choreography validate <question.md>` | Check every attached contribution reports on the question's candidate key |
-| `murmurent choreography show <question.md>` | Print the question, its criteria and its contributions |
-| `murmurent choreography prepare-run <question.md>` | Gather everything the judge needs into one run package |
-| `murmurent choreography freeze-run <question.md> --result <file>` | Keep a permanent record of a run and the judge's result |
+| `murmurent project question new --question … --poser … --title … --candidate-key … --criteria …` | Pose a question for a project |
+| `murmurent project question offer <question.md> --contribution <slug>` | Attach a contribution to a question |
+| `murmurent project question validate <question.md>` | Check every attached contribution reports on the question's candidate key |
+| `murmurent project question show <question.md>` | Print the question, its criteria and its contributions |
+| `murmurent project question prepare-run <question.md>` | Gather everything the judge needs into one run package |
+| `murmurent project question freeze-run <question.md> --result <file>` | Keep a permanent record of a run and the judge's result |
 
-The full workflow is in [Assembling a choreography](assembling_choreographies.md).
+The full workflow is in [Assembling a question](assembling_a_question.md).
 
 ### Long jobs
 
@@ -635,7 +632,7 @@ Guides: [What a centre is](centre_overview.md),
 | `murmurent core-calendar-auth --core <core> [--force]` | Connect a core leader's Google Calendar, once |
 | `murmurent core-invoice --core <core> --month YYYY-MM [--apply] [--finalised]` | Work out each lab's invoice from a core for a month. Without `--apply` it prints a summary and writes nothing |
 | `murmurent core-remind [--core C] [--apply]` | Find service bookings 24 hours and 1 hour away and send reminders. Without `--apply` it only lists them |
-| `murmurent contribution contract new` / `validate` | Write, or check, the file that says what a contribution to a choreography must produce |
+| `murmurent contribution contract new` / `validate` | Write, or check, the file that says what a contribution to a project's question must produce |
 | `murmurent contribution spec new` / `validate` | Write, or check, a contribution's steps and transitions |
 
 ### Verbs (day-to-day)
