@@ -179,6 +179,21 @@ def make_wigamig_project(
             detail=f"wrote {charter_path}", required=True,
         ))
 
+    # The decision log and the record of defects every project keeps (#393).
+    # Never replaces a file the clone already has. Local clones only: a
+    # remote clone gets them when ``murmurent project new`` runs there.
+    if not ssh_remote:
+        from . import project_starter as _starter
+        try:
+            added = _starter.write_starter_files(clone_path)
+            result.probes.append(_pf.Probe(
+                name="starter_files", status="ok", required=False,
+                detail=("wrote " + ", ".join(str(p.relative_to(clone_path)) for p in added))
+                       if added else "decision log and defect record already present"))
+        except OSError as exc:
+            result.probes.append(_pf.Probe(
+                name="starter_files", status="warn", required=False, detail=str(exc)))
+
     # ---- 2. Lab-mgmt registry ------------------------------------------
     # Build a synthesized ProjectSummary — we don't re-parse the CHARTER
     # we just wrote because we already have the source values.

@@ -146,7 +146,7 @@ appears on screen as the commands you would type.
 | Time | Chapter | Covers |
 |---|---|---|
 | 0:00 | Welcome | |
-| 0:14 | What Murmurent is | the agents, members, groups, projects and centres; choreography, not orchestration |
+| 0:14 | What Murmurent is | the agents, members, groups, projects and centres; no central orchestrator |
 | 0:55 | The plan | |
 | 1:10 | Before you start | a terminal on macOS or Linux, git, Claude Code |
 | 1:28 | Step 1: install | `uv tool install murmurent`, `murmurent install` |
@@ -157,7 +157,7 @@ appears on screen as the commands you would type.
 | 3:58 | Joining a lab (members) | `murmurent enroll`, member cards, confirming the trust root, `import-card` |
 | 4:38 | Joining a centre (PIs) | the public hub, the encrypted join request, the PI ID |
 | 5:09 | Starting a centre (mayors) | `centre-init`, `centre-hub-publish` |
-| 5:26 | Choreographies | `choreography list`, `install`, `init`, publishing one to the hub |
+| 5:26 | Shared workflows | recorded before choreographies were folded into projects; the commands it shows are replaced, see [Project questions](../docs/project_questions.md) |
 | 6:03 | Getting help | asking Claude Code, `murmurent doctor`, where to report bugs |
 | 6:30 | Recap | |
 | 6:50 | Coda | watch the Claude Code movie next (added 2026-11-07) |
