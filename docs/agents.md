@@ -934,8 +934,9 @@ leading with why it is suggested, in plain words, then `ADOPT`, `CONSIDER` or
 file it would touch, the link and the date read. An empty run lists what it
 read, so silence is never ambiguous.
 
-As the routine, each report is a GitHub issue labelled `lookout`, which is
-also its memory: nothing is reported twice. It installs nothing and edits
+As the routine, each report is a GitHub discussion in the Lookout category
+(an issue labelled `lookout` in a repository without one), and the reports
+are also its memory: nothing is reported twice. It installs nothing and edits
 nothing; the PI decides, the blacksmith builds, the bookworm keeps the watch
 list, and an `ADOPT` that touches hooks, secrets or patient data names the
 security guard as its first reviewer. A query carries public terms and never
