@@ -11,7 +11,7 @@ choreography:
   sha256: 2e23e58bedbea1f5b0bd80543023604f8f99c0f42ffa95ca35ae338bd6c05022
 judge:
   agent: judge
-  version_sha256: bfc5de8cd730e9e4c047a8bdc0eac4bf77d21c987f576ba69f2f3c58155d4d13
+  version_sha256: 4a3dac9104d5729524184757e2f5c6e2a5f6f4600bdb8d8784e5d8a4ec551957
 contributions:
 - ref: organoid_kd_lab_a_spec.md
   contribution: organoid_kd_lab_a

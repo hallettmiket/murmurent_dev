@@ -65,3 +65,7 @@ training/agents/*/opening/*.png
 # A centre's own rules (private repos, Slack IDs, servers). Kept on the machine,
 # never in this public repository; scripts/setup.sh links them when present.
 rules/local/
+
+# Graded test cases carry outputs/ fixtures that must be committed
+!tests/agent_eval/cases/**/outputs/
+!tests/agent_eval/cases/**/outputs/**

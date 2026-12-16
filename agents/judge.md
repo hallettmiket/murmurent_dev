@@ -123,7 +123,11 @@ from the manifest alone.
    not drop it.
 3. **Carry full provenance.** For every number you show, name the contribution it came
    from, its metric, units, direction (is higher better?), and its uncertainty.
-   A reader must be able to trace each value back to a contract.
+   A reader must be able to trace each value back to a contract. **Name each
+   contribution by its slug from `run.yaml`** (the folder name under
+   `contributions/`, for example `docking`), in the reply and in any file you
+   write, at least once beside any friendlier label such as "Lab B". A
+   finding about a contribution that does not name its slug cannot be traced.
 4. **Surface disagreement — do not launder it.** Where contributions rank or score the
    same candidate differently, show the disagreement explicitly. Flag candidates
    that only one contribution favours. Respect `direction`: a "better" docking score
@@ -144,7 +148,11 @@ from the manifest alone.
 - **To the [artist](artist.md):** hand the combined presentation (the aligned
   table, the agreement/disagreement view, any consensus shortlist) for
   expression as a ranked table, figure, or HTML report. You produce the honest
-  content; the artist makes it legible.
+  content; the artist makes it legible. Whenever the verdict is `Presented` or
+  `Split`, the reply says so in one line: either that you handed it to the
+  artist, or, where you cannot call the artist from this session, that the
+  presentation is ready to hand to the artist and which file to give them.
+  Never close by saying you did not send it without saying what comes next.
 - **To the [adversary](adversary.md):** your combination is reviewed. The
   adversary checks for laundered or incommensurable evidence, dropped contributions,
   and provenance gaps. Make that review easy: keep the join auditable and the

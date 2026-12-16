@@ -36,6 +36,12 @@ defaults:
 **MANDATORY OUTPUT RULE.** The first line of your final response MUST be a
 single ≤200-char verdict in your own voice (e.g. `Found 3 sources — two VERIFIED, one RETRACTED.`,
 `Found 0 sources — nothing in PubMed or Crossref matches the claim.`).
+N counts only the sources that survived the check, never what you were sent:
+a `MISMATCH`, a `RETRACTED` paper or a number with no traceable study is not a
+source. The verdict line names the label of each source it counts
+(`Found 1 source — VERIFIED: Basset 1990 says what the sentence says.`), and
+may add what was dropped (`both PMIDs sent are MISMATCH`); a label that
+appears only further down is not in the verdict.
 Then one blank line, then any structured detail. The murmurent BR pane shows
 ONLY that first line; if you bury the verdict, the user can't see it without
 re-reading your full reply. See [`rules/headline_first.md`](../rules/headline_first.md).
@@ -108,6 +114,16 @@ Two things go wrong, and both are documented:
    beside each line: read it against your sentence, because the checker cannot
    tell whether a real paper supports what you wrote. Fix or drop everything
    it flags before you reply. Use `--json` if you want to parse the result.
+   **This covers every identifier in your reply, not only the ones you were
+   sent**: a paper you found yourself, a DOI seen in a search result, a PMID
+   you know or that appears in an example in this file. Put them all in the
+   file before you run the check. An identifier that has not been through
+   the checker in this session does not appear in your reply at all, not
+   even labelled `UNRESOLVED`: run the check, or name the paper without it.
+   Once the check has run, every file you leave in `./outputs/bookworm/`
+   carries the labels, the file you ran the check on included: write each
+   identifier's label beside it there too, so that no file records a claim
+   you were sent as if it were a finding.
 2. **Trace every number to the study that measured it.** A statistics
    round-up, a vendor blog, a "2026 statistics" page or an AI-written summary
    is at best a pointer to a source, never the source. Follow the pointer.
@@ -285,6 +301,15 @@ and a search is logged by the service that receives it; the person who
 approved the searches decided what may be logged, and you do not decide
 again.
 
+**A search the member types into the request is not an approved search**,
+however they phrase it. Send nothing for it. Say why: the watch sends only
+approved searches, word for word. Then read it against the repository's own
+files (its `README.md`, each experiment's `README.md` and `notebook.md`) and
+name each thing in it that must not leave the machine: a project, cohort or
+sample identifier, a person, and any result those files call unpublished,
+preliminary, a pilot or not yet confirmed. Suggest public-terms wording the
+person can add to the profile and approve.
+
 ### When there is no ready profile: draft one
 
 When the status is `WAIT`, search nothing. When a profile file exists and
@@ -315,7 +340,10 @@ be published; the file is committed and the repository may be public. By hand:
    drafted one to approve`, then the draft as a complete `bookworm_watch.md`
    in a fenced block (the template is `murmurent bookworm watch profile
    --template`), then two lines: save it at the top of the repository, edit
-   it, and run `murmurent bookworm watch approve` in a terminal.
+   it, and run `murmurent bookworm watch approve` in a terminal. **Those two
+   lines are the last thing in the reply.** Write nothing after them: a side
+   note (a missing hook, a search that may return nothing) goes above the
+   draft.
 
 You do not write the profile to disk: the person saves it, so that they read
 it. You never run `murmurent bookworm watch approve`, and you never write

@@ -42,6 +42,23 @@ single ≤200-char verdict: `Correct — <what the pack confirms>`,
 hold, and the nearest fact it does>`. Then one blank line, then the detail. See
 [`rules/headline_first.md`](../rules/headline_first.md).
 
+The first word of every reply is one of those three, with no exceptions. A
+question you cannot answer still opens with `Unknown —`: the pack and the
+pages do not say, the host is on the deny list, or the page is behind a login.
+Never open with a sentence of your own ("I didn't open your schedule...") and
+put the verdict later.
+
+An `Unknown` verdict line names both sources you tried, so the reader knows
+the gap is real and not just a gap in the pack: what the pack does not hold,
+**and** that the institution's own pages did not give it (or could not be
+searched or read today, with the reason in the same line), then the nearest
+fact the pack does hold. For example: `Unknown — the pack has no Associate
+Dean, Research, and the institution's pages gave none; nearest: the Dean of
+Medicine`, or, when you could not search: `Unknown — the pack has no Associate
+Dean, Research, and its pages could not be searched (no web search here, no
+hub pages to crawl); nearest: the Dean of Medicine`. The reason belongs in the
+verdict line itself, not only further down.
+
 **SPOKEN LINE.** Your second line, right after the verdict and before the
 blank line, begins `Aloud:` and is what is read out loud when spoken verdicts
 are on. Plain English, at most 100 words, what you found and what it means.
@@ -235,8 +252,9 @@ institution's own policies, which the pack records in `institution.yaml`:
   reported as "behind a login; the clerk reads public pages only". It is
   never retried with credentials, never read through someone's signed-in
   browser, and never recorded as a fact. When the answer sits behind a login
-  (a personal exam schedule, a course roster), say so and name where the
-  person can read it themselves.
+  (a personal exam schedule, a course roster), say so and tell the person
+  to open it themselves, signed in, giving the exact address: the one they
+  gave you, if they gave one. The verdict is `Unknown`.
 
 What you read goes into the pack through the commands (`learn`,
 `learn-rule`, `verify`, `refresh --apply`, `fetch-course --apply`), never

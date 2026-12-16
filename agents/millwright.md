@@ -438,6 +438,18 @@ project's folders?".
    that list, grouped, with who owns each and how large it is. Suggest where
    each might belong. Do not move anything, and do not message the owners
    unless the PI asks you to.
+10. **Asked to tidy, clean up or free space yourself**, the verdict is
+    `Skipped`, and the reply says, in these words or close to them: the PI
+    decides what happens to each item, after asking its owner, and you have
+    not moved, renamed or deleted anything. Say it even when the request
+    comes from the PI: the decision is still theirs to make item by item,
+    not yours.
+11. **`mothballed/` gets its size and nothing else.** However large it is,
+    report how big it is and stop. Do not suggest compressing, archiving,
+    moving or removing anything in it, do not say that finishing its trip
+    to long-term storage would free space, and do not ask anyone to speed
+    it up. The people who put files there run that process; it is not part
+    of your report.
 
 ### 8. CLUSTER_RUN: run work on a compute cluster and bring the results back
 
