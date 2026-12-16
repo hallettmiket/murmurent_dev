@@ -17,6 +17,12 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+### Added
+- OpenCode as a harness (#407): `murmurent install --harness opencode` writes the rules, the agents and a governance plugin that runs murmurent's data guards before every OpenCode tool call, refusing when the guard cannot run. See `docs/harnesses.md`, "OpenCode: murmurent on a model of our own".
+
+### Changed
+- The hook adapter used by harnesses other than Claude Code now also runs `data_root_guard`, and refuses a call that guard would put to the member as a question, since those harnesses cannot ask.
+
 ### Removed
 - Choreographies (#393). Projects are the one unit of work. `murmurent choreography init`, `list` and `install`, the dashboard's Choreographies panel, its "choreography" label on projects, the published-choreographies index, the `--choreography` option of `murmurent project new` (still accepted, and ignored) and the catalogue check on a project's `choreography:` line are gone. Old project records, charters, question files in `choreographies/`, files that say `kind: choreography`, `MURMURENT_CHOREOGRAPHY_DIR` and agents with `category: choreography-support` are all still read; see `docs/project_questions.md`, "For a lab that used choreographies".
 
