@@ -207,3 +207,86 @@ def _moved(name: str):
 
 for _name in ("profile", "searches"):
     _moved(_name)
+
+
+# ---- reports: where the lookout files and reads them ----------------------------------------
+
+@lookout_group.group("report", help="The lookout's reports on GitHub: a discussion in the "
+                                    "repository's Lookout category when it has one, else an "
+                                    "issue labelled lookout. Both are read back as its memory.")
+@click.option("--repo", "slug", help="owner/name; default: this folder's GitHub remote.")
+@click.pass_context
+def report_group(ctx: click.Context, slug: str | None) -> None:
+    ctx.obj = {"slug": slug}
+
+
+def _report_call(ctx: click.Context, fn, *args):
+    from ..core import lookout_reports as _lr
+    try:
+        owner, name = _lr.repo_slug((ctx.obj or {}).get("slug"))
+        return fn(owner, name, *args)
+    except _lr.ReportError as exc:
+        raise click.ClickException(str(exc))
+
+
+@report_group.command("where", help="Say whether the next report will be a discussion or an "
+                                    "issue, with the address.")
+@click.pass_context
+def report_where(ctx: click.Context) -> None:
+    from ..core import lookout_reports as _lr
+    w = _report_call(ctx, _lr.where)
+    click.echo(f"discussion {w['url']}/discussions/categories/{w['category']['slug']}"
+               if w["category"] else f"issue {w['url']}/issues?q=label%3A{_lr.LABEL}")
+
+
+@report_group.command("list", help="The newest reports first: discussions and older issues.")
+@click.option("--limit", default=10, show_default=True)
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def report_list(ctx: click.Context, limit: int, as_json: bool) -> None:
+    import json as _json
+    from ..core import lookout_reports as _lr
+    rows = _report_call(ctx, _lr.list_reports, limit)
+    if as_json:
+        click.echo(_json.dumps(rows, indent=1))
+        return
+    for r in rows:
+        click.echo(f"{(r.get('createdAt') or '')[:10]}  {r['kind']:<10} #{r['number']:<5} "
+                   f"{r['title']}  {r['url']}")
+
+
+@report_group.command("view", help="Print one report with its comments.")
+@click.argument("url")
+@click.pass_context
+def report_view(ctx: click.Context, url: str) -> None:
+    from ..core import lookout_reports as _lr
+    click.echo(_report_call(ctx, _lr.view, url), nl=False)
+
+
+@report_group.command("post", help="File a report; prints its address.")
+@click.option("--title", required=True)
+@click.option("--body-file", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.pass_context
+def report_post(ctx: click.Context, title: str, body_file: str) -> None:
+    from ..core import lookout_reports as _lr
+    click.echo(_report_call(ctx, _lr.post, title, Path(body_file).read_text()))
+
+
+@report_group.command("comment", help="Add a comment to a report; prints its address.")
+@click.argument("url")
+@click.option("--body-file", required=True, type=click.Path(exists=True, dir_okay=False))
+@click.pass_context
+def report_comment(ctx: click.Context, url: str, body_file: str) -> None:
+    from ..core import lookout_reports as _lr
+    click.echo(_report_call(ctx, _lr.comment, url, Path(body_file).read_text()))
+
+
+@report_group.command("move-issues", help="Copy each open issue labelled lookout into a "
+                                          "discussion in the Lookout category, then close it "
+                                          "with the new address. --dry-run first.")
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def report_move(ctx: click.Context, dry_run: bool) -> None:
+    from ..core import lookout_reports as _lr
+    for line in _report_call(ctx, _lr.move_issues, dry_run):
+        click.echo(line)
