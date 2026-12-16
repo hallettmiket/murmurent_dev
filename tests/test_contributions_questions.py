@@ -1,8 +1,8 @@
 """Dashboard Phases B/C (#38): stating contributions to the group, and the
-choreographies surface that assembles them.
+questions surface that assembles them.
 
 Covers the core publish flow (`contribution_publish`), the snapshot readers
-(`_my_contributions` / `_choreographies`), and the three endpoints (state / pose /
+(`_my_contributions` / `_questions`), and the three endpoints (state / pose /
 attach), including the candidate-key joinability gate.
 """
 
@@ -83,17 +83,17 @@ def test_my_contributions_reports_contract_and_stated(world):
     assert snap._my_contributions()[0].stated is True
 
 
-def test_choreographies_join_status_and_pool(world):
+def test_questions_join_status_and_pool(world):
     _author(world["vault"], "Docking affinity", "inchikey")
     _author(world["vault"], "Expression delta", "gene_symbol")
     pp.state_contribution_to_group("docking-affinity")
     pp.state_contribution_to_group("expression-delta")
-    from murmurent.core import choreography as ch
-    cdir = world["group"] / "choreographies"; cdir.mkdir()
-    obj = ch.Choreography(question="Best binders?", poser="@the_pi", title="Binders",
+    from murmurent.core import question as q
+    cdir = world["group"] / "questions"; cdir.mkdir()
+    obj = q.Question(question="Best binders?", poser="@the_pi", title="Binders",
                           candidate_key="inchikey", criteria="lowest")
     (cdir / "best-binders.md").write_text(obj.to_markdown(), encoding="utf-8")
-    row = snap._choreographies()[0]
+    row = snap._questions()[0]
     assert row.candidate_key == "inchikey"
     # The inchikey contribution is joinable; the gene_symbol one is not in the pool.
     pool = {j.contribution for j in row.joinable}
@@ -107,14 +107,14 @@ def test_endpoints_state_pose_attach_flow(world):
     client = TestClient(create_app())
 
     assert client.post("/api/contributions/docking-affinity/state").json()["ok"] is True
-    r = client.post("/api/choreography", json={
+    r = client.post("/api/question", json={
         "question": "Best binders for X?", "title": "X binders",
         "candidate_key": "inchikey", "criteria": "lowest score"})
     assert r.status_code == 200, r.text
     cid = r.json()["id"]
-    assert client.post(f"/api/choreography/{cid}/attach?contribution=docking-affinity").json()["attached"] is True
+    assert client.post(f"/api/question/{cid}/attach?contribution=docking-affinity").json()["attached"] is True
 
-    ch = client.get("/api/dashboard").json()["choreographies"]
+    ch = client.get("/api/dashboard").json()["questions"]
     assert ch[0]["all_join"] is True
     assert [a["contribution"] for a in ch[0]["attached"]] == ["Docking affinity"]
 
@@ -125,17 +125,17 @@ def test_attach_rejects_non_joining_contribution(world):
     client = TestClient(create_app())
     client.post("/api/contributions/docking-affinity/state")
     client.post("/api/contributions/expression-delta/state")
-    cid = client.post("/api/choreography", json={
+    cid = client.post("/api/question", json={
         "question": "Best binders?", "title": "Binders",
         "candidate_key": "inchikey", "criteria": "lowest"}).json()["id"]
-    # gene_symbol contribution must NOT join an inchikey choreography.
-    r = client.post(f"/api/choreography/{cid}/attach?contribution=expression-delta")
+    # gene_symbol contribution must NOT join an inchikey question.
+    r = client.post(f"/api/question/{cid}/attach?contribution=expression-delta")
     assert r.status_code == 422
     assert "join" in r.json()["detail"].lower()
 
 
 def test_pose_rejects_missing_fields(world):
     client = TestClient(create_app())
-    r = client.post("/api/choreography", json={
+    r = client.post("/api/question", json={
         "question": "q", "title": "t", "candidate_key": "", "criteria": "c"})
     assert r.status_code == 422

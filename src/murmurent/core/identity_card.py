@@ -20,7 +20,7 @@ module:
 
 Decentralized by design: no shared server or GitHub repo is required — the
 mayor hands the member a card (e.g. attached to the invite), the member imports
-it. Matches murmurent's choreography-not-orchestration ethos.
+it. Matches murmurent's ethos: each group runs itself, nothing orchestrates from above.
 """
 
 from __future__ import annotations

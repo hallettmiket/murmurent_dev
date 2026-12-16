@@ -7,12 +7,12 @@ them, and accumulate institutional knowledge across every project.
 An overview is in [`docs/index.md`](docs/index.md) and
 [`docs/overview.md`](docs/overview.md). In short:
 
-- **Choreography, not orchestration.** Each group runs its own
-  documented workflow using the shared agents and rules, and retains
-  authority over its own members and data. Distributing control this
-  way limits the scope of any single failure and preserves each
-  group's autonomy. ("Choreography" is the term used throughout the
-  code for a recurring multi-actor workflow recipe.)
+- **No central orchestrator.** Each group runs its own projects with
+  the shared agents and rules, and retains authority over its own
+  members and data. Distributing control this way limits the scope of
+  any single failure and preserves each group's autonomy. The project
+  is the one unit of work: every new project keeps a decision log
+  (`decisions/`) and a record of defects (`how_this_project_breaks.md`).
 - **Four social units**: individual members; groups (each a lab or a
   core, led by a PI); projects (units of work that bring members
   together, potentially across groups); and the administration
@@ -47,7 +47,7 @@ reply with a ≤200-char verdict line (see
 | [`lawyer`](agents/lawyer.md) | Patent counsel + freedom-to-operate; reached on request **or** by automatic referral from the [`adversary`](agents/adversary.md) mid-audit — triages first, so a referral with no IP surface costs one step, not six database searches |
 | [`millwright`](agents/millwright.md) | Infrastructure provisioner. Also the lab's hand on a compute cluster ([`docs/cluster.md`](docs/cluster.md)): sends work to the lab's Slurm partition on its own account, watches it, brings results back into `append_only`, reports each storage tier's use, and scans the partition for the PI. Runs the reference agents' graded cases after an agent changes (`murmurent agent eval --changed --issue`, operation 12; [`docs/agent_eval.md`](docs/agent_eval.md)) |
 | [`centre_millwright`](agents/centre_millwright.md) | Centre-wide infrastructure reconciler (cross-lab ACLs, drift loop) |
-| [`judge`](agents/judge.md) | Combines and presents member contributions in a compositional choreography |
+| [`judge`](agents/judge.md) | Combines and presents the contributions members offer to a question a project poses (`murmurent project question`; [`docs/project_questions.md`](docs/project_questions.md)) |
 | [`registrar`](agents/registrar.md) | Centre-wide registry of labs/cores/collaborations |
 | [`security_guard`](agents/security_guard.md) | Secrets, PHI, world-accessible files audit |
 
@@ -257,7 +257,7 @@ name a fixed location, because they are the repos everyone clones.
 | [`hallettmiket/murmurent`](https://github.com/hallettmiket/murmurent) | **this repo** (public) — agents, rules, hooks, MCP servers, CLI, dashboard. Clone this to install murmurent or bootstrap a centre. |
 | [`hallettmiket/murmurent_public`](https://github.com/hallettmiket/murmurent_public) | global onboarding hub: institution directory + GitHub-issue join intake (no netnames / server paths). Novice-facing README kept trivial; maintainer/mayor setup lives in [`docs/hub_setup.md`](docs/hub_setup.md). |
 | `<owner>/murmurent_lab_mgmt_<lab>` | per-group governance repo (private), one per lab/core — canonical name, see [`docs/lab_mgmt.md`](docs/lab_mgmt.md) |
-| `<owner>/<choreography>` | a choreography: one recurring multi-actor workflow, with its own repo, decision log and data |
+| `<owner>/<project>` | a project's code repository, with its decision log and record of defects; data stays under the data root |
 
 A centre with further repos of its own (a manuscript, a grant, internal
 notes) records them in `rules/local/`, not here.

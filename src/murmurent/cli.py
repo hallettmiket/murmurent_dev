@@ -913,7 +913,9 @@ def project_migrate(apply_records: bool, yes: bool) -> None:
 )
 @click.option("--lead", default=None, help="Project lead handle (defaults to first member).")
 @click.option("--description", default=None, help="One-paragraph charter body.")
-@click.option("--choreography", default=None)
+# Accepted and ignored, so an older computer that still sends it over SSH
+# (``project new --host``) does not fail against a newer one.
+@click.option("--choreography", "_legacy_choreography", default=None, hidden=True)
 @click.option("--reb-number", "reb_number", default=None)
 @click.option("--reb-expires", "reb_expires", default=None)
 @click.option("--data-residency", "data_residency", default=None)
@@ -934,7 +936,7 @@ def project_new(
     sensitivity: str | None,
     lead: str | None,
     description: str | None,
-    choreography: str | None,
+    _legacy_choreography: str | None,
     reb_number: str | None,
     reb_expires: str | None,
     data_residency: str | None,
@@ -952,7 +954,6 @@ def project_new(
             members_csv=members_list,
             description=description,
             sensitivity=sensitivity,
-            choreography=choreography,
             reb_number=reb_number,
             reb_expires=reb_expires,
             data_residency=data_residency,
@@ -966,7 +967,6 @@ def project_new(
         members_csv=members_list,
         description=description,
         sensitivity=sensitivity,
-        choreography=choreography,
         reb_number=reb_number,
         reb_expires=reb_expires,
         data_residency=data_residency,
@@ -2800,7 +2800,7 @@ def member_activate_cmd(handle: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# contribution (choreography Phase 1: the contribution output-contract)
+# contribution (the contribution output-contract)
 # ---------------------------------------------------------------------------
 
 
@@ -2818,7 +2818,7 @@ def contribution_contract_group() -> None:
 @contribution_contract_group.command("new", help="Write a valid contribution output-contract.")
 @click.option("--contribution", "contribution", required=True, help="Contribution name/slug.")
 @click.option("--author", required=True, help="Offering member handle (e.g. @member_a).")
-@click.option("--question", required=True, help="Posed question / choreography id.")
+@click.option("--question", required=True, help="Posed question id.")
 @click.option("--candidate-key", "candidate_key", required=True,
               help="Identity space naming a candidate: inchikey | smiles | "
                    "gene_symbol | uniprot | other:<free-text>.")
@@ -2868,15 +2868,15 @@ def contribution_contract_validate(path: str) -> None:
 
 @contribution_group.group("spec", help="Author + validate contribution specs (steps/transitions).")
 def contribution_spec_group() -> None:
-    """A contribution spec is the authored contribution a member offers into a
-    choreography: an ordered graph of steps + transitions producing an output
+    """A contribution spec is the authored contribution a member offers to a
+    project's question: an ordered graph of steps + transitions producing an output
     that conforms to its (Phase-1) output contract."""
 
 
 @contribution_spec_group.command("new", help="Write a valid contribution spec.")
 @click.option("--contribution", "contribution", required=True, help="Contribution name/slug.")
 @click.option("--author", required=True, help="Offering member handle (e.g. @member_a).")
-@click.option("--question", required=True, help="Posed question / choreography id.")
+@click.option("--question", required=True, help="Posed question id.")
 @click.option("--contract", required=True,
               help="Reference to the contribution's Phase-1 output contract "
                    "(relative path or slug).")
@@ -2917,105 +2917,31 @@ def contribution_spec_validate(path: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# choreography (Phase 2a: the compositional choreography object)
+# project question: a question a project poses, answered by contributions the
+# judge combines
 # ---------------------------------------------------------------------------
 
-
-@cli.group("choreography", help="Pose + validate compositional choreographies.")
-def choreography_group() -> None:
-    """A choreography poses a question; contributors offer contributions whose output
-    contracts must all join on the choreography's candidate-identity key."""
-
-
-@choreography_group.command(
-    "install",
-    help="Clone a choreography by name or git URL and make it murmurent-ready.")
-@click.argument("source")
-@click.option("--dest", default=None, type=click.Path(),
-              help="Where to clone it (default: <repos root>/<repo name>).")
-@click.option("--branch", default="", help="Branch or tag to clone.")
-@click.option("--lab", default="", help="Lab to adopt it under.")
-@click.option("--no-adopt", "no_adopt", is_flag=True,
-              help="Clone and describe it, but do not make it murmurent-ready.")
-@click.option("--index-url", "index_url", default=None,
-              help="Override the index location (mostly for tests).")
-def choreography_install(source: str, dest: str | None, branch: str,
-                         lab: str, no_adopt: bool,
-                         index_url: str | None) -> None:
-    """SOURCE is a published choreography's name, or any git URL."""
-    from .commands import choreography_install_cmd as _ci
-    kwargs = {"index_url": index_url} if index_url else {}
-    raise SystemExit(_ci.cmd_install(source=source, dest=dest, branch=branch,
-                                     lab=lab, adopt=not no_adopt, **kwargs))
+@project_group.group("question", help="Pose a project's question and run the judge on its contributions.")
+def project_question_group() -> None:
+    """A project poses a question; members offer contributions whose output
+    contracts must all join on the question's candidate-identity key, and the
+    judge combines them."""
 
 
-@choreography_group.command(
-    "list", help="List choreographies published in the public index.")
-@click.option("--index-url", "index_url", default=None,
-              help="Override the index location (mostly for tests).")
-def choreography_list(index_url: str | None) -> None:
-    from .commands import choreography_install_cmd as _ci
-    kwargs = {"index_url": index_url} if index_url else {}
-    raise SystemExit(_ci.cmd_list(**kwargs))
 
-
-@choreography_group.command(
-    "init",
-    help="Start a new choreography from nothing: create its repository, make it "
-         "murmurent-ready, declare it, pose its question, make the first commit "
-         "and ask the PI to make it a project. Asks for anything you leave out.")
-@click.argument("name")
-@click.option("--title", default=None, help="The choreography's title, in one line.")
-@click.option("--summary", default=None,
-              help="What the approaches are and how they are combined.")
-@click.option("--mode", type=click.Choice(["compositional", "coordination"]),
-              default=None, help="Default: compositional.")
-@click.option("--approaches", default=None, help="Comma-separated approach names.")
-@click.option("--agents", default=None,
-              help="Comma-separated agents it uses (default: blacksmith, adversary, "
-                   "bookworm, artist, judge).")
-@click.option("--question", default=None,
-              help="Question slug (default: the repository name).")
-@click.option("--candidate-key", "candidate_key", default=None,
-              help="What every approach reports on: inchikey | smiles | gene_symbol "
-                   "| uniprot | other:<text>. Leave out to pose the question later.")
-@click.option("--criteria", default=None,
-              help="How the judge ranks results (text, or @file to read).")
-@click.option("--members", default=None,
-              help="Project members besides you, comma-separated handles.")
-@click.option("--sensitivity", type=SensitivityChoice(),
-              default="standard", show_default=True)
-@click.option("--lab", default="", help="Owning lab (default: this machine's lab).")
-@click.option("--no-project", "no_project", is_flag=True,
-              help="Do not file a project request.")
-@click.option("--yes", "-y", "assume_yes", is_flag=True,
-              help="Ask nothing; fail if a required value is missing.")
-def choreography_init(name: str, title: str | None, summary: str | None,
-                      mode: str | None, approaches: str | None, agents: str | None,
-                      question: str | None, candidate_key: str | None,
-                      criteria: str | None, members: str | None, sensitivity: str,
-                      lab: str, no_project: bool, assume_yes: bool) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_init(
-        name=name, title=title, summary=summary, mode=mode, approaches=approaches,
-        agents=agents, question=question, candidate_key=candidate_key,
-        criteria=criteria, members=members, sensitivity=sensitivity, lab=lab,
-        request_project=not no_project, assume_yes=assume_yes))
-
-
-@choreography_group.command("new", help="Pose a new choreography (a question).")
+@project_question_group.command("new", help="Pose a new question for a project.")
 @click.option("--question", required=True, help="Question slug/id.")
 @click.option("--poser", required=True, help="Posing member handle (e.g. @the_pi).")
 @click.option("--title", required=True, help="The human question, in prose.")
 @click.option("--candidate-key", "candidate_key", required=True,
-              help="Identity space for the whole choreography: inchikey | smiles | "
+              help="Identity space for the whole question: inchikey | smiles | "
                    "gene_symbol | uniprot | other:<free-text>.")
 @click.option("--criteria", required=True,
               help="Poser's judging/presentation criteria (text, or @file to read).")
 @click.option("--out", "out", default=None, type=click.Path(),
-              help="Output path (file or dir). Default: lab-mgmt choreographies/ "
-                   "→ <vault>/choreographies/; stdout if neither resolves.")
-def choreography_new(
+              help="Output path (file or dir). Default: lab-mgmt questions/ "
+                   "→ <vault>/questions/; stdout if neither resolves.")
+def project_question_new(
     question: str,
     poser: str,
     title: str,
@@ -3023,8 +2949,8 @@ def choreography_new(
     criteria: str,
     out: str | None,
 ) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_new(
+    from .commands import question_cmd as _q_cmd
+    raise SystemExit(_q_cmd.cmd_new(
         question=question,
         poser=poser,
         title=title,
@@ -3034,47 +2960,47 @@ def choreography_new(
     ))
 
 
-@choreography_group.command("offer", help="Attach a contribution contribution to a choreography.")
-@click.argument("choreography_path", type=click.Path())
+@project_question_group.command("offer", help="Attach a contribution to a question.")
+@click.argument("question_path", type=click.Path())
 @click.option("--contribution", "contribution", required=True, type=click.Path(),
               help="Reference to the contribution spec to attach (path or slug).")
-def choreography_offer(choreography_path: str, contribution: str) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_offer(
-        choreography_path=choreography_path, contribution=contribution))
+def project_question_offer(question_path: str, contribution: str) -> None:
+    from .commands import question_cmd as _q_cmd
+    raise SystemExit(_q_cmd.cmd_offer(
+        question_path=question_path, contribution=contribution))
 
 
-@choreography_group.command("validate",
-                            help="Validate a choreography (incl. candidate-key joinability).")
-@click.argument("choreography_path", type=click.Path())
-def choreography_validate(choreography_path: str) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_validate(choreography_path))
+@project_question_group.command("validate",
+                            help="Validate a question (incl. candidate-key joinability).")
+@click.argument("question_path", type=click.Path())
+def project_question_validate(question_path: str) -> None:
+    from .commands import question_cmd as _q_cmd
+    raise SystemExit(_q_cmd.cmd_validate(question_path))
 
 
-@choreography_group.command("show", help="Print the posed question, criteria, and contributions.")
-@click.argument("choreography_path", type=click.Path())
-def choreography_show(choreography_path: str) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_show(choreography_path))
+@project_question_group.command("show", help="Print the posed question, criteria, and contributions.")
+@click.argument("question_path", type=click.Path())
+def project_question_show(question_path: str) -> None:
+    from .commands import question_cmd as _q_cmd
+    raise SystemExit(_q_cmd.cmd_show(question_path))
 
 
-@choreography_group.command(
+@project_question_group.command(
     "prepare-run",
-    help="Assemble a run package (choreography + contracts + outputs + judge version).")
-@click.argument("choreography_path", type=click.Path())
+    help="Assemble a run package (question + contracts + outputs + judge version).")
+@click.argument("question_path", type=click.Path())
 @click.option("--out", "out", default=None, type=click.Path(),
               help="Output dir for the run package. Default: append_only/ if the "
                    "data tree exists, else a temp dir.")
-def choreography_prepare_run(choreography_path: str, out: str | None) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_prepare_run(choreography_path=choreography_path, out=out))
+def project_question_prepare_run(question_path: str, out: str | None) -> None:
+    from .commands import question_cmd as _q_cmd
+    raise SystemExit(_q_cmd.cmd_prepare_run(question_path=question_path, out=out))
 
 
-@choreography_group.command(
+@project_question_group.command(
     "freeze-run",
     help="Freeze a run (package + judge result) into an append-only run record.")
-@click.argument("choreography_path", type=click.Path())
+@click.argument("question_path", type=click.Path())
 @click.option("--result", "result", required=True, type=click.Path(),
               help="The judge's produced result (the combined presentation).")
 @click.option("--run", "run", default=None, type=click.Path(),
@@ -3083,12 +3009,12 @@ def choreography_prepare_run(choreography_path: str, out: str | None) -> None:
 @click.option("--out", "out", default=None, type=click.Path(),
               help="Output dir for the run record. Default: append_only/ if the "
                    "data tree exists, else a temp dir.")
-def choreography_freeze_run(
-    choreography_path: str, result: str, run: str | None, out: str | None
+def project_question_freeze_run(
+    question_path: str, result: str, run: str | None, out: str | None
 ) -> None:
-    from .commands import choreography_cmd as _ch_cmd
-    raise SystemExit(_ch_cmd.cmd_freeze_run(
-        choreography_path=choreography_path, result=result, run=run, out=out))
+    from .commands import question_cmd as _q_cmd
+    raise SystemExit(_q_cmd.cmd_freeze_run(
+        question_path=question_path, result=result, run=run, out=out))
 
 
 # Register the `murmurent reconcile` subcommand. Kept at the bottom so

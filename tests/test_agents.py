@@ -52,7 +52,7 @@ EXPECTED_CATEGORY = {
     "centre_millwright": "administrative",
     "clerk": "administrative",
     "lookout": "administrative",
-    "judge": "choreography-support",
+    "judge": "question-support",
 }
 
 

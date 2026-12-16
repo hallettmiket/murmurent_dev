@@ -232,22 +232,9 @@ class RepoOnHost:
     is_murmurent_ready: bool        # has the marker — the repo is murmurent-ready (#169)
     is_murmurent_infra: bool = False  # murmurent's own repo — never "made ready" (#41 pt 5)
     is_git: bool = True             # a git repo (False = a plain project folder, #49)
-    is_choreography: bool = False   # its .murmurent.yaml says ``kind: choreography``
 
     def to_dict(self) -> dict:
         return asdict(self)
-
-
-def _is_choreography(path: str) -> bool:
-    """True when the repo's readiness marker says ``kind: choreography``.
-    Reads one small file on this machine; never raises."""
-    try:
-        import yaml
-        marker = Path(path).expanduser() / ".murmurent.yaml"
-        data = yaml.safe_load(marker.read_text(encoding="utf-8")) or {}
-        return str(data.get("kind", "")).strip().lower() == "choreography"
-    except Exception:  # noqa: BLE001 - no marker, unreadable or not YAML
-        return False
 
 
 @dataclass
@@ -504,7 +491,6 @@ def list_machine_repos(host_name: str = _hosts.LOCAL_NAME) -> tuple[list[RepoOnH
             is_murmurent_ready=marked == "1",
             is_murmurent_infra=is_murmurent_infra_repo(path),
             is_git=is_git == "1",
-            is_choreography=marked == "1" and _is_choreography(path),
         ))
     return out, None
 

@@ -298,7 +298,6 @@ class ProjectRow(BaseModel):
     # machine, so the row has no repos or team list).
     hosted_by: str | None = None
     source: str = "records"
-    choreo: str | None
     members: int
     open_seas: int
     last_activity: str
@@ -408,7 +407,7 @@ class AgentRow(BaseModel):
     ``murmurent vault sync``; legacy ``~/.murmurent/agent_forks`` when no vault
     is registered), and appear only in their village.
     ``category`` sub-groups the commons agents (member / administrative /
-    choreography-support). ``freeze`` is the orthogonal editability flag.
+    question-support). ``freeze`` is the orthogonal editability flag.
     """
 
     name: str
@@ -418,7 +417,7 @@ class AgentRow(BaseModel):
     required_tools: list[str] = []
     disabled: bool = False  # personal agents only; frozen are always active
     origin: Literal["commons", "personal"] = "commons"
-    category: Literal["member", "administrative", "choreography-support"] = "member"
+    category: Literal["member", "administrative", "question-support"] = "member"
     # #186 step 1: which definition Claude Code actually loads on this machine
     # (core.agent_in_use). ``in_use_level`` is centre / yours / project /
     # local-file / broken-link / missing; ``model`` and ``disabled`` above are
@@ -488,7 +487,7 @@ class AgentActivity(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Contributions + choreographies (issue #38, Phases B/C)
+# Contributions + questions (issue #38, Phases B/C)
 # ---------------------------------------------------------------------------
 
 
@@ -496,7 +495,7 @@ class ContributionContractView(BaseModel):
     """A contribution's typed output contract — the part that makes contributions joinable.
 
     ``candidate_key`` is the identity/join column (inchikey, gene_symbol, …);
-    two contributions are combinable in a choreography iff they share it."""
+    two contributions are combinable in a question iff they share it."""
 
     candidate_key: str = ""
     metric: str = ""
@@ -519,18 +518,18 @@ class ContributionRow(BaseModel):
     path: str = ""
 
 
-class ChoreographyContributionRow(BaseModel):
-    """A contribution in relation to a choreography: does it join, is it attached?"""
+class QuestionContributionRow(BaseModel):
+    """A contribution in relation to a question: does it join, is it attached?"""
 
     contribution: str
     author: str = ""
     candidate_key: str = ""
-    joins: bool = False       # contract candidate_key == the choreography's
+    joins: bool = False       # contract candidate_key == the question's
     reason: str = ""          # why it does not join, when joins is False
 
 
-class ChoreographyRow(BaseModel):
-    """Phase C: a posed compositional choreography (group-shared).
+class QuestionRow(BaseModel):
+    """Phase C: a question a project poses (group-shared).
 
     ``candidate_key`` + ``question``/``title`` + ``criteria`` are the advertised
     target. ``attached`` are the contributed contributions; ``joinable`` are stated
@@ -542,11 +541,11 @@ class ChoreographyRow(BaseModel):
     poser: str = ""
     candidate_key: str = ""
     criteria: str = ""
-    attached: list[ChoreographyContributionRow] = []
-    joinable: list[ChoreographyContributionRow] = []
+    attached: list[QuestionContributionRow] = []
+    joinable: list[QuestionContributionRow] = []
     all_join: bool = True     # every attached contribution joins → ready to compose
     path: str = ""
-    repo: str = ""            # the choreography repository, when there is one
+    repo: str = ""            # the project's code repository, when there is one
 
 
 class PersonalOracleBlock(BaseModel):
@@ -1165,7 +1164,7 @@ class DashboardResponse(BaseModel):
     lab_settings: LabSettings = LabSettings()
     agents: list[AgentRow] = []
     my_contributions: list[ContributionRow] = []             # Phase B: the member's own contributions
-    choreographies: list[ChoreographyRow] = []   # Phase C: group-shared choreographies
+    questions: list[QuestionRow] = []   # Phase C: group-shared questions
     oracle_recent: list[OracleEntry] = []
     oracle_drafts: list[OracleEntry] = []  # PI-only; awaiting approval
     personal_oracle: PersonalOracleBlock = PersonalOracleBlock(folder="oracle/")

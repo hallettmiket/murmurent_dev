@@ -18,12 +18,12 @@ and how to use it through Claude Code. All seventeen are at
 - **Administrative** — centre-level singletons that act above any single
   lab (`registrar`, `centre_millwright`; a centre security guard will
   join them).
-- **Choreography-support** — agents that specifically support building
-  compositional choreographies (`judge`, plus data-shaping / filtering /
-  chaining agents to come).
+- **Question support**: agents that combine the contributions to a
+  project's question (`judge`, plus data-shaping / filtering / chaining
+  agents to come).
 
 Alongside the commons, a member can create **personal agents** for their
-own work — for a bespoke step in a choreography, or just for day-to-day
+own work — for a bespoke step in a project, or just for day-to-day
 computing. Create one with `murmurent agent new <name>` (or the dashboard
 Agents panel's **+ new**); it is written to your personal vault under
 `agents/`, so `murmurent vault sync` backs it up to your GitHub, and it is
@@ -104,7 +104,7 @@ and with which it must open its reply.
 | Lawyer | Patent landscape and freedom-to-operate assessment | member | Clear / Conflict / Unknown |
 | Detective | Research-integrity investigation of a manuscript's record: citations through the registries, data accessions at their archives, availability wording against the journal's policy, numbers traced to their source, leftover model text, figures through a named tool; four tiers, never above the evidence, never about a person | member | Clean / Suspected / Proven (Not checked when the confidentiality gate stops every check) |
 | Security Guard | Scans diffs and outgoing data objects for credentials, protected health information and permission errors | member | Clear / Concerns / Blocked |
-| Judge | Combines contributions to one choreography on a shared key, shows disagreement, and computes a consensus only where the contributions share a metric | project | Presented / Split / Insufficient |
+| Judge | Combines the contributions to a project's question on a shared key, shows disagreement, and computes a consensus only where the contributions share a metric | project | Presented / Split / Insufficient |
 | *Infrastructure and administration* | | | |
 | Millwright | Provisions and health-checks member environments, repositories, storage and communication channels for one group | group | Provisioned / Skipped / Failed |
 | Centre Millwright | Centre-wide reconciler: cross-group permissions, membership drift and shared-infrastructure differences | centre | Reconciled / Drift / BLOCKED |
@@ -816,10 +816,10 @@ jointly maintains identity-key hygiene alongside the Millwright.
 
 ## Judge
 
-Combines and presents the contributions contributed to a compositional
-choreography (see [Choreographies](choreography.md) and
+Combines and presents the contributions offered to a project's question
+(see [Project questions](project_questions.md) and
 [Contributions](contributions.md)). Given a run package, it joins the contributions' outputs on
-the choreography's candidate-identity key, applies the criteria the
+the question's candidate-identity key, applies the criteria the
 question-poser supplied, and presents the candidates with full provenance. It
 surfaces disagreement between contributions rather than hiding it, and computes a
 single consensus only when the contribution outputs share a metric; otherwise it
@@ -831,7 +831,7 @@ can be forked like any reference agent.
 
 **Verdict vocabulary:** `Presented / Split / Insufficient — <one-line on the combined result>`
 
-> **You:** Judge, combine the contributions for the sulfopin choreography.
+> **You:** Judge, combine the contributions for the sulfopin question.
 >
 > **Judge:** Split: the docking and ML contributions agree on the top two
 > candidates, but the wet-lab affinities rank them in the opposite order;
@@ -996,4 +996,4 @@ never grades, and never writes to an editor.
 | Understand the memory each agent draws on | [`memory.md`](memory.md) |
 | See the personal ↔ lab Oracle publish flow in detail | [`oracle-workflow.md`](oracle-workflow.md) |
 | See the full commons roster in context | [`CLAUDE.md`](https://github.com/hallettmiket/murmurent/blob/main/CLAUDE.md#reference-agents-the-commons) |
-| Read the manuscript's framing of agents and choreography | the Murmurent manuscript (private; Results § "Each user inherits a robust agentic AI operating system", Methods § "Reference agents and verdict vocabulary") |
+| Read the manuscript's framing of agents and projects | the Murmurent manuscript (private; Results § "Each user inherits a robust agentic AI operating system", Methods § "Reference agents and verdict vocabulary") |

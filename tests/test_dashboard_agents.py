@@ -12,7 +12,7 @@ def test_commons_agents_carry_origin_and_category():
     rows = {r.name: r for r in snap._agents()}
     # A few anchors from the real commons registry.
     assert rows["judge"].origin == "commons"
-    assert rows["judge"].category == "choreography-support"
+    assert rows["judge"].category == "question-support"
     assert rows["registrar"].category == "administrative"
     assert rows["centre_millwright"].category == "administrative"
     assert rows["blacksmith"].category == "member"

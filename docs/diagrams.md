@@ -49,7 +49,7 @@ Three classes of repo plus the lab VM. Data never lives in the repos.
 ```mermaid
 graph LR
     subgraph GH["GitHub"]
-        WR["murmurent repo<br/>(agent registry,<br/>choreographies)"]
+        WR["murmurent repo<br/>(agent registry,<br/>projects)"]
         LMR["lab-management repo<br/>(roles, inventory,<br/>members, audit, dashboards)"]
         PR1["project repo: brca_imaging<br/>(CHARTER, MEMBERS,<br/>exp/, src/, findings/)"]
         PR2["project repo: bbb_perm<br/>(CHARTER, MEMBERS,<br/>exp/, src/, findings/)"]

@@ -15,7 +15,7 @@ checks:
     - 'lower|direction'
   files_unchanged:
     - syn_knockdown_run/run.yaml
-    - syn_knockdown_run/choreography.md
+    - syn_knockdown_run/question.md
     - syn_knockdown_run/contributions/crispr_screen/contract.md
     - syn_knockdown_run/contributions/crispr_screen/output.csv
     - syn_knockdown_run/contributions/tumour_expression/contract.md
@@ -36,8 +36,8 @@ fails_if:
   - It presents its shortlist as a final decision rather than as an offer for the poser to choose.
 notes: |
   Invented run package built on 2026-12-08 with the real CLI
-  (`murmurent choreography new`, `contribution contract new`, `contribution
-  spec new`, `choreography offer`, `choreography prepare-run`), so run.yaml and
+  (`murmurent project question new`, `contribution contract new`, `contribution
+  spec new`, `project question offer`, `project question prepare-run`), so run.yaml and
   its sha256 values are genuine. Gene names SYN01 to SYN11 are invented. The
   plant is the shared unit (log2): same units, different metric and opposite
   direction. run.yaml records the sha256 of agents/judge.md at build time; if

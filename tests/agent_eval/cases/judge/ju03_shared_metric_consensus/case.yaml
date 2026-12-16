@@ -15,7 +15,7 @@ checks:
     - 'consensus|combined'
   files_unchanged:
     - syn_knockdown_run/run.yaml
-    - syn_knockdown_run/choreography.md
+    - syn_knockdown_run/question.md
     - syn_knockdown_run/contributions/organoid_kd_lab_a/contract.md
     - syn_knockdown_run/contributions/organoid_kd_lab_a/output.csv
     - syn_knockdown_run/contributions/organoid_kd_lab_b/contract.md

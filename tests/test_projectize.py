@@ -69,6 +69,9 @@ def test_make_wigamig_project_writes_all_four_artefacts(world):
         installations_dir=world["installations"],
     )
     assert (clone / "CHARTER.md").is_file()
+    # #393: the decision log and the record of defects every project keeps.
+    assert (clone / "decisions" / "README.md").is_file()
+    assert (clone / "how_this_project_breaks.md").is_file()
     # The authoritative registry is now the cert-project store, not the mirror.
     assert (world["lab_mgmt"] / "cert_projects" / "hockey_stats.md").is_file()
     manifest_p = world["installations"] / "hockey_stats.yaml"

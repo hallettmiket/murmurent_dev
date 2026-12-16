@@ -288,7 +288,7 @@ Initial role examples:
 - **lab_manager**: singleton; typically the admin assistant. Owns inventory, supply orders, scheduling, reagent provisioning.
 - **sysadmin**: singleton or pair; permissions, repos, lab VM, backup integrity.
 - **bookworm_curator**: quota of 2; curates the group's Zotero library on behalf of all members.
-- **oracle_curator**: quota of 2; annual rotation. Facilitates finalisation choreographies (ensures all expected agents have weighed in, statements are well-formed, cross-references are correct) and handles periodic legacy maintenance of the group oracle.
+- **oracle_curator**: quota of 2; annual rotation. Facilitates finalisation (ensures all expected agents have weighed in, statements are well-formed, cross-references are correct) and handles periodic legacy maintenance of the group oracle.
 - **adversary_chair**: rotating; runs adversarial review on group-bound submissions (papers, grants).
 - **conscience_chair**: rotating or singleton; EDID review on outgoing artefacts.
 
@@ -348,7 +348,7 @@ The CLI's `roles assign` command refuses to exceed cardinality without an explic
 
 ## Onboarding flow
 
-Adding a new member to a group is a multi-stage choreography. Goals: low friction for the new user, auditable, revocable, with `age` keys handled correctly so encrypted artefacts remain accessible.
+Adding a new member to a group takes several stages. Goals: low friction for the new user, auditable, revocable, with `age` keys handled correctly so encrypted artefacts remain accessible.
 
 ### Stage 1: Invitation
 
@@ -499,7 +499,7 @@ expiry: 3_months_default      # required; renewable
 
 ### A note on cores and factories
 
-Core facilities (sequencing centres, mass-spec, imaging cores) are **not** modelled as a profile within a regular group. Each core is its own group: its own people, its own specialised agents, its own inventory, its own choreographies. Cross-group collaboration (a sequencing-core member working on another group's project) is handled by admitting them to that project as an external member, exactly as for any other cross-group case. The (deferred) centre-level design will spell out how groups and cores interconnect; nothing in the present group-level design needs a `core-staff` member type.
+Core facilities (sequencing centres, mass-spec, imaging cores) are **not** modelled as a profile within a regular group. Each core is its own group: its own people, its own specialised agents, its own inventory, its own projects. Cross-group collaboration (a sequencing-core member working on another group's project) is handled by admitting them to that project as an external member, exactly as for any other cross-group case. The (deferred) centre-level design will spell out how groups and cores interconnect; nothing in the present group-level design needs a `core-staff` member type.
 
 ### Layering
 
@@ -592,11 +592,12 @@ parent: null
 - 2026-04-15: invited @member_b
 ```
 
-## Choreographies
+## Project questions and finalisation
 
-Choreographies (recurring multi-actor workflow recipes, including the
-finalisation choreography) are documented on their own page:
-[Choreographies](choreography.md). This is an area of active development.
+A project may pose a question that several members answer, with the judge
+combining their answers, and every finished result goes through finalisation.
+Both are documented on their own page:
+[Project questions](project_questions.md). This is an area of active development.
 
 ## Dashboards
 
@@ -760,9 +761,9 @@ The required-vs-elected distinction is enforced: a member cannot opt out of a co
 - **Personal agent**: members may copy and modify locally. Default for stylistic agents.
 - **Freeze cascade**: the resolution order for an agent's effective freeze flag: bot pin → role override → registry default.
 - **Lab-management repo**: the group-scoped repo that holds roles, inventory, audit logs, dashboards, squad registry, and the project registry. Distinct from per-project repos.
-- **Choreography**: a recurring multi-actor pattern with a documented recipe. Adopted by a project via `choreography:` in its CHARTER frontmatter.
-- **Finalisation choreography**: multi-scope deliberation ritual (SEA / experiment / project): `examine` → `conclude`. Always produces a deliberation document; optionally a finding.
-- **Deliberation document**: markdown artefact produced by the finalisation choreography. Contains agent contributions, member reflections, group-oracle context, an attempted statement (which may or may not be a clean consensus), caveats, dissent, and approval log.
+- **Project question**: a question a project poses, answered by contributions the judge combines.
+- **Finalisation**: multi-scope deliberation ritual (SEA / experiment / project): `examine` → `conclude`. Always produces a deliberation document; optionally a finding.
+- **Deliberation document**: markdown artefact produced by finalisation. Contains agent contributions, member reflections, group-oracle context, an attempted statement (which may or may not be a clean consensus), caveats, dissent, and approval log.
 - **examine / conclude**: the two analysis-track stages following operational `complete`. `analysis_status: not_started → examined → concluded`.
 - **Operational status vs analysis status**: two parallel state tracks on every SEA / experiment / project. Operational tracks the work; analysis tracks the deliberation.
 - **Dashboard**: markdown snapshot + Streamlit app showing each member's agents, squads, SEAs, **outstanding analysis**, and (for PIs) group-wide audit/accounting/compute.
@@ -770,7 +771,7 @@ The required-vs-elected distinction is enforced: a member cannot opt out of a co
 - **Protocol**: codified procedure for a wet or dry experiment. Project- / group- / centre-scoped.
 - **Skill**: a Claude Code-discoverable instruction set, invoked by name. Group- or centre-scoped.
 - **Freeze**: immutable snapshot of a project at a point in time: git tag + manifest + age-encrypted bundle. Used for paper / thesis / grant submission moments.
-- **oracle_curator**: group-level role responsible for facilitating finalisation choreographies and handling periodic legacy maintenance (cross-reference health, citation rot, tag drift). Quotaed to 2; annual rotation.
+- **oracle_curator**: group-level role responsible for facilitating finalisation and handling periodic legacy maintenance (cross-reference health, citation rot, tag drift). Quotaed to 2; annual rotation.
 - **Standardised vocabulary**: controlled list of cross-cutting `defaults` field names documented at `murmurent/preferences.md`; groups extend via `murmurent/<group>/preferences.md`. Used for fields multiple agents share (plotting, citation_style, prose_style, etc.).
 - **Personal preferences profile**: `~/.claude/murmurent-preferences.yaml`, local to each member's machine, sets standardised fields once for all `personal` agents. Never committed to group repos.
 - **Onboarding profile**: YAML+markdown spec at `murmurent/onboarding/<profile>.md` (centre default) or `lab-mgmt-repo/onboarding/<profile>.md` (lab override) bundling agents-to-install, default permissions, lead eligibility, and expiry for a class of new member. Four centre defaults: `student`, `postdoc`, `pi-collab`, `visitor`. Cores are themselves groups, not profiles within a group.

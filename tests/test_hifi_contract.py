@@ -91,7 +91,6 @@ def world(monkeypatch, tmp_path):
         members_csv="@the_pi,@allie,@bob,@cassie",
         description="Fake protected project.",
         sensitivity="protected",
-        choreography="clinical_cohort",
         reb_number="WREM-1",
         reb_expires="2027-01-01",
         data_residency="ca",
@@ -154,7 +153,7 @@ HIFI_TOP_LEVEL_KEYS = {
     "lab_settings",
     "agents",
     "my_contributions",        # #38 Phase B
-    "choreographies",    # #38 Phase C
+    "questions",         # #38 Phase C
     "oracle_recent",
     "oracle_drafts",
     "personal_oracle",

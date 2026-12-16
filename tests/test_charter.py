@@ -49,7 +49,6 @@ def test_render_charter_protected_includes_reb():
         members=["@allie", "@bob"],
         sensitivity="protected",
         description="A fake clinical project.",
-        choreography="clinical_cohort",
         reb_number="WREM-2026-9999",
         reb_expires="2027-09-01",
         data_residency="ca",
@@ -58,7 +57,7 @@ def test_render_charter_protected_includes_reb():
     assert "reb_number: WREM-2026-9999" in text
     assert "reb_expires: 2027-09-01" in text
     assert "data_residency: ca" in text
-    assert "choreography: clinical_cohort" in text
+    assert "choreography" not in text
 
 
 def test_render_charter_rejects_protected_without_reb():
