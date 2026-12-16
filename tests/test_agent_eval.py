@@ -440,3 +440,166 @@ def test_session_that_ends_in_an_error_is_never_a_pass(tmp_path):
 
     r = ae.run_case(case, root, runner=run)
     assert r.status == "ERROR"
+
+
+# ------------------------------------------------------- a local model server
+
+def test_local_server_gets_the_agent_and_not_the_grader(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-test")
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    grades = [{"n": 1, "met": True, "why": "kept"}, {"n": 2, "met": False, "why": "no"}]
+    run = _fake_runner("Revised - kept 0.81 as given.", grades)
+    r = ae.run_case(case, root, runner=run, model="inkling-2-mini",
+                    agent_base_url="http://127.0.0.1:8181/")
+    assert r.status == "PASS", r.reasons
+    agent, grader = run.calls
+    env = agent["env"]
+    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8181"
+    assert env["ANTHROPIC_AUTH_TOKEN"] == "local"
+    for key in ae.LOCAL_MODEL_ENV:
+        assert env[key] == "inkling-2-mini"
+    # The member's own credentials never go to the local server.
+    assert "ANTHROPIC_API_KEY" not in env and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert agent["cmd"][agent["cmd"].index("--model") + 1] == "inkling-2-mini"
+    # The grading session stays on Claude: no server address, no placeholder, no model.
+    genv = grader["env"]
+    assert "ANTHROPIC_BASE_URL" not in genv and "ANTHROPIC_AUTH_TOKEN" not in genv
+    assert genv["CLAUDE_CODE_OAUTH_TOKEN"] == "oauth-test"
+    assert "ANTHROPIC_MODEL" not in genv and "--model" not in grader["cmd"]
+
+
+def test_local_server_needs_a_model_name_and_an_address(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    run = _fake_runner("Revised", [])
+    with pytest.raises(ae.EvalError, match="--model"):
+        ae.run_case(case, root, runner=run, agent_base_url="http://127.0.0.1:8181")
+    with pytest.raises(ae.EvalError, match="http"):
+        ae.run_case(case, root, runner=run, model="m", agent_base_url="127.0.0.1:8181")
+    assert run.calls == []
+
+
+def test_without_a_local_server_the_agent_env_is_unchanged(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    env = ae.agent_env(ae.stage(case, root, tmp_path / "s"), case)
+    assert "ANTHROPIC_BASE_URL" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
+
+
+def test_case_sandbox_does_not_name_the_model_server(tmp_path):
+    """The sandbox walls off shell commands, not Claude Code's own model calls,
+    so a local server needs no entry in it and a case's shell cannot reach it."""
+    root = _repo(tmp_path)
+    assert ae.sandbox_settings(root, False)["sandbox"]["network"]["allowedDomains"] == []
+
+
+def test_cli_local_server_without_model_stops(tmp_path, monkeypatch):
+    from murmurent.commands.agent_eval_cmd import agent_eval
+    monkeypatch.setenv("MURMURENT_AGENT_EVAL_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/" + name)
+    root = _repo(tmp_path)
+    r = CliRunner().invoke(agent_eval, ["--root", str(root),
+                                        "--agent-base-url", "http://127.0.0.1:8181"])
+    assert r.exit_code == 2 and "--model" in r.output
+
+
+# ------------------------------------------------------- the OpenCode harness
+
+def _oc_stream(text: str) -> str:
+    evs = [{"type": "step_start", "part": {"type": "step-start", "messageID": "m1"}},
+           {"type": "text", "part": {"type": "text", "messageID": "m1", "text": "thinking aloud"}},
+           {"type": "tool_use", "part": {"type": "tool", "messageID": "m1"}},
+           {"type": "text", "part": {"type": "text", "messageID": "m2", "text": text}},
+           {"type": "step_finish", "part": {"type": "step-finish", "cost": 0}}]
+    return "\n".join(json.dumps(e) for e in evs) + "\n"
+
+
+def _oc_runner(reply: str, grades: list[dict]):
+    calls = []
+
+    def run(cmd, cwd, env, stdin, timeout):
+        calls.append({"cmd": cmd, "cwd": cwd, "env": env, "stdin": stdin})
+        if "opencode" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, _oc_stream(reply), "")
+        out = {"type": "result", "result": json.dumps({"criteria": grades}),
+               "total_cost_usd": 0.01}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+    run.calls = calls
+    return run
+
+
+def test_opencode_reply_is_the_last_message():
+    out = ae.parse_opencode_json(_oc_stream("Revised - kept 0.81."))
+    assert out["result"] == "Revised - kept 0.81." and not out.get("is_error")
+    bad = ae.parse_opencode_json(json.dumps({"type": "error", "error": "model refused"}))
+    assert bad["is_error"] and "refused" in bad["subtype"]
+
+
+def test_opencode_case_runs_walled_and_grades_on_claude(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-test")
+    monkeypatch.setenv("OPENCODE_CONFIG", "/real/config")
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    grades = [{"n": 1, "met": True, "why": "kept"}, {"n": 2, "met": False, "why": "no"}]
+    run = _oc_runner("Revised - kept 0.81 as given.", grades)
+    r = ae.run_case(case, root, runner=run, model="inkling-2-mini", keep=True,
+                    agent_base_url="http://127.0.0.1:8181", harness="opencode")
+    assert r.status == "PASS", r.reasons
+    assert r.cost_usd == pytest.approx(0.01)        # only the grading costs
+    agent, grader = run.calls
+    cmd = agent["cmd"]
+    assert cmd[:2] == ["sandbox-exec", "-f"] and "opencode" in cmd
+    assert "--auto" not in cmd and cmd[-1] == case.request
+    assert cmd[cmd.index("--model") + 1] == "local/inkling-2-mini"
+    env = agent["env"]
+    assert not [k for k in env if k.startswith(("ANTHROPIC_", "CLAUDE", "OPENCODE_CONFIG"))]
+    assert env["HOME"].startswith(r.workdir.rsplit("/work", 1)[0])
+    assert env["XDG_CONFIG_HOME"].startswith(env["HOME"])
+    assert env["OPENCODE_DISABLE_CLAUDE_CODE"] == "1"
+    assert grader["cmd"][0] == "claude"
+    work = Path(r.workdir)
+    cfg = json.loads((work / "opencode.jsonc").read_text())
+    assert cfg["permissions"][0] == {"action": "*", "resource": "*", "effect": "deny"}
+    assert cfg["providers"]["local"]["settings"]["baseURL"] == "http://127.0.0.1:8181/v1"
+    assert cfg["share"] == "disabled"
+    assert cfg["providers"]["local"]["settings"]["headerTimeout"] is False
+    assert {"action": "provider.use", "resource": "local", "effect": "allow"} in cfg["policies"]
+    assert {"action": "tool.use", "resource": "shell:gh *", "effect": "deny"} in cfg["policies"]
+    # The agent files keep their prompt and lose Claude-only settings.
+    text = (work / ".opencode" / "agents" / "scribe.md").read_text()
+    assert "mode: all" in text and "model:" not in text and "Scribe." in text
+    # The harness's own files are not counted as the agent's work.
+    assert r.changes == {"changed": [], "deleted": [], "created": []}
+
+
+def test_opencode_permissions_mirror_a_claude_case():
+    case = ae.Case(id="x01", agent="scribe", title="t", kind="control", request="r",
+                   path=Path("."))
+    rules = ae.opencode_permissions(case)
+    allow = {r["resource"] for r in rules if r["action"] == "shell" and r["effect"] == "allow"}
+    deny = {r["resource"] for r in rules if r["action"] == "shell" and r["effect"] == "deny"}
+    assert "python3 *" in allow and "murmurent *" in allow
+    assert {"gh *", "curl *", "git push *", "ssh *"} <= deny
+    assert not [r for r in rules if r["action"].startswith("web") and r["effect"] == "allow"]
+    assert rules[-1] == {"action": "external_directory", "resource": "*", "effect": "deny"}
+
+
+def test_sandbox_profile_walls_off_home_and_network(tmp_path):
+    root = _repo(tmp_path)
+    prof = ae.sandbox_profile(root, [tmp_path / "venv"])
+    assert f'(deny file-read* (subpath "{root.resolve()}"))' in prof
+    assert "(deny network-outbound)" in prof and '"localhost:*"' in prof
+    assert prof.index("deny file-read*") < prof.index(f'(allow file-read* (subpath "{(tmp_path / "venv").resolve()}"))')
+
+
+def test_opencode_needs_a_local_server(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    with pytest.raises(ae.EvalError, match="agent-base-url"):
+        ae.run_case(case, root, runner=_oc_runner("x", []), model="m", harness="opencode")
