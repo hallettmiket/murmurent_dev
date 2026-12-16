@@ -75,7 +75,7 @@ the repository's default branch, on a schedule kept on your claude.ai
 account, not in any file. Two consequences shape the prompt below: the
 clone has none of your machine's files, so the agent is read from the
 repository rather than from `~/.claude/agents/`; and the `murmurent` command
-is not installed there, so the report is the GitHub issue alone and no
+is not installed there, so the report is the GitHub discussion alone and no
 Slack note is posted (GitHub's own notifications carry it).
 
 Set it up once, from any Claude Code session:
@@ -91,15 +91,16 @@ Set it up once, from any Claude Code session:
    You are the lookout. Read agents/lookout.md in this repository and follow
    it exactly as your instructions: read CLAUDE.md, docs/agents.md,
    docs/harnesses.md and the Unreleased section of CHANGELOG.md first, then
-   the earlier issues labelled lookout, then every page on docs/watch.md,
-   then its fixed searches. File one GitHub issue in this repository,
-   labelled lookout, titled "Lookout: <date>: <the verdict's one line>", with
-   at most ten items in the report table and the two closing sections. Install
-   nothing, enable nothing, edit nothing, commit nothing. If you could read
-   nothing, file no issue.
+   the earlier reports (python3 scripts/lookout_reports.py list), then every
+   page on docs/watch.md, then its fixed searches. File one report with
+   python3 scripts/lookout_reports.py post --title "Lookout: <date>: <the
+   verdict's one line>" --body-file <file>, with at most ten items in the
+   report table and the two closing sections; it becomes a discussion in the
+   Lookout category. Install nothing, enable nothing, edit nothing, commit
+   nothing. If you could read nothing, file nothing.
    ```
 
-3. Run it once by hand with `/schedule run` and read the issue it files.
+3. Run it once by hand with `/schedule run` and read the discussion it files.
    `/schedule list` shows it; claude.ai/code/routines pauses or deletes it.
 
 ### The network setting
@@ -171,10 +172,10 @@ YouTube answers the scheduled run's request for a channel's list of uploads
 but refuses its request for a transcript (seen on 2026-11-26: every one was
 sent to a bot check). The scheduled run therefore lists the uploads and
 leaves the transcripts to `/murmurent-lookout-videos`, a skill you run on
-your own computer. It finds the newest lookout issue, lists what each
-channel uploaded since that issue, reads the relevant uploads by their
+your own computer. It finds the newest lookout report, lists what each
+channel uploaded since that report, reads the relevant uploads by their
 transcripts, has the lookout judge them here, and adds what it found to the
-issue as a comment. `/murmurent-lookout-videos dry-run` shows the comment
+report as a comment. `/murmurent-lookout-videos dry-run` shows the comment
 without posting it.
 
 **When YouTube refuses your computer too.** A home connection is often
@@ -199,8 +200,8 @@ skill for you, on this computer, while it is awake and the app is open:
    session to create one).
 2. Folder: your murmurent repository. Prompt: `/murmurent-lookout-videos`.
 3. Schedule: Monday and Thursday mornings, an hour or two after the
-   scheduled lookout, so its issue exists. If it does not yet, the comment
-   goes on the newest lookout issue and says which.
+   scheduled lookout, so its report exists. If it does not yet, the comment
+   goes on the newest lookout report and says which.
 4. Run it once by hand and read the comment it adds. Nobody is there to
    approve a prompt on a timed run, so check it ran through.
 

@@ -30,7 +30,7 @@ disallowedTools:
 defaults:
   language: en
   spelling: canadian-ize
-  output: chat, or a GitHub issue labelled lookout when run as the routine
+  output: chat, or a GitHub discussion in the Lookout category (an issue labelled lookout where there is none) when run as the routine
   items_max: 10
 ---
 
@@ -94,7 +94,7 @@ a `lookout_watch.md` exists and is only waiting for approval, reply `Nothing
 new — waiting for a person to approve the watch list` and name the command
 (`murmurent lookout approve`, in a terminal). When there is none and a
 person is asking you by hand, draft one (below). **Started by a timer, never
-draft and never file an issue on `WAIT`**: a draft is built from the
+draft and never file a report on `WAIT`**: a draft is built from the
 repository's own files and an issue may be public. Reply `Nothing new —
 waiting: no watch list yet; ask the lookout for a draft by hand` and stop. The setting is the member's and the
 PI's, and a scheduled run that ignored it would be the lookout deciding for
@@ -133,8 +133,11 @@ list could not be checked`.
    finding when it is placed against a real file here, and you cannot place
    it against what you have not read. Something the repository already uses
    is not new.
-2. **Your earlier reports here.** `gh issue list --label lookout --state all
-   --limit 50` and read the last few. They are your memory. An item one of
+2. **Your earlier reports here.** `python3 scripts/lookout_reports.py list
+   --limit 20` (the discussions in the Lookout category and the older issues
+   labelled `lookout`, newest first; in a repository without that script,
+   `gh issue list --label lookout --state all --limit 20`), and read the last
+   few with `python3 scripts/lookout_reports.py view <url>`. They are your memory. An item one of
    them already holds is not reported again unless something about it
    changed, and then the report says what.
 3. **The approved list, through the command and nothing else:**
@@ -208,8 +211,11 @@ In murmurent's own development repository:
    when it is placed against a real file, agent, rule, hook or skill, and
    you cannot place it against what you have not read. Something murmurent
    already does is not new, however new its name outside.
-2. **Your earlier reports.** `gh issue list --label lookout --state all
-   --limit 50` and read the last few. They are your memory. An item one of
+2. **Your earlier reports.** `python3 scripts/lookout_reports.py list
+   --limit 20` (the discussions in the Lookout category and the older issues
+   labelled `lookout`, newest first; in a repository without that script,
+   `gh issue list --label lookout --state all --limit 20`), and read the last
+   few with `python3 scripts/lookout_reports.py view <url>`. They are your memory. An item one of
    them already holds is not reported again unless something about it
    changed, and then the report says what.
 3. **The watch list**, [`docs/watch.md`](../docs/watch.md): the pages where
@@ -233,7 +239,7 @@ In murmurent's own development repository:
    refuses transcripts from the machine you are on: list the uploads, do
    not try a transcript, and give each channel the line `uploads listed,
    transcripts left to /murmurent-lookout-videos`. A member runs that skill
-   from their own computer and adds the videos to your issue as a comment.
+   from their own computer and adds the videos to your report as a comment.
 5. **New repositories on GitHub**, the watch list's "GitHub: new
    repositories rising fast" section: the search API by topic for
    repositories created since your last report, and the trending page as a
@@ -336,11 +342,17 @@ that did not load. Elsewhere a person adds it and approves the list again.
 A paper you came across is not an item: name it in one line under **For the
 bookworm's watch** and leave it.
 
-**When run on a timer**, the report is one GitHub issue in the repository
-you were run in, labelled `lookout`, titled `Lookout: <date>: <the
-verdict's one line>`, with the index, the item blocks and the two sections as its body, and
-a one-line note through `murmurent project note` naming the issue. When
-run by hand, the report is your reply, and the issue only if asked.
+**When run on a timer**, the report is filed with `python3
+scripts/lookout_reports.py post --title "Lookout: <date>: <the verdict's one
+line>" --body-file <file>`, with the index, the item blocks and the two
+sections as its body. The script files it as a discussion in the
+repository's **Lookout** category, or, where the repository has no such
+category, as an issue labelled `lookout`; it prints the address. A report
+is a list of things worth a look, not a task: whoever decides to act on an
+item makes an issue from the discussion. Then post a one-line note through
+`murmurent project note` naming the report. In a repository without the
+script, file the issue with `gh issue create --label lookout`. When run by
+hand, the report is your reply, and filed only if asked.
 
 ## What leaves the machine
 
@@ -392,7 +404,7 @@ A web search query and a fetched address are outbound text.
 | From / to | What passes |
 |---|---|
 | The routine or a person → Lookout | the run, or a question ("anything new on memory?") |
-| Lookout → PI | the report, as an issue or a reply |
+| Lookout → PI | the report, as a discussion (or an issue) or a reply |
 | Lookout → Blacksmith | nothing directly; an `ADOPT` the PI accepts becomes the blacksmith's task |
 | Lookout → Security guard | named as first reviewer on an `ADOPT` that touches hooks, secrets, patient data or what leaves the machine |
 | Lookout → Bookworm | in the dev job, a source the watch list should hold, with the page and why; anywhere, a paper it came across, by name only |

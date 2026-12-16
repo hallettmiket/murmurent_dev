@@ -108,16 +108,30 @@ instruction, and to follow links only to a short list of sites.
 ## The report
 
 By hand, the report is the reply in your session. On a timer, each report
-is one GitHub issue in the repository it was run in, labelled `lookout` and
-titled `Lookout: <date>: <one line>`. Its body is a short index table (item,
+is filed with `scripts/lookout_reports.py` and titled `Lookout: <date>: <one
+line>`. In murmurent's own repository it is a GitHub **discussion** in the
+**Lookout** category; in a repository without that category it is an issue
+labelled `lookout`. A report is a list of things worth a look, not a piece of
+work, which is why it lives in Discussions: whoever decides to act on an
+item uses GitHub's "Create issue from discussion", so the issue list holds
+only work someone has taken on. Its body is a short index table (item,
 label, effort, source), then one block per item giving the why, what it is,
 where it would go and the link, then what was read and set aside. A one-line
-Slack note through `murmurent project note` names it. The issues are the
-lookout's memory: it reads the last few before it searches, so nothing is
-reported twice. Close an issue when its items are decided; the lookout reads
-closed issues too.
+Slack note through `murmurent project note` names it. The reports are the
+lookout's memory: it reads the last few before it searches (discussions and
+older issues alike), so nothing is reported twice.
 
-The label is created once in each repository; the command is in
+**Where the reports go, set up once.** GitHub has no command for making a
+discussion category, so a maintainer does it by hand: turn Discussions on
+(the repository's Settings, General, Features), then on the Discussions page
+add a category named **Lookout**, format **Announcement** (only maintainers
+and the scheduled run can start a discussion in it; anyone can comment).
+`python3 scripts/lookout_reports.py where` says which the next report will
+be. Older reports filed as issues move across with `python3
+scripts/lookout_reports.py move-issues` (`--dry-run` first): each becomes a
+discussion with its comments and a link back, and the issue is closed with
+the new address. Without the category the label is used instead; the
+command that creates it is in
 [Running the watches on a timer](watch_timers.md#on-your-own-computer).
 
 A paper the lookout comes across is named in one line for the Bookworm's
