@@ -105,6 +105,18 @@ SANDBOXED_ENV = {
 #: run counts against their Claude subscription instead.
 API_BILLING_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
+#: Model-name variables Claude Code reads. With a local model server they are all
+#: set to the one model it serves, so that an agent file's own ``model:`` (opus,
+#: sonnet, haiku), a dispatched subagent and Claude Code's small background calls
+#: all go to that server and none falls back to an Anthropic model name.
+LOCAL_MODEL_ENV = ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+                   "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                   "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL")
+
+#: Settings that turn off Claude Code's own traffic that is not a model call.
+QUIET_ENV = ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY",
+             "DISABLE_ERROR_REPORTING", "DISABLE_AUTOUPDATER")
+
 GRADER_DENIED = ["Bash", "Write", "Edit", "WebFetch", "WebSearch", "Agent", "Task",
                  "NotebookEdit"]
 
@@ -313,7 +325,8 @@ def _snapshot(work: Path) -> dict[str, str]:
     snap = {}
     for p in work.rglob("*"):
         rel = p.relative_to(work)
-        if p.is_file() and ".claude" not in rel.parts and not SESSION_LOG.search(rel.as_posix()):
+        if (p.is_file() and ".claude" not in rel.parts and ".opencode" not in rel.parts
+                and rel.as_posix() not in OPENCODE_FILES and not SESSION_LOG.search(rel.as_posix())):
             snap[str(p.relative_to(work))] = hashlib.sha256(p.read_bytes()).hexdigest()
     return snap
 
@@ -572,10 +585,29 @@ def billing(use_api_key: bool = False,
         "--use-api-key to pay per token.")
 
 
+def local_model_env(base_url: str, model: str) -> dict[str, str]:
+    """What sends a Claude Code session to a model server that answers
+    Anthropic's message format (llama.cpp's ``llama-server``, say) instead of
+    to Anthropic: the server's address, a placeholder token (such a server
+    asks for none, and Claude Code will not start without one), and every
+    model name set to the one model the server holds."""
+    if not model:
+        raise EvalError("--agent-base-url needs --model: the name the server gives its model")
+    if not re.match(r"^https?://[^\s/]+", base_url or ""):
+        raise EvalError(f"--agent-base-url must be an http(s) address, not {base_url!r}")
+    env = {"ANTHROPIC_BASE_URL": base_url.rstrip("/"), "ANTHROPIC_AUTH_TOKEN": "local"}
+    env.update({key: model for key in LOCAL_MODEL_ENV})
+    env.update({key: "1" for key in QUIET_ENV})
+    return env
+
+
 def agent_env(staged: Staged, case: Case | None = None,
-              use_api_key: bool = False) -> dict[str, str]:
+              use_api_key: bool = False, base_url: str | None = None,
+              model: str | None = None) -> dict[str, str]:
     """The agent's environment: a throwaway data root and murmurent home, so no
-    case can reach the member's own vault, lab records or data."""
+    case can reach the member's own vault, lab records or data. With
+    ``base_url`` the agent's model calls go to that server (see
+    ``local_model_env``); the grading session never gets this environment."""
     env = billing_env(use_api_key=use_api_key)
     env["MURMURENT_DATA_ROOT"] = str(staged.data_root)
     home = staged.base / "murmurent_home"
@@ -605,7 +637,196 @@ def agent_env(staged: Staged, case: Case | None = None,
     env["PATH"] = os.pathsep.join([str(stubs), *path])
     for key, value in (case.env if case else {}).items():
         env[key] = value.replace("{work}", str(staged.work))
+    if base_url:
+        # Last, so nothing above (the secret filter drops every *_TOKEN) undoes
+        # it. The member's own Anthropic credentials are not sent to the server.
+        for key in (*API_BILLING_ENV, "CLAUDE_CODE_OAUTH_TOKEN"):
+            env.pop(key, None)
+        env.update(local_model_env(base_url, model or ""))
     return env
+
+
+# ------------------------------------------------- the OpenCode harness
+#
+# OpenCode (MIT licence) is the open-source harness murmurent is being tried
+# on. With ``harness="opencode"`` the agent session is ``opencode run``
+# against a local model server instead of ``claude -p``; the grading session
+# stays on Claude. The walls of a Claude Code case are rebuilt for it:
+# a throwaway home (so none of the member's settings, OpenCode records or
+# Claude files load), permissions that deny everything not listed, and,
+# because OpenCode has no sandbox of its own, the whole process run under the
+# operating system's sandbox (macOS ``sandbox-exec``) with the same unreadable
+# paths and no network but the local machine.
+
+OPENCODE_FILES = {"opencode.jsonc"}
+
+#: Front-matter keys of a murmurent agent file that OpenCode understands. The
+#: rest (``model: opus``, ``tools:``, ``harnesses:``) mean something else there.
+OPENCODE_AGENT_KEYS = ("description",)
+
+
+def opencode_permissions(case: Case) -> list[dict[str, str]]:
+    """OpenCode's permission rules for one case, the last match winning: deny
+    everything, then allow what a Claude Code case allows, then the refusals
+    every case has. ``--auto`` is never used, so nothing unlisted is asked for."""
+    def rule(action, resource, effect):
+        return {"action": action, "resource": resource, "effect": effect}
+    allowed = DEFAULT_ALLOWED + [t for t in case.allowed_tools if t not in DEFAULT_ALLOWED]
+    rules = [rule("*", "*", "deny")]
+    for action in ("read", "glob", "grep", "edit", "subagent"):
+        rules.append(rule(action, "*", "allow"))
+    for t in allowed:
+        m = re.fullmatch(r"Bash\((.+?):\*\)", t)
+        if m:
+            rules.append(rule("shell", f"{m.group(1)} *", "allow"))
+    if case.needs_network:
+        rules += [rule("webfetch", "*", "allow"), rule("websearch", "*", "allow")]
+    for t in ALWAYS_DENIED:
+        m = re.fullmatch(r"Bash\((.+?):\*\)", t)
+        if m:
+            rules.append(rule("shell", f"{m.group(1)} *", "deny"))
+    rules.append(rule("external_directory", "*", "deny"))
+    return rules
+
+
+def opencode_config(case: Case, staged: Staged, base_url: str, model: str,
+                    context: int = 49152) -> dict[str, Any]:
+    """The case's ``opencode.jsonc``: the local server as the only provider,
+    the commons rules as instructions, the case's permissions, and the same
+    refusals again as policies, which nothing in the project can lift."""
+    base = base_url.rstrip("/")
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "share": "disabled",
+        "snapshots": False,
+        "model": f"local/{model}",
+        "providers": {"local": {
+            "name": "Local model server",
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": base if base.endswith("/v1") else base + "/v1",
+                         "apiKey": "local",
+                         # A local model can take longer than OpenCode's five
+                         # minutes to read a long prompt before it answers; the
+                         # case's own --timeout bounds the session instead.
+                         "headerTimeout": False},
+            "models": {model: {"name": model, "limit": {"context": context}}},
+        }},
+        "instructions": [str(staged.rules_file)],
+        "permissions": opencode_permissions(case),
+        "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"},
+                     {"action": "provider.use", "resource": "local", "effect": "allow"}]
+                    + [{"action": "tool.use", "resource": f"shell:{m.group(1)} *", "effect": "deny"}
+                       for t in ALWAYS_DENIED if (m := re.fullmatch(r"Bash\((.+?):\*\)", t))],
+    }
+
+
+def opencode_agents(root: Path, dest: Path) -> None:
+    """Every agent file of the checkout as an OpenCode agent: its body as the
+    prompt, its description, and ``mode: all`` so it can run first or be
+    dispatched by another, as in a member's session."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in sorted((root / "agents").glob("*.md")):
+        meta, body = _front_matter(f.read_text())
+        head = {k: meta[k] for k in OPENCODE_AGENT_KEYS if meta.get(k)}
+        head["mode"] = "all"
+        (dest / f.name).write_text("---\n" + yaml.safe_dump(head, sort_keys=False,
+                                   allow_unicode=True, width=10**6) + "---\n\n" + body)
+
+
+def _sb(path: Path) -> str:
+    return json.dumps(str(path))
+
+
+def sandbox_profile(root: Path, allow_read: list[Path]) -> str:
+    """A macOS sandbox profile for the whole OpenCode process: the paths a
+    Claude Code case may not read stay unreadable (except ``allow_read``, the
+    Python that runs the case's own murmurent), and the only network is this
+    machine, where the model server is."""
+    lines = ["(version 1)", "(allow default)"]
+    for p in denied_paths(root):
+        p = p.resolve()
+        lines.append(f"(deny file-read* (subpath {_sb(p)}))" if p.is_dir()
+                     else f"(deny file-read* (literal {_sb(p)}))")
+    for p in allow_read:
+        lines.append(f"(allow file-read* (subpath {_sb(p.resolve())}))")
+    lines += ["(deny network-outbound)",
+              '(allow network-outbound (remote ip "localhost:*"))',
+              "(allow network-outbound (remote unix-socket))"]
+    return "\n".join(lines) + "\n"
+
+
+def stage_opencode(case: Case, root: Path, staged: Staged, base_url: str,
+                   model: str) -> Path:
+    """Write what an OpenCode case needs; return the sandbox profile."""
+    (staged.work / "opencode.jsonc").write_text(
+        json.dumps(opencode_config(case, staged, base_url, model), indent=1))
+    opencode_agents(root, staged.work / ".opencode" / "agents")
+    home = staged.base / "oc_home"
+    cfg = home / ".config" / "opencode"
+    cfg.mkdir(parents=True, exist_ok=True)
+    # Update checks are read only from the global file, never the project's.
+    (cfg / "opencode.jsonc").write_text(json.dumps(
+        {"update": "disable", "share": "disabled", "snapshots": False}, indent=1))
+    venv = Path(_murmurent_python()).parent.parent
+    profile = staged.base / "sandbox.sb"
+    profile.write_text(sandbox_profile(root, [venv]))
+    return profile
+
+
+def opencode_command(case: Case, model: str, profile: Path | None) -> list[str]:
+    cmd = ["opencode", "run", "--standalone", "--archived", "--format", "json",
+           "--agent", case.agent, "--model", f"local/{model}", case.request]
+    if profile is not None:
+        cmd = ["sandbox-exec", "-f", str(profile), *cmd]
+    return cmd
+
+
+def opencode_env(staged: Staged, case: Case | None = None) -> dict[str, str]:
+    """The case's environment for OpenCode: as for Claude Code, plus a
+    throwaway home, so none of the member's OpenCode settings or records and
+    none of their Claude files are read, and no Claude or API credential."""
+    env = agent_env(staged, case)
+    for key in list(env):
+        if key.startswith("ANTHROPIC_") or key.startswith("CLAUDE") or key.startswith("OPENCODE_"):
+            env.pop(key)
+    home = staged.base / "oc_home"
+    env["HOME"] = str(home)
+    for var, sub in (("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share"),
+                     ("XDG_CACHE_HOME", ".cache"), ("XDG_STATE_HOME", ".local/state")):
+        (home / sub).mkdir(parents=True, exist_ok=True)
+        env[var] = str(home / sub)
+    env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
+    env["OPENCODE_DISABLE_FREE_MODELS"] = "1"
+    return env
+
+
+def parse_opencode_json(stdout: str) -> dict[str, Any]:
+    """The reply in ``opencode run --format json``'s stream of events: the text
+    of the last assistant message. An error event makes the session an error."""
+    texts: dict[str, list[str]] = {}
+    order: list[str] = []
+    error = ""
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("type") == "error" or ev.get("error"):
+            error = str(ev.get("error") or ev.get("message") or "error")[:300]
+        part = ev.get("part") or {}
+        if ev.get("type") == "text" and part.get("text"):
+            mid = str(part.get("messageID") or "")
+            if mid not in texts:
+                texts[mid] = []
+                order.append(mid)
+            texts[mid].append(str(part["text"]))
+    result = "".join(texts[order[-1]]).strip() if order else ""
+    out: dict[str, Any] = {"result": result, "modelUsage": {}}
+    if error:
+        out.update(is_error=True, subtype=error)
+    return out
 
 
 def parse_claude_json(stdout: str) -> dict[str, Any]:
@@ -815,10 +1036,25 @@ class CaseResult:
 def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 2.0,
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
-             use_api_key: bool = False, runner: Runner | None = None) -> CaseResult:
+             use_api_key: bool = False, agent_base_url: str | None = None,
+             harness: str = "claude", sandbox: bool = True,
+             runner: Runner | None = None) -> CaseResult:
     runner = runner or _default_runner
+    if harness not in ("claude", "opencode"):
+        raise EvalError(f"unknown harness {harness!r}: claude or opencode")
+    if harness == "opencode" and not agent_base_url:
+        raise EvalError("--harness opencode needs --agent-base-url and --model")
+    if agent_base_url:
+        local_model_env(agent_base_url, model or "")   # refuse before staging anything
     staged = stage(case, root)
-    cmd = agent_command(case, case.max_budget_usd or budget, model, staged)
+    if harness == "opencode":
+        profile = stage_opencode(case, root, staged, agent_base_url, model)
+        staged.before = _snapshot(staged.work)
+        cmd = opencode_command(case, model, profile if sandbox else None)
+        env = opencode_env(staged, case)
+    else:
+        cmd = agent_command(case, case.max_budget_usd or budget, model, staged)
+        env = agent_env(staged, case, use_api_key, agent_base_url, model)
     res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
                      passed=False, status="DRY", command=cmd, workdir=str(staged.work))
     try:
@@ -828,18 +1064,21 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             return res
         start = _dt.datetime.now()
         try:
-            proc = runner(cmd, staged.work, agent_env(staged, case, use_api_key),
-                          case.request, timeout)
+            proc = runner(cmd, staged.work, env,
+                          "" if harness == "opencode" else case.request, timeout)
         except subprocess.TimeoutExpired:
             res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
             return res
         except FileNotFoundError:
-            raise EvalError("the 'claude' program is not on PATH")
+            raise EvalError(f"the '{cmd[0]}' program is not on PATH")
         res.seconds = (_dt.datetime.now() - start).total_seconds()
-        out = parse_claude_json(proc.stdout)
+        out = (parse_opencode_json(proc.stdout) if harness == "opencode"
+               else parse_claude_json(proc.stdout))
+        if harness == "opencode":
+            res.models = [f"local/{model}"]
         res.reply = str(out.get("result") or "")
         res.cost_usd += float(out.get("total_cost_usd") or 0)
-        res.models = sorted((out.get("modelUsage") or {}).keys())
+        res.models = res.models or sorted((out.get("modelUsage") or {}).keys())
         if proc.returncode != 0 and not res.reply:
             res.status = "ERROR"
             res.reasons = [f"claude exited {proc.returncode}: "
