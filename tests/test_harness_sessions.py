@@ -116,7 +116,7 @@ def test_a_harness_without_transcripts_gets_its_own_row(home):
     _write_claude(home)
     rows = _sessions.sessions(None, home)
     notes = [r for r in rows if r.note]
-    assert [n.harness for n in notes] == ["antigravity"]
+    assert [n.harness for n in notes] == ["antigravity", "opencode"]
     assert "no transcripts" in notes[0].note
 
 

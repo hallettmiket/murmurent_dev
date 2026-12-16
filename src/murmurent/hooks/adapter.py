@@ -50,11 +50,12 @@ def _debug(msg: str) -> None:
 def guards() -> list[tuple[str, Any]]:
     """The guards in the order they run, each ``(name, evaluate)`` taking a
     call in Claude Code's shape and returning ``{"decision": ...}``."""
-    from . import phi_check, protected_paths, raw_guard
+    from . import data_root_guard, phi_check, protected_paths, raw_guard
 
     return [
         ("raw_guard", raw_guard.evaluate),
         ("protected_paths", protected_paths.evaluate),
+        ("data_root_guard", data_root_guard.evaluate),
         ("phi_check", phi_check.evaluate_pre),
     ]
 
@@ -71,6 +72,13 @@ def decide(event: _hp.ToolEvent) -> tuple[dict[str, Any], str]:
             continue
         if decision.get("decision") == "deny":
             return decision, name
+        if decision.get("decision") == "ask":
+            # A call Claude Code would put to the member as a prompt. Other
+            # harnesses have no prompt the guard can raise, so it is refused,
+            # with the reason, for the member to do by hand.
+            reason = decision.get("reason", "")
+            return {"decision": "deny", "reason": f"needs a person's approval, which this harness cannot ask for: "
+                                                  f"do it by hand or in Claude Code. {reason}".strip()}, name
     return {"decision": "allow"}, ""
 
 
@@ -167,10 +175,13 @@ def handle(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, 
     """The answer for one hook call. Pure apart from the records it writes."""
     profile = _hp.profiles()[harness]
     if event_name == "PreToolUse":
-        event = profile.to_event(payload)
-        decision, hook = decide(event)
-        if decision.get("decision") == "deny":
-            audit(profile, event, payload, decision="deny", hook=hook)
+        events = profile.to_events(payload) if hasattr(profile, "to_events") else [profile.to_event(payload)]
+        decision, hook, event = {"decision": "allow"}, "", events[0]
+        for event in events:   # a call that touches several files: the first refusal wins
+            decision, hook = decide(event)
+            if decision.get("decision") == "deny":
+                audit(profile, event, payload, decision="deny", hook=hook)
+                break
         return profile.from_decision(decision)
     if event_name == "PostToolUse":
         audit(profile, profile.to_event(payload), payload)

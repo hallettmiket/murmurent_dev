@@ -41,7 +41,7 @@ HARNESSES_RELATIVE_PATH = Path("policy") / "harnesses.yaml"
 
 #: Where a model runs and where the conversation is kept. The routing table's
 #: sensitivity check reads this field and nothing else.
-PLACES: tuple[str, ...] = ("anthropic_cloud", "google_personal", "google_cloud", "lab_server")
+PLACES: tuple[str, ...] = ("anthropic_cloud", "google_personal", "google_cloud", "lab_server", "this_computer")
 
 #: The three sensitivity tiers a project may carry (``cert_projects``).
 TIERS: tuple[str, ...] = ("standard", "restricted", "protected")
@@ -307,8 +307,9 @@ def profiles() -> dict[str, Profile]:
     a profile module may import this one."""
     from .harness_antigravity import AntigravityProfile
     from .harness_claude_code import ClaudeCodeProfile
+    from .harness_opencode import OpenCodeProfile
 
-    built_in: list[Profile] = [ClaudeCodeProfile(), AntigravityProfile()]
+    built_in: list[Profile] = [ClaudeCodeProfile(), AntigravityProfile(), OpenCodeProfile()]
     return {p.facts.name: p for p in built_in}
 
 
