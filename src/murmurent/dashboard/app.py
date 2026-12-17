@@ -455,7 +455,6 @@ def _section_projects(snap: dashboard.DashboardSnapshot) -> None:
                 f"### {badge} {p.name}\n\n"
                 f"**Lead:** `{p.lead}`  \n"
                 f"**Sensitivity:** {p.sensitivity}  \n"
-                f"**Choreography:** {p.choreography or '—'}  \n"
                 f"**Members:** {', '.join(p.members) or '—'}  \n"
                 f"**Path:** `{p.path}`"
             )
@@ -551,7 +550,6 @@ def _section_browse(snap: dashboard.DashboardSnapshot) -> None:
                     f"- name: **{p.name}**\n"
                     f"- lead: `{p.lead}`\n"
                     f"- sensitivity: {p.sensitivity}\n"
-                    f"- choreography: {p.choreography or '—'}\n"
                     f"- members: {', '.join(p.members) or '—'}\n"
                     f"- path: `{p.path}`"
                 )

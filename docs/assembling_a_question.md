@@ -1,21 +1,21 @@
-# Assembling a choreography 🚧
+# Assembling a question 🚧
 
 !!! warning "Work in progress"
     This page documents Phase 1 (the contribution output contract), Phase 2a
-    (the contribution spec and the choreography object), and Phase 2b (the
+    (the contribution spec and the question object), and Phase 2b (the
     contribution-output table format, `prepare-run`, the `judge` commons agent,
     and `freeze-run`) exactly as shipped in `src/murmurent/core/` and
-    `src/murmurent/commands/`. Compositional choreography remains under
+    `src/murmurent/commands/`. Project questions remain under
     active development, and two steps in the workflow below stay manual
     by design rather than by omission: producing the contribution-output table
     (step 3) and invoking the judge (step 8) both happen outside any
     murmurent CLI, as described in those steps.
 
 This page is a technical how-to and glossary for assembling a
-**compositional choreography**: a posed question that several
+**project question**: a posed question that several
 contributors answer with independently authored contributions, joined and
 compared by a judge. For the conceptual overview, read
-[Choreographies](choreography.md) and [Contributions](contributions.md) first; this
+[Project questions](project_questions.md) and [Contributions](contributions.md) first; this
 page assumes that context and goes one level deeper, into the exact
 artefacts, fields, and commands.
 
@@ -37,7 +37,7 @@ computes its answer. A contract is a schema-validated markdown entry
 |---|---|
 | `contribution` | Name/slug of the contribution this contract belongs to. |
 | `author` | Offering member's handle, of the form `@name`. |
-| `question` | The posed question / choreography this contribution answers. |
+| `question` | The posed question / question this contribution answers. |
 | `candidate_key` | The candidate-identity key (see below) this contribution's output is keyed on. |
 | `metric` | What the contribution reports, e.g. `binding_affinity`. |
 | `units` | Units of that metric, e.g. `nM`, `kcal/mol`, `dimensionless`. |
@@ -57,7 +57,7 @@ whether the metric is scientifically meaningful.
 ### candidate-identity key
 
 The field `candidate_key` on both a `ContributionContract` and a
-`Choreography`. It names the identity space that lets two different
+`Question`. It names the identity space that lets two different
 contributions refer to *the same candidate* despite reporting different
 metrics. The controlled vocabulary
 (`contribution_contract.CANDIDATE_KEY_VOCAB`) is:
@@ -75,11 +75,11 @@ that shared key is what makes their outputs combinable.
 ### joinability
 
 The property, checked mechanically by
-`Choreography.validate()` → `_validate_joinability()`, that every contribution
-attached to a choreography resolves to a spec whose output contract's
-`candidate_key` **equals** the choreography's own `candidate_key`. A
+`Question.validate()` → `_validate_joinability()`, that every contribution
+attached to a question resolves to a spec whose output contract's
+`candidate_key` **equals** the question's own `candidate_key`. A
 contribution whose contract key differs is reported as a validation problem
-(`... does not join the choreography's ... contributions are not
+(`... does not join the question's ... contributions are not
 combinable`) and a contribution whose spec or contract cannot be resolved on
 disk is reported separately. Joinability is a necessary condition for
 contributions to be combinable; it is insufficient on its own, since the
@@ -141,11 +141,12 @@ inputs stay untouched. The contribution output is what the judge reads and
 aligns across contributions; the contribution *contract* is the promise the output
 keeps.
 
-### choreography
+### question
 
-Implemented by `murmurent.core.choreography.Choreography`
-(`src/murmurent/core/choreography.py`). The posed question itself: a
-schema-validated markdown entry (`kind: choreography`) with required
+Implemented by `murmurent.core.question.Question`
+(`src/murmurent/core/question.py`). The posed question itself: a
+schema-validated markdown entry (`kind: question`; files written before
+December 2026 say `kind: choreography` and still load) with required
 fields:
 
 | Field | Meaning |
@@ -153,31 +154,31 @@ fields:
 | `question` | Question slug/id. |
 | `poser` | Posing member's handle, `@name`. |
 | `title` | The human question, in prose. |
-| `candidate_key` | Identity space for the whole choreography (same vocabulary as a contract's `candidate_key`). |
+| `candidate_key` | Identity space for the whole question (same vocabulary as a contract's `candidate_key`). |
 | `criteria` | The poser's judging/presentation criteria: free text, or loaded from a file. |
 
 Plus `contributions`, a list of references (path or slug) to attached contribution
-specs, populated by `attach_contribution()` / `choreography offer`.
-`Choreography.validate()` checks the required fields, that `poser`
+specs, populated by `attach_contribution()` / `project question offer`.
+`Question.validate()` checks the required fields, that `poser`
 starts with `@`, that `candidate_key` is in vocabulary, and joinability
 across every attached contribution.
 
 ### run package / prepare-run
 
-`murmurent choreography prepare-run <choreography-path> [--out <dir>]`
+`murmurent project question prepare-run <question-path> [--out <dir>]`
 assembles a run package: a directory holding a `run.yaml` manifest
-(the choreography's `question`, `title`, `poser`, `candidate_key`, and
+(the question's `question`, `title`, `poser`, `candidate_key`, and
 `criteria`; a `judge: {agent: judge, version_sha256: <sha256 of
 agents/judge.md>}` block; and, per attached contribution, the contract fields
 plus a copied `contract.md` and a copied `output.<ext>`, each recorded
-with its own sha256), a `choreography.md` copy, and a `contributions/<slug>/`
-copy per contribution. The command refuses to run if the choreography fails
+with its own sha256), a `question.md` copy, and a `contributions/<slug>/`
+copy per contribution. The command refuses to run if the question fails
 `validate()` (the joinability check) or if any attached contribution lacks a
 conforming output table. By default the package is written to
 `append_only/<project>/runs/`, and `freeze-run` writes its record to
 `append_only/<project>/records/`. The project is the `repo:` named in the
-question file or, failing that, the choreography repository the question
-file sits in. If neither names a project, the command stops and asks for
+question file or, failing that, the project repository the question
+file sits in (the `name:` in its `.murmurent.yaml`, else its folder name). If neither names a project, the command stops and asks for
 `--out`, so nothing is written to a folder named after no project. On a
 machine with no data root, both fall back to a temporary folder. The run package is what the
 judge agent reads; gathering these into one bundle up front means the
@@ -194,7 +195,7 @@ reference agent uses. There is no CLI to run the judge: it is invoked
 in a Claude Code session against a prepared run package. Once invoked,
 it:
 
-- aligns every contribution's output on the choreography's `candidate_key`;
+- aligns every contribution's output on the question's `candidate_key`;
 - applies the poser's `criteria` to rank and present results;
 - surfaces disagreement explicitly rather than silently averaging it
   away, flagging a candidate that only one contribution favours rather than
@@ -216,27 +217,27 @@ agent](group_level.md#customizing-an-agent-and-keeping-your-changes)).
 
 ### freeze-run / run record
 
-`murmurent choreography freeze-run <choreography-path> --result <path>
+`murmurent project question freeze-run <question-path> --result <path>
 [--run <run-package>] [--out <dir>]` writes an append-only run record
 (`record.yaml`): a copy of the run package (frozen inputs, judge
 version, criteria) plus the judge's `--result`. Only new files are
-written, never overwrites. This is what makes a choreography's headline
+written, never overwrites. This is what makes a question's headline
 result reconstructible later, following the same discipline as Tier-3
 `immutable/`/`append_only/` storage described in [How Murmurent
-remembers](memory.md), applied to a choreography run rather than a data
+remembers](memory.md), applied to a question run rather than a data
 file.
 
 ## Step-by-step assembly workflow
 
 The example below follows the sulfopin/Pin1-inhibitor case from
-[Choreographies](choreography.md) and [Contributions](contributions.md): a lab
+[Project questions](project_questions.md) and [Contributions](contributions.md): a lab
 poses the question of optimizing a Pin1 inhibitor, and three
 contributors, `@member_a` (wet-lab binding assay), `@member_b`
 (structure-based docking), and `@member_c` (generative model), each
 offer a contribution. All commands are shown as run from a shell with the
 murmurent CLI on `PATH`; every `new` subcommand writes to the personal
-vault's `contributions/`/`choreographies/` folder by default (or the lab-mgmt
-repo's `choreographies/` for `choreography new` specifically), falls
+vault's `contributions/`/`questions/` folder by default (or the lab-mgmt
+repo's `questions/` for `question new` specifically), falls
 back to `--out`, and falls back to stdout if neither resolves.
 
 ### 1. Author each contribution's output contract
@@ -339,7 +340,7 @@ murmurent contribution spec validate <path>
 steps and transitions (however `run` invokes them: a script, an agent
 session) and writes the resulting table under
 `append_only/<project>/<contribution>/`, one row per candidate, with a column
-named after the choreography's `candidate_key`, a column named after
+named after the question's `candidate_key`, a column named after
 the contract's `metric`, and an uncertainty column when the contract's
 `uncertainty` is not `none`. CSV is the baseline format; `.tsv`/`.tab`
 and `.parquet`/`.pq` are also recognised, by extension. Producing this
@@ -349,18 +350,14 @@ written. The contributor then sets the contribution spec's `output` field to
 a path pointing at the table, relative to the spec file, so
 `prepare-run` (step 7) can find it.
 
-### 4. Pose the choreography
-
-If the choreography was started with `murmurent choreography init` (see
-[Starting a choreography](starting_a_choreography.md)) and given a candidate key,
-its question is already posed and this step is done.
+### 4. Pose the question
 
 The poser states the question, the shared candidate-identity space, and
 the criteria the judge should apply. `--criteria` accepts either a
 literal string or `@<file>` to load criteria text from a file.
 
 ```bash
-murmurent choreography new \
+murmurent project question new \
   --question optimize_sulfopin_pin1 \
   --poser @the_pi \
   --title "Optimize sulfopin (a Pin1 inhibitor) for improved binding affinity" \
@@ -368,34 +365,34 @@ murmurent choreography new \
   --criteria @sulfopin_judging_criteria.md
 ```
 
-A freshly posed choreography has no contributions attached, so `validate()`
+A freshly posed question has no contributions attached, so `validate()`
 at this point only checks the poser-supplied fields; the joinability
 check is a no-op until contributions are offered.
 
 ### 5. Offer contributions
 
-Each contributor attaches their contribution spec to the posed choreography.
+Each contributor attaches their contribution spec to the posed question.
 `offer` is idempotent: attaching the same reference twice is a no-op,
 not an error.
 
 ```bash
-murmurent choreography offer optimize_sulfopin_pin1.md --contribution pin1_binding_assay
-murmurent choreography offer optimize_sulfopin_pin1.md --contribution pin1_docking_filter
-murmurent choreography offer optimize_sulfopin_pin1.md --contribution pin1_generate_score
+murmurent project question offer optimize_sulfopin_pin1.md --contribution pin1_binding_assay
+murmurent project question offer optimize_sulfopin_pin1.md --contribution pin1_docking_filter
+murmurent project question offer optimize_sulfopin_pin1.md --contribution pin1_generate_score
 ```
 
-### 6. Validate the choreography (the joinability check)
+### 6. Validate the question (the joinability check)
 
 ```bash
-murmurent choreography validate optimize_sulfopin_pin1.md
+murmurent project question validate optimize_sulfopin_pin1.md
 ```
 
 This resolves every attached contribution's spec, resolves each spec's
-contract, and checks `contract.candidate_key == choreography.candidate_key`
+contract, and checks `contract.candidate_key == question.candidate_key`
 for all three. On success:
 
 ```
-OK — optimize_sulfopin_pin1.md is a valid choreography (3 contribution(s), all joinable on 'inchikey').
+OK — optimize_sulfopin_pin1.md is a valid question (3 contribution(s), all joinable on 'inchikey').
 ```
 
 A contribution whose contract used, say, `--candidate-key smiles` instead of
@@ -403,10 +400,10 @@ A contribution whose contract used, say, `--candidate-key smiles` instead of
 
 ```
 contribution '...': contract candidate_key 'smiles' does not join the
-choreography's 'inchikey' -- contributions are not combinable
+question's 'inchikey' -- contributions are not combinable
 ```
 
-before any judge ever runs. `murmurent choreography show <path>` is the
+before any judge ever runs. `murmurent project question show <path>` is the
 read-only companion command: it prints the question, poser, candidate
 key, criteria, and each attached contribution's metric/units/direction with a
 `joins`/`DIFFERS` flag per contribution, useful for a quick human check
@@ -415,15 +412,15 @@ before running `validate`.
 ### 7. Prepare the run
 
 ```bash
-murmurent choreography prepare-run optimize_sulfopin_pin1.md
+murmurent project question prepare-run optimize_sulfopin_pin1.md
 ```
 
 Assembles the run package: a `run.yaml` manifest (question, title,
 poser, candidate key, criteria, and the judge's agent name and
 `agents/judge.md` sha256), each attached contribution's contract and output
 table (from step 3, found via each spec's `output` field), and copies
-of the choreography and contribution specs. The command refuses to proceed if
-the choreography fails `validate` (the joinability check from step 6)
+of the question and contribution specs. The command refuses to proceed if
+the question fails `validate` (the joinability check from step 6)
 or if any attached contribution lacks a conforming output table. By default
 the package is written to Tier-3 `append_only/` when the project's data
 tree exists; pass `--out <dir>` to choose a destination explicitly.
@@ -444,20 +441,20 @@ treated as final.
 ### 9. Freeze the run
 
 ```bash
-murmurent choreography freeze-run optimize_sulfopin_pin1.md --result <path-to-judge-output>
+murmurent project question freeze-run optimize_sulfopin_pin1.md --result <path-to-judge-output>
 ```
 
 Writes the append-only run record (`record.yaml`): a copy of the run
 package (frozen inputs, judge-definition sha256, criteria) plus the
-judge's result, so the choreography's headline conclusion can be
+judge's result, so the question's headline conclusion can be
 reconstructed later even as contributions are added or re-run. Pass `--run
 <run-package>` to freeze a specific previously-prepared package, or
 `--out <dir>` to choose the run record's destination.
 
 ## See also
 
-- [Choreographies](choreography.md): the conceptual model, coordination
-  vs. compositional mode, the finalisation choreography.
+- [Project questions](project_questions.md): the idea, the worked example, and
+  what changed for labs that used choreographies.
 - [Contributions](contributions.md): what a contribution is, method vs. service contributions,
   the sulfopin worked example this page follows.
 - [How Murmurent remembers](memory.md): the three-tier memory model;

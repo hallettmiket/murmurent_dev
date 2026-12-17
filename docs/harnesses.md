@@ -37,6 +37,61 @@ local HTML page is the fallback and is always written; how such a page is
 catalogued in the lab Oracle is in
 [the Oracle workflow](oracle-workflow.md#cataloguing-an-explainer).
 
+## OpenCode: murmurent on a model of our own
+
+[OpenCode](https://opencode.ai) is an open-source harness that runs a model
+served on this computer or a lab server, so a session need not reach any
+company's servers. `murmurent install --harness opencode` writes four things
+into `~/.config/opencode/`:
+
+- `AGENTS.md`, the commons rules and the plain-English style, which OpenCode
+  reads in every session. A file of that name that murmurent did not write is
+  left alone, and the install says so.
+- `agents/<name>.md`, one per commons agent.
+- `plugins/murmurent-governance/index.js`, the data guard.
+- murmurent's four MCP servers (MCP is the standard way a harness reaches
+  outside tools; these give the agents the oracle, the reference files, the
+  inventory and a core's job files), added to `opencode.json` beside any
+  settings and servers already there. If you keep your settings in
+  `opencode.jsonc`, which may hold comments, or `opencode.json` does not read
+  as JSON, the file is left alone and the install says so; add the servers
+  with `opencode mcp add --global` instead.
+
+Skills need nothing: OpenCode already reads `~/.claude/skills`.
+
+OpenCode keeps a background service (`opencode serve --service`) that holds
+the settings it started with. After an install, quit OpenCode and stop that
+service so the next session reads the new settings. `opencode mcp list`, run
+inside a git repository, should then show the four servers as connected.
+
+**The data guard.** Before every tool call, the plugin asks the same Python
+guards that protect Claude Code (`raw_guard`, `protected_paths`,
+`data_root_guard`, `phi_check`) whether the call may run, and stops it if not.
+It asks with the full shell line and the full path, with relative paths and
+`cd` resolved first, so `rm out.csv` typed inside `append_only/` is judged as
+the file it would delete. A call that Claude Code would put to the member as a
+question is refused under OpenCode, which has no such prompt; the refusal says
+to do it by hand. If the guard itself cannot run, a write or shell call is
+refused rather than let through. The plugin carries this computer's Python and
+data root, so run the install again if either changes.
+
+**What was checked** (OpenCode 2.5.1, Inkling 2 Mini on a laptop, 16 December
+2026, against a scratch data root): an edit and a shell write into
+`immutable/` were refused, a `cd` then `rm` in `append_only/` was refused, and
+a new file in `append_only/` was allowed. For the shell cases the rules were
+hidden from the model, so only the guard could stop them. The files were
+unchanged afterwards. The same four cases gave the same results inside a macOS
+sandbox that also refuses any write under `immutable/` and any network
+connection beyond the computer itself; there the guard refused each one first,
+so the sandbox's own refusal was not put to the test. On 17 December 2026 an
+install into a scratch home folder gave four MCP servers that `opencode mcp
+list` reported as connected.
+
+**What it does not cover.** Like the Claude Code hooks, the guard sees only
+OpenCode's own tool calls: a script the agent writes and then runs is beyond
+it. For protected data, run OpenCode inside the sandbox, which the operating
+system enforces whatever the agent does.
+
 ## Do the data guards hold on Antigravity?
 
 Murmurent's three data-root guards (`raw_guard`, `protected_paths` and
@@ -79,6 +134,32 @@ Antigravity is on the machine (it keeps its settings in `~/.gemini`) or the
 folder already exists. A member's own skill of the same name is left alone,
 and a skill of the same name in `~/.gemini` wins over ours. Step 6 above is
 what says whether a linked skill does its job there.
+
+## What you can use: machines, harnesses and models
+
+`murmurent harness map` shows, for each machine you can reach, the harnesses
+found on it and the models each can use. It is a list of facts, and it chooses
+nothing: where a piece of work goes is decided by murmurent's rules, request by
+request, not by this table.
+
+| Column | Where it comes from |
+|---|---|
+| machine | your machine set, as `murmurent machines` lists it |
+| harness | the programs found on that machine (`claude`, `agy`, `opencode`, `qwen`, `codex`), by one read-only command over ssh; a program murmurent has no profile for is still shown |
+| models | murmurent's list for the harness, or the harness's own settings file (OpenCode, Qwen Code); a model server on this computer is asked whether it is serving, and never started |
+| runs on | where the model runs: a company's cloud, or the machine serving it |
+| allowed for | the sensitivity tiers a route in the lab's `policy/models.yaml` allows; empty until the lab writes one, so the table never claims more than the lab has agreed |
+
+A machine with no harness appears as **compute only**: work can still be sent
+there over ssh or Slurm, but no agent runs there. A machine that does not answer
+says why. The check installs nothing and writes nothing on any machine.
+
+The last answer is kept in `~/.murmurent/harness_map.json`. `--no-check` prints
+it without reaching out, and the dashboard's Machines window shows it under
+"What you can use", with a "check now" button that asks every machine again.
+A harness inside a container (Faraday's on biodatsci, say) is not on the
+machine's path and so is not found; it will appear once murmurent knows how to
+look inside.
 
 ## The matrix
 

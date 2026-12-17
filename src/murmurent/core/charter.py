@@ -17,12 +17,6 @@ from .frontmatter import FrontmatterError
 # Tier names come from core/sensitivity.py; a legacy ``clinical`` charter is
 # read as ``protected``.
 VALID_SENSITIVITY_TIERS: tuple[str, ...] = _sens.TIERS
-VALID_CHOREOGRAPHIES: tuple[str, ...] = (
-    "drug_discovery_litl",
-    "clinical_cohort",
-    "method_benchmarking",
-    "imaging_phenotyping",
-)
 COMMON_REQUIRED_FIELDS: tuple[str, ...] = (
     "project",
     "lead",
@@ -86,15 +80,6 @@ def validate_charter(meta: dict[str, Any], *, context: str = "") -> None:
         if not isinstance(handle, str) or not handle.strip():
             raise CharterError(f"CHARTER members{suffix} must be a list of '@handle' strings")
 
-    choreography = meta.get("choreography")
-    if choreography is not None and choreography not in VALID_CHOREOGRAPHIES:
-        # Not fatal in v1; the choreography catalog can be extended at the lab
-        # level. Surface as an error here only if an explicit invalid value was
-        # passed.
-        raise CharterError(
-            f"CHARTER choreography{suffix} {choreography!r} is not in the "
-            f"known catalog {VALID_CHOREOGRAPHIES!r}"
-        )
 
 
 def render_charter(
@@ -104,7 +89,6 @@ def render_charter(
     members: Iterable[str],
     sensitivity: str,
     description: str,
-    choreography: str | None = None,
     reb_number: str | None = None,
     reb_expires: str | None = None,
     data_residency: str | None = None,
@@ -131,8 +115,6 @@ def render_charter(
         "members": members_list,
         "sensitivity": sensitivity,
     }
-    if choreography is not None:
-        meta["choreography"] = choreography
     if sensitivity == _sens.PROTECTED:
         if not (reb_number and reb_expires and data_residency):
             raise CharterError(
@@ -148,8 +130,6 @@ def render_charter(
 
     members_yaml = "\n".join(f"  - {h!r}" for h in members_list)
     extra_lines: list[str] = []
-    if choreography is not None:
-        extra_lines.append(f"choreography: {choreography}")
     if sensitivity == _sens.PROTECTED:
         extra_lines.extend(
             [

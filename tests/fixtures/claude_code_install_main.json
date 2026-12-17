@@ -1,0 +1,263 @@
+{
+  "claude.json": {
+    "mcpServers": {
+      "murmurent-core-data": {
+        "args": [
+          "-m",
+          "murmurent.mcp.core_data_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      },
+      "murmurent-data": {
+        "args": [
+          "-m",
+          "murmurent.mcp.data_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      },
+      "murmurent-inventory": {
+        "args": [
+          "-m",
+          "murmurent.mcp.inventory_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      },
+      "murmurent-oracle": {
+        "args": [
+          "-m",
+          "murmurent.mcp.oracle_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      }
+    }
+  },
+  "settings.json": {
+    "env": {
+      "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1"
+    },
+    "hooks": {
+      "PostToolUse": [
+        {
+          "hooks": [
+            {
+              "command": "MURMURENT_PHI_HOOK_MODE=post /opt/venv/bin/python -m murmurent.hooks.phi_check",
+              "name": "murmurent-phi-post",
+              "type": "command"
+            }
+          ],
+          "matcher": ".*"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.audit",
+              "name": "murmurent-audit",
+              "type": "command"
+            }
+          ],
+          "matcher": ".*"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.conscience_gaps",
+              "name": "murmurent-conscience-gaps",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.agent_movie",
+              "name": "murmurent-agent-movie",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|MultiEdit|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.vault_sync",
+              "name": "murmurent-vault-sync-write",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|MultiEdit|NotebookEdit|mcp__murmurent-oracle__.*"
+        }
+      ],
+      "PreToolUse": [
+        {
+          "hooks": [
+            {
+              "command": "bash /opt/murmurent/scripts/murmurent_log_agent_event.sh",
+              "name": "murmurent-agent-report-pre",
+              "type": "command"
+            }
+          ],
+          "matcher": "Agent"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.raw_guard",
+              "name": "murmurent-raw-guard",
+              "onFailure": "block",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|Bash|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.protected_paths",
+              "name": "murmurent-protected-paths",
+              "onFailure": "block",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|Bash|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.data_root_guard",
+              "name": "murmurent-data-root-guard",
+              "onFailure": "block",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|Bash|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.watch_approval_guard",
+              "name": "murmurent-watch-approval-guard",
+              "onFailure": "block",
+              "type": "command"
+            }
+          ],
+          "matcher": "Write|Edit|MultiEdit|Bash|NotebookEdit"
+        },
+        {
+          "hooks": [
+            {
+              "command": "MURMURENT_PHI_HOOK_MODE=pre /opt/venv/bin/python -m murmurent.hooks.phi_check",
+              "name": "murmurent-phi-pre",
+              "type": "command"
+            }
+          ],
+          "matcher": "Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*"
+        }
+      ],
+      "SessionStart": [
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.vault_sync",
+              "name": "murmurent-vault-sync-start",
+              "type": "command"
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.vault_sync",
+              "name": "murmurent-vault-sync-stop",
+              "type": "command"
+            }
+          ]
+        }
+      ],
+      "SubagentStart": [
+        {
+          "hooks": [
+            {
+              "command": "bash /opt/murmurent/scripts/murmurent_log_agent_event.sh",
+              "name": "murmurent-agent-report-start",
+              "type": "command"
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "command": "bash /opt/murmurent/scripts/murmurent_log_agent_event.sh",
+              "name": "murmurent-agent-report-stop",
+              "type": "command"
+            }
+          ]
+        }
+      ],
+      "UserPromptSubmit": [
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.context_inject",
+              "name": "murmurent-context-inject",
+              "type": "command"
+            }
+          ],
+          "matcher": ".*"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.session_log",
+              "name": "murmurent-session-log",
+              "type": "command"
+            }
+          ],
+          "matcher": ".*"
+        }
+      ]
+    },
+    "mcpServers": {
+      "murmurent-core-data": {
+        "args": [
+          "-m",
+          "murmurent.mcp.core_data_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      },
+      "murmurent-data": {
+        "args": [
+          "-m",
+          "murmurent.mcp.data_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      },
+      "murmurent-inventory": {
+        "args": [
+          "-m",
+          "murmurent.mcp.inventory_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      },
+      "murmurent-oracle": {
+        "args": [
+          "-m",
+          "murmurent.mcp.oracle_server"
+        ],
+        "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
+        "env": {}
+      }
+    }
+  }
+}

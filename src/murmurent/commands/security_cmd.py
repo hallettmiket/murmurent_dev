@@ -348,6 +348,94 @@ def cmd_secrets_scan(*, staged: bool = True, tracked: bool = False,
     return 0
 
 
+ACL_CHECK_CAVEAT = (
+    "mode bits only, read from this machine: on a network mount from a storage "
+    "array (NFS from OneFS, say) the array's own access rules decide, may differ "
+    "from these bits and may override a change made here; a shared lab tree is "
+    "usually group-writable with the set-gid bit by design. Nothing was changed. "
+    "Changing permissions is a request to whoever administers the storage, not a "
+    "command for a session."
+)
+
+
+def acl_check_rows(data_root: Path) -> list[dict[str, str]]:
+    """What the mode bits of the governed folders say, read-only.
+
+    The murmurent hooks refuse writes under ``immutable/`` and deletes under
+    ``append_only/`` from inside a harness session; they are a discipline for
+    agents, not a security perimeter (rules/data-storage.md). This reports
+    each folder's owner, group and mode bits and says in words what those
+    bits allow, so the PI knows what holds when no hook is present. It
+    prescribes nothing: the bits are one layer, a storage array's own rules
+    may sit above them, and a group-writable set-gid tree is the usual design
+    of a shared lab folder. See :data:`ACL_CHECK_CAVEAT`.
+    """
+    import stat
+
+    rows: list[dict[str, str]] = []
+    for name, legacy in (("immutable", "raw"), ("append_only", "refined")):
+        folder = data_root / name
+        if not folder.is_dir() and (data_root / legacy).is_dir():
+            folder = data_root / legacy
+        if not folder.is_dir():
+            rows.append({"folder": name, "path": str(data_root / name), "state": "missing",
+                         "detail": "no such folder", "note": ""})
+            continue
+        st = folder.stat()
+        mode = stat.S_IMODE(st.st_mode)
+        try:
+            import grp
+            import pwd
+
+            owner = pwd.getpwuid(st.st_uid).pw_name
+            group = grp.getgrgid(st.st_gid).gr_name
+        except (KeyError, ImportError):
+            owner, group = str(st.st_uid), str(st.st_gid)
+        group_w = bool(mode & stat.S_IWGRP)
+        other_w = bool(mode & stat.S_IWOTH)
+        sticky = bool(st.st_mode & stat.S_ISVTX)
+        setgid = bool(st.st_mode & stat.S_ISGID)
+        detail = f"{owner}:{group} {oct(mode)}" + (" set-gid" if setgid else "") + (" sticky" if sticky else "")
+        who = "everyone" if other_w else ("the group" if group_w else "the owner only")
+        if name == "immutable":
+            note = (f"the bits let {who} add, change and delete files here; only the hooks refuse a session"
+                    if (group_w or other_w) else "the bits let only the owner write here")
+            state = "shared" if (group_w or other_w) else "owner-only"
+        else:
+            if group_w or other_w:
+                note = (f"the bits let {who} add files; "
+                        + ("a file is deleted only by its owner (sticky bit)" if sticky
+                           else "anyone in the group can delete another's files; only the hooks refuse a session"))
+                state = "shared"
+            else:
+                note = "the bits let only the owner add files, so members cannot append"
+                state = "owner-only"
+        rows.append({"folder": name, "path": str(folder), "state": state, "detail": detail, "note": note})
+    return rows
+
+
+def cmd_acl_check(data_root: str | None, *, json_out: bool = False) -> int:
+    import json as _json
+    import os as _os
+
+    root = data_root or _os.environ.get("MURMURENT_DATA_ROOT") or _os.environ.get("MURMURENT_LAB_VM_ROOT")
+    if not root:
+        click.echo("no data root: give one, or set MURMURENT_DATA_ROOT", err=True)
+        return 2
+    rows = acl_check_rows(Path(root).expanduser())
+    if json_out:
+        click.echo(_json.dumps({"rows": rows, "caveat": ACL_CHECK_CAVEAT}, indent=2))
+        return 0
+    click.echo(f"data root {root}: what the mode bits say (the hooks are the discipline above them)")
+    for r in rows:
+        mark = {"shared": "~", "owner-only": "=", "missing": "-"}[r["state"]]
+        click.echo(f"  {mark} {r['folder']}: {r['detail']}")
+        if r["note"]:
+            click.echo(f"      {r['note']}")
+    click.echo(f"  ({ACL_CHECK_CAVEAT})")
+    return 0
+
+
 def add_to_cli(cli_group: click.Group) -> None:
     """Attach the ``murmurent security`` subcommand group."""
 
@@ -368,6 +456,14 @@ def add_to_cli(cli_group: click.Group) -> None:
     @click.option("--json", "json_out", is_flag=True, help="Emit JSON instead of a table.")
     def _project_access(json_out: bool) -> None:
         sys.exit(cmd_project_access(json_out=json_out))
+
+    @_security.command("acl-check",
+                       help="What the filesystem enforces on immutable/ and append_only/ "
+                            "(read-only; the perimeter the hooks assume).")
+    @click.argument("data_root", required=False)
+    @click.option("--json", "json_out", is_flag=True, help="Emit JSON instead of lines.")
+    def _acl_check(data_root: str | None, json_out: bool) -> None:
+        sys.exit(cmd_acl_check(data_root, json_out=json_out))
 
     @_security.command("scan", help="Run the Tier-1 scanner on a host (unprivileged).")
     @click.option("--host", required=True, help="Registered host name (see `murmurent host list`).")
@@ -415,4 +511,4 @@ def add_to_cli(cli_group: click.Group) -> None:
 
 
 __all__ = ["cmd_scan", "cmd_audit_me", "cmd_project_access", "cmd_secrets_scan",
-           "add_to_cli"]
+           "cmd_acl_check", "acl_check_rows", "add_to_cli"]

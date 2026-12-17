@@ -362,8 +362,9 @@ profile` warns that it is old, say so in the report and offer a re-draft.
    `bookworm` in this repository (`gh issue list --label bookworm --state all
    --limit 5`), or the last `watch_window_days` days on a first run. Those
    issues are your memory here: a paper one of them reported is not reported
-   again. Read the issues labelled `lookout` too when there are any from
-   before December 2026, when this job was the lookout's.
+   again. Read the lookout's reports too (`murmurent lookout report list`
+   in murmurent's own repository, else the issues labelled `lookout`) when there
+   are any from before December 2026, when this job was the lookout's.
 2. **Europe PMC first**, because one search covers PubMed and two preprint
    servers, bioRxiv and medRxiv, with a date filter (checked 2026-12-05: it
    held medRxiv preprints posted two days earlier):

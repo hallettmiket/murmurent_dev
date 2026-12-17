@@ -2,7 +2,7 @@
 Purpose: The contribution output-contract — the typed data contract that declares
          the shape and meaning of a contribution's output so heterogeneous contribution
          outputs (different metrics, units, directions) can be aligned on a
-         shared candidate identity and combined by a choreography judge.
+         shared candidate identity and combined by a question judge.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-07-21
 Input: Keyword args (constructing a contract) or a schema-validated markdown
@@ -12,8 +12,8 @@ Output: :class:`ContributionContract` instances; markdown serialization via
         a list of human-readable problems (empty == valid).
 
 Boundary: this module defines and validates the contract artefact only. It does
-NOT run contributions, align outputs, or judge them — those are later choreography
-phases. See ``docs/contributions.md`` and ``docs/choreography.md``.
+NOT run contributions, align outputs, or judge them — those are later
+phases. See ``docs/contributions.md`` and ``docs/project_questions.md``.
 
 Path resolution (for the default write location):
   - ``$MURMURENT_CONTRIBUTION_CONTRACT_DIR`` if set, else
@@ -258,7 +258,7 @@ def resolve_contract_reference(
 ) -> Path | None:
     """Resolve a contract reference (relative/absolute path, or a bare slug).
 
-    A contribution spec / choreography refers to a contract "by relative path or
+    A contribution spec / question refers to a contract "by relative path or
     slug". This tries, in order: the ref as an explicit path (absolute, then
     under ``base_dir``, then the cwd); then a ``<slug>_contract.md`` file under
     ``base_dir`` and under :func:`default_contract_dir`. Returns ``None`` when

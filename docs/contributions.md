@@ -5,8 +5,8 @@
     intended model; the tooling is not yet implemented.
 
 A **contribution** is a unit of contribution that an individual or a group offers
-to everyone else. It is the building block of a **compositional
-choreography** (see [Choreographies](choreography.md)): a lab or centre
+to everyone else. It is the building block of a **project question**
+(see [Project questions](project_questions.md)): a project
 poses a question, and each contributor offers a contribution that tackles it from
 their own angle.
 
@@ -81,8 +81,8 @@ Three members offer contributions from different points on the spectrum:
 Each contribution declares the same candidate-identity key (the molecule), so their
 outputs can be aligned even though their metrics differ (a measured K_D in
 nM, a docking score in kcal/mol, a model score). How these contributions combine
-into one answer is the job of the choreography's judge; see
-[Choreographies](choreography.md).
+into one answer is the job of the judge; see
+[Project questions](project_questions.md).
 
 ## In the dashboard
 
@@ -95,8 +95,8 @@ and its step/transition counts.
 To make a contribution known to the group as an offered method or service, the member
 **states** it: the panel's *state to group* action publishes the contribution — its
 spec and its contract — into the group's governance repo under `contributions/` (a
-sibling of `choreographies/`). Two things then work that could not before:
-other members see the offered contribution, and a choreography (which lives in the
+sibling of `questions/`). Two things then work that could not before:
+other members see the offered contribution, and a project question (which lives in the
 same repo) can resolve it to check joinability. Authoring stays private; stating
-is the deliberate step that shares. A choreography assembles stated contributions —
-see [Choreographies](choreography.md).
+is the deliberate step that shares. A project question assembles stated contributions;
+see [Project questions](project_questions.md).

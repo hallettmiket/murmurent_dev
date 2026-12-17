@@ -1,14 +1,14 @@
 """
-Purpose: Unit + CLI tests for compositional-choreography *runs*
-         (:mod:`murmurent.core.contribution_run` and the ``choreography prepare-run`` /
+Purpose: Unit + CLI tests for compositional-question *runs*
+         (:mod:`murmurent.core.contribution_run` and the ``question prepare-run`` /
          ``freeze-run`` subcommands).
 Author: Mike Hallett (with Claude Code)
 Date: 2026-07-21
-Input: Synthetic choreographies + contributions with produced output tables in
+Input: Synthetic questions + contributions with produced output tables in
        ``tmp_path`` + ``click.testing.CliRunner``.
 Output: pytest cases asserting prepare-run assembles a package (contracts +
         outputs + judge version), refuses on missing output / invalid
-        choreography, and freeze-run writes an append-only run record.
+        question, and freeze-run writes an append-only run record.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import yaml
 from click.testing import CliRunner
 
 from murmurent.cli import cli
-from murmurent.core import choreography as ch
+from murmurent.core import question as q
 from murmurent.core import contribution_contract as pc
 from murmurent.core import contribution_run as run
 from murmurent.core import contribution_spec as ps
@@ -67,8 +67,8 @@ def _make_contribution(
     return spec_path
 
 
-def _make_choreography(directory: Path, *contribution_refs: str, repo: str = "") -> Path:
-    obj = ch.pose(
+def _make_question(directory: Path, *contribution_refs: str, repo: str = "") -> Path:
+    obj = q.pose(
         question="optimize_sulfopin",
         poser="@the_pi",
         title="optimize sulfopin",
@@ -88,18 +88,18 @@ def _make_choreography(directory: Path, *contribution_refs: str, repo: str = "")
 
 def test_prepare_run_assembles_package(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     out = tmp_path / "runs"
 
-    dest = run.prepare_run(choreo, out_dir=out, timestamp="2026-07-21T10-00")
+    dest = run.prepare_run(qfile, out_dir=out, timestamp="2026-07-21T10-00")
 
     assert dest.is_dir()
     manifest = yaml.safe_load((dest / "run.yaml").read_text(encoding="utf-8"))
     assert manifest["kind"] == run.PACKAGE_KIND
     assert manifest["candidate_key"] == "inchikey"
     assert manifest["criteria"].startswith("rank by measured affinity")
-    # The choreography copy is frozen.
-    assert (dest / "choreography.md").is_file()
+    # The question copy is frozen.
+    assert (dest / "question.md").is_file()
     # One contribution entry, with its contract + output copied in and hashed.
     assert len(manifest["contributions"]) == 1
     entry = manifest["contributions"][0]
@@ -114,25 +114,25 @@ def test_prepare_run_assembles_package(tmp_path) -> None:
 
 def test_prepare_run_refuses_missing_output(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="no_output", with_output=False)
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     try:
-        run.prepare_run(choreo, out_dir=tmp_path / "runs")
+        run.prepare_run(qfile, out_dir=tmp_path / "runs")
     except run.RunError as exc:
         assert "no output" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected RunError for a contribution with no output")
 
 
-def test_prepare_run_refuses_invalid_choreography(tmp_path) -> None:
-    # A contribution whose candidate key does not join → choreography invalid.
+def test_prepare_run_refuses_invalid_question(tmp_path) -> None:
+    # A contribution whose candidate key does not join → question invalid.
     spec = _make_contribution(tmp_path, name="wrong_key", key="smiles")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     try:
-        run.prepare_run(choreo, out_dir=tmp_path / "runs")
+        run.prepare_run(qfile, out_dir=tmp_path / "runs")
     except run.RunError as exc:
         assert "invalid" in str(exc)
     else:  # pragma: no cover
-        raise AssertionError("expected RunError for an invalid choreography")
+        raise AssertionError("expected RunError for an invalid question")
 
 
 def test_prepare_run_prefers_append_only_when_present(tmp_path, monkeypatch) -> None:
@@ -141,30 +141,30 @@ def test_prepare_run_prefers_append_only_when_present(tmp_path, monkeypatch) -> 
     (data_root / "append_only").mkdir(parents=True)
     monkeypatch.setenv("MURMURENT_DATA_ROOT", str(data_root))
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name, repo="pin1_x")
+    qfile = _make_question(tmp_path, spec.name, repo="pin1_x")
 
-    dest = run.prepare_run(choreo)  # no --out
+    dest = run.prepare_run(qfile)  # no --out
     assert dest.parent == data_root / "append_only" / "pin1_x" / "runs"
 
     result = tmp_path / "combined.md"
     result.write_text("# combined\n", encoding="utf-8")
-    record = run.freeze_run(choreo, result_path=result, run_package=dest)
+    record = run.freeze_run(qfile, result_path=result, run_package=dest)
     assert record.parent == data_root / "append_only" / "pin1_x" / "records"
 
 
-def test_runs_take_the_project_from_the_choreography_repository(tmp_path, monkeypatch) -> None:
-    # A question file with no repo: line, inside a choreography repository.
+def test_runs_take_the_project_from_the_project_repository(tmp_path, monkeypatch) -> None:
+    # A question file with no repo: line, inside the project's repository.
     data_root = tmp_path / "data"
     (data_root / "append_only").mkdir(parents=True)
     monkeypatch.setenv("MURMURENT_DATA_ROOT", str(data_root))
     repo = tmp_path / "pin1_x"
-    (repo / "choreography").mkdir(parents=True)
+    (repo / "question").mkdir(parents=True)
     (repo / ".murmurent.yaml").write_text(
-        "kind: choreography\nname: pin1_x\n", encoding="utf-8")
-    spec = _make_contribution(repo / "choreography", name="dock_and_filter")
-    choreo = _make_choreography(repo / "choreography", spec.name)
+        "murmurent: 1\nname: pin1_x\n", encoding="utf-8")
+    spec = _make_contribution(repo / "question", name="dock_and_filter")
+    qfile = _make_question(repo / "question", spec.name)
 
-    dest = run.prepare_run(choreo)
+    dest = run.prepare_run(qfile)
     assert dest.parent == data_root / "append_only" / "pin1_x" / "runs"
 
 
@@ -174,10 +174,10 @@ def test_runs_with_no_project_are_refused(tmp_path, monkeypatch) -> None:
     (data_root / "append_only").mkdir(parents=True)
     monkeypatch.setenv("MURMURENT_DATA_ROOT", str(data_root))
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
 
     with pytest.raises(run.RunError, match="--out"):
-        run.prepare_run(choreo)
+        run.prepare_run(qfile)
     assert list((data_root / "append_only").iterdir()) == []
 
 
@@ -186,13 +186,13 @@ def test_runs_with_no_project_are_refused(tmp_path, monkeypatch) -> None:
 
 def test_freeze_run_writes_record(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
-    pkg = run.prepare_run(choreo, out_dir=tmp_path / "runs")
+    qfile = _make_question(tmp_path, spec.name)
+    pkg = run.prepare_run(qfile, out_dir=tmp_path / "runs")
     result = tmp_path / "combined.md"
     result.write_text("# Combined presentation\nAAA-1 leads.\n", encoding="utf-8")
 
     record = run.freeze_run(
-        choreo, result_path=result, run_package=pkg, out_dir=tmp_path / "records"
+        qfile, result_path=result, run_package=pkg, out_dir=tmp_path / "records"
     )
 
     assert record.is_dir()
@@ -203,39 +203,39 @@ def test_freeze_run_writes_record(tmp_path) -> None:
     # The judge's result is frozen with a sha256.
     assert (record / manifest["result"]["file"]).is_file()
     assert len(manifest["result"]["sha256"]) == 64
-    # The whole package is copied in (choreography + contract + output + manifest).
+    # The whole package is copied in (question + contract + output + manifest).
     assert (record / "package" / "run.yaml").is_file()
     assert manifest["package"]["files"]
 
 
 def test_freeze_run_assembles_package_when_omitted(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     result = tmp_path / "combined.md"
     result.write_text("combined\n", encoding="utf-8")
 
-    record = run.freeze_run(choreo, result_path=result, out_dir=tmp_path / "out")
+    record = run.freeze_run(qfile, result_path=result, out_dir=tmp_path / "out")
     assert (record / "package" / "run.yaml").is_file()
 
 
 def test_freeze_run_does_not_overwrite(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
-    pkg = run.prepare_run(choreo, out_dir=tmp_path / "runs")
+    qfile = _make_question(tmp_path, spec.name)
+    pkg = run.prepare_run(qfile, out_dir=tmp_path / "runs")
     result = tmp_path / "combined.md"
     result.write_text("combined\n", encoding="utf-8")
     records = tmp_path / "records"
 
-    r1 = run.freeze_run(choreo, result_path=result, run_package=pkg, out_dir=records)
-    r2 = run.freeze_run(choreo, result_path=result, run_package=pkg, out_dir=records)
+    r1 = run.freeze_run(qfile, result_path=result, run_package=pkg, out_dir=records)
+    r2 = run.freeze_run(qfile, result_path=result, run_package=pkg, out_dir=records)
     assert r1 != r2  # a second freeze makes a new dir, never overwrites
 
 
 def test_freeze_run_missing_result_errors(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     try:
-        run.freeze_run(choreo, result_path=tmp_path / "nope.md", out_dir=tmp_path / "o")
+        run.freeze_run(qfile, result_path=tmp_path / "nope.md", out_dir=tmp_path / "o")
     except run.RunError as exc:
         assert "result" in str(exc)
     else:  # pragma: no cover
@@ -247,10 +247,10 @@ def test_freeze_run_missing_result_errors(tmp_path) -> None:
 
 def test_cli_prepare_run(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     res = CliRunner().invoke(
         cli,
-        ["choreography", "prepare-run", str(choreo), "--out", str(tmp_path / "runs")],
+        ["project", "question", "prepare-run", str(qfile), "--out", str(tmp_path / "runs")],
     )
     assert res.exit_code == 0, res.output
     assert "Prepared run package" in res.output
@@ -258,10 +258,10 @@ def test_cli_prepare_run(tmp_path) -> None:
 
 def test_cli_prepare_run_refuses_missing_output(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="no_output", with_output=False)
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     res = CliRunner().invoke(
         cli,
-        ["choreography", "prepare-run", str(choreo), "--out", str(tmp_path / "runs")],
+        ["project", "question", "prepare-run", str(qfile), "--out", str(tmp_path / "runs")],
     )
     assert res.exit_code != 0
     assert "no output" in res.output
@@ -269,13 +269,13 @@ def test_cli_prepare_run_refuses_missing_output(tmp_path) -> None:
 
 def test_cli_freeze_run(tmp_path) -> None:
     spec = _make_contribution(tmp_path, name="dock_and_filter")
-    choreo = _make_choreography(tmp_path, spec.name)
+    qfile = _make_question(tmp_path, spec.name)
     result = tmp_path / "combined.md"
     result.write_text("combined\n", encoding="utf-8")
     res = CliRunner().invoke(
         cli,
         [
-            "choreography", "freeze-run", str(choreo),
+            "project", "question", "freeze-run", str(qfile),
             "--result", str(result), "--out", str(tmp_path / "records"),
         ],
     )

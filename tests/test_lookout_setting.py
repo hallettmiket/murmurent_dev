@@ -315,7 +315,7 @@ def _runner(remote="git@github.com:owner/proj.git", gh=None, gh_raises=None):
     return run
 
 
-def test_recent_reports_reads_newest_first_with_one_gh_call(tmp_path):
+def test_recent_reports_reads_newest_first_with_two_gh_calls(tmp_path):
     import json
     issues = [
         {"number": 1, "createdAt": "2026-11-20T00:00:00Z", "title": "Lookout: 2026-11-20: old",
@@ -329,7 +329,40 @@ def test_recent_reports_reads_newest_first_with_one_gh_call(tmp_path):
     assert "label%3Alookout" in out["issues_url"]
     assert [r["number"] for r in out["reports"]] == [2, 1]
     gh_calls = [c for c in run.calls if c[0] == "gh"]
-    assert len(gh_calls) == 1 and "--repo" in gh_calls[0] and "owner/proj" in gh_calls[0]
+    assert len(gh_calls) == 2 and "--repo" in gh_calls[0] and "owner/proj" in gh_calls[0]
+    assert gh_calls[1][1:3] == ["api", "graphql"]       # the Lookout discussions, if any
+
+
+def test_recent_reports_adds_lookout_discussions(tmp_path):
+    import json
+    issues = [{"number": 404, "createdAt": "2026-12-14T00:00:00Z", "title": "Lookout: old",
+               "url": "u404", "body": "", "comments": []}]
+    disc = {"data": {"repository": {
+        "hasDiscussionsEnabled": True,
+        "discussionCategories": {"nodes": [{"id": "C1", "name": "Lookout", "slug": "lookout"},
+                                           {"id": "C2", "name": "General", "slug": "general"}]},
+        "discussions": {"nodes": [
+            {"number": 5, "title": "Lookout: new", "url": "d5", "createdAt": "2026-12-18T00:00:00Z",
+             "body": "", "category": {"id": "C1"}, "comments": {"totalCount": 1}},
+            {"number": 6, "title": "chat", "url": "d6", "createdAt": "2026-12-19T00:00:00Z",
+             "body": "", "category": {"id": "C2"}, "comments": {"totalCount": 0}}]}}}}
+
+    class Run:
+        calls = []
+
+        def __call__(self, cmd, **kw):
+            self.calls.append(cmd)
+            if cmd[:2] == ["git", "remote"] or cmd[:3] == ["git", "-C", str(tmp_path)]:
+                return _Done(0, "https://github.com/owner/proj.git")
+            if cmd[1:3] == ["api", "graphql"]:
+                return _Done(0, json.dumps(disc))
+            if cmd[0] == "gh":
+                return _Done(0, json.dumps(issues))
+            return _Done(0, "https://github.com/owner/proj.git")
+
+    out = lk.recent_reports(tmp_path, runner=Run())
+    assert [r["number"] for r in out["reports"]] == [5, 404]
+    assert out["issues_url"].endswith("/discussions/categories/lookout")
 
 
 @pytest.mark.parametrize("remote, slug", [

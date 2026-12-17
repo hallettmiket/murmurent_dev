@@ -54,6 +54,12 @@ not from its page or its feed:
 | Model Context Protocol | <https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/docs/specification/draft/changelog.mdx> | the changes in the draft of the next version; the published changelog is on `modelcontextprotocol.io` once that site is allowed | 2026-11-26 |
 | Awesome Claude Code | <https://raw.githubusercontent.com/hesreallyhim/awesome-claude-code/main/README.md> | the whole list as it stands today, a large file; there is no record of what was added when, so an entry counts as new only when no earlier report names it | 2026-11-26 |
 
+GitHub search and GitHub trending (below, under "GitHub: new repositories
+rising fast") are not repository files, so they have no such substitute.
+Whether the scheduled run reaches `api.github.com/search` and
+`github.com/trending` has not been tried; until a run records it, try each
+once and mark it `UNRESOLVED` if refused.
+
 A file shows what the repository holds today, not what changed since the
 last run. Where the table says so, the lookout's earlier reports are what
 tells new from old. A source that could be read neither way is
@@ -85,6 +91,32 @@ tells new from old. A source that could be read neither way is
 | Source | Page | What to read | Loads | Feed | Read |
 |---|---|---|---|---|---|
 | arXiv, by query | `https://export.arxiv.org/api/query?search_query=<terms>&sortBy=submittedDate&max_results=25` | the API returns Atom; one query per term in the Searches section below, newest first; open a paper's abstract page before reporting it. `https`, not `http`: the API answers `http` with a redirect and a plain client that does not follow it gets an empty body | plain | the query is the feed | 2026-11-26 |
+
+## GitHub: new repositories rising fast
+
+New agentic-AI tools often appear first as a GitHub repository that gathers
+stars within days. Two places show them, and both answered a plain client
+with no login on 2026-12-16. **The search API is the one to read**: it can
+be limited to a topic and to repositories created since the last run, it
+returns structured JSON with each repository's creation date, star count
+and description, and so it shows what is new rather than what is merely
+popular. The trending page has no topic filter and no feed, mixes old
+repositories with new ones, and has to be read out of its HTML, so it is
+only a cross-check.
+
+| Source | Page | What to read | Loads | Feed | Read |
+|---|---|---|---|---|---|
+| GitHub search, by topic | `https://api.github.com/search/repositories?q=topic:<topic>+created:>=<date of the last report>&sort=stars&order=desc&per_page=20` | one query per topic: `mcp`, `claude-code`, `ai-agents`, `agentic-ai`, `llm-agent`, `bioinformatics` with `agent` added as a search word; the first twenty of each. Unauthenticated, the search API allows ten requests a minute, so space the queries out; a refusal (`403` or `429`) is `UNRESOLVED`, not a reason to sign in | plain (JSON) | the query is the feed | 2026-12-16 |
+| GitHub trending | `https://github.com/trending/<language>?since=weekly` | the weekly list for `python` and `typescript`, and the list for all languages; read each entry's name and description, and open only the ones about agents, MCP, Claude Code or a research tool | plain (HTML, no feed) | none | 2026-12-16 |
+
+**Popularity is not a finding.** These lists are noisy: much of what rises
+is a demo, a clone of a commercial product, a course, or a repository whose
+stars were bought. A repository from them is judged like any other find:
+open its README, place it against a named murmurent file, agent, rule, hook
+or skill, and report it only when you can say what that file would gain.
+Its star count may be mentioned as context and never as the reason. A
+repository younger than a week with no release and no documentation is at
+most `WATCH`.
 
 ## The community
 
@@ -149,7 +181,7 @@ person's name, a project's name or a file path.
 | `agent memory` | the oracle, the lab oracle and the notebook: how agents keep and retrieve what they learned |
 | `agent evaluation harness` | the agent tests and the harness matrix: how agent files are checked |
 | `LLM agent security hooks` | the three data-root hooks and the security guard |
-| `multi-agent orchestration research` | the choreographies and the judge |
+| `multi-agent orchestration research` | project questions and the judge |
 | `MCP server bioinformatics` | the bookworm's databases and the four data services |
 | `LLM scientific literature verification` | the bookworm's citation checker and the detective |
 | `agentic AI life science research` | the mandate itself |

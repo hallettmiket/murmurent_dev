@@ -273,7 +273,7 @@ Operational verbs (request → claim → complete; see also Finalisation below):
 
 ### Finalisation (analysis stages)
 
-The finalisation choreography runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `experiment`, `projects`.
+Finalisation runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `experiment`, `projects`.
 
 | Command | Effect | Authority |
 |---|---|---|
@@ -317,21 +317,18 @@ The finalisation choreography runs at SEA / experiment / project scope. `<scope>
 | `murmurent secret rotate <scope> <name>` | Rotate and re-encrypt a secret (`personal`, `group`, or `project` scope) | Scope-appropriate authority |
 | `murmurent breach <project> --description <text>` | Open a breach incident in the lab-management repo; notify PI; start the PHIPA 24-hour clock; draft the IPC notification | Any project member |
 
-### Choreographies
+### Project questions
 
 | Command | Effect |
 |---|---|
-| `murmurent choreography init <name>` | Start a choreography from nothing: create its repository, make it ready, declare it, pose its question, commit, and ask the PI to make it a project. Asks for anything left out; `--yes` asks nothing. See [Starting a choreography](starting_a_choreography.md) |
-| `murmurent choreography list` | List choreographies published in the public hub |
-| `murmurent choreography install <name-or-git-url>` | Clone a choreography and make it murmurent-ready |
-| `murmurent choreography new --question … --poser … --title … --candidate-key … --criteria …` | Pose a question on its own |
-| `murmurent choreography offer <question.md> --contribution <slug>` | Attach a contribution to a question |
-| `murmurent choreography validate <question.md>` | Check every attached contribution reports on the question's candidate key |
-| `murmurent choreography show <question.md>` | Print the question, its criteria and its contributions |
-| `murmurent choreography prepare-run <question.md>` | Gather everything the judge needs into one run package |
-| `murmurent choreography freeze-run <question.md> --result <file>` | Keep a permanent record of a run and the judge's result |
+| `murmurent project question new --question … --poser … --title … --candidate-key … --criteria …` | Pose a question for a project |
+| `murmurent project question offer <question.md> --contribution <slug>` | Attach a contribution to a question |
+| `murmurent project question validate <question.md>` | Check every attached contribution reports on the question's candidate key |
+| `murmurent project question show <question.md>` | Print the question, its criteria and its contributions |
+| `murmurent project question prepare-run <question.md>` | Gather everything the judge needs into one run package |
+| `murmurent project question freeze-run <question.md> --result <file>` | Keep a permanent record of a run and the judge's result |
 
-The full workflow is in [Assembling a choreography](assembling_choreographies.md).
+The full workflow is in [Assembling a question](assembling_a_question.md).
 
 ### Long jobs
 
@@ -439,6 +436,23 @@ cluster is one kind of machine and keeps its facts in `policy/clusters.yaml`.
 | `murmurent machines usage [--json]` | Every storage tier on every set-up machine: space and files used of quota, which tier is nearest its limit. |
 | `/murmurent-machines [load\|usage\|status]` | In a Claude Code session: run the matching command and show the table verbatim. |
 
+### Harnesses
+
+The programs that can run murmurent's agents (Claude Code and Google
+Antigravity; others as they are added). No harness is required. Guide: [`antigravity_harness.md`](antigravity_harness.md); plan:
+[`harnesses_plan.md`](harnesses_plan.md). A lab may change a harness's place
+or models in `policy/harnesses.yaml` of its records repository.
+
+| Command | What it does |
+|---|---|
+| `murmurent harness [list] [--json]` | One row per harness: where its model runs (its place), whether its hooks can refuse a call, its headless command, and whether the commons are installed into it on this machine, with what is missing. Read-only. |
+| `murmurent harness enable <name>` / `disable <name>` | Record that this machine uses, or no longer uses, a harness (`harnesses:` in `~/.murmurent/machine.yaml`). `disable` uninstalls nothing. A harness the lab has not enabled is refused. |
+| `murmurent route [<kind>] [--project <name>] [--command <prompt>] [--json]` | The lab's routing table (`policy/models.yaml`): which harness, model and place take a kind of task, for which sensitivity tiers. With a kind: the row, refused when the project's tier is not allowed at that place. `--command` also prints the headless command line the harness would run, not run. Without a kind: every route. |
+| `murmurent sessions [--since <date>] [--all] [--json]` | One row per session across every harness on this machine: start, end, harness, model, place, project, tool calls, refusals. From each harness's own transcripts and the audit log. A harness whose transcripts cannot be read gets a row saying so. Read-only. |
+| `murmurent harness smoke [<name>]` | Feed the recorded hook payloads of a harness (`templates/hook_payloads/`) through the governance hooks in a scratch data root and check every decision. Exit 1 on a disagreement. |
+| `murmurent security acl-check [<data-root>]` | What the mode bits of `immutable/` and `append_only/` say: owner, group, mode, set-gid and sticky bits, in words. Read-only, prescribes nothing: on a network mount the storage array's own rules decide, and a change is a request to its administrators. `--json`. |
+| `murmurent install --harness <name> [--dry-run] [--all-skills]` | Render the commons into that harness (repeatable) and record the choice. `--dry-run` says what would be written. `--all-skills` also links the skills meant to be typed by a person, which Antigravity cannot keep from the model. A plain `murmurent install` acts on the chosen harnesses, or on every allowed one it finds. |
+
 ### Papers and theses
 
 A paper as a queryable package, and a thesis composed of them; see
@@ -531,6 +545,7 @@ call tools: Claude Code, Antigravity, and others. Guide:
 | Command | Effect |
 |---|---|
 | `murmurent harness list [--json]` | One row per harness murmurent knows: where it runs, whether its hooks can refuse a call, its command for running without a person, and whether it is installed here. `murmurent harnesses` is the same command |
+| `murmurent harness map [--json] [--no-check]` | For each machine you can reach: the harnesses found on it, the models each can use, where each model runs, and the tiers the lab's routing table allows. Chooses nothing. A machine with no harness is shown as compute only. `--no-check` shows the last answer without reaching out |
 | `murmurent harness enable <name>` / `disable <name>` | Record in `~/.murmurent/machine.yaml` that this machine uses, or no longer uses, a harness. Nothing is installed or removed |
 | `murmurent harness smoke [name]` | Feed recorded calls from that harness through the data guards in a scratch data root and check each decision; exit 1 when one disagrees |
 | `murmurent route [kind] [--project P] [--command PROMPT] [--json]` | Which harness, model and place take a kind of task, from the lab's routing table and the project's sensitivity. Without a kind, every route the lab has declared. `--command` prints the command line that would run, without running it |
@@ -618,7 +633,7 @@ Guides: [What a centre is](centre_overview.md),
 | `murmurent core-calendar-auth --core <core> [--force]` | Connect a core leader's Google Calendar, once |
 | `murmurent core-invoice --core <core> --month YYYY-MM [--apply] [--finalised]` | Work out each lab's invoice from a core for a month. Without `--apply` it prints a summary and writes nothing |
 | `murmurent core-remind [--core C] [--apply]` | Find service bookings 24 hours and 1 hour away and send reminders. Without `--apply` it only lists them |
-| `murmurent contribution contract new` / `validate` | Write, or check, the file that says what a contribution to a choreography must produce |
+| `murmurent contribution contract new` / `validate` | Write, or check, the file that says what a contribution to a project's question must produce |
 | `murmurent contribution spec new` / `validate` | Write, or check, a contribution's steps and transitions |
 
 ### Verbs (day-to-day)

@@ -253,7 +253,7 @@ def configure(repo: Path, settings: dict[str, Any]) -> None:
     global OTHER_REPO_NAMES, STATE_DOCUMENT, GUI_FOLDER, PEOPLE, GATES, PROJECT_MARKERS
     PROJECT = str(settings.get("project") or settings.get("_name") or repo.name)
     CHANNEL = str(settings.get("channel") or "")
-    subdir = settings.get("_root_subdir") or PROJECT          # a choreography names its own data folder
+    subdir = settings.get("_root_subdir") or PROJECT          # a repository may name its own data folder
     OUTPUT_ROOT = Path(str(settings.get("outputs") or DATA_ROOT / "append_only" / subdir)).expanduser()
     LAB_GROUP = str(settings.get("lab_group") or grp.getgrgid(os.getgid()).gr_name)
     if settings.get("github"):

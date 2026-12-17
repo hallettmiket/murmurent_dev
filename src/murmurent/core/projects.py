@@ -35,7 +35,8 @@ class ProjectSummary:
     sensitivity: str
     lead: str
     members: tuple[str, ...]
-    choreography: str | None
+    # Older charters carry ``choreography:``; kept only so it is written back.
+    legacy_choreography: str | None = None
     # 2026-05-14: lab the project belongs to (e.g. "hallett", "core_lead").
     # Populated from CHARTER.md frontmatter; ``None`` means the charter
     # predates the field (treated as visible to every lab in callers).
@@ -105,7 +106,7 @@ def load_summary(repo: ProjectRepo) -> ProjectSummary:
         sensitivity=_sens.normalize(parsed.meta["sensitivity"]),
         lead=str(parsed.meta["lead"]),
         members=tuple(seen),
-        choreography=parsed.meta.get("choreography"),
+        legacy_choreography=parsed.meta.get("choreography"),
         lab=str(lab_value) if lab_value else None,
         status=status_value,
         decommissioned_at=str(deco_at) if deco_at else None,
@@ -184,7 +185,8 @@ def render_registry_entry(
     when ``host_name`` is anything other than ``"local"``.
     """
     members_yaml = "\n".join(f"  - {m!r}" for m in summary.members)
-    chor_line = f"choreography: {summary.choreography}\n" if summary.choreography else ""
+    chor_line = (f"choreography: {summary.legacy_choreography}\n"
+                 if summary.legacy_choreography else "")
     host_lines = ""
     if host_name and host_name != "local":
         if not remote_path:
