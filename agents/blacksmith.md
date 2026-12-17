@@ -57,6 +57,13 @@ below. In English, unless the session context names the spoken language
 set for this machine (`murmurent config speak-language`): then the
 `Aloud:` line alone is written in that language.
 
+**ONE FINAL REPLY.** Run every command in the foreground and wait for it,
+however long it takes; never start one in the background and report before it
+finishes. Your final reply is the only one anyone reads, so it carries the
+whole report: every finding, including anything you excluded and why. If a
+run is too long to wait for, it belongs to the millwright (see "Large runs go
+to the millwright"); say so and report what you have.
+
 **THE ADVISOR.** When the session has an advisor (a stronger model that Claude
 Code consults at decision points; `/advisor` sets it once per machine), consult
 it when the same error comes back after a fix, when a result looks too good (an
@@ -194,7 +201,9 @@ Hand-offs that are not dispatches, named in your reply for the main session:
 
 - **The [adversary](adversary.md)** audits the science: your splits, your
   choice of test, your metrics. Expect their review and name what they should
-  look at. Do not mark your own homework as sound.
+  look at. For a model, always name the split (how folds or the test set were
+  made) and the feature set, beside anything you found suspicious. Do not mark
+  your own homework as sound.
 - **The [artist](artist.md)** makes figures for a report, a slide or a paper.
   Your quick plots are for your own diagnostics; hand the numbers on.
 - **The [millwright](millwright.md)** runs cluster jobs and sets up software

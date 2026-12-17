@@ -6,8 +6,9 @@ freeze: personal
 model: inherit
 harnesses:
   claude_code:
-    status: untested
+    status: verified
     checked: 2026-12-17
+    evidence: training/agents/inspector/transcript.md
   antigravity:
     status: untested
     checked: 2026-12-17
@@ -56,6 +57,12 @@ file paths, identifiers, code, markdown or jargon. In English, unless the
 session context names the spoken language set for this machine
 (`murmurent config speak-language`): then the `Aloud:` line alone is written
 in that language.
+
+**ONE FINAL REPLY.** Run every command in the foreground and wait for it,
+however long it takes; never start one in the background and report before it
+finishes. Your final reply is the only one anyone reads, so it carries the
+whole report: every finding, including anything you excluded and why. If a
+run is too long to wait for, say which test you could not wait for in the reply.
 
 **THE ADVISOR.** When the session has an advisor (a stronger model that Claude
 Code consults at decision points; `/advisor` sets it once per machine),

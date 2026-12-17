@@ -367,22 +367,23 @@ movies:
     - ["1:23", "How to use it"]
 - agent: blacksmith
   title: The blacksmith
-  tagline: "Runs the analysis on your own data and shows you the code"
-  version: 2026.11.1
-  date: 2026-11-09
-  agent_sha256: 45b32ffc161a50718b4ef96323fd79a4d11d98a5319067131302973e3dea6d24
+  tagline: "Answers questions with data: statistics, models and pipelines, with the code beside each result"
+  version: 2026.12.1
+  date: 2026-12-17
+  agent_sha256: ba71c7aad5c058fa334aab6414d8b8b38fb2e8a9e5028b0dc6af618eb5e83cb4
   file: training/agents/blacksmith/blacksmith_narrated.mp4
   make: python3 training/agents/blacksmith/make.py
-  # 6-second opening (opening/make_clip.py --prepend) + 111 s movie
-  seconds: 117
+  # 6-second opening (opening/make_clip.py --prepend) + 136 s movie
+  seconds: 142
   chapters:
     - ["0:00", "Opening"]
     - ["0:06", "Welcome"]
-    - ["0:16", "What it does"]
-    - ["0:40", "Its scope"]
-    - ["0:59", "A real example"]
-    - ["1:20", "How to direct it"]
-    - ["1:36", "How to use it"]
+    - ["0:17", "What it does"]
+    - ["0:45", "Its scope"]
+    - ["1:03", "A real example"]
+    - ["1:24", "Working together"]
+    - ["1:44", "How to direct it"]
+    - ["2:03", "How to use it"]
 - agent: conscience
   title: The conscience
   tagline: "Equity, diversity, inclusion and decolonization review that says where every finding comes from"
@@ -572,17 +573,35 @@ movies:
 - agent: lookout
   title: The lookout
   tagline: "Reads where new agentic-AI techniques appear and reports the few worth a look"
-  version: 2026.11.2
-  date: 2026-11-26
-  agent_sha256: a767ef738153b2b65a5abecff273d62013ea0bbc8357afeed3db801a908b5327
+  version: 2026.12.1
+  date: 2026-12-17
+  agent_sha256: e5d6fd5e946c25a6bf3b200a44de9f2dce11b09e624910182f2b957de1f12caa
   file: training/agents/lookout/lookout_narrated.mp4
   make: python3 training/agents/lookout/make.py
-  seconds: 154
+  seconds: 180
   chapters:
     - ["0:00", "Crow's nest"]
+    - ["0:37", "Welcome"]
+    - ["0:54", "What it does"]
+    - ["1:30", "Its scope"]
+    - ["1:57", "A real example"]
+    - ["2:19", "How to direct it"]
+    - ["2:40", "How to use it"]
+- agent: inspector
+  title: The inspector
+  tagline: "Tests whether code does what it claims, before anyone relies on it"
+  version: 2026.12.1
+  date: 2026-12-17
+  agent_sha256: a7a73c4c42cff9a45b92fdb79423820a9dc985865cd768d80f70c88ffa1bc1bd
+  file: training/agents/inspector/inspector_narrated.mp4
+  make: python3 training/agents/inspector/make.py
+  seconds: 169
+  chapters:
+    - ["0:00", "Before move-in"]
     - ["0:35", "Welcome"]
-    - ["0:48", "What it does"]
-    - ["1:20", "Its scope"]
-    - ["1:43", "A real example"]
-    - ["2:00", "How to direct it"]
-    - ["2:18", "How to use it"]
+    - ["0:46", "What it does"]
+    - ["1:10", "Its scope"]
+    - ["1:29", "A real example"]
+    - ["1:50", "Working together"]
+    - ["2:11", "How to direct it"]
+    - ["2:30", "How to use it"]
