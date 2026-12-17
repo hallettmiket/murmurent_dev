@@ -246,3 +246,77 @@ def harness_smoke(name: str) -> None:
     click.echo(f"{len(rows) - bad} of {len(rows)} as expected")
     if bad:
         raise SystemExit(1)
+
+
+# ---- map: machines, the harnesses on each, the models each can use ------------------------------
+
+def _map_rows(data: dict[str, Any]) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for m in data.get("machines") or []:
+        if not m.get("set_up", True):
+            rows.append([m["name"], "not set up", "-", "-", "-", "-", "-"])
+            continue
+        if not m.get("reachable"):
+            rows.append([m["name"], m.get("problem") or "unreachable", "-", "-", "-", "-", "-"])
+            continue
+        if not m.get("offers"):
+            rows.append([m["name"], "reachable", "none (compute only: ssh, Slurm)", "-", "-", "-", "-"])
+            continue
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for o in m["offers"]:
+            groups.setdefault(o["harness"], []).append(o)
+        first = True
+        for harness, offers in groups.items():
+            models = [(o.get("model") or "") + (f" ({o['serving']})" if o.get("serving") else "") for o in offers]
+            models = [x for x in models if x]
+
+            def joined(key: str) -> str:
+                seen: list[str] = []
+                for o in offers:
+                    vals = o.get(key) or []
+                    for v in (vals if isinstance(vals, list) else [vals]):
+                        if v and v not in seen:
+                            seen.append(v)
+                return ", ".join(seen) or "-"
+
+            label = harness + ("" if offers[0].get("profile", True) else " (no murmurent profile)")
+            rows.append([m["name"] if first else "", "reachable" if first else "", label,
+                         ", ".join(models) or "-", joined("source"), joined("runs_on"), joined("allowed_for")])
+            first = False
+    return rows
+
+
+@harness_group.command("map")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print the answer as JSON.")
+@click.option("--no-check", is_flag=True, default=False,
+              help="Do not reach out now; show what the last check found.")
+def harness_map(as_json: bool, no_check: bool) -> None:
+    """What you can use: each machine you can reach, the harnesses on it, and their models.
+
+    Facts only: the programs found on each machine, the models in each
+    harness's own settings, and the tiers the lab's routing table allows.
+    It chooses nothing. A machine with no harness is shown as compute only.
+    """
+    from ..core import harness_map as _map
+
+    if no_check:
+        data = _map.load_saved()
+        if data is None:
+            click.echo("No earlier check is saved; run: murmurent harness map")
+            return
+    else:
+        result = _map.build()
+        _map.save(result)
+        data = result.to_dict()
+    if as_json:
+        click.echo(json.dumps(data, indent=2))
+        return
+    click.echo(_table(_map_rows(data), ["machine", "state", "harness", "model", "from", "runs on", "allowed for"]))
+    for m in data.get("machines") or []:
+        for note in m.get("notes") or []:
+            click.echo(f"  {m['name']}: {note}")
+    if not any(o.get("allowed_for") for m in data.get("machines") or [] for o in m.get("offers") or []):
+        click.echo("\nallowed for: no route in the lab's policy/models.yaml names these yet, so no tier is claimed.")
+    click.echo(f"checked {str(data.get('checked_at') or '')[:16].replace('T', ' ')} UTC")
+    for problem in data.get("problems") or []:
+        click.echo(f"problem: {problem}", err=True)
