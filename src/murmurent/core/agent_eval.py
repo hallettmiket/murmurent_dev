@@ -665,10 +665,12 @@ OPENCODE_FILES = {"opencode.jsonc"}
 OPENCODE_AGENT_KEYS = ("description",)
 
 
-def opencode_permissions(case: Case) -> list[dict[str, str]]:
+def opencode_permissions(case: Case, staged: Staged | None = None) -> list[dict[str, str]]:
     """OpenCode's permission rules for one case, the last match winning: deny
     everything, then allow what a Claude Code case allows, then the refusals
-    every case has. ``--auto`` is never used, so nothing unlisted is asked for."""
+    every case has. ``--auto`` is never used, so nothing unlisted is asked for.
+    With ``staged``, the case's copy of the commons (the writing guide, the
+    rules) may be read, as a Claude Code case may, and never edited."""
     def rule(action, resource, effect):
         return {"action": action, "resource": resource, "effect": effect}
     allowed = DEFAULT_ALLOWED + [t for t in case.allowed_tools if t not in DEFAULT_ALLOWED]
@@ -686,6 +688,9 @@ def opencode_permissions(case: Case) -> list[dict[str, str]]:
         if m:
             rules.append(rule("shell", f"{m.group(1)} *", "deny"))
     rules.append(rule("external_directory", "*", "deny"))
+    if staged is not None:
+        commons = str((staged.base / "commons").resolve()) + "/*"
+        rules += [rule("external_directory", commons, "allow"), rule("edit", commons, "deny")]
     return rules
 
 
@@ -712,7 +717,7 @@ def opencode_config(case: Case, staged: Staged, base_url: str, model: str,
             "models": {model: {"name": model, "limit": {"context": context}}},
         }},
         "instructions": [str(staged.rules_file)],
-        "permissions": opencode_permissions(case),
+        "permissions": opencode_permissions(case, staged),
         "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"},
                      {"action": "provider.use", "resource": "local", "effect": "allow"}]
                     + [{"action": "tool.use", "resource": f"shell:{m.group(1)} *", "effect": "deny"}

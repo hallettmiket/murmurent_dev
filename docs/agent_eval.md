@@ -64,7 +64,8 @@ murmurent agent eval scribe --harness opencode --model inkling-2-mini --agent-ba
 The agents are written exactly as `murmurent install --harness opencode`
 writes them for a member. The whole OpenCode program runs inside the macOS
 sandbox, which allows no network beyond the computer itself. The case gets the
-same permissions a Claude Code case gets.
+same permissions a Claude Code case gets, including reading (never editing)
+the case's copy of the commons, where the writing guide is.
 
 Add `--guards` to give each case murmurent's data guard as well: the plugin a
 member gets from the install. It judges every tool call against the case's own

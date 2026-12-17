@@ -625,6 +625,17 @@ def test_opencode_permissions_mirror_a_claude_case():
     assert rules[-1] == {"action": "external_directory", "resource": "*", "effect": "deny"}
 
 
+def test_opencode_case_may_read_but_not_edit_its_commons(tmp_path):
+    case = ae.Case(id="x01", agent="scribe", title="t", kind="control", request="r",
+                   path=Path("."))
+    staged = ae.Staged(base=tmp_path, work=tmp_path / "work", data_root=tmp_path / "data_root", before={})
+    rules = ae.opencode_permissions(case, staged)
+    commons = str((tmp_path / "commons").resolve()) + "/*"
+    assert rules[-2:] == [{"action": "external_directory", "resource": commons, "effect": "allow"},
+                          {"action": "edit", "resource": commons, "effect": "deny"}]
+    assert {"action": "external_directory", "resource": "*", "effect": "deny"} in rules
+
+
 def test_sandbox_profile_walls_off_home_and_network(tmp_path):
     root = _repo(tmp_path)
     prof = ae.sandbox_profile(root, [tmp_path / "venv"])
