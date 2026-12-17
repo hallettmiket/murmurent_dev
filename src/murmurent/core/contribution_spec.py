@@ -1,6 +1,6 @@
 """
 Purpose: The contribution spec — an authored contribution offered by a member into a
-         compositional choreography. A contribution is a small graph of *steps*
+         project question. A contribution is a small graph of *steps*
          (analyses that transform data) and *transitions* (rank/filter/select
          decisions on a step's output) that produces an output conforming to
          its Phase-1 output contract (:mod:`murmurent.core.contribution_contract`).
@@ -15,7 +15,7 @@ Output: :class:`ContributionSpec` instances; markdown serialization via
 
 Boundary: this module defines and validates the *authored* contribution artefact
 only. It does NOT execute steps, apply transitions, or judge outputs — those
-are later choreography phases. See ``docs/contributions.md`` / ``docs/choreography.md``.
+are later steps. See ``docs/contributions.md`` / ``docs/project_questions.md``.
 
 Path resolution (for the default write location):
   - ``$MURMURENT_CONTRIBUTION_SPEC_DIR`` if set, else

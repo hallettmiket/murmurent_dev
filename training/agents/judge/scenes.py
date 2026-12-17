@@ -48,5 +48,5 @@ SPEC = AgentSpec(
         "I need each contribution's table, the question, and the ranking rules.",
         "The first line is the answer: Presented, Split, or Insufficient when a result is missing. Then the "
         "table, every number with its source, ready for the artist."],
-    docs=["docs/assembling_choreographies.md"],
+    docs=["docs/assembling_a_question.md"],
 )

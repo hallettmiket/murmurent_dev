@@ -4,7 +4,7 @@ Purpose: Validate a contribution's produced *output table* against its Phase-1 o
          it emits a result table — one row per candidate — carrying the
          candidate-identity key, the reported metric, and (when the contract
          declares one) an uncertainty column. This module reads that table and
-         checks it conforms to the contract, so the choreography judge can later
+         checks it conforms to the contract, so the question judge can later
          join heterogeneous contribution outputs on the shared candidate key.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-07-21
@@ -16,7 +16,7 @@ Output: :func:`validate_output` returns a list of human-readable problems
 
 Boundary: this module reads + validates a produced output table only. It does
 NOT run contributions, align outputs across contributions, or judge them — the judge (an
-agent) does the combination. See ``docs/contributions.md`` / ``docs/choreography.md``.
+agent) does the combination. See ``docs/contributions.md`` / ``docs/project_questions.md``.
 """
 
 from __future__ import annotations

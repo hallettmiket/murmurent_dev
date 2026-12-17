@@ -482,7 +482,6 @@ def _create_project_from_request(req: JoinRequest) -> None:
         members_csv=members_csv,
         description=description,
         sensitivity=sensitivity,
-        choreography=None,
         reb_number=None,
         reb_expires=None,
         data_residency=None,

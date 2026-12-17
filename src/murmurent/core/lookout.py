@@ -590,13 +590,55 @@ def github_slug(repo: Path, runner=None) -> str | None:
     return f"{m.group(1)}/{m.group(2)}" if m else None
 
 
+LOOKOUT_CATEGORY = "Lookout"
+
+
+def lookout_discussions(slug: str, *, limit: int = REPORTS_SHOWN, runner=None) -> dict | None:
+    """The lookout's reports filed as discussions in the repository's Lookout category
+    (``scripts/lookout_reports.py`` files them there when the category exists), shaped like
+    ``gh issue list`` rows, plus the category's address. ``None`` when the repository has no
+    such category or GitHub cannot be read: the issues are then the whole record."""
+    import json
+    import subprocess
+    run = runner or subprocess.run
+    owner, _, name = slug.partition("/")
+    q = ("query($o:String!,$n:String!,$k:Int!){repository(owner:$o,name:$n){"
+         "hasDiscussionsEnabled discussionCategories(first:50){nodes{id name slug}} "
+         "discussions(first:$k,orderBy:{field:CREATED_AT,direction:DESC}){nodes{"
+         "number title url createdAt body category{id} comments{totalCount}}}}}")
+    try:
+        res = run(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={owner}",
+                   "-f", f"n={name}", "-F", f"k={max(limit * 3, 10)}"],
+                  capture_output=True, text=True, timeout=20)
+        data = (json.loads(res.stdout or "{}").get("data") or {}).get("repository") or {}
+    except Exception:  # noqa: BLE001 - missing gh, timeout, bad answer: fall back to issues
+        return None
+    if getattr(res, "returncode", 1) != 0 or not data.get("hasDiscussionsEnabled"):
+        return None
+    cat = next((c for c in (data.get("discussionCategories") or {}).get("nodes") or []
+                if (c.get("name") or "").strip().lower() == LOOKOUT_CATEGORY.lower()), None)
+    if not cat:
+        return None
+    rows = []
+    for d in (data.get("discussions") or {}).get("nodes") or []:
+        if (d.get("category") or {}).get("id") != cat["id"]:
+            continue
+        rows.append({"number": d.get("number"), "title": d.get("title") or "",
+                     "url": d.get("url") or "", "createdAt": d.get("createdAt") or "",
+                     "state": "OPEN", "body": d.get("body") or "",
+                     "comments": [{}] * int((d.get("comments") or {}).get("totalCount") or 0)})
+    return {"url": f"https://github.com/{slug}/discussions/categories/{cat['slug']}",
+            "reports": rows[:limit]}
+
+
 def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None,
                    label: str = "lookout", local_root: Path | None = None) -> dict:
     """The last ``limit`` reports of one clone for one agent, summarised: its
     GitHub issues with ``label`` (``lookout`` or ``bookworm``) and the reports
     kept on this computer (``core.watch.save_report``), newest first.
 
-    One ``gh`` call per repository. Never raises: a clone with no GitHub
+    Two ``gh`` calls per repository (the issues, then any Lookout discussions,
+    ``lookout_discussions``). Never raises: a clone with no GitHub
     remote, or a ``gh`` that is missing, signed out or offline, gives an
     ``error`` in plain words and no reports, so the panel can still link to
     the issue list.
@@ -640,6 +682,10 @@ def recent_reports(repo: Path, *, limit: int = REPORTS_SHOWN, runner=None,
     except ValueError:
         out["error"] = "GitHub's answer could not be read"
         return out
+    found = lookout_discussions(slug, limit=limit, runner=run) if label == "lookout" else None
+    if found:
+        out["issues_url"] = found["url"]
+        issues = list(issues) + found["reports"]
     merged = [i for i in issues if isinstance(i, dict)] + kept
     merged.sort(key=lambda i: (i.get("createdAt") or "")[:19], reverse=True)
     out["reports"] = [summarise_report(i) for i in merged[:limit]]

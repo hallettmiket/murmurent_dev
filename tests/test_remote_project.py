@@ -93,7 +93,7 @@ def test_render_registry_entry_local_unchanged(world):
     summary = _projects.ProjectSummary(
         name="x", path=Path("/tmp/x"),
         sensitivity="standard", lead="@the_pi",
-        members=("@the_pi",), choreography=None,
+        members=("@the_pi",),
     )
     text = _projects.render_registry_entry(summary, today="2026-05-13")
     assert "host:" not in text
@@ -104,7 +104,7 @@ def test_render_registry_entry_with_host(world):
     summary = _projects.ProjectSummary(
         name="x", path=Path("/tmp/x"),
         sensitivity="standard", lead="@the_pi",
-        members=("@the_pi",), choreography=None,
+        members=("@the_pi",),
     )
     text = _projects.render_registry_entry(
         summary, today="2026-05-13",
@@ -118,7 +118,7 @@ def test_render_registry_entry_remote_requires_path(world):
     summary = _projects.ProjectSummary(
         name="x", path=Path("/tmp/x"),
         sensitivity="standard", lead="@the_pi",
-        members=("@the_pi",), choreography=None,
+        members=("@the_pi",),
     )
     with pytest.raises(ValueError):
         _projects.render_registry_entry(

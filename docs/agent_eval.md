@@ -37,6 +37,22 @@ once the key is set aside, the run stops before any case starts and tells you
 to run `claude auth login` once. To bill the API key on purpose, pass
 `--use-api-key`. The first line of every run says which one is paying.
 
+**Testing a model that runs in the building.** To find out which agents an
+open-weight model can run, start a model server that answers Anthropic's
+message format (llama.cpp's `llama-server` does) and name it:
+
+```bash
+murmurent agent eval scribe --offline --model inkling-2-mini --agent-base-url http://127.0.0.1:8181
+```
+
+`--model` is the name the server gives its model. The agent sessions, and any
+agent they dispatch, then go to that server and cost nothing; your Claude
+sign-in is not sent to it. The grading sessions still go to Claude, so the
+grades are comparable with an ordinary run, and they are the only part paid
+for. Claude Code is still the program running the agent, and it has been seen
+to keep a connection to Anthropic open during such a run, so this measures
+what the model can do; it does not make a run safe for protected data.
+
 What you get: one line per case, `PASS` or `FAIL` and the reason, and a summary
 line. Exit status 0 when every case passed, 1 when any failed, 2 when the run
 itself could not start. The full record of each case (the request, the reply,

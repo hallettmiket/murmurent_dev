@@ -54,6 +54,7 @@ PROJECT_SUBDIRS = (
     "data",
     "seas",
     "deliberations",
+    "decisions",
 )
 
 
@@ -109,8 +110,6 @@ def cmd_describe(name: str) -> int:
     click.echo(f"path:        {summary.path}")
     click.echo(f"sensitivity: {summary.sensitivity}")
     click.echo(f"lead:        {summary.lead}")
-    if summary.choreography:
-        click.echo(f"choreography: {summary.choreography}")
     if _sens.is_protected(summary.sensitivity):
         click.echo(f"reb_number:   {parsed.meta.get('reb_number')}")
         click.echo(f"reb_expires:  {parsed.meta.get('reb_expires')}")
@@ -132,7 +131,6 @@ def cmd_new(
     members_csv: str,
     description: str | None = None,
     sensitivity: str | None = None,
-    choreography: str | None = None,
     reb_number: str | None = None,
     reb_expires: str | None = None,
     data_residency: str | None = None,
@@ -163,8 +161,6 @@ def cmd_new(
             meta.setdefault("lead", lead)
             if sensitivity:
                 meta["sensitivity"] = sensitivity
-            if choreography:
-                meta["choreography"] = choreography
             if reb_number:
                 meta["reb_number"] = reb_number
             if reb_expires:
@@ -179,7 +175,7 @@ def cmd_new(
                 raise click.ClickException("--sensitivity (or a charter file) is required")
             body_text = description or (
                 f"Project {name}. Edit this charter to describe scope, deliverables, and "
-                "the choreography in effect."
+                "how the members work together."
             )
             charter_text = render_charter(
                 project=name,
@@ -187,7 +183,6 @@ def cmd_new(
                 members=members,
                 sensitivity=sensitivity,
                 description=body_text,
-                choreography=choreography,
                 reb_number=reb_number,
                 reb_expires=reb_expires,
                 data_residency=data_residency,
@@ -204,6 +199,10 @@ def cmd_new(
         gitkeep = repo_dir / sub / ".gitkeep"
         if not any((repo_dir / sub).iterdir()):
             gitkeep.write_text("", encoding="utf-8")
+
+    # The decision log and the record of defects every project keeps.
+    from ..core import project_starter as _starter
+    _starter.write_starter_files(repo_dir)
 
     charter_file = repo_dir / "CHARTER.md"
     if not charter_file.exists():
@@ -297,7 +296,6 @@ def cmd_new_remote(
     members_csv: str,
     description: str | None = None,
     sensitivity: str | None = None,
-    choreography: str | None = None,
     reb_number: str | None = None,
     reb_expires: str | None = None,
     data_residency: str | None = None,
@@ -363,7 +361,6 @@ def cmd_new_remote(
         "--lead", _shellquote(lead),
     ]
     if description:    remote_argv += ["--description", _shellquote(description)]
-    if choreography:   remote_argv += ["--choreography", _shellquote(choreography)]
     if reb_number:     remote_argv += ["--reb-number", _shellquote(reb_number)]
     if reb_expires:    remote_argv += ["--reb-expires", _shellquote(reb_expires)]
     if data_residency: remote_argv += ["--data-residency", _shellquote(data_residency)]
@@ -398,13 +395,12 @@ def cmd_new_remote(
     )
     summary = _shadow_summary(
         name=name, members=members, lead=lead, sensitivity=sensitivity,
-        choreography=choreography, local_path=pointer_dir,
+        local_path=pointer_dir,
     )
     charter_text = render_charter(
         project=name, lead=lead, members=members,
         sensitivity=sensitivity,
         description=description or f"Project {name} (hosted on {host_name}).",
-        choreography=choreography,
         reb_number=reb_number, reb_expires=reb_expires,
         data_residency=data_residency,
         created=_today(),
@@ -441,14 +437,13 @@ def _shadow_summary(
     members: list[str],
     lead: str,
     sensitivity: str,
-    choreography: str | None,
     local_path: Path,
 ) -> ProjectSummary:
     """Build a :class:`ProjectSummary` for a remote pointer."""
     return ProjectSummary(
         name=name, path=local_path,
         sensitivity=sensitivity, lead=lead,
-        members=tuple(members), choreography=choreography,
+        members=tuple(members),
     )
 
 
@@ -904,7 +899,8 @@ def _serialize_charter(meta: dict[str, Any], body: str) -> str:
     """Re-emit a charter file with deterministic frontmatter ordering.
 
     Keep the design's preferred ordering: project, lead, sensitivity,
-    choreography, REB block, created, members.
+    REB block, created, members. A ``choreography`` key, which older charters
+    carry, is written back unchanged so re-saving never drops it.
     """
     ordered: list[tuple[str, Any]] = []
     for key in (

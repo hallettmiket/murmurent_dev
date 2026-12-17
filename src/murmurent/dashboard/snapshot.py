@@ -171,7 +171,6 @@ def build_response(
             sensitivity=_sens.normalize(v.sensitivity) or "standard",
             lead=v.lead or _pi_handle(),
             members=tuple(v.members),
-            choreography=v.record.choreography if v.record else None,
             lab=v.lab or None,
             status=v.status,
         )
@@ -215,7 +214,7 @@ def build_response(
         lab_settings=_lab_settings(lab_name),
         agents=_agents(),
         my_contributions=_my_contributions(),
-        choreographies=_choreographies(),
+        questions=_questions(),
         oracle_recent=_oracle_recent(limit=8),
         oracle_drafts=_oracle_drafts(effective_persona, limit=20),
         personal_oracle=_personal_oracle(limit=5),
@@ -1273,7 +1272,6 @@ def _projects(
                 lead=p.lead,
                 hosted_by=cert_hosted.get(p.name),
                 source=cert_source.get(p.name, "records"),
-                choreo=p.choreography,
                 members=len(p.members),
                 open_seas=open_seas,
                 last_activity=_humanize(last_activity, today_d),
@@ -1669,7 +1667,7 @@ def _personal_agents() -> list[C.AgentRow]:
 
 
 # ---------------------------------------------------------------------------
-# Contributions + choreographies (issue #38, Phases B/C)
+# Contributions + questions (issue #38, Phases B/C)
 # ---------------------------------------------------------------------------
 
 
@@ -1720,17 +1718,17 @@ def _my_contributions() -> list[C.ContributionRow]:
     return rows
 
 
-def _choreographies() -> list[C.ChoreographyRow]:
-    """The group's choreographies (Phase C), each with its attached contributions (and
+def _questions() -> list[C.QuestionRow]:
+    """The group's questions (Phase C), each with its attached contributions (and
     whether each joins on the shared candidate_key) plus the pool of stated group
-    contributions that could still join. Read from the group repo's ``choreographies/``;
+    contributions that could still join. Read from the group repo's ``questions/``;
     stated contributions from its ``contributions/``. Best-effort."""
-    from ..core import choreography as _ch
+    from ..core import question as _q
     from ..core import contribution_spec as _ps
     from ..core import contribution_contract as _pc
     from ..core import contribution_publish as _pp
 
-    cdir = _ch.default_choreography_dir()
+    cdir = _q.default_question_dir()
     if cdir is None or not Path(cdir).is_dir():
         return []
     group_dir = _pp.group_contributions_dir()
@@ -1746,46 +1744,46 @@ def _choreographies() -> list[C.ChoreographyRow]:
             c = None
         return str(getattr(c, "candidate_key", "") or "") if c else ""
 
-    rows: list[C.ChoreographyRow] = []
+    rows: list[C.QuestionRow] = []
     for path in sorted(Path(cdir).glob("*.md")):
         try:
-            ch = _ch.Choreography.from_file(path)
+            ch = _q.Question.from_file(path)
         except Exception:
             continue
         target_key = str(ch.candidate_key or "")
-        attached: list[C.ChoreographyContributionRow] = []
+        attached: list[C.QuestionContributionRow] = []
         attached_slugs: set[str] = set()
         for ref in ch.contributions:
             spec_path = (_ps.resolve_spec_reference(ref, group_dir)
                          or _ps.resolve_spec_reference(ref, Path(path).parent))
             if spec_path is None:
-                attached.append(C.ChoreographyContributionRow(
+                attached.append(C.QuestionContributionRow(
                     contribution=str(ref), joins=False, reason="contribution not found in the group"))
                 continue
             try:
                 spec = _ps.ContributionSpec.from_file(spec_path)
             except Exception:
-                attached.append(C.ChoreographyContributionRow(
+                attached.append(C.QuestionContributionRow(
                     contribution=str(ref), joins=False, reason="contribution could not be parsed"))
                 continue
             attached_slugs.add(_pc.slugify(spec.contribution))
             ck = _ck(spec)
             joins = bool(ck) and ck == target_key
-            attached.append(C.ChoreographyContributionRow(
+            attached.append(C.QuestionContributionRow(
                 contribution=str(spec.contribution or ref), author=str(spec.author or ""),
                 candidate_key=ck, joins=joins,
                 reason=("" if joins else
                         f"candidate_key {ck or '—'} ≠ {target_key or '—'}")))
-        joinable: list[C.ChoreographyContributionRow] = []
+        joinable: list[C.QuestionContributionRow] = []
         for spec in group_specs:
             if _pc.slugify(spec.contribution) in attached_slugs:
                 continue
             ck = _ck(spec)
             if ck and ck == target_key:
-                joinable.append(C.ChoreographyContributionRow(
+                joinable.append(C.QuestionContributionRow(
                     contribution=str(spec.contribution or ""), author=str(spec.author or ""),
                     candidate_key=ck, joins=True))
-        rows.append(C.ChoreographyRow(
+        rows.append(C.QuestionRow(
             title=str(ch.title or ""), id=Path(path).stem,
             question=str(ch.question or ""),
             poser=str(ch.poser or ""), candidate_key=target_key,

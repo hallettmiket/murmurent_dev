@@ -56,7 +56,6 @@ def world(monkeypatch, tmp_path):
         members_csv="@the_pi,@allie,@bob,@cassie",
         description="Fake protected project.",
         sensitivity="protected",
-        choreography="clinical_cohort",
         reb_number="WREM-1",
         reb_expires="2027-01-01",
         data_residency="ca",

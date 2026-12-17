@@ -4,7 +4,7 @@ Purpose: net-new **personal agents** a member creates for their own work
 
 Distinct from a *fork* of a commons agent (see :mod:`agent_forks`): a personal
 agent does not exist in the commons at all. A member authors it for their own
-day-to-day computing, or as a bespoke step in a choreography phrase. It is:
+day-to-day computing, or as a bespoke step in a project's workflow. It is:
 
   * **kept in the member's personal vault**, under ``agents/`` — so the normal
     ``murmurent vault sync`` commits + pushes it to the member's GitHub (this is

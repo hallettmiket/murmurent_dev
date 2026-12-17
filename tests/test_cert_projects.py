@@ -67,10 +67,10 @@ def test_iter_projects_skips_and_sorts():
 
 def test_enrichment_fields_round_trip():
     CP.upsert("p", lab="lab_mh", lead="@the_pi", sensitivity="Clinical",
-              choreography="hub", code_repo="~/repos/p", github_repo="org/p")
+              code_repo="~/repos/p", github_repo="org/p")
     p = CP.get("p")
     assert p.lead == "@the_pi" and p.sensitivity == "protected"  # normalized; the former name reads as protected
-    assert p.choreography == "hub" and p.code_repo == _local("p")
+    assert p.code_repo == _local("p")
     assert p.github_repo == "org/p"
 
 
@@ -245,7 +245,7 @@ def test_backfill_from_charter(monkeypatch, tmp_path):
     assert "dcis_sc" in touched
     p = CP.get("dcis_sc")
     assert p.lab == "hallett" and p.sensitivity == "protected" and p.lead == "@allie"
-    assert p.choreography == "clinical_cohort"
+    assert p.legacy_choreography == "clinical_cohort"   # an old field is carried, not lost
     assert str(repo) in p.code_repo
     assert set(p.members) == {"@allie", "@bob"}
     # idempotent: a second run doesn't duplicate members
@@ -293,10 +293,18 @@ def test_validate_project_protected_requires_reb():
     CP.validate_project(CP.get("p"))     # now valid — no raise
 
 
-def test_validate_project_rejects_bad_sensitivity_and_choreography():
-    CP.upsert("p", lab="lab_mh", sensitivity="standard", choreography="not_a_real_one")
-    with pytest.raises(CP.CertProjectValidationError, match="choreography"):
-        CP.validate_project(CP.get("p"))
+def test_old_record_with_a_choreography_line_validates_and_keeps_it():
+    """A record written before choreographies were folded into projects (#393)
+    still loads, validates, and keeps its line when saved again."""
+    path = CP.project_path("p")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("---\nproject: p\nlab: lab_mh\nstatus: active\nlead: '@the_pi'\n"
+                    "sensitivity: standard\nchoreography: not_in_any_catalog\n---\n",
+                    encoding="utf-8")
+    CP.validate_project(CP.get("p"))
+    CP.upsert("p", lab="lab_mh", lead="@someone_else")      # a save that rewrites the file
+    assert "choreography: not_in_any_catalog" in path.read_text(encoding="utf-8")
+    assert CP.get("p").lead == "@someone_else"
 
 
 def test_backfill_copies_all_charter_fields(monkeypatch, tmp_path):
@@ -323,7 +331,7 @@ def test_backfill_copies_all_charter_fields(monkeypatch, tmp_path):
     assert p.remote_url == "/srv/repos/dcis_sc.git"
     assert p.slack_channel_id == "C99" and p.slack_channel_name == "proj-dcis"
     assert p.github_repo == "org/dcis_sc"
-    assert p.choreography == "clinical_cohort"
+    assert p.legacy_choreography == "clinical_cohort"
     assert set(p.members) == {"@allie", "@bob"}
     CP.validate_project(p)               # a fully-migrated legacy clinical project validates as protected
 

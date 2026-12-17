@@ -2,7 +2,7 @@
 name: murmurent-lookout-videos
 description: The lookout's video step, run from your own computer because YouTube refuses transcript requests from the cloud machines the scheduled lookout runs on. Lists what the watch list's channels uploaded since the last lookout report, reads the relevant ones by their transcripts (through a server of yours when YouTube refuses this computer too), has the lookout judge them, and adds what it found as a comment on that report. Use when a member types /murmurent-lookout-videos, or from the desktop app's scheduled task that runs it after the twice-weekly lookout.
 argument-hint: "[dry-run]"
-allowed-tools: Bash(gh repo view*), Bash(gh issue list*), Bash(gh issue view*), Bash(gh issue comment*), Bash(mktemp -d*), Bash(uv run -q --no-project --with youtube-transcript-api python3 *), Write
+allowed-tools: Bash(gh repo view*), Bash(murmurent lookout report list*), Bash(murmurent lookout report view*), Bash(murmurent lookout report comment*), Bash(gh issue list*), Bash(gh issue view*), Bash(gh issue comment*), Bash(mktemp -d*), Bash(uv run -q --no-project --with youtube-transcript-api python3 *), Write
 ---
 
 # /murmurent-lookout-videos: the lookout's video channels, read from here
@@ -10,7 +10,7 @@ allowed-tools: Bash(gh repo view*), Bash(gh issue list*), Bash(gh issue view*), 
 The scheduled lookout runs on Anthropic's machines, and YouTube refuses transcript
 requests from them, so its report says the video channels were `UNRESOLVED`. This skill
 does that one step from your own computer and adds the result to the same report as a
-comment, so each lookout run still ends in one issue.
+comment, so each lookout run still ends in one report.
 
 **What runs where.** The judging happens here, in this session, by the lookout agent.
 The transcripts are fetched by this computer. When YouTube refuses this computer as well
@@ -35,17 +35,18 @@ post nothing.
 
 ```bash
 gh repo view --json nameWithOwner -q .nameWithOwner
-gh issue list --label lookout --state all --limit 1 --json number,title,createdAt,url
+murmurent lookout report list --limit 2
 ```
 
-The newest issue labelled `lookout` is the report this comment belongs to, even when it is
-an older one (today's scheduled run may not have filed yet): say which one in the comment's
-first line. No `lookout` issue at all: say so and stop.
+The newest report (a discussion in the Lookout category, or an older issue labelled
+`lookout`) is the one this comment belongs to, even when it is an older one (today's
+scheduled run may not have filed yet): say which one in the comment's first line. No report
+at all: say so and stop.
 
-Then read it with its comments: `gh issue view <number> --comments`. An earlier comment
+Then read it with its comments: `murmurent lookout report view <url>`. An earlier comment
 from this skill ends in a line `Videos read: <ids>`; those videos are done. **Since** is the
 date the report's own video lines start from ("uploads since `YYYY-MM-DD`"), which is the
-date of the lookout issue before it; not the report's own date, which would miss the
+date of the lookout report before it; not the report's own date, which would miss the
 uploads of the day before it was filed.
 
 ### 2. List the uploads
@@ -106,11 +107,11 @@ Write the body (everything after the lookout's headline lines) to `comment.md` i
 temporary folder with the Write tool, then:
 
 ```bash
-gh issue comment <number> --body-file <folder>/comment.md
+murmurent lookout report comment <url> --body-file <folder>/comment.md
 ```
 
 Report in one or two lines: the comment's link, how many videos were read and from where,
-and how many items. No Slack note: the issue already has one, and GitHub notifies anyone
+and how many items. No Slack note: the report already has one, and GitHub notifies anyone
 following it.
 
 ## On a timer

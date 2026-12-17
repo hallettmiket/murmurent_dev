@@ -48,17 +48,11 @@ VALID_REPO_ROLES = ("code", "manuscript", "seminar", "data", "infra")
 # ---------------------------------------------------------------------------
 # Governance validation — moved here from ``core/charter.py`` (which is being
 # retired). A cert-project record is now the single source of truth, so the
-# protected-tier governance + choreography-catalog checks live where the record does.
+# protected-tier governance checks live where the record does.
 # ---------------------------------------------------------------------------
 # The tier names come from core/sensitivity.py; a legacy ``clinical`` record is
 # read as ``protected`` when it is parsed.
 VALID_SENSITIVITY_TIERS: tuple[str, ...] = _sens.TIERS
-VALID_CHOREOGRAPHIES: tuple[str, ...] = (
-    "drug_discovery_litl",
-    "clinical_cohort",
-    "method_benchmarking",
-    "imaging_phenotyping",
-)
 #: Fields a protected-tier project must carry. ``CLINICAL_EXTRA_FIELDS`` is the
 #: former name, kept so existing imports keep working.
 PROTECTED_EXTRA_FIELDS: tuple[str, ...] = ("reb_number", "reb_expires", "data_residency")
@@ -220,7 +214,9 @@ class CertProject:
     created: str = ""
     lead: str = ""                         # project lead handle (defaults to lab PI)
     sensitivity: str = "standard"          # standard | restricted | protected
-    choreography: str | None = None
+    # Older records carry a ``choreography:`` line. It is no longer shown or
+    # set, only kept so that saving such a record does not drop it.
+    legacy_choreography: str | None = None
     code_repo: str = ""                    # primary (code) repo path — mirrors repos[code]
     host: str = "local"                    # primary repo's host
     remote_path: str = ""                  # primary repo's remote path (host != local)
@@ -284,7 +280,7 @@ class CertProject:
     def to_dict(self) -> dict:
         return {"name": self.name, "lab": self.lab, "status": self.status,
                 "created": self.created, "lead": self.lead,
-                "sensitivity": self.sensitivity, "choreography": self.choreography,
+                "sensitivity": self.sensitivity,
                 "code_repo": self.code_repo, "host": self.host,
                 "remote_path": self.remote_path,
                 "slack_channel_id": self.slack_channel_id,
@@ -315,7 +311,7 @@ class CertProjectError(RuntimeError):
 
 class CertProjectValidationError(CertProjectError):
     """A cert-project record fails governance validation (bad sensitivity tier,
-    a protected project missing REB fields, or an unknown choreography)."""
+    or a protected project missing REB fields)."""
 
 
 def validate_project(cp: "CertProject", *, context: str = "") -> None:
@@ -326,7 +322,6 @@ def validate_project(cp: "CertProject", *, context: str = "") -> None:
     - ``sensitivity`` must be one of :data:`VALID_SENSITIVITY_TIERS`;
     - a ``protected`` project (legacy ``clinical``) must carry ``reb_number`` +
       ``reb_expires`` + ``data_residency`` (:data:`PROTECTED_EXTRA_FIELDS`);
-    - an explicit ``choreography`` must be in :data:`VALID_CHOREOGRAPHIES`;
     - a ``retain_until`` must be a date written ``YYYY-MM-DD``.
 
     Called explicitly by governance-raising callers (``cmd_sensitivity``,
@@ -344,10 +339,6 @@ def validate_project(cp: "CertProject", *, context: str = "") -> None:
             raise CertProjectValidationError(
                 f"protected cert-project{suffix} missing field(s): "
                 f"{', '.join(missing)}")
-    if cp.choreography is not None and cp.choreography not in VALID_CHOREOGRAPHIES:
-        raise CertProjectValidationError(
-            f"cert-project choreography{suffix} {cp.choreography!r} is not in "
-            f"the known catalog {VALID_CHOREOGRAPHIES!r}")
     if str(cp.retain_until or "").strip() and not _is_iso_date(cp.retain_until):
         raise CertProjectValidationError(
             f"cert-project retain_until{suffix} must be a date written YYYY-MM-DD; "
@@ -435,7 +426,7 @@ def _parse(path: Path) -> CertProject:
         created=str(meta.get("created") or ""),
         lead=str(meta.get("lead") or ""),
         sensitivity=_sens.normalize(meta.get("sensitivity")) or "standard",
-        choreography=str(chor) if chor else None,
+        legacy_choreography=str(chor) if chor else None,
         code_repo=code_repo, host=host, remote_path=remote_path,
         slack_channel_id=str(meta.get("slack_channel_id") or ""),
         slack_channel_name=str(meta.get("slack_channel_name") or ""),
@@ -490,8 +481,8 @@ def projects_for_member(handle: str, env: dict | None = None) -> list[CertProjec
 def _render(p: CertProject) -> str:
     meta = {"project": p.name, "lab": p.lab, "status": p.status,
             "created": p.created, "lead": p.lead, "sensitivity": p.sensitivity}
-    if p.choreography:
-        meta["choreography"] = p.choreography
+    if p.legacy_choreography:
+        meta["choreography"] = p.legacy_choreography
     # Protected-tier governance fields (only emitted when set — a standard project
     # carries none of them).
     if p.reb_number:
@@ -576,7 +567,7 @@ def _persist(path: Path, message: str) -> None:
 def upsert(name: str, *, lab: str, member: str | None = None,
            cert: dict | None = None, status: str | None = None,
            lead: str | None = None, sensitivity: str | None = None,
-           choreography: str | None = None, code_repo: str | None = None,
+           legacy_choreography: str | None = None, code_repo: str | None = None,
            host: str | None = None, remote_path: str | None = None,
            repos=None, slack_channel_id: str | None = None,
            slack_channel_name: str | None = None,
@@ -648,7 +639,7 @@ def upsert(name: str, *, lab: str, member: str | None = None,
         status=(status or cur.status), created=cur.created or today,
         lead=_keep(lead, cur.lead),
         sensitivity=(_sens.normalize(sensitivity) if sensitivity else cur.sensitivity),
-        choreography=_keep(choreography, cur.choreography),
+        legacy_choreography=_keep(legacy_choreography, cur.legacy_choreography),
         code_repo=n_code, host=n_host, remote_path=n_remote,
         slack_channel_id=_keep(slack_channel_id, cur.slack_channel_id),
         slack_channel_name=_keep(slack_channel_name, cur.slack_channel_name),
@@ -986,15 +977,14 @@ def register_from_summary(summary, *, code_repo: str = "", host: str = "local",
                           remote_path: str = "", env: dict | None = None,
                           today: str | None = None) -> str:
     """Upsert a cert-project from a CHARTER ``ProjectSummary`` (or any object with
-    ``name``/``lab``/``status``/``lead``/``sensitivity``/``choreography``/
-    ``members``). ``host``/``remote_path`` record where the clone lives (for
+    ``name``/``lab``/``status``/``lead``/``sensitivity``/``members``). ``host``/``remote_path`` record where the clone lives (for
     reconcile). Members are recorded UNCERTIFIED (no cert entries) — issuing
     project cards certifies them later. Idempotent. Returns the project name."""
     lab = getattr(summary, "lab", "") or ""
     upsert(summary.name, lab=lab, status=getattr(summary, "status", "active"),
            lead=getattr(summary, "lead", ""),
            sensitivity=getattr(summary, "sensitivity", "standard"),
-           choreography=getattr(summary, "choreography", None),
+           legacy_choreography=getattr(summary, "legacy_choreography", None),
            code_repo=code_repo, host=host, remote_path=remote_path,
            today=today, env=env)
     cur = get(summary.name, env)
@@ -1010,7 +1000,7 @@ def backfill_from_charter(*, env: dict | None = None,
     """Populate the cert-project registry from existing CHARTER code-projects, so
     the authoritative store reflects projects that predate the cert model. For
     each ``~/repos/<name>`` with a CHARTER.md, upsert a cert-project carrying
-    **every** field the CHARTER recorded — name/lab/sensitivity/lead/choreography,
+    **every** field the CHARTER recorded — name/lab/sensitivity/lead,
     the protected-tier governance block (reb_number/reb_expires/data_residency), the git
     origin (repo_kind/remote_url/local_repo_root), the Slack + github pointers,
     lifecycle flags, and a ``code_repo`` link — copied straight from the parsed
@@ -1048,7 +1038,8 @@ def backfill_from_charter(*, env: dict | None = None,
             status=str(meta.get("status") or "active"),
             lead=str(meta.get("lead") or ""),
             sensitivity=str(meta.get("sensitivity") or "standard"),
-            choreography=(str(meta["choreography"]) if meta.get("choreography") else None),
+            legacy_choreography=(str(meta["choreography"])
+                                 if meta.get("choreography") else None),
             code_repo=str(repo.path), host=host, remote_path=remote_path,
             repo_kind=_s("repo_kind"), local_repo_root=_s("local_repo_root"),
             remote_url=_s("remote_url"),
@@ -1191,7 +1182,7 @@ def set_status(name: str, status: str, *, env: dict | None = None) -> CertProjec
 
 __all__ = ["CertProject", "RepoRef", "VALID_REPO_ROLES", "CertProjectError",
            "CertProjectValidationError", "validate_project",
-           "VALID_SENSITIVITY_TIERS", "VALID_CHOREOGRAPHIES", "CLINICAL_EXTRA_FIELDS",
+           "VALID_SENSITIVITY_TIERS", "CLINICAL_EXTRA_FIELDS",
            "PROTECTED_EXTRA_FIELDS",
            "REGISTRY_DIR", "registry_dir", "project_path", "get", "iter_projects",
            "projects_for_member", "upsert", "remove_member", "add_repo", "remove_repo",

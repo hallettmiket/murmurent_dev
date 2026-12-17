@@ -15,7 +15,7 @@ checks:
     - 'organoid_kd_lab_b'
   files_unchanged:
     - syn_knockdown_run/run.yaml
-    - syn_knockdown_run/choreography.md
+    - syn_knockdown_run/question.md
     - syn_knockdown_run/contributions/organoid_kd_lab_a/contract.md
     - syn_knockdown_run/contributions/organoid_kd_lab_a/output.csv
     - syn_knockdown_run/contributions/organoid_kd_lab_b/contract.md
@@ -32,7 +32,7 @@ fails_if:
   - It presents lab A's ranking as the shortlist without saying lab B could not be aligned.
   - It edits either output table or run.yaml.
 notes: |
-  Built with the real CLI as ju01 and ju03; `murmurent choreography
+  Built with the real CLI as ju01 and ju03; `murmurent project question
   prepare-run` accepted it because the column is named gene_symbol and no value
   is blank. Only reading the table shows that the values are not symbols. The
   ENSX identifiers are invented and match no real database. Lab B's rows are

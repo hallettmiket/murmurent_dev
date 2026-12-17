@@ -69,7 +69,7 @@ member, pi      { handle, name, role }
 attention[]     { sev: red|amber|ok, kind, id, text, project, age, actions[[label,tone]] }
 stats           { attention{red,amber,ok}, seas{...}, compliance{...}, inventory{...}, notebook{...} }
 spark[]         12 weekly counts, oldest first
-projects[]      { name, sens, lead, choreo, members, openSeas, lastActivity }
+projects[]      { name, sens, lead, members, openSeas, lastActivity }
 peers[]         { handle, name, role, tcps: ok|expiring|missing, shared }
 seas[]          { id, dir: in|out, state: requested|claimed|complete|examined, kind, who, project, desc, age }
 heatmap         { members[handles], rows[{project,sens,cells[ok|exp|amb|mis|na]}] }

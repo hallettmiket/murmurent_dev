@@ -962,10 +962,7 @@ function RepoInventoryPanel({ span = "c-12" }) {
         else if (report) rows.push({ key: "missing:" + pr.name + ":" + listed.name, name: listed.name,
                          clones: [], missing: true });
       }
-      // A project is a choreography when its record names one, or when one of
-      // its repos is a choreography repo (.murmurent.yaml kind: choreography).
-      const choreo = pr.choreo || (rows.some(rowIsChoreography) ? pr.name : "");
-      out.push({ title: pr.name, isProject: true, choreo, rows, project: pr });
+      out.push({ title: pr.name, isProject: true, rows, project: pr });
       rows.forEach(r => placed.add(r));
     }
     const left = visibleRows.filter(r => !placed.has(r));
@@ -1157,13 +1154,6 @@ function RepoInventoryPanel({ span = "c-12" }) {
                         </span>
                       )}
                       {g.isProject && <span style={{marginRight:6}}><Pill tone="purple">project</Pill></span>}
-                      {g.choreo && (
-                        <span style={{marginRight:6}}
-                              title={"This project runs a choreography: a written, repeatable workflow" +
-                                     (g.choreo !== g.title ? " (" + g.choreo + ")" : "") + "."}>
-                          <span style={CHOREO_PILL}>choreography</span>
-                        </span>
-                      )}
                       {g.title}
                       <span className="mono muted" style={{fontWeight:400, fontSize:10.5, marginLeft:8}}>
                         {g.rows.length} repo{g.rows.length === 1 ? "" : "s"}
@@ -1265,20 +1255,6 @@ function isMurmurentInfraName(name) {
   const n = String(name || "").trim().split("/").pop();
   return n === "murmurent" || n.startsWith("murmurent_");
 }
-
-/* Is this inventory row a choreography repo (its .murmurent.yaml says
-   kind: choreography on some machine)? */
-function rowIsChoreography(row) {
-  return (row.clones || []).some(c => c.is_choreography);
-}
-
-// The label for a choreography: teal, so it reads apart from the purple
-// "project" label beside it.
-const CHOREO_PILL = {
-  fontFamily:"var(--mono)", fontSize:10, letterSpacing:0.5, padding:"1px 6px",
-  borderRadius:2, color:"#1f6f6b", background:"rgba(31,111,107,0.10)",
-  border:"1px solid rgba(31,111,107,0.35)", fontWeight:500,
-};
 
 /* Is this whole inventory row a murmurent-infra repo? True if the server flagged
    any clone, OR the repo/clone name matches the classifier (covers stale caches
@@ -3662,7 +3638,7 @@ function SecurityAccessPanel({ peers, span = "c-12" }) {
   );
 }
 
-/* ───────── contributions + choreographies (#38 Phases B/C) ───────── */
+/* ───────── contributions + project questions (#38 Phases B/C) ───────── */
 async function postJSON(url, body) {
   const opts = { method: "POST", headers: { Accept: "application/json" } };
   if (body !== undefined) {
@@ -3694,7 +3670,7 @@ async function refreshDashboard() {
   }
 }
 
-function NewChoreographyModal({ onClose }) {
+function NewQuestionModal({ onClose }) {
   const [form, setForm] = useState({ title:"", question:"", candidate_key:"", criteria:"" });
   const [busy, setBusy] = useState(false);
   const [err, setErr]   = useState(null);
@@ -3702,7 +3678,7 @@ function NewChoreographyModal({ onClose }) {
   const submit = async () => {
     setBusy(true); setErr(null);
     try {
-      await postJSON("/api/choreography", form);
+      await postJSON("/api/question", form);
       await refreshDashboard();
       onClose();
     } catch (ex) { setErr(String(ex.message || ex)); setBusy(false); }
@@ -3721,7 +3697,7 @@ function NewChoreographyModal({ onClose }) {
       <div onClick={e => e.stopPropagation()} style={{...MODAL_PANEL_STYLE, maxWidth:520}}>
         <div style={{background:"var(--paper-2)", borderBottom:"1px solid var(--rule)", padding:"12px 16px"}}>
           <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:17, color:"var(--purple-deep)"}}>
-            Pose a choreography
+            Pose a question
           </h2>
           <div className="muted" style={{fontSize:12, marginTop:3}}>
             Advertise a target. Members contribute contributions that join on the candidate key.
@@ -3746,7 +3722,7 @@ function NewChoreographyModal({ onClose }) {
             <button className="btn sm" onClick={onClose} disabled={busy}>cancel</button>
             <button className="btn sm primary" onClick={submit}
                     disabled={busy || !form.title || !form.question || !form.candidate_key || !form.criteria}>
-              {busy ? "posing…" : "pose choreography"}
+              {busy ? "posing…" : "pose question"}
             </button>
           </div>
         </div>
@@ -3755,153 +3731,13 @@ function NewChoreographyModal({ onClose }) {
   );
 }
 
-// Start a choreography from nothing (POST /api/choreography/init). The CLI twin
-// is `murmurent choreography init`; both run core.choreography_init, which
-// creates the repository, declares it, poses the question, commits, and files
-// the project request the PI approves.
-function StartChoreographyModal({ onClose }) {
-  const [form, setForm] = useState({
-    name:"", title:"", summary:"", mode:"compositional", approaches:"",
-    pose:true, candidate_key:"", criteria:"", request_project:true, members:"",
-  });
-  const [busy, setBusy]     = useState(false);
-  const [err, setErr]       = useState(null);
-  const [result, setResult] = useState(null);
-  const set = k => e => setForm({ ...form,
-    [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
-  const csv = t => String(t || "").split(",").map(x => x.trim()).filter(Boolean);
-  const posing = form.mode === "compositional" && form.pose;
-  const ready = form.name && form.title && form.summary
-    && (!posing || (form.candidate_key && form.criteria));
-  const submit = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const res = await postJSON("/api/choreography/init", {
-        name: form.name.trim(), title: form.title, summary: form.summary,
-        mode: form.mode, approaches: csv(form.approaches),
-        candidate_key: posing ? form.candidate_key : "",
-        criteria: posing ? form.criteria : "",
-        request_project: form.request_project, members: csv(form.members),
-      });
-      setResult(res);
-      await refreshDashboard();
-    } catch (ex) { setErr(String(ex.message || ex)); }
-    finally { setBusy(false); }
-  };
-  const inputStyle = {width:"100%", padding:"6px 8px", border:"1px solid var(--rule-strong)",
-                      borderRadius:2, fontFamily:"var(--sans)", fontSize:13};
-  const label = (text, hint) => (
-    <div className="mono muted" style={{fontSize:11, marginBottom:3}}>
-      {text}{hint && <span style={{textTransform:"none"}}> ({hint})</span>}
-    </div>
-  );
-  const field = (text, k, ph, hint) => (
-    <label style={{display:"block", marginBottom:10}}>
-      {label(text, hint)}
-      <input value={form[k]} onChange={set(k)} placeholder={ph} style={inputStyle} />
-    </label>
-  );
-  const MARK = { ok:"✓", warn:"!", fail:"✕" };
-  const COLOUR = { ok:"var(--green,#2e7d32)", warn:"var(--amber,#b26a00)", fail:"var(--red)" };
-  return (
-    <div onClick={onClose} style={MODAL_BACKDROP_STYLE}>
-      <div onClick={e => e.stopPropagation()} style={{...MODAL_PANEL_STYLE, maxWidth:600}}>
-        <div style={{background:"var(--paper-2)", borderBottom:"1px solid var(--rule)", padding:"12px 16px"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:17, color:"var(--purple-deep)"}}>
-            Start a choreography
-          </h2>
-          <div className="muted" style={{fontSize:12, marginTop:3}}>
-            Creates its repository, poses its question, and asks your PI to make it a project.
-          </div>
-        </div>
-        {!result && (
-          <div style={{padding:16, maxHeight:"70vh", overflowY:"auto"}}>
-            {field("Name", "name", "e.g. pin1_inhibition", "lowercase and underscores; also the repository name")}
-            {field("Title", "title", "e.g. Dance with Inhibition")}
-            <label style={{display:"block", marginBottom:10}}>
-              {label("Summary", "what the approaches are and how they are combined")}
-              <textarea value={form.summary} onChange={set("summary")} rows={3} style={inputStyle} />
-            </label>
-            <label style={{display:"block", marginBottom:10}}>
-              {label("Mode", "compositional: several approaches, combined by the judge")}
-              <select value={form.mode} onChange={set("mode")} style={inputStyle}>
-                <option value="compositional">compositional</option>
-                <option value="coordination">coordination</option>
-              </select>
-            </label>
-            {field("Approaches", "approaches", "t1_docking, t2_assay", "comma-separated; can be added later")}
-            {form.mode === "compositional" && (
-              <div style={{border:"1px solid var(--rule)", padding:"10px 12px", marginBottom:10}}>
-                <label style={{display:"flex", gap:6, alignItems:"center", fontSize:13, marginBottom: form.pose ? 10 : 0}}>
-                  <input type="checkbox" checked={form.pose} onChange={set("pose")} />
-                  Pose the question now
-                </label>
-                {form.pose && (<>
-                  <label style={{display:"block", marginBottom:10}}>
-                    {label("Candidate key", "what every approach reports on, so results line up")}
-                    <input value={form.candidate_key} onChange={set("candidate_key")} list="ck-list-init"
-                           placeholder="inchikey | smiles | gene_symbol | uniprot | other:<text>"
-                           style={{...inputStyle, fontFamily:"var(--mono)", fontSize:12}} />
-                    <datalist id="ck-list-init">
-                      {["inchikey", "smiles", "gene_symbol", "uniprot"].map(k => <option key={k} value={k} />)}
-                    </datalist>
-                  </label>
-                  <label style={{display:"block"}}>
-                    {label("Criteria", "how the judge should rank and present results")}
-                    <textarea value={form.criteria} onChange={set("criteria")} rows={3} style={inputStyle} />
-                  </label>
-                </>)}
-              </div>
-            )}
-            <div style={{border:"1px solid var(--rule)", padding:"10px 12px", marginBottom:10}}>
-              <label style={{display:"flex", gap:6, alignItems:"center", fontSize:13, marginBottom: form.request_project ? 10 : 0}}>
-                <input type="checkbox" checked={form.request_project} onChange={set("request_project")} />
-                Ask my PI to make it a project
-              </label>
-              {form.request_project && field("Members besides you", "members", "@bob, @carol", "comma-separated handles")}
-            </div>
-            {err && <div style={{color:"var(--red)", fontSize:12, marginBottom:8}}>{err}</div>}
-            <div style={{display:"flex", justifyContent:"flex-end", gap:8, marginTop:6}}>
-              <button className="btn sm" onClick={onClose} disabled={busy}>cancel</button>
-              <button className="btn sm primary" onClick={submit} disabled={busy || !ready}>
-                {busy ? "starting…" : "start choreography"}
-              </button>
-            </div>
-          </div>
-        )}
-        {result && (
-          <div style={{padding:16, maxHeight:"70vh", overflowY:"auto"}}>
-            {result.probes.map((p, i) => (
-              <div key={i} style={{fontSize:12, marginBottom:4, display:"flex", gap:6}}>
-                <span style={{color: COLOUR[p.status] || "inherit"}}>{MARK[p.status] || "?"}</span>
-                <span><b>{p.name}</b>: {p.detail}</span>
-              </div>
-            ))}
-            {result.ok && (<>
-              <div style={{fontSize:13, margin:"12px 0 6px"}}>
-                The choreography is in <span className="mono">{result.repo_path}</span>. What is left:
-              </div>
-              <ol style={{fontSize:12, paddingLeft:20, margin:0}}>
-                {result.next_steps.map((s, i) => <li key={i} style={{marginBottom:4}}>{s}</li>)}
-              </ol>
-            </>)}
-            <div style={{display:"flex", justifyContent:"flex-end", marginTop:12}}>
-              <button className="btn sm primary" onClick={onClose}>done</button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ChoreographyCard({ c }) {
+function QuestionCard({ c }) {
   const [busy, setBusy] = useState(null);
   const [err, setErr]   = useState(null);
   const attach = async (slug) => {
     setBusy(slug); setErr(null);
     try {
-      await postJSON("/api/choreography/" + encodeURIComponent(c.id) + "/attach?contribution=" + encodeURIComponent(slug));
+      await postJSON("/api/question/" + encodeURIComponent(c.id) + "/attach?contribution=" + encodeURIComponent(slug));
       await refreshDashboard();
     } catch (ex) { setErr(String(ex.message || ex)); }
     finally { setBusy(null); }
@@ -3964,76 +3800,17 @@ function slugify(text) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "contribution";
 }
 
-// Choreographies published in the public murmurent_public index (#185 item
-// 15), listed in the panel without a button (#207), at most 100: install one
-// into the repositories folder with a click.
-const PUBLISHED_LIMIT = 100;
-function PublishedChoreographies() {
-  const [data, setData] = useState(null);
-  const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState("");
-  const load = () => fetch("/api/choreographies/published").then(r => r.json())
-    .then(setData).catch(e => setData({ rows: [], error: String(e) }));
-  useEffect(() => { load(); }, []);
-  const install = async (name) => {
-    setBusy(name); setMsg("");
-    try {
-      const r = await fetch("/api/choreographies/install", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-      const d = await r.json().catch(() => ({}));
-      setMsg(d.detail || (r.ok ? "installed" : "HTTP " + r.status));
-      load();
-    } finally { setBusy(""); }
-  };
-  const rows = ((data && data.rows) || []).slice(0, PUBLISHED_LIMIT);
-  return (
-    <div style={{padding:"10px 14px", borderTop:"1px solid var(--rule)", fontSize:13}}>
-      <div className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase",
-                                           marginBottom:4}}>
-        Published by other labs
-      </div>
-      <div className="muted" style={{fontSize:12, lineHeight:1.5, marginBottom:6}}>
-        From the public murmurent directory. Installing copies the repository into
-        your repositories folder and makes it murmurent-ready; data is never
-        included. Each one's README says what it does.
-      </div>
-      {!data && <div className="muted">Loading…</div>}
-      {data && data.error && <div style={{color:"var(--red)"}}>{data.error}</div>}
-      {data && !data.error && rows.length === 0 && <div className="muted">None published yet.</div>}
-      {rows.map(r => (
-        <div key={r.name} className="row" style={{justifyContent:"space-between", gap:8,
-             borderBottom:"1px solid var(--rule)", padding:"4px 0"}}>
-          <span><strong>{r.name}</strong>{" "}
-            <a href={r.url.replace(/\.git$/, "")} target="_blank" rel="noopener"
-               className="mono muted" style={{fontSize:11}}>source ↗</a></span>
-          {r.installed
-            ? <span className="mono muted" style={{fontSize:11}} title={r.path}>installed</span>
-            : <button className="btn sm" disabled={!!busy} onClick={() => install(r.name)}>
-                {busy === r.name ? "installing…" : "install"}
-              </button>}
-        </div>
-      ))}
-      {msg && <div style={{fontSize:12, lineHeight:1.5, marginTop:4}}>{msg}</div>}
-    </div>
-  );
-}
-
-function ChoreographiesPanel({ choreographies, span="c-12" }) {
-  const list = choreographies || [];
+function QuestionsPanel({ questions, span="c-12" }) {
+  const list = questions || [];
   const [modal, setModal] = useState(false);
-  const [starting, setStarting] = useState(false);
   return (
     <div className={"panel "+span}>
       <header>
-        <h2>Choreographies</h2>
+        <h2>Project questions</h2>
         <span className="meta" style={{display:"flex", alignItems:"center", gap:8}}>
           {list.length} posed
-          <button className="btn sm primary" onClick={() => setStarting(true)}
-                  title="Create a choreography's repository, pose its question, and ask your PI to make it a project">
-            + new choreography
-          </button>
-          <button className="btn sm" onClick={() => setModal(true)}
-                  title="Pose a question on its own, with no repository behind it">
+          <button className="btn sm primary" onClick={() => setModal(true)}
+                  title="Pose a question for a project; members offer contributions and the judge combines them">
             + pose a question
           </button>
         </span>
@@ -4041,17 +3818,13 @@ function ChoreographiesPanel({ choreographies, span="c-12" }) {
       <div className="body" style={{padding:0}}>
         {list.length === 0 && (
           <div className="muted" style={{padding:"14px", fontSize:13}}>
-            No choreographies yet. Start one to create its repository and pose its
-            question; members then contribute approaches that report on the same
-            candidates, and the judge combines them.
+            No questions yet. Pose one for a project; members then contribute
+            approaches that report on the same candidates, and the judge combines them.
           </div>
         )}
-        {list.map(c => <ChoreographyCard key={c.id || c.title} c={c} />)}
-        <PublishedChoreographies />
+        {list.map(c => <QuestionCard key={c.id || c.title} c={c} />)}
       </div>
-      {modal && <NewChoreographyModal onClose={() => setModal(false)} />}
-      {starting && <StartChoreographyModal onClose={() => setStarting(false)} />}
-
+      {modal && <NewQuestionModal onClose={() => setModal(false)} />}
     </div>
   );
 }
@@ -4603,7 +4376,7 @@ function AgentsPanel({ agents, span="c-4" }) {
   const list = agents || [];
   const [modal, setModal] = useState(false);
   // Two axes (#38): origin (commons vs personal) and, for commons, category
-  // (member / administrative / choreography-support). freeze stays orthogonal.
+  // (member / administrative / question-support). freeze stays orthogonal.
   const commons  = list.filter(a => (a.origin || "commons") === "commons");
   const personal = list.filter(a => a.origin === "personal");
   const byCat = c => commons.filter(a => (a.category || "member") === c);
@@ -4622,7 +4395,7 @@ function AgentsPanel({ agents, span="c-4" }) {
       <div className="body" style={{padding:0}}>
         <AgentGroup title="Member" agents={byCat("member")} />
         <AgentGroup title="Administrative" agents={byCat("administrative")} />
-        <AgentGroup title="Choreography support" agents={byCat("choreography-support")} />
+        <AgentGroup title="Question support" agents={byCat("question-support")} />
         <AgentGroup title="Personal agents"
           hint="— yours; kept in your vault, backed to your GitHub"
           agents={personal} />
@@ -7257,6 +7030,90 @@ function OtherMachinesView() {
   );
 }
 
+/* ───────── What you can use (issue #407) ─────────
+   Machines, the harnesses found on each, and the models each can use, from
+   `murmurent harness map`. Display only: it chooses nothing. Shows the saved
+   answer; "check now" asks every machine again (read-only, over ssh). */
+function HarnessMapView() {
+  const [map, setMap] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    fetch("/api/harness/map", { headers: { Accept: "application/json" } })
+      .then(r => r.ok ? r.json() : { map: null })
+      .then(d => setMap(d.map || null))
+      .catch(() => {});
+  }, []);
+  const check = () => {
+    setBusy(true); setErr("");
+    fetch("/api/harness/map/check", { method: "POST", headers: { Accept: "application/json" } })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
+      .then(d => setMap(d.map || null))
+      .catch(e => setErr(String(e.message || e)))
+      .finally(() => setBusy(false));
+  };
+  const cell = {padding:"3px 8px", borderBottom:"1px solid var(--rule)", verticalAlign:"top", fontSize:11.5};
+  const head = {...cell, fontFamily:"var(--mono)", fontSize:10, letterSpacing:1, textTransform:"uppercase",
+                color:"var(--muted)", textAlign:"left"};
+  const rows = [];
+  ((map && map.machines) || []).forEach(m => {
+    if (!m.set_up || !m.reachable || !(m.offers || []).length) {
+      const state = !m.set_up ? "not set up" : !m.reachable ? (m.problem || "unreachable")
+                  : "compute only (ssh, Slurm)";
+      rows.push({key: m.name, machine: m.name, harness: "", models: state, runs: "", allowed: ""});
+      return;
+    }
+    const groups = {};
+    (m.offers || []).forEach(o => { (groups[o.harness] = groups[o.harness] || []).push(o); });
+    Object.keys(groups).forEach((h, i) => {
+      const os = groups[h];
+      const uniq = xs => [...new Set(xs.filter(Boolean))].join(", ");
+      rows.push({
+        key: m.name + "/" + h, machine: i === 0 ? m.name : "",
+        harness: h + (os[0].profile === false ? " (no murmurent profile)" : ""),
+        models: uniq(os.map(o => o.model ? o.model + (o.serving ? " (" + o.serving + ")" : "") : "")) || "none set",
+        runs: uniq(os.map(o => o.runs_on)),
+        allowed: uniq(os.flatMap(o => o.allowed_for || [])) || "-",
+      });
+    });
+  });
+  return (
+    <div style={{marginTop:14}}>
+      <div style={{fontFamily:"var(--serif)", fontSize:14, marginBottom:4}}>
+        What you can use <span className="muted" style={{fontSize:11}}>· machines, harnesses, models; chooses nothing</span>
+        <button className="btn sm" style={{marginLeft:10}} onClick={check} disabled={busy}>
+          {busy ? "checking…" : "check now"}
+        </button>
+      </div>
+      {err && <div className="muted" style={{fontSize:11}}>check failed: {err}</div>}
+      {!map ? (
+        <div className="muted" style={{fontSize:11.5}}>
+          Not checked yet. Press "check now", or run <code className="mono">murmurent harness map</code>.
+        </div>
+      ) : (
+        <div>
+          <table style={{borderCollapse:"collapse", width:"100%"}}>
+            <thead><tr>
+              <th style={head}>machine</th><th style={head}>harness</th><th style={head}>models</th>
+              <th style={head}>runs on</th><th style={head}>allowed for</th>
+            </tr></thead>
+            <tbody>{rows.map(r => (
+              <tr key={r.key}>
+                <td style={cell}>{r.machine}</td><td style={cell}>{r.harness}</td>
+                <td style={cell}>{r.models}</td><td style={cell}>{r.runs}</td><td style={cell}>{r.allowed}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <div className="muted" style={{fontSize:10.5, marginTop:4}}>
+            checked {String(map.checked_at || "").slice(0, 16).replace("T", " ")} UTC.
+            "allowed for" comes only from the lab's routing table (policy/models.yaml).
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ───────── Machines modal ─────────
    THIS-machine view (issue #94): shows the current machine as a card and lets
    the user edit its data-root + Obsidian vault. Other machines are shown
@@ -7857,6 +7714,7 @@ function MachinesModal({ onClose }) {
             the retired "SSH scan targets / add machine" section was removed.
             To act on another machine, open its own dashboard (docs/remote_dashboard.md). */}
         <OtherMachinesView />
+        <HarnessMapView />
       </div>
     </div>
   );
@@ -7959,6 +7817,7 @@ function MachinesPanel({ span = "c-5" }) {
             the retired "SSH scan targets / add machine" section was removed.
             To act on another machine, open its own dashboard (docs/remote_dashboard.md). */}
         <OtherMachinesView />
+        <HarnessMapView />
       </div>
     </div>
   );
@@ -8606,11 +8465,11 @@ function App() {
           <RepoInventoryPanel span="c-12" />
         </div>
 
-        {/* Choreographies (group-shared) replace the removed SEA windows (#38).
+        {/* Project questions (group-shared) replace the removed SEA windows (#38).
             The live agent feed, "my contributions" and inventory panels were
             removed in #185. */}
         <div className="grid" style={{marginBottom:14}}>
-          <ChoreographiesPanel choreographies={D.choreographies} span="c-12" />
+          <QuestionsPanel questions={D.questions} span="c-12" />
         </div>
 
         {/* Core services browse + my bookings (Phase 3e of cores rollout).

@@ -48,6 +48,15 @@ from ..core import agent_eval as _ae
 @click.option("--max-budget-usd", "budget", type=float, default=2.0, show_default=True,
               help="Spending cap for each agent session.")
 @click.option("--model", default=None, help="Model for the agent sessions (default: the agent's own).")
+@click.option("--agent-base-url", default=None, metavar="URL",
+              help="Send the agent sessions to a model server at this address that answers "
+                   "Anthropic's message format (for example http://127.0.0.1:8181 for a local "
+                   "llama-server). Needs --model, the name the server gives its model. "
+                   "Grading stays on Claude.")
+@click.option("--harness", type=click.Choice(["claude", "opencode"]), default="claude",
+              show_default=True,
+              help="The program that runs the agent. opencode needs --agent-base-url and "
+                   "--model; grading stays on Claude.")
 @click.option("--grader-model", default=None, help="Model for the grading sessions.")
 @click.option("--timeout", type=int, default=1800, show_default=True,
               help="Seconds before an agent session is stopped.")
@@ -60,7 +69,8 @@ from ..core import agent_eval as _ae
 def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool,
                offline: bool, dry_run: bool, list_only: bool, issue: bool,
                issue_repo: str | None, root: str | None, budget: float,
-               model: str | None, grader_model: str | None, timeout: int,
+               model: str | None, agent_base_url: str | None, harness: str,
+               grader_model: str | None, timeout: int,
                keep: bool, use_api_key: bool, as_json: bool) -> None:
     try:
         repo_root = _ae.find_root(Path(root).expanduser() if root else None)
@@ -86,12 +96,20 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         click.echo("Nothing to run: no agent or case changed since its last run."
                    if changed else "Nothing to run.")
         return
-    if not dry_run and shutil.which("claude") is None:
-        click.echo("agent eval: the 'claude' program is not on PATH.", err=True)
-        sys.exit(2)
+    for prog in (["claude"] + (["opencode"] if harness == "opencode" else [])):
+        if not dry_run and shutil.which(prog) is None:
+            click.echo(f"agent eval: the '{prog}' program is not on PATH.", err=True)
+            sys.exit(2)
 
     if not dry_run:
         try:
+            if harness == "opencode" and not agent_base_url:
+                raise _ae.EvalError("--harness opencode needs --agent-base-url and --model")
+            if agent_base_url:
+                _ae.local_model_env(agent_base_url, model or "")
+                click.echo(f"Agent sessions run in {harness} and go to {agent_base_url} "
+                           f"(model {model}); "
+                           f"only the grading goes to Claude.", err=True)
             click.echo(f"Paid for by {_ae.billing(use_api_key)}.", err=True)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
@@ -105,7 +123,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
             r = _ae.run_case(c, repo_root, budget=budget, model=model,
                              grader_model=grader_model, timeout=timeout,
                              dry_run=dry_run, keep=keep,
-                             use_api_key=use_api_key)
+                             use_api_key=use_api_key,
+                             agent_base_url=agent_base_url, harness=harness)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)

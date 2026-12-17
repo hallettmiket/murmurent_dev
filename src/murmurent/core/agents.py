@@ -24,9 +24,11 @@ VALID_FREEZE_VALUES = {"frozen", "personal"}
 # toolkit (``member``), the centre-level singletons that act above a single lab
 # (``administrative`` — registrar, centre_millwright, and eventually a
 # centre_security_guard), and the agents that specifically support building
-# compositional choreographies (``choreography-support`` — the judge, plus the
-# data-shaping / filtering / chaining agents to come).
-VALID_CATEGORY_VALUES = {"member", "administrative", "choreography-support"}
+# a project's question from several contributions (``question-support``: the
+# judge, plus the data-shaping / filtering / chaining agents to come).
+VALID_CATEGORY_VALUES = {"member", "administrative", "question-support"}
+#: Category names an older agent file may carry, and what they now mean.
+LEGACY_CATEGORY_VALUES = {"choreography-support": "question-support"}
 DEFAULT_CATEGORY = "member"
 
 
@@ -110,6 +112,7 @@ def load_agent(path: str | Path) -> AgentRecord:
         )
 
     category = meta.get("category", DEFAULT_CATEGORY)
+    category = LEGACY_CATEGORY_VALUES.get(category, category)
     if category not in VALID_CATEGORY_VALUES:
         raise FrontmatterError(
             f"Agent {name!r}: 'category' must be one of "

@@ -44,7 +44,7 @@ update_me:
   allow_small_counts: true      # ONLY for a project with no data about people (see below)
 ```
 
-The project's name comes from `update_me.project`, else the choreography's `name`, else
+The project's name comes from `update_me.project`, else the `name` in the repository's `.murmurent.yaml`, else
 the folder's name. The lab whose Slack bot posts comes from the marker's `lab`.
 
 ## What this skill never does

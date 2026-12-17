@@ -31,7 +31,6 @@ def test_project_new_creates_repo_and_registry(isolated_env):
         members_csv="@the_pi,@allie,@bob,@cassie",
         description="Fake clinical project for the smoke test.",
         sensitivity="clinical",
-        choreography="clinical_cohort",
         reb_number="WREM-2026-9999",
         reb_expires="2027-09-01",
         data_residency="ca",
@@ -44,6 +43,9 @@ def test_project_new_creates_repo_and_registry(isolated_env):
     assert (summary.path / "CHARTER.md").is_file()
     assert (summary.path / "MEMBERS").is_file()
     assert (summary.path / "exp").is_dir()
+    # #393: every new project gets its decision log and failure record.
+    assert (summary.path / "decisions" / "README.md").is_file()
+    assert (summary.path / "how_this_project_breaks.md").is_file()
     assert lab_vm.project_raw_dir("dcis_sc_tutorial").is_dir()
     registry = isolated_env / "lab-mgmt" / "cert_projects" / "dcis_sc_tutorial.md"
     assert registry.is_file()
@@ -124,7 +126,6 @@ def test_project_describe_shows_protected_metadata(isolated_env):
         members_csv="@the_pi,@allie,@bob,@cassie",
         description="Fake protected.",
         sensitivity="protected",
-        choreography="clinical_cohort",
         reb_number="WREM-2026-9999",
         reb_expires="2027-09-01",
         data_residency="ca",

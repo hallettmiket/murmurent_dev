@@ -70,9 +70,9 @@ def test_manuscript_beside_the_repo_is_found(repo: Path) -> None:
     assert gf.OTHER_REPO_NAMES == ("x_proj_manuscript",)
 
 
-def test_choreography_names_its_own_data_folder(repo: Path) -> None:
+def test_repository_names_its_own_data_folder(repo: Path) -> None:
     gf = _load("gather_facts")
-    _marker(repo, {"murmurent": 1, "kind": "choreography", "name": "survival", "data": {"root_subdir": "surv_data"}})
+    _marker(repo, {"murmurent": 1, "name": "survival", "data": {"root_subdir": "surv_data"}})
     gf.configure(repo, gf.read_settings(repo))
     assert gf.PROJECT == "survival"
     assert gf.OUTPUT_ROOT.name == "surv_data"
