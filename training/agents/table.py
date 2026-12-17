@@ -9,8 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from lib.agent_movie import parse_index_titles  # noqa: E402
 
-ORDER = ["oracle", "bookworm", "adversary", "artist", "scribe", "teacher", "lab_oracle", "blacksmith",
-         "conscience", "lawyer", "millwright", "centre_millwright", "judge", "registrar", "security_guard", "clerk", "docent", "prospector", "detective", "lookout"]
+from themes import AGENT_ORDER as ORDER  # noqa: E402  (the order of the videos page)
 SITE = "https://mikehallett.science/assets/videos/murmurent_agent_"
 info = parse_index_titles()
 text = (HERE.parent / "index.yaml").read_text()

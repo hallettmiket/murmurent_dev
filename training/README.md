@@ -8,6 +8,11 @@ That page, and the "Videos and news" section of the README, are written by
 video or a news line there and run the script; never edit the generated section
 by hand (a test checks it).
 
+The page is grouped by theme, from [`themes.py`](themes.py): one list of themes,
+each with a sentence for the reader and its videos in order. A new video or agent
+movie goes into one theme there; a test fails until it does. Agents that hand work
+to each other sit side by side (the blacksmith, then the inspector).
+
 1. [Getting started with Murmurent](#getting-started-with-murmurent-video-7-min-10-s), a 7-minute video
 2. [Using ElevenLabs from Claude Code](#using-elevenlabs-from-claude-code), from signing up to making audio, including the free student offer
 3. [A thesis an examiner can question](thesis_package/README.md), a 6-minute animated walkthrough of paper packages, thesis packages and the docent, rendered from a script in that folder
@@ -29,7 +34,7 @@ a session to re-render when the agent file is edited. How they are made and
 updated: [`agents/README.md`](agents/README.md).
 
 **Checked against** Murmurent 2026.11.1, 9 November 2026. All twenty are
-narrated; the prospector's was added 12 November 2026, the detective's 21 November 2026 and the lookout's 26 November 2026, all against 2026.11.2. Each scene is timed from the measured length of its voice clip, so
+narrated; the prospector's was added 12 November 2026, the detective's 21 November 2026 and the lookout's 26 November 2026, all against 2026.11.2. The inspector's was added, and the blacksmith's and the lookout's re-made, on 17 December 2026. Each scene is timed from the measured length of its voice clip, so
 re-voicing a changed sentence re-times the picture with it.
 
 **Every movie opens with a cold open** in the agent's own character, taken from its
@@ -73,6 +78,11 @@ two say A, one says B, no shared metric, the work shown on the wall; the registr
 someone tried to peek into, signs and seals a PI card, and flips a dragged lab to "archived" with the bin
 still empty; the docent walks a visitor to Table 2 (Located), to the empty frame (Absent), and re-runs the
 code before saying 0.81, the visitors' log ticking up by three.
+The inspector's, added 17 December 2026, is a house the day before anyone moves in: a building inspector
+with a clipboard ticks the front door, the lights in an empty room and the stairs under one guest, then finds
+the third stair, which the builder says copes with a missing board, has one missing, and stamps DEFECT; the
+true part is the last line, that it writes the stair down with how to fall through it and does not pick up a
+hammer (Adam).
 `make_clip.py --prepend` renders the clip and splices it onto
 the narrated movie, shifting the captions; `publish.py` shows that spliced copy. The six seconds are
 counted in the lengths and chapter times below.
@@ -80,25 +90,26 @@ counted in the lengths and chapter times below.
 | Agent | Watch | Length | Narrated | Chapters |
 |---|---|---|---|---|
 | [`oracle`](../agents/oracle.md) | [The oracle](https://mikehallett.science/assets/videos/murmurent_agent_oracle.html) | 2:12 | yes | 0:00 Opening, 0:06 Welcome, 0:19 What it does, 0:43 Its scope, 1:06 A real example, 1:50 How to use it |
-| [`bookworm`](../agents/bookworm.md) | [The bookworm](https://mikehallett.science/assets/videos/murmurent_agent_bookworm.html) | 2:37 | yes | 0:00 Opening, 0:06 Welcome, 0:16 What it does, 0:53 Its scope, 1:17 A real example, 1:36 How to direct it, 2:04 How to use it |
-| [`adversary`](../agents/adversary.md) | [The adversary](https://mikehallett.science/assets/videos/murmurent_agent_adversary.html) | 2:46 | yes | 0:00 Opening, 0:06 Welcome, 0:17 What it does, 1:06 Its scope, 1:30 A real example, 2:00 How to direct it, 2:18 How to use it |
-| [`artist`](../agents/artist.md) | [The artist](https://mikehallett.science/assets/videos/murmurent_agent_artist.html) | 1:49 | yes | 0:00 Opening, 0:06 Welcome, 0:13 What it does, 0:33 Its scope, 0:50 A real example, 1:11 How to direct it, 1:27 How to use it |
-| [`scribe`](../agents/scribe.md) | [The scribe](https://mikehallett.science/assets/videos/murmurent_agent_scribe.html) | 2:53 | yes | 0:00 A clean, well-lighted sentence, 0:45 Welcome, 0:57 What it does, 1:28 Its scope, 1:52 A real example, 2:10 How to direct it, 2:31 How to use it |
-| [`teacher`](../agents/teacher.md) | [The teacher](https://mikehallett.science/assets/videos/murmurent_agent_teacher.html) | 3:06 | yes | 0:00 Opening, 0:06 Welcome, 0:22 What it does, 0:51 Its scope, 1:29 A real example, 1:51 The idea, 2:33 How to direct it, 2:48 How to use it |
 | [`lab_oracle`](../agents/lab_oracle.md) | [The lab oracle](https://mikehallett.science/assets/videos/murmurent_agent_lab_oracle.html) | 1:47 | yes | 0:00 Opening, 0:06 Welcome, 0:15 What it does, 0:31 Its scope, 0:47 A real example, 1:23 How to use it |
-| [`blacksmith`](../agents/blacksmith.md) | [The blacksmith](https://mikehallett.science/assets/videos/murmurent_agent_blacksmith.html) | 1:57 | yes | 0:00 Opening, 0:06 Welcome, 0:16 What it does, 0:40 Its scope, 0:59 A real example, 1:20 How to direct it, 1:36 How to use it |
-| [`conscience`](../agents/conscience.md) | [The conscience](https://mikehallett.science/assets/videos/murmurent_agent_conscience.html) | 2:59 | yes | 0:00 Reviewed before release, 0:26 Welcome, 0:42 What it does, 1:24 Its scope, 1:54 A real example, 2:15 How to direct it, 2:31 How to use it |
-| [`lawyer`](../agents/lawyer.md) | [The lawyer](https://mikehallett.science/assets/videos/murmurent_agent_lawyer.html) | 2:55 | yes | 0:00 A word from our sponsor, 0:33 Welcome, 0:51 What it does, 1:22 Its scope, 2:02 A real example, 2:31 How to use it |
+| [`bookworm`](../agents/bookworm.md) | [The bookworm](https://mikehallett.science/assets/videos/murmurent_agent_bookworm.html) | 2:37 | yes | 0:00 Opening, 0:06 Welcome, 0:16 What it does, 0:53 Its scope, 1:17 A real example, 1:36 How to direct it, 2:04 How to use it |
+| [`lookout`](../agents/lookout.md) | [The lookout](https://mikehallett.science/assets/videos/murmurent_agent_lookout.html) | 3:00 | yes | 0:00 Crow's nest, 0:37 Welcome, 0:54 What it does, 1:30 Its scope, 1:57 A real example, 2:19 How to direct it, 2:40 How to use it |
+| [`blacksmith`](../agents/blacksmith.md) | [The blacksmith](https://mikehallett.science/assets/videos/murmurent_agent_blacksmith.html) | 2:22 | yes | 0:00 Opening, 0:06 Welcome, 0:17 What it does, 0:45 Its scope, 1:03 A real example, 1:24 Working together, 1:44 How to direct it, 2:03 How to use it |
+| [`inspector`](../agents/inspector.md) | [The inspector](https://mikehallett.science/assets/videos/murmurent_agent_inspector.html) | 2:49 | yes | 0:00 Before move-in, 0:35 Welcome, 0:46 What it does, 1:10 Its scope, 1:29 A real example, 1:50 Working together, 2:11 How to direct it, 2:30 How to use it |
 | [`millwright`](../agents/millwright.md) | [The millwright](https://mikehallett.science/assets/videos/murmurent_agent_millwright.html) | 2:07 | yes | 0:00 Opening, 0:06 Welcome, 0:19 What it does, 0:54 Its scope, 1:21 A real example, 1:38 How to use it |
-| [`centre_millwright`](../agents/centre_millwright.md) | [The centre millwright](https://mikehallett.science/assets/videos/murmurent_agent_centre_millwright.html) | 1:47 | yes | 0:00 Opening, 0:06 Welcome, 0:18 What it does, 0:45 Its scope, 1:02 A real example, 1:19 How to use it |
-| [`judge`](../agents/judge.md) | [The judge](https://mikehallett.science/assets/videos/murmurent_agent_judge.html) | 2:23 | yes | 0:00 Opening, 0:06 Welcome, 0:16 What it does, 0:52 Its scope, 1:22 A real example, 1:54 How to use it |
-| [`registrar`](../agents/registrar.md) | [The registrar](https://mikehallett.science/assets/videos/murmurent_agent_registrar.html) | 1:51 | yes | 0:00 Opening, 0:06 Welcome, 0:18 What it does, 0:43 Its scope, 1:03 A real example, 1:20 How to use it |
-| [`security_guard`](../agents/security_guard.md) | [The security guard](https://mikehallett.science/assets/videos/murmurent_agent_security_guard.html) | 2:25 | yes | 0:00 Halt, 0:34 Welcome, 0:46 What it does, 1:10 Its scope, 1:36 A real example, 2:03 How to use it |
-| [`clerk`](../agents/clerk.md) | [The clerk](https://mikehallett.science/assets/videos/murmurent_agent_clerk.html) | 2:58 | yes | 0:00 Window four, 0:25 Welcome, 0:41 What it does, 1:09 Its scope, 1:34 A real example, 2:23 How to direct it, 2:36 How to use it |
-| [`docent`](../agents/docent.md) | [The docent](https://mikehallett.science/assets/videos/murmurent_agent_docent.html) | 2:06 | yes | 0:00 Opening, 0:06 Welcome, 0:17 What it does, 0:40 Its scope, 1:09 A real example, 1:39 How to use it |
-| [`prospector`](../agents/prospector.md) | [The prospector](https://mikehallett.science/assets/videos/murmurent_agent_prospector.html) | 3:06 | yes | 0:00 Opening, 0:06 Welcome, 0:22 What it does, 1:02 Its scope, 1:40 A real example, 2:16 How to direct it, 2:30 How to use it |
+| [`adversary`](../agents/adversary.md) | [The adversary](https://mikehallett.science/assets/videos/murmurent_agent_adversary.html) | 2:46 | yes | 0:00 Opening, 0:06 Welcome, 0:17 What it does, 1:06 Its scope, 1:30 A real example, 2:00 How to direct it, 2:18 How to use it |
 | [`detective`](../agents/detective.md) | [The detective](https://mikehallett.science/assets/videos/murmurent_agent_detective.html) | 2:58 | yes | 0:00 The report you are about to read, 0:38 Welcome, 0:52 What it does, 1:25 Its scope, 1:55 A real example, 2:19 How to direct it, 2:38 How to use it |
-| [`lookout`](../agents/lookout.md) | [The lookout](https://mikehallett.science/assets/videos/murmurent_agent_lookout.html) | 2:34 | yes | 0:00 Crow's nest, 0:35 Welcome, 0:48 What it does, 1:20 Its scope, 1:43 A real example, 2:00 How to direct it, 2:18 How to use it |
+| [`conscience`](../agents/conscience.md) | [The conscience](https://mikehallett.science/assets/videos/murmurent_agent_conscience.html) | 2:59 | yes | 0:00 Reviewed before release, 0:26 Welcome, 0:42 What it does, 1:24 Its scope, 1:54 A real example, 2:15 How to direct it, 2:31 How to use it |
+| [`security_guard`](../agents/security_guard.md) | [The security guard](https://mikehallett.science/assets/videos/murmurent_agent_security_guard.html) | 2:25 | yes | 0:00 Halt, 0:34 Welcome, 0:46 What it does, 1:10 Its scope, 1:36 A real example, 2:03 How to use it |
+| [`lawyer`](../agents/lawyer.md) | [The lawyer](https://mikehallett.science/assets/videos/murmurent_agent_lawyer.html) | 2:55 | yes | 0:00 A word from our sponsor, 0:33 Welcome, 0:51 What it does, 1:22 Its scope, 2:02 A real example, 2:31 How to use it |
+| [`scribe`](../agents/scribe.md) | [The scribe](https://mikehallett.science/assets/videos/murmurent_agent_scribe.html) | 2:53 | yes | 0:00 A clean, well-lighted sentence, 0:45 Welcome, 0:57 What it does, 1:28 Its scope, 1:52 A real example, 2:10 How to direct it, 2:31 How to use it |
+| [`artist`](../agents/artist.md) | [The artist](https://mikehallett.science/assets/videos/murmurent_agent_artist.html) | 1:49 | yes | 0:00 Opening, 0:06 Welcome, 0:13 What it does, 0:33 Its scope, 0:50 A real example, 1:11 How to direct it, 1:27 How to use it |
+| [`teacher`](../agents/teacher.md) | [The teacher](https://mikehallett.science/assets/videos/murmurent_agent_teacher.html) | 3:06 | yes | 0:00 Opening, 0:06 Welcome, 0:22 What it does, 0:51 Its scope, 1:29 A real example, 1:51 The idea, 2:33 How to direct it, 2:48 How to use it |
+| [`docent`](../agents/docent.md) | [The docent](https://mikehallett.science/assets/videos/murmurent_agent_docent.html) | 2:06 | yes | 0:00 Opening, 0:06 Welcome, 0:17 What it does, 0:40 Its scope, 1:09 A real example, 1:39 How to use it |
+| [`clerk`](../agents/clerk.md) | [The clerk](https://mikehallett.science/assets/videos/murmurent_agent_clerk.html) | 2:58 | yes | 0:00 Window four, 0:25 Welcome, 0:41 What it does, 1:09 Its scope, 1:34 A real example, 2:23 How to direct it, 2:36 How to use it |
+| [`prospector`](../agents/prospector.md) | [The prospector](https://mikehallett.science/assets/videos/murmurent_agent_prospector.html) | 3:06 | yes | 0:00 Opening, 0:06 Welcome, 0:22 What it does, 1:02 Its scope, 1:40 A real example, 2:16 How to direct it, 2:30 How to use it |
+| [`centre_millwright`](../agents/centre_millwright.md) | [The centre millwright](https://mikehallett.science/assets/videos/murmurent_agent_centre_millwright.html) | 1:47 | yes | 0:00 Opening, 0:06 Welcome, 0:18 What it does, 0:45 Its scope, 1:02 A real example, 1:19 How to use it |
+| [`registrar`](../agents/registrar.md) | [The registrar](https://mikehallett.science/assets/videos/murmurent_agent_registrar.html) | 1:51 | yes | 0:00 Opening, 0:06 Welcome, 0:18 What it does, 0:43 Its scope, 1:03 A real example, 1:20 How to use it |
+| [`judge`](../agents/judge.md) | [The judge](https://mikehallett.science/assets/videos/murmurent_agent_judge.html) | 2:23 | yes | 0:00 Opening, 0:06 Welcome, 0:16 What it does, 0:52 Its scope, 1:22 A real example, 1:54 How to use it |
 
 
 ## Working through Claude Code, and the skills

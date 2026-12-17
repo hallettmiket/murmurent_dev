@@ -42,3 +42,14 @@ def test_index_lists_every_agent_movie_and_news_has_dates():
     for v in d["videos"]:
         assert v.get("page", "").startswith("https://")
     assert fp.EM_DASH not in fp.readme_section(d) if hasattr(fp, "EM_DASH") else "—" not in fp.readme_section(d)
+
+
+def test_every_video_and_movie_sits_in_exactly_one_theme():
+    fp = _front_page()
+    d = fp.load()
+    items = [i for _, _, its in fp.THEMES for i in its]
+    assert len(items) == len(set(items)), "an item is listed under two themes"
+    for v in d["videos"]:
+        assert f"video:{v['key']}" in items, f"video {v['key']} is in no theme in training/themes.py"
+    for m in d["movies"]:
+        assert m["agent"] in items, f"agent {m['agent']} is in no theme in training/themes.py"

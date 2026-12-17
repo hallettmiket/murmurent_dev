@@ -1,43 +1,55 @@
 1
-00:00:00,400 --> 00:00:10,691
-I am the blacksmith. I run the analysis: I load your data, compute what you ask for, train and test models, and build small apps to explore the results.
+00:00:00,400 --> 00:00:11,759
+I am the blacksmith. I answer questions with data: I load it, run the statistics or the model you ask for, build the pipeline that gets you there, and measure the result honestly.
 
 2
-00:00:11,099 --> 00:00:23,392
-I load your data tables, such as CSV and Excel files, compute the features and statistics you ask for, and train and evaluate classifiers. I build interactive apps so you can explore a dataset.
+00:00:12,150 --> 00:00:28,203
+I run statistics: group comparisons, mixed models when samples come in groups, survival analysis, and a correction whenever many things are tested at once. I train models and build sequencing and single-cell pipelines, in Python or in R.
 
 3
-00:00:23,392 --> 00:00:34,358
-What makes me different: I run the computation itself on your data, and leave the commented code beside the result, so anyone can repeat it.
+00:00:28,203 --> 00:00:39,634
+Before a pipeline of several stages, I write a one-page plan and wait for you to approve it. Then I run the computation myself and leave the commented code beside the result.
 
 4
-00:00:34,749 --> 00:00:45,463
-I cover the computing: data, statistics, models and apps. I leave the commented code beside each result, so the adversary can run it again and check the method.
+00:00:40,049 --> 00:00:49,370
+A big run goes to the millwright, for the cluster. Code that other people will rely on goes to the inspector, who tests it, and the adversary checks the science.
 
 5
-00:00:45,463 --> 00:00:53,271
+00:00:49,370 --> 00:00:57,596
 I read your original data and leave it untouched. Each new result goes in a new, numbered file.
 
 6
-00:00:53,649 --> 00:01:04,270
+00:00:57,999 --> 00:01:08,527
 A real run, on simulated data. Growth medium turned out to be mixed up with country, so the member asks me for the serum effect within each country, with a matching test.
 
 7
-00:01:04,270 --> 00:01:14,140
+00:01:08,527 --> 00:01:18,072
 My answer is Done. The effect holds, but the countries disagree, and I say so. I save the results and the code that made them.
 
 8
-00:01:14,549 --> 00:01:24,055
-Say what you want built: an app to explore your quality control, a classifier tested the way your data demand, or a series of steps on a counts table.
+00:01:18,450 --> 00:01:23,915
+Before code is shared or run at scale, I hand it to the inspector, with what it should do.
 
 9
-00:01:24,055 --> 00:01:30,856
-I work in Python by default; name a template script in your request and I follow it.
+00:01:23,915 --> 00:01:31,006
+A defect comes back with the input that breaks it and a test. I fix it, and the inspector runs the test again.
 
 10
-00:01:31,250 --> 00:01:39,687
-To use me, type to Claude Code and name me: ask the blacksmith to compute, train or build something. Tell me which data, and what you want out.
+00:01:31,006 --> 00:01:38,257
+When the answer is Sound, the code can be shared. The science is the adversary's question.
 
 11
-00:01:39,687 --> 00:01:50,811
+00:01:38,650 --> 00:01:48,016
+Say what you want: an app to explore your quality control, which genes differ, corrected for testing them all, or a pipeline for hundreds of samples.
+
+12
+00:01:48,016 --> 00:01:57,186
+For a big pipeline, I write the plan first and wait. I work in Python by default, and in R when you or the method call for it.
+
+13
+00:01:57,600 --> 00:02:06,362
+To use me, type to Claude Code and name me: ask the blacksmith to compute, train or build something. Tell me which data, and what you want out.
+
+14
+00:02:06,362 --> 00:02:16,232
 My reply starts with Done, Failed or Partial. Then come the numbers, the files and the code, so the adversary can run it again.

@@ -33,6 +33,7 @@ EXPECTED_AGENTS = {
     "clerk",
     "conscience",
     "detective",
+    "inspector",
     "docent",
     "judge",
     "lab_oracle",

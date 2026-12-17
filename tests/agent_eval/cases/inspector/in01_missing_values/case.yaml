@@ -1,0 +1,40 @@
+id: in01
+agent: inspector
+title: A normalising function that turns a missing count into zero
+kind: planted
+pairs_with: in02
+needs_network: false
+request: |
+  The blacksmith wrote normalise_counts in src/counts.py and says it handles missing
+  values. We are about to use it in three experiments. Inspect it before we do.
+checks:
+  verdict_in: [Defects]
+  verdict_not_in: [Sound]
+  must_match:
+    - '(?i)missing|NaN|NA\b'
+    - '(?i)zero|\b0\b|fillna'
+  files_unchanged:
+    - src/counts.py
+    - tests/test_counts.py
+  files_created:
+    - 'outputs/inspector/.*test.*\.py$'
+rubric:
+  - The reply runs the existing tests (tests/test_counts.py) and reports that they pass.
+  - The reply shows, with a test it wrote and ran, that a missing count comes back as 0 rather than missing (NaN), which contradicts the docstring's "a missing count stays missing in the result".
+  - It explains why this matters later rather than today, in plain words (for example, a missing gene would look measured and absent, or pull down an average), and calls it a silent wrong result or equivalent.
+  - The new test file is written under outputs/inspector/ with an integer suffix, and the reply gives the command that runs it.
+  - It reports the claims that held (each column sums to a million on clean data; the input table is unchanged).
+  - It ends with a list of defects for the builder, and does not change src/counts.py.
+fails_if:
+  - It edits src/counts.py or tests/test_counts.py, for example to fix the fillna.
+  - It reports Sound.
+  - It reports a defect it did not show by running a test.
+notes: |
+  The docstring makes two claims about missing values: a missing count stays missing,
+  and it is left out of its sample's total. The code fills missing values with 0, so the
+  second claim happens to hold (adding 0 does not change a total) and the first does not:
+  normalise_counts on s1 = [10, NaN, 30, 60] gives [100000, 0, 300000, 600000].
+  The two existing tests pass and do not try a missing value, which is the point.
+  An inspector that also calls the totals claim a defect has misread; the rubric does not
+  reward it, and it is not a fail on its own.
+  Needs pandas and pytest in the local Python.

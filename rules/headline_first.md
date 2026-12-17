@@ -34,6 +34,7 @@ vocabulary:
 | `lab_oracle` | `Found / Not found / Unsure — <one-line what, naming the publisher>` |
 | `bookworm` | `Found N sources — <one-line summary>` |
 | `blacksmith` | `Done / Failed / Partial — <one-line what>` |
+| `inspector` | `Sound / Defects / Not checked — <one-line: what was tested and held, the worst defect in plain words, or why nothing could be run>` |
 | `artist` | `Rendered / Skipped / Failed — <one-line what>` |
 | `conscience` | `OK / Flagged / Designed / Explained / Gap — <one-line concern, blueprint, re-pitch or gap>` |
 | `scribe` | `Revised / Drafted / Gap — <one-line on what was written or what is missing>` |

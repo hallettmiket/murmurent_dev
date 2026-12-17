@@ -46,7 +46,7 @@ reason) is kept under `~/.murmurent/agent_eval/<date>-<time>/`.
 `--issue` files the result on GitHub when anything failed: one issue labelled
 `agent-eval`, listing each failure and its reason, or a comment on the open one
 if there is already one. A run where everything passes closes nothing and files
-nothing. The [Millwright](../agents/millwright.md) runs
+nothing. The [Millwright](https://github.com/hallettmiket/murmurent/blob/main/agents/millwright.md) runs
 `murmurent agent eval --changed --issue` as its operation 12, AGENT_CHECK; see
 "Running it on a timer" below.
 

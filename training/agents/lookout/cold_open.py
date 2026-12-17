@@ -28,8 +28,8 @@ SIGHTINGS = [
 ]
 
 FINE_PRINT = ("Everything reported was read today on its own page. A video is reported from its description "
-              "and transcript. The lookout installs nothing and edits nothing: the PI decides, the blacksmith "
-              "builds.")
+              "and transcript. The lookout installs nothing and edits nothing: the PI decides, the main session "
+              "builds it and the inspector checks it.")
 
 SEA = (22, 46, 78)
 SKY_DAWN = (62, 48, 86)

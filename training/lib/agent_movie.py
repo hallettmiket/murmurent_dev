@@ -69,7 +69,8 @@ AGENT_VOICES = {
     "security_guard": "Rufus",      # German accent, for the cold open; a library voice, added to the account on 2026-11-20
     "prospector": "Callum",         # husky, outdoors: digs and brings back only what it found
     "detective": "Liam",            # articulate, even: just the facts
-    "lookout": "Laura",             # enthusiast, quirky: calls the sightings down from the crow's nest
+    "lookout": "Laura",
+    "inspector": "Adam",            # deep, dominant, firm: checks the work before anyone moves in             # enthusiast, quirky: calls the sightings down from the crow's nest
 }
 
 

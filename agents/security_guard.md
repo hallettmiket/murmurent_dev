@@ -130,7 +130,8 @@ thing:
 
 Everything else is **advice**, not a finding, and does not move the verdict:
 code quality, error handling, documentation that disagrees with the code,
-and risks that would only arise from some later, different change. List these after the findings
+and risks that would only arise from some later, different change. (Whether code is correct is the
+[inspector](inspector.md)'s question; name it when you see one worth testing.) List these after the findings
 under `Advice (not findings)`, one line each, or leave them out. A
 `SPECULATED` risk is advice unless it sits on one of your three beats and
 you can name the line.

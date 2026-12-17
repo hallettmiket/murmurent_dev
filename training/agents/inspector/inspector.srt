@@ -1,0 +1,75 @@
+1
+00:00:00,400 --> 00:00:07,723
+A new house. Built yesterday. Nobody has moved in yet. Good. That is when I come.
+
+2
+00:00:07,723 --> 00:00:11,284
+Front door. It says it opens. It opens. Tick.
+
+3
+00:00:11,284 --> 00:00:17,771
+An empty room: the lights still work. One guest alone: the stairs hold.
+
+4
+00:00:17,771 --> 00:00:28,531
+Third stair. The builder says it copes with a missing board. There is a missing board. Nobody climbs it today. Next month, somebody will. Defect.
+
+5
+00:00:28,531 --> 00:00:35,568
+I do not pick up a hammer. I write down the stair, and how to fall through it. The builder fixes it.
+
+6
+00:00:35,949 --> 00:00:46,427
+I am the inspector. Code that reads well can still be wrong on the input nobody tried. I try that input, before your lab relies on the code.
+
+7
+00:00:46,849 --> 00:00:58,399
+I start from what the code is supposed to do, not from how it was written. Then I try the awkward cases: an empty table, a missing value, a single sample, running it twice.
+
+8
+00:00:58,399 --> 00:01:10,015
+I run the tests already there, and re-run every claim the builder made. Each defect I report comes with the input that breaks it, and a test that shows it.
+
+9
+00:01:10,400 --> 00:01:17,815
+I report and never fix. I write only new test files, never the code I test, and the builder fixes what I find.
+
+10
+00:01:17,815 --> 00:01:29,386
+The adversary asks whether the science is sound; I ask whether the code works. I install nothing, run nothing large, and never touch your data.
+
+11
+00:01:29,800 --> 00:01:39,445
+A real run, on a small invented project. The builder says the function handles missing values. I write a test with one missing count, and run it.
+
+12
+00:01:39,445 --> 00:01:50,429
+My answer is Defects. The missing count comes back as zero, silently. The test that shows it is saved for the builder, and the original code is untouched.
+
+13
+00:01:50,850 --> 00:01:55,572
+The blacksmith builds the analysis, then hands me the code and what it should do.
+
+14
+00:01:55,572 --> 00:02:02,849
+Each defect goes back to it, with the input that breaks it and a test. It fixes the code, and I run the test again.
+
+15
+00:02:02,849 --> 00:02:11,679
+When I say Sound, the code can be shared or run at scale. The science is the adversary's question.
+
+16
+00:02:12,099 --> 00:02:18,912
+Ask me before a big run, before a function is shared, or before a change to shared code is merged.
+
+17
+00:02:18,912 --> 00:02:30,078
+The blacksmith asks me too, before its code is shared. I check the code; the adversary checks the science. Two different kinds of correct.
+
+18
+00:02:30,500 --> 00:02:37,498
+To use me, type to Claude Code and name me. Give me the code, and what it is supposed to do.
+
+19
+00:02:37,498 --> 00:02:48,714
+My reply starts with Sound, Defects or Not checked. Then each defect with its test, what held, and what I could not check.

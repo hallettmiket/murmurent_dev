@@ -89,7 +89,7 @@ and with which it must open its reply.
 | Agent | What it does | Scope | Verdict |
 |---|---|---|---|
 | *Research and production* | | | |
-| Blacksmith | Data handling, feature engineering, statistical modelling and evaluation; tailored per group to local tools and protocols | member | Done / Partial / Failed |
+| Blacksmith | Answers questions with data: statistics, models, sequencing and single-cell pipelines, apps to explore a result, in Python or R; plans a pipeline first and waits for approval | member | Done / Partial / Failed |
 | Bookworm | Literature search and biomedical-database queries; annotates results with published knowledge | member | Found *n* sources |
 | Artist | Figures, plots and presentation material for publication and communication | member | Rendered / Skipped / Failed |
 | Teacher | Explains methods, papers and decisions for a technically competent, adjacent-field audience | member | Explained / Gap |
@@ -103,6 +103,7 @@ and with which it must open its reply.
 | Conscience | EDID and SGBA+ review of design, language, literature selection and presentation | member | OK / Flagged |
 | Lawyer | Patent landscape and freedom-to-operate assessment | member | Clear / Conflict / Unknown |
 | Detective | Research-integrity investigation of a manuscript's record: citations through the registries, data accessions at their archives, availability wording against the journal's policy, numbers traced to their source, leftover model text, figures through a named tool; four tiers, never above the evidence, never about a person | member | Clean / Suspected / Proven (Not checked when the confidentiality gate stops every check) |
+| Inspector | Tests whether code does what it claims, now and on later inputs (empty, missing, a single sample); writes only new test files and never fixes the code | member | Sound / Defects / Not checked |
 | Security Guard | Scans diffs and outgoing data objects for credentials, protected health information and permission errors | member | Clear / Concerns / Blocked |
 | Judge | Combines contributions to one choreography on a shared key, shows disagreement, and computes a consensus only where the contributions share a metric | project | Presented / Split / Insufficient |
 | *Infrastructure and administration* | | | |
@@ -118,7 +119,7 @@ and with which it must open its reply.
 Each agent's file names its model in the `model:` line of its front matter,
 and that line wins over whatever the session is running on. The agents that
 judge, write or investigate (the adversary, blacksmith, clerk, conscience,
-detective, docent, judge, lawyer, lookout, oracle, prospector, scribe and teacher) say
+detective, docent, inspector, judge, lawyer, lookout, oracle, prospector, scribe and teacher) say
 `inherit`: they run on the model you chose for the session, so a session on
 the strongest model gives them the strongest model, and a session you run on
 a cheaper one to save cost gives them that. The agents whose work is mostly
@@ -210,11 +211,18 @@ replies once. So when an agent needs another, it does not call it: it names
 the other agent in a hand-off line of its reply, and the session dispatches
 that agent next. The figure draws every such hand-off as it is written in
 the agents' own files. A solid arrow is a piece of work handed on; a dashed
-arrow is a review or a check. Two agents dispatch another themselves: the
-adversary, which refers IP-bearing work to the lawyer automatically
-mid-audit and folds the verdict into its own, and the detective, which
-refers the passages it cannot judge to the adversary once and folds that
-verdict in.
+arrow is a review or a check. Four agents may dispatch another themselves,
+once, in the foreground: the adversary, which refers IP-bearing work to the
+lawyer automatically mid-audit and folds the verdict into its own; the
+detective, which refers the passages it cannot judge to the adversary; the
+blacksmith, which asks the inspector to test code before it is shared or run
+at scale; and the inspector, which refers code that does what it claims but
+looks scientifically unsound to the adversary. When an agent has no tool to
+dispatch with (a subagent usually has none), it ends its reply with a
+referral block (`INSPECTOR REFERRAL`, `ADVERSARY REFERRAL`, `FOR THE BUILDER`,
+`LAWYER REFERRAL`) and the session sends it on. How a large job moves through
+the blacksmith, the inspector, the millwright, the adversary and the artist:
+[Code work](code_work.md).
 
 ![Which agent hands work to which, grouped as research and production, memory, review and adjudication, and infrastructure and administration](diagrams/agent_handoffs.svg)
 
@@ -228,8 +236,8 @@ Some patterns worth noticing:
   the judge a combined presentation, the teacher and docent a figure that
   needs real data. It asks the blacksmith for a metric it does not have.
 - **Review agents are siblings, not a chain.** The adversary audits the
-  science, the security guard audits what leaves the project, the
-  conscience reviews language and design. Each hands the others what is
+  science, the inspector tests the code, the security guard audits what
+  leaves the project, the conscience reviews language and design. Each hands the others what is
   theirs and does not repeat it.
 - **Infrastructure flows up and sign-off flows down.** A lab's millwright
   hands cross-lab work to the centre millwright, which asks the registrar to
@@ -402,22 +410,63 @@ finding, before the review starts.
 
 ## Blacksmith
 
-The primary computational agent. It loads and preprocesses data, engineers
-features, trains and evaluates classifiers, and builds interactive
-interfaces (Streamlit or Dash) for exploration, always verifying code
-actually runs before reporting completion. It ships with defaults (for
-example `package_manager: uv`), and its tool and library preferences are
-configurable: a lab can standardize on, say, Streamlit over Dash, or a
-particular statistics stack, by changing the agent's defaults rather
-than re-instructing it every session.
+The analysis engineer: it answers questions with data. It loads and checks
+data, runs statistics (group comparisons, regression and mixed models,
+survival analysis, multiple-testing correction, power), engineers features,
+trains and evaluates classifiers, builds sequencing and single-cell pipelines
+(Snakemake, Nextflow), and builds small Streamlit, Dash or Shiny apps to
+explore a result. Python by default, R when the request, the experiment or the
+method calls for it. It always runs its code before reporting, and every result
+goes in a new numbered file.
 
-**Verdict vocabulary:** `Done / Failed / Partial — <one-line what>`
+Before a pipeline of several stages, or a run longer than an hour, it writes a
+**one-page plan** (stages, inputs and outputs, where each output lands, compute
+estimates, checkpoints, a small first run) and stops with
+`Partial: plan written; nothing has run, waiting for your approval.` Large runs
+go to the millwright for the cluster. Before its code is shared or run at
+scale, it asks the inspector to test it. Code that a second person or project
+comes to depend on is no longer its own: the main session takes it on as
+shared code ([Code work](code_work.md)).
 
-> **You:** Blacksmith, load `append_only/brca_wgs/3_qc/counts.parquet`, train
-> an XGBoost classifier on subtype, and report AUC with a train/test split.
+Its tool and library preferences are configurable: a lab can standardize on,
+say, Streamlit over Dash, or a particular statistics stack, by changing the
+agent's defaults rather than re-instructing it every session.
+
+**Verdict vocabulary:** `Done / Partial / Failed: <one-line what>`
+
+> **You:** Blacksmith, which of the 18,000 genes differ between responders and
+> non-responders?
 >
-> **Blacksmith:** Done: AUC 0.87 on held-out test set (20% split);
-> outputs in `./outputs/blacksmith/`.
+> **Blacksmith:** Done: 212 genes differ at a false discovery rate of 5%, out
+> of 18,214 tested; 9 survive Bonferroni. Table in `./outputs/blacksmith/`.
+
+## Inspector
+
+The independent code tester. Given code and what it is supposed to do (the
+request, a specification, the documentation, or the builder's own claims), it
+writes a test plan from that purpose, not from how the code was written, and
+tests the awkward cases: empty input, missing values, a single sample, ties,
+the wrong shape, a rerun. It runs the repository's own tests first, re-runs
+every claim the builder made, and reports each defect with the input that
+breaks it, what happened, what should have happened, and a test that shows it.
+
+It reports and never fixes: it has no Edit tool and writes only new test files
+under `./outputs/inspector/`, never the code under test and never the data
+root. It installs nothing and runs nothing large. It does not judge the science
+(the adversary), leaks (the security guard) or a manuscript (the detective):
+the adversary looks back at one result, the inspector looks ahead at every
+future run of the code. Used on request: by a member, by the blacksmith before
+its code is shared, and by the main session before a change to shared code is
+merged ([Code work](code_work.md)).
+
+**Verdict vocabulary:** `Sound / Defects / Not checked: <one-line what>`
+
+> **You:** Inspector, test normalise_counts in src/counts.py; it should return
+> counts per million and leave missing values missing.
+>
+> **Inspector:** Defects: a missing count comes back as zero, so a gene that
+> was not measured looks like a gene that was measured and absent. Test in
+> `./outputs/inspector/test_normalise_counts_1.py`.
 
 ## Adversary
 
@@ -936,7 +985,7 @@ read, so silence is never ambiguous.
 
 As the routine, each report is a GitHub issue labelled `lookout`, which is
 also its memory: nothing is reported twice. It installs nothing and edits
-nothing; the PI decides, the blacksmith builds, the bookworm keeps the watch
+nothing; the PI decides, the main session builds and the inspector checks, the bookworm keeps the watch
 list, and an `ADOPT` that touches hooks, secrets or patient data names the
 security guard as its first reviewer. A query carries public terms and never
 the centre's name or a file path. The guide: [`docs/lookout.md`](lookout.md); the

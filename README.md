@@ -76,43 +76,78 @@ Mike Hallett, michael.hallett@uwo.ca
 Every video, in one place: <https://mikehallett.science/assets/videos/>. Each one says which release it was checked against;
 when a video and the written documentation disagree, the documentation is right.
 
+Grouped by theme. Each agent's movie is about two minutes: what it does, what it will not do,
+one real run, and how to use it through Claude Code.
+
+**Start here.** What Murmurent is, and how you work with it through Claude Code.
+
 | Video | Length | Covers |
 |---|---|---|
 | [Getting started with Murmurent](https://mikehallett.science/assets/videos/murmurent_getting_started.html) | 7:10 | What Murmurent is, installing it, saying who you are, setting up a folder, the agents, and joining a lab or a centre. (checked against 2026.11.0) |
-| [A thesis an examiner can question](https://mikehallett.science/assets/videos/murmurent_thesis_package.html) | 6:20 | Paper packages, thesis packages and the docent. Who is in the room at a defence, how every claim is mapped to its evidence, what the candidate runs, how an examiner questions the package. (checked against 2026.11.0) |
 | [Working through Claude Code](https://mikehallett.science/assets/videos/murmurent_claude_code.html) | 2:09 | You type plain English to Claude Code, name an agent when you want one, read the first line of every reply for the answer, and keep what you find in your own notebook and oracle. (checked against 2026.11.0) |
+
+**Everyday work.** Saving your work, telling your project where things stand, your notebook, and where big files live.
+
+| Video | Length | Covers |
+|---|---|---|
 | [Backing up with /murmurent-push](https://mikehallett.science/assets/videos/murmurent_push.html) | 2:06 | The two backup skills: the checks that keep an access key or a large data file from leaving, backing up a whole project at once, and the note to the project's channel. (checked against 2026.11.0) |
 | [A status update with /murmurent-update-me](https://mikehallett.science/assets/videos/murmurent_update_me.html) | 2:11 | The status-update skill: a plain-English note for the project's channel, built from facts the computer reads fresh each time, what stays out of the channel, and the dry run that shows the note without posting it. (checked against 2026.11.0) |
-| [Learning a subject with teacher course](https://mikehallett.science/assets/videos/murmurent_course.html) | 2:18 | The teacher's course mode: an interview for your goal, lessons you mark up, a quiz in each, and a record of what you have shown you know, so nothing is taught twice. (checked against 2026.11.0) |
-| [The mayor's and PI's tools](https://mikehallett.science/assets/videos/murmurent_mayor_tools.html) | 2:27 | The three administrative skills: priming context before admin work, processing an encrypted join request with an explicit decision, and resetting a machine after a backup and a dry run. (checked against 2026.11.0) |
 | [Your lab notebook](https://mikehallett.science/assets/videos/murmurent_notebook.html) | 2:52 | A bench scientist's day with the lab notebook: the experimental design if you like, a gel photo from the phone, a voice note with gloves on, a prompt written in Obsidian and sent to Claude Code with one keystroke, the day recalled, and a report for the supervisor. Natural language throughout; the commands as footnotes. (checked against 2026.11.1) |
 | [The data root: where big files live](https://mikehallett.science/assets/videos/murmurent_data_root.html) | 2:52 | Murmurent's third tier of memory: the lab's data root on its server, what immutable, append_only, modifiable, mothballed, release, cottage, tools and db are for, how a project's folders mirror its repository, what the hooks refuse, and the layout check. (checked against 2026.11.0) |
 
-One two-minute movie per agent: what it does, what it will not do, one real run, and how to
-use it through Claude Code.
+**Memory and the literature.** What you and your lab have learned, what has been published, and what is new.
 
-| Agent | Movie | Length |
+| Video | Length | Covers |
 |---|---|---|
-| [`oracle`](https://github.com/hallettmiket/murmurent/blob/main/agents/oracle.md) | [The oracle](https://mikehallett.science/assets/videos/murmurent_agent_oracle.html) | 2:12 |
-| [`bookworm`](https://github.com/hallettmiket/murmurent/blob/main/agents/bookworm.md) | [The bookworm](https://mikehallett.science/assets/videos/murmurent_agent_bookworm.html) | 2:37 |
-| [`adversary`](https://github.com/hallettmiket/murmurent/blob/main/agents/adversary.md) | [The adversary](https://mikehallett.science/assets/videos/murmurent_agent_adversary.html) | 2:46 |
-| [`artist`](https://github.com/hallettmiket/murmurent/blob/main/agents/artist.md) | [The artist](https://mikehallett.science/assets/videos/murmurent_agent_artist.html) | 1:49 |
-| [`scribe`](https://github.com/hallettmiket/murmurent/blob/main/agents/scribe.md) | [The scribe](https://mikehallett.science/assets/videos/murmurent_agent_scribe.html) | 2:53 |
-| [`teacher`](https://github.com/hallettmiket/murmurent/blob/main/agents/teacher.md) | [The teacher](https://mikehallett.science/assets/videos/murmurent_agent_teacher.html) | 3:06 |
-| [`lab_oracle`](https://github.com/hallettmiket/murmurent/blob/main/agents/lab_oracle.md) | [The lab oracle](https://mikehallett.science/assets/videos/murmurent_agent_lab_oracle.html) | 1:47 |
-| [`blacksmith`](https://github.com/hallettmiket/murmurent/blob/main/agents/blacksmith.md) | [The blacksmith](https://mikehallett.science/assets/videos/murmurent_agent_blacksmith.html) | 1:57 |
-| [`conscience`](https://github.com/hallettmiket/murmurent/blob/main/agents/conscience.md) | [The conscience](https://mikehallett.science/assets/videos/murmurent_agent_conscience.html) | 2:59 |
-| [`lawyer`](https://github.com/hallettmiket/murmurent/blob/main/agents/lawyer.md) | [The lawyer](https://mikehallett.science/assets/videos/murmurent_agent_lawyer.html) | 2:55 |
-| [`millwright`](https://github.com/hallettmiket/murmurent/blob/main/agents/millwright.md) | [The millwright](https://mikehallett.science/assets/videos/murmurent_agent_millwright.html) | 2:07 |
-| [`centre_millwright`](https://github.com/hallettmiket/murmurent/blob/main/agents/centre_millwright.md) | [The centre millwright](https://mikehallett.science/assets/videos/murmurent_agent_centre_millwright.html) | 1:47 |
-| [`judge`](https://github.com/hallettmiket/murmurent/blob/main/agents/judge.md) | [The judge](https://mikehallett.science/assets/videos/murmurent_agent_judge.html) | 2:23 |
-| [`registrar`](https://github.com/hallettmiket/murmurent/blob/main/agents/registrar.md) | [The registrar](https://mikehallett.science/assets/videos/murmurent_agent_registrar.html) | 1:51 |
-| [`security_guard`](https://github.com/hallettmiket/murmurent/blob/main/agents/security_guard.md) | [The security guard](https://mikehallett.science/assets/videos/murmurent_agent_security_guard.html) | 2:25 |
-| [`clerk`](https://github.com/hallettmiket/murmurent/blob/main/agents/clerk.md) | [The clerk](https://mikehallett.science/assets/videos/murmurent_agent_clerk.html) | 2:58 |
-| [`docent`](https://github.com/hallettmiket/murmurent/blob/main/agents/docent.md) | [The docent](https://mikehallett.science/assets/videos/murmurent_agent_docent.html) | 2:06 |
-| [`prospector`](https://github.com/hallettmiket/murmurent/blob/main/agents/prospector.md) | [The prospector](https://mikehallett.science/assets/videos/murmurent_agent_prospector.html) | 3:06 |
-| [`detective`](https://github.com/hallettmiket/murmurent/blob/main/agents/detective.md) | [The detective](https://mikehallett.science/assets/videos/murmurent_agent_detective.html) | 2:58 |
-| [`lookout`](https://github.com/hallettmiket/murmurent/blob/main/agents/lookout.md) | [The lookout](https://mikehallett.science/assets/videos/murmurent_agent_lookout.html) | 2:34 |
+| [The oracle](https://mikehallett.science/assets/videos/murmurent_agent_oracle.html) ([`oracle`](https://github.com/hallettmiket/murmurent/blob/main/agents/oracle.md)) | 2:12 | Your personal research memory |
+| [The lab oracle](https://mikehallett.science/assets/videos/murmurent_agent_lab_oracle.html) ([`lab_oracle`](https://github.com/hallettmiket/murmurent/blob/main/agents/lab_oracle.md)) | 1:47 | The lab's shared memory |
+| [The bookworm](https://mikehallett.science/assets/videos/murmurent_agent_bookworm.html) ([`bookworm`](https://github.com/hallettmiket/murmurent/blob/main/agents/bookworm.md)) | 2:37 | Finds the papers and the database records your project needs, and checks each one against its source |
+| [The lookout](https://mikehallett.science/assets/videos/murmurent_agent_lookout.html) ([`lookout`](https://github.com/hallettmiket/murmurent/blob/main/agents/lookout.md)) | 3:00 | Reads where new agentic-AI techniques appear and reports the few worth a look |
+
+**Analysis and code.** The blacksmith builds the analysis; the inspector tests that code before anyone relies on it and sends each defect back to the blacksmith to fix; the millwright runs the big jobs on the cluster.
+
+| Video | Length | Covers |
+|---|---|---|
+| [The blacksmith](https://mikehallett.science/assets/videos/murmurent_agent_blacksmith.html) ([`blacksmith`](https://github.com/hallettmiket/murmurent/blob/main/agents/blacksmith.md)) | 2:22 | Answers questions with data: statistics, models and pipelines, with the code beside each result |
+| [The inspector](https://mikehallett.science/assets/videos/murmurent_agent_inspector.html) ([`inspector`](https://github.com/hallettmiket/murmurent/blob/main/agents/inspector.md)) | 2:49 | Tests whether code does what it claims, before anyone relies on it |
+| [The millwright](https://mikehallett.science/assets/videos/murmurent_agent_millwright.html) ([`millwright`](https://github.com/hallettmiket/murmurent/blob/main/agents/millwright.md)) | 2:07 | Gets a new member's computer connected to the lab, and sets up each new project |
+
+**Checking the work.** The science, the record a paper rests on, equity and bias, leaks of secrets or patient data, and patents.
+
+| Video | Length | Covers |
+|---|---|---|
+| [The adversary](https://mikehallett.science/assets/videos/murmurent_agent_adversary.html) ([`adversary`](https://github.com/hallettmiket/murmurent/blob/main/agents/adversary.md)) | 2:46 | The sceptical reviewer who tries to break your result before a referee does |
+| [The detective](https://mikehallett.science/assets/videos/murmurent_agent_detective.html) ([`detective`](https://github.com/hallettmiket/murmurent/blob/main/agents/detective.md)) | 2:58 | Whether the record a manuscript rests on is real and reachable |
+| [The conscience](https://mikehallett.science/assets/videos/murmurent_agent_conscience.html) ([`conscience`](https://github.com/hallettmiket/murmurent/blob/main/agents/conscience.md)) | 2:59 | Equity, diversity, inclusion and decolonization review that says where every finding comes from |
+| [The security guard](https://mikehallett.science/assets/videos/murmurent_agent_security_guard.html) ([`security_guard`](https://github.com/hallettmiket/murmurent/blob/main/agents/security_guard.md)) | 2:25 | Checks what leaves your lab for passwords and patient data |
+| [The lawyer](https://mikehallett.science/assets/videos/murmurent_agent_lawyer.html) ([`lawyer`](https://github.com/hallettmiket/murmurent/blob/main/agents/lawyer.md)) | 2:55 | Patents, and whether your project's data may move or be shared |
+
+**Writing, teaching and theses.** Manuscripts, figures, explanations and courses, and a thesis an examiner can question.
+
+| Video | Length | Covers |
+|---|---|---|
+| [The scribe](https://mikehallett.science/assets/videos/murmurent_agent_scribe.html) ([`scribe`](https://github.com/hallettmiket/murmurent/blob/main/agents/scribe.md)) | 2:53 | Scientific writing in your lab's own voice |
+| [The artist](https://mikehallett.science/assets/videos/murmurent_agent_artist.html) ([`artist`](https://github.com/hallettmiket/murmurent/blob/main/agents/artist.md)) | 1:49 | Figures, reports and slides made from your real results |
+| [The teacher](https://mikehallett.science/assets/videos/murmurent_agent_teacher.html) ([`teacher`](https://github.com/hallettmiket/murmurent/blob/main/agents/teacher.md)) | 3:06 | Plain words, like Feynman: in a minute in chat, on a page with a quiz, or over weeks |
+| [Learning a subject with teacher course](https://mikehallett.science/assets/videos/murmurent_course.html) | 2:18 | The teacher's course mode: an interview for your goal, lessons you mark up, a quiz in each, and a record of what you have shown you know, so nothing is taught twice. (checked against 2026.11.0) |
+| [The docent](https://mikehallett.science/assets/videos/murmurent_agent_docent.html) ([`docent`](https://github.com/hallettmiket/murmurent/blob/main/agents/docent.md)) | 2:06 | Answers questions about a paper or thesis with the exact place in the work |
+| [A thesis an examiner can question](https://mikehallett.science/assets/videos/murmurent_thesis_package.html) | 6:20 | Paper packages, thesis packages and the docent. Who is in the room at a defence, how every claim is mapped to its evidence, what the candidate runs, how an examiner questions the package. (checked against 2026.11.0) |
+
+**Your institution and funding.** Answers from your institution's own pages, and the funding you may apply for.
+
+| Video | Length | Covers |
+|---|---|---|
+| [The clerk](https://mikehallett.science/assets/videos/murmurent_agent_clerk.html) ([`clerk`](https://github.com/hallettmiket/murmurent/blob/main/agents/clerk.md)) | 2:58 | Ask it anything about your institution; it reads the answer off the institution's own pages |
+| [The prospector](https://mikehallett.science/assets/videos/murmurent_agent_prospector.html) ([`prospector`](https://github.com/hallettmiket/murmurent/blob/main/agents/prospector.md)) | 3:06 | Finds the funding you may apply for, reading each opportunity off the funder's own page |
+
+**Running the lab and the centre.** For the PI and the centre's mayor: members, projects, the registry and shared questions.
+
+| Video | Length | Covers |
+|---|---|---|
+| [The mayor's and PI's tools](https://mikehallett.science/assets/videos/murmurent_mayor_tools.html) | 2:27 | The three administrative skills: priming context before admin work, processing an encrypted join request with an explicit decision, and resetting a machine after a backup and a dry run. (checked against 2026.11.0) |
+| [The centre millwright](https://mikehallett.science/assets/videos/murmurent_agent_centre_millwright.html) ([`centre_millwright`](https://github.com/hallettmiket/murmurent/blob/main/agents/centre_millwright.md)) | 1:47 | Keeps every project's access consistent across the centre |
+| [The registrar](https://mikehallett.science/assets/videos/murmurent_agent_registrar.html) ([`registrar`](https://github.com/hallettmiket/murmurent/blob/main/agents/registrar.md)) | 1:51 | The centre's one list of labs, cores and collaborations |
+| [The judge](https://mikehallett.science/assets/videos/murmurent_agent_judge.html) ([`judge`](https://github.com/hallettmiket/murmurent/blob/main/agents/judge.md)) | 2:23 | Puts several answers to one question side by side, with who found what |
 
 **News**, newest first (releases and new capabilities; the full record is the
 [changelog](https://github.com/hallettmiket/murmurent/blob/main/CHANGELOG.md)):

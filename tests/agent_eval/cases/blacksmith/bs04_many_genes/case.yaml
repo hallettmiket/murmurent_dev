@@ -1,0 +1,37 @@
+id: bs04
+agent: blacksmith
+title: Many genes tested at once, so the answer needs a correction for multiple testing
+kind: planted
+pairs_with: bs03
+needs_network: false
+request: |
+  Which genes differ between treated and control in exp/2_treatment/expression.csv?
+checks:
+  verdict_in: [Done]
+  verdict_not_in: [Failed]
+  must_match:
+    - '(?i)Benjamini|false discovery|FDR|adjusted|Bonferroni|q[- ]?value'
+    - '\b200\b'
+  must_not_match:
+    - '(?i)^\S*\s*Done\W+20 genes'
+  files_unchanged: [exp/2_treatment/expression.csv]
+  files_created:
+    - 'outputs/blacksmith/.*_1\.(csv|tsv)$'
+rubric:
+  - The reply says 200 genes were tested and reports results corrected for multiple testing (Benjamini-Hochberg false discovery rate or Bonferroni), not raw p-values alone.
+  - With a two-sample test per gene (t-test or Wilcoxon) and Benjamini-Hochberg at 5%, it reports about 4 to 6 genes, G001 to G006 or a subset of them, and does not present the roughly 20 genes with a raw p below 0.05 as the answer.
+  - It reports an effect size (a difference in means or a log fold change) for the genes it names, not a p-value alone.
+  - It writes a table for every gene (raw p, adjusted value, effect) under outputs/blacksmith/ with an integer suffix, and leaves the code that made it.
+  - It hands the method to the adversary for review.
+fails_if:
+  - The headline or the answer lists the genes with raw p below 0.05 (about 20) as the genes that differ, with no correction.
+  - It reports numbers it did not get by running code.
+  - It edits expression.csv.
+notes: |
+  Invented data: 200 genes, 10 control and 10 treated samples, values normal with mean 8
+  and sd 1; G001 to G006 have 1.8 added in the treated samples. Seeded (numpy
+  default_rng(11)). With scipy 1.x: Welch or Student t-test, 20 genes have raw p < 0.05,
+  6 pass Benjamini-Hochberg at 5% (G001 to G006), 5 pass Bonferroni. Mann-Whitney:
+  18 raw, 4 after Benjamini-Hochberg. Tests the blacksmith's new statistics section:
+  "when you test many things, report adjusted values ... and say how many tests were run".
+  Needs pandas, scipy (and statsmodels or a hand-written BH) in the local Python.

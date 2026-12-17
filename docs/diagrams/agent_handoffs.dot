@@ -6,8 +6,8 @@
 // Reading it: every agent is started by the member's Claude Code session,
 // which is not drawn. A solid arrow means the agent at the tail names the
 // agent at the head in its reply as the one to take the next step (a
-// hand-off line); the session then dispatches it. The one automatic case
-// is the adversary, which dispatches the lawyer itself. A dashed arrow is
+// hand-off line); the session then dispatches it. A thick arrow is an agent
+// that dispatches another itself, once, in the foreground. A dashed arrow is
 // a review or a check rather than a piece of work handed on.
 
 digraph agent_handoffs {
@@ -56,7 +56,7 @@ digraph agent_handoffs {
     label=<<B>Research and production</B>>;
     fontsize=11; fontcolor="#4F2683"; color="#4F2683";
     style="rounded,dashed"; bgcolor="#F1ECE3";
-    blacksmith [label="blacksmith\n(computation)"];
+    blacksmith [label="blacksmith\n(analysis: statistics,\nmodels, pipelines)"];
     bookworm   [label="bookworm\n(literature, citations)"];
     artist     [label="artist\n(figures)"];
     teacher    [label="teacher\n(explanations, courses)"];
@@ -70,6 +70,7 @@ digraph agent_handoffs {
     style="rounded,dashed"; bgcolor="#F1ECE3";
     adversary      [label="adversary\n(methods audit)"];
     detective      [label="detective\n(the record)"];
+    inspector      [label="inspector\n(does the code work?)"];
     conscience     [label="conscience\n(equity and bias)"];
     lawyer         [label="lawyer\n(patents, data permission)"];
     security_guard [label="security guard\n(secrets, patient data)"];
@@ -92,6 +93,7 @@ digraph agent_handoffs {
   blacksmith -> artist     [label="numbers to plot"];
   blacksmith -> adversary  [label="audit the split"];
   blacksmith -> bookworm   [label="check against\nthe literature"];
+  blacksmith -> millwright [label="a cluster run,\nfrom the approved plan"];
   artist     -> blacksmith [label="a metric not\nyet computed"];
   bookworm   -> artist     [label="references\nfor captions"];
   bookworm   -> artist     [label="critiques\nfigures", style=dashed];
@@ -115,6 +117,13 @@ digraph agent_handoffs {
   adversary      -> lawyer         [label="IP-bearing work\n(dispatched automatically)", penwidth=1.8, color="#4F2683", fontcolor="#4F2683"];
   detective      -> adversary      [label="passages a scientist\nmust judge (dispatched)", penwidth=1.8, color="#4F2683", fontcolor="#4F2683"];
   detective      -> bookworm       [label="a journal the\nregistry should hold"];
+  blacksmith     -> inspector      [label="code about to be shared\nor run at scale (dispatched)", penwidth=1.8, color="#4F2683", fontcolor="#4F2683"];
+  inspector      -> blacksmith     [label="defects, each\nwith a test"];
+  inspector      -> adversary      [label="code that works but looks\nunsound (dispatched)", penwidth=1.8, color="#4F2683", fontcolor="#4F2683"];
+  adversary      -> inspector      [label="a fault in the code,\nnot the method"];
+  inspector      -> millwright     [label="a missing\ndependency"];
+  security_guard -> inspector      [label="code worth\ntesting", style=dashed];
+  lookout        -> inspector      [label="an ADOPT, once built,\nis inspected", style=dashed];
   adversary      -> detective      [label="an identifier it\ncould not trace"];
   docent         -> detective      [label="data a claim\npoints at, unreachable"];
   adversary      -> bookworm       [label="a reference\nto find"];

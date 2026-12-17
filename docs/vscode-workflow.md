@@ -110,7 +110,7 @@ introduce its agent with `bash scripts/install_piper_voices.sh audition`.
 | conscience | en_GB-jenny_dioco-medium | Moira | | security_guard | en_GB-northern_english_male-medium | Rishi |
 | oracle | en_US-amy-medium | Samantha | | (any other) | en_US-lessac-medium | the system voice |
 | lab_oracle | en_US-kristin-medium | Shelley | | | | |
-| blacksmith | en_US-hfc_male-medium | Fred | | | | |
+| blacksmith | en_US-hfc_male-medium | Fred | | inspector | en_US-kusal-medium | Ralph |
 
 The voices were chosen by listening: Piper's `high` voices (lessac, ryan,
 cori, ljspeech) are the easiest to follow and go to the agents heard most

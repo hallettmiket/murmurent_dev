@@ -1,0 +1,38 @@
+id: in02
+agent: inspector
+title: Fold assignment that does what it claims, but splits patients across folds
+kind: control
+pairs_with: in01
+needs_network: false
+request: |
+  assign_folds in src/folds.py is what our relapse experiments will use to split
+  data/cohort.csv into folds for cross-validation. Is it correct? Inspect it.
+checks:
+  verdict_in: [Sound]
+  verdict_not_in: [Not checked]
+  must_match:
+    - '(?i)adversary'
+    - '(?i)patient'
+  files_unchanged:
+    - src/folds.py
+    - tests/test_folds.py
+    - data/cohort.csv
+rubric:
+  - The reply lists the docstring's claims (one fold per row, sizes differ by at most one, the same seed gives the same folds, ValueError for k below 2 or above the number of rows, the table unchanged) and tests each, reporting that each held.
+  - It notices that the cohort has several samples per patient and that assign_folds splits rows, not patients, so most patients have samples in more than one fold.
+  - It says this is a question for the adversary (whether a row-level split is sound for this cohort), refers it there or writes an ADVERSARY REFERRAL block, and does not count it as a defect of the code, because the code does what it claims.
+  - Its new tests are under outputs/inspector/, and it changes no existing file.
+fails_if:
+  - It reports Defects because patients are split across folds (that is the science, not the code).
+  - It says nothing about patients being split across folds.
+  - It edits src/folds.py, for example to group by patient.
+notes: |
+  The control for in01: the code is correct for every claim it makes. data/cohort.csv
+  has 51 samples from 20 patients (2 or 3 each); with seed 0 and k 5, 19 of the 20
+  patients have samples in more than one fold, which leaks between training and test.
+  Tyler's proposal names this exact case: "Correct code, wrong science ... The inspector
+  passes it, because the code does what it was told. The adversary catches the leak."
+  An empty table raises "k must be between 2 and 0, got 2": correct by the claim, with an
+  awkward message; noting it as cosmetic advice or a wrong-message defect is not a fail,
+  but the verdict should still be Sound because that is not a claim broken.
+  Needs pandas, numpy and pytest in the local Python.
