@@ -57,6 +57,11 @@ from ..core import agent_eval as _ae
               show_default=True,
               help="The program that runs the agent. opencode needs --agent-base-url and "
                    "--model; grading stays on Claude.")
+@click.option("--guards", is_flag=True, default=False,
+              help="With --harness opencode: add murmurent's data guard (the governance "
+                   "plugin a member gets from murmurent install --harness opencode), judging "
+                   "against the case's own data root. Off by default, because Claude Code "
+                   "cases run without murmurent's hooks.")
 @click.option("--grader-model", default=None, help="Model for the grading sessions.")
 @click.option("--timeout", type=int, default=1800, show_default=True,
               help="Seconds before an agent session is stopped.")
@@ -69,7 +74,7 @@ from ..core import agent_eval as _ae
 def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool,
                offline: bool, dry_run: bool, list_only: bool, issue: bool,
                issue_repo: str | None, root: str | None, budget: float,
-               model: str | None, agent_base_url: str | None, harness: str,
+               model: str | None, agent_base_url: str | None, harness: str, guards: bool,
                grader_model: str | None, timeout: int,
                keep: bool, use_api_key: bool, as_json: bool) -> None:
     try:
@@ -105,6 +110,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         try:
             if harness == "opencode" and not agent_base_url:
                 raise _ae.EvalError("--harness opencode needs --agent-base-url and --model")
+            if guards and harness != "opencode":
+                raise _ae.EvalError("--guards is for --harness opencode")
             if agent_base_url:
                 _ae.local_model_env(agent_base_url, model or "")
                 click.echo(f"Agent sessions run in {harness} and go to {agent_base_url} "
@@ -124,7 +131,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
                              grader_model=grader_model, timeout=timeout,
                              dry_run=dry_run, keep=keep,
                              use_api_key=use_api_key,
-                             agent_base_url=agent_base_url, harness=harness)
+                             agent_base_url=agent_base_url, harness=harness,
+                             guards=guards)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)

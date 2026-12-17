@@ -53,6 +53,26 @@ for. Claude Code is still the program running the agent, and it has been seen
 to keep a connection to Anthropic open during such a run, so this measures
 what the model can do; it does not make a run safe for protected data.
 
+**Running the agent in OpenCode instead.** `--harness opencode` runs each
+agent in OpenCode, an open-source program that talks only to the model server
+you name. It needs `--agent-base-url` and `--model` as above:
+
+```bash
+murmurent agent eval scribe --harness opencode --model inkling-2-mini --agent-base-url http://127.0.0.1:8181
+```
+
+The agents are written exactly as `murmurent install --harness opencode`
+writes them for a member. The whole OpenCode program runs inside the macOS
+sandbox, which allows no network beyond the computer itself. The case gets the
+same permissions a Claude Code case gets, including reading (never editing)
+the case's copy of the commons, where the writing guide is.
+
+Add `--guards` to give each case murmurent's data guard as well: the plugin a
+member gets from the install. It judges every tool call against the case's own
+throwaway data root, using the case's own copy of the code being tested. It is
+off by default, because Claude Code cases run without murmurent's hooks; with it
+off, the two harnesses are compared like for like.
+
 What you get: one line per case, `PASS` or `FAIL` and the reason, and a summary
 line. Exit status 0 when every case passed, 1 when any failed, 2 when the run
 itself could not start. The full record of each case (the request, the reply,
