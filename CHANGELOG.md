@@ -18,6 +18,8 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 ## [Unreleased]
 
 ### Added
+
+- `murmurent harness map` (#407): each machine you can reach, the harnesses found on it and the models each can use, with where each model runs and the tiers the lab's routing table allows. Facts only; it chooses nothing. The dashboard's Machines window shows the last answer under "What you can use". See `docs/harnesses.md`.
 - OpenCode as a harness (#407): `murmurent install --harness opencode` writes the rules, the agents, murmurent's four MCP servers (into `opencode.json`, keeping what is there) and a governance plugin that runs murmurent's data guards before every OpenCode tool call, refusing when the guard cannot run. See `docs/harnesses.md`, "OpenCode: murmurent on a model of our own".
 
 ### Changed

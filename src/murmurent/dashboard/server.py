@@ -8509,6 +8509,23 @@ def create_app() -> FastAPI:
         import getpass
         return {"local_user": getpass.getuser()}
 
+    @app.get("/api/harness/map")
+    def get_harness_map() -> dict:
+        """What you can use: the last answer of ``murmurent harness map``
+        (machines, the harnesses on each, their models). Reads the saved
+        answer only, so opening the dashboard never reaches out over ssh."""
+        from ..core import harness_map as _map
+        return {"map": _map.load_saved()}
+
+    @app.post("/api/harness/map/check")
+    def check_harness_map() -> dict:
+        """Ask every machine again (read-only), save and return the answer.
+        Runs only when the person presses the button."""
+        from ..core import harness_map as _map
+        result = _map.build()
+        _map.save(result)
+        return {"map": result.to_dict()}
+
     @app.get("/api/environment/this_machine")
     def environment_this_machine() -> dict[str, str]:
         """Return identifying info for the machine running the dashboard.

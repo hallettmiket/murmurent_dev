@@ -135,6 +135,32 @@ folder already exists. A member's own skill of the same name is left alone,
 and a skill of the same name in `~/.gemini` wins over ours. Step 6 above is
 what says whether a linked skill does its job there.
 
+## What you can use: machines, harnesses and models
+
+`murmurent harness map` shows, for each machine you can reach, the harnesses
+found on it and the models each can use. It is a list of facts, and it chooses
+nothing: where a piece of work goes is decided by murmurent's rules, request by
+request, not by this table.
+
+| Column | Where it comes from |
+|---|---|
+| machine | your machine set, as `murmurent machines` lists it |
+| harness | the programs found on that machine (`claude`, `agy`, `opencode`, `qwen`, `codex`), by one read-only command over ssh; a program murmurent has no profile for is still shown |
+| models | murmurent's list for the harness, or the harness's own settings file (OpenCode, Qwen Code); a model server on this computer is asked whether it is serving, and never started |
+| runs on | where the model runs: a company's cloud, or the machine serving it |
+| allowed for | the sensitivity tiers a route in the lab's `policy/models.yaml` allows; empty until the lab writes one, so the table never claims more than the lab has agreed |
+
+A machine with no harness appears as **compute only**: work can still be sent
+there over ssh or Slurm, but no agent runs there. A machine that does not answer
+says why. The check installs nothing and writes nothing on any machine.
+
+The last answer is kept in `~/.murmurent/harness_map.json`. `--no-check` prints
+it without reaching out, and the dashboard's Machines window shows it under
+"What you can use", with a "check now" button that asks every machine again.
+A harness inside a container (Faraday's on biodatsci, say) is not on the
+machine's path and so is not found; it will appear once murmurent knows how to
+look inside.
+
 ## The matrix
 
 Each agent's front matter carries a `harnesses:` block, one entry per system:

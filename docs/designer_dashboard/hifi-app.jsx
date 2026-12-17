@@ -7030,6 +7030,90 @@ function OtherMachinesView() {
   );
 }
 
+/* ───────── What you can use (issue #407) ─────────
+   Machines, the harnesses found on each, and the models each can use, from
+   `murmurent harness map`. Display only: it chooses nothing. Shows the saved
+   answer; "check now" asks every machine again (read-only, over ssh). */
+function HarnessMapView() {
+  const [map, setMap] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    fetch("/api/harness/map", { headers: { Accept: "application/json" } })
+      .then(r => r.ok ? r.json() : { map: null })
+      .then(d => setMap(d.map || null))
+      .catch(() => {});
+  }, []);
+  const check = () => {
+    setBusy(true); setErr("");
+    fetch("/api/harness/map/check", { method: "POST", headers: { Accept: "application/json" } })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
+      .then(d => setMap(d.map || null))
+      .catch(e => setErr(String(e.message || e)))
+      .finally(() => setBusy(false));
+  };
+  const cell = {padding:"3px 8px", borderBottom:"1px solid var(--rule)", verticalAlign:"top", fontSize:11.5};
+  const head = {...cell, fontFamily:"var(--mono)", fontSize:10, letterSpacing:1, textTransform:"uppercase",
+                color:"var(--muted)", textAlign:"left"};
+  const rows = [];
+  ((map && map.machines) || []).forEach(m => {
+    if (!m.set_up || !m.reachable || !(m.offers || []).length) {
+      const state = !m.set_up ? "not set up" : !m.reachable ? (m.problem || "unreachable")
+                  : "compute only (ssh, Slurm)";
+      rows.push({key: m.name, machine: m.name, harness: "", models: state, runs: "", allowed: ""});
+      return;
+    }
+    const groups = {};
+    (m.offers || []).forEach(o => { (groups[o.harness] = groups[o.harness] || []).push(o); });
+    Object.keys(groups).forEach((h, i) => {
+      const os = groups[h];
+      const uniq = xs => [...new Set(xs.filter(Boolean))].join(", ");
+      rows.push({
+        key: m.name + "/" + h, machine: i === 0 ? m.name : "",
+        harness: h + (os[0].profile === false ? " (no murmurent profile)" : ""),
+        models: uniq(os.map(o => o.model ? o.model + (o.serving ? " (" + o.serving + ")" : "") : "")) || "none set",
+        runs: uniq(os.map(o => o.runs_on)),
+        allowed: uniq(os.flatMap(o => o.allowed_for || [])) || "-",
+      });
+    });
+  });
+  return (
+    <div style={{marginTop:14}}>
+      <div style={{fontFamily:"var(--serif)", fontSize:14, marginBottom:4}}>
+        What you can use <span className="muted" style={{fontSize:11}}>· machines, harnesses, models; chooses nothing</span>
+        <button className="btn sm" style={{marginLeft:10}} onClick={check} disabled={busy}>
+          {busy ? "checking…" : "check now"}
+        </button>
+      </div>
+      {err && <div className="muted" style={{fontSize:11}}>check failed: {err}</div>}
+      {!map ? (
+        <div className="muted" style={{fontSize:11.5}}>
+          Not checked yet. Press "check now", or run <code className="mono">murmurent harness map</code>.
+        </div>
+      ) : (
+        <div>
+          <table style={{borderCollapse:"collapse", width:"100%"}}>
+            <thead><tr>
+              <th style={head}>machine</th><th style={head}>harness</th><th style={head}>models</th>
+              <th style={head}>runs on</th><th style={head}>allowed for</th>
+            </tr></thead>
+            <tbody>{rows.map(r => (
+              <tr key={r.key}>
+                <td style={cell}>{r.machine}</td><td style={cell}>{r.harness}</td>
+                <td style={cell}>{r.models}</td><td style={cell}>{r.runs}</td><td style={cell}>{r.allowed}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <div className="muted" style={{fontSize:10.5, marginTop:4}}>
+            checked {String(map.checked_at || "").slice(0, 16).replace("T", " ")} UTC.
+            "allowed for" comes only from the lab's routing table (policy/models.yaml).
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ───────── Machines modal ─────────
    THIS-machine view (issue #94): shows the current machine as a card and lets
    the user edit its data-root + Obsidian vault. Other machines are shown
@@ -7630,6 +7714,7 @@ function MachinesModal({ onClose }) {
             the retired "SSH scan targets / add machine" section was removed.
             To act on another machine, open its own dashboard (docs/remote_dashboard.md). */}
         <OtherMachinesView />
+        <HarnessMapView />
       </div>
     </div>
   );
@@ -7732,6 +7817,7 @@ function MachinesPanel({ span = "c-5" }) {
             the retired "SSH scan targets / add machine" section was removed.
             To act on another machine, open its own dashboard (docs/remote_dashboard.md). */}
         <OtherMachinesView />
+        <HarnessMapView />
       </div>
     </div>
   );
