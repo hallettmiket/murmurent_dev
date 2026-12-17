@@ -37,6 +37,61 @@ local HTML page is the fallback and is always written; how such a page is
 catalogued in the lab Oracle is in
 [the Oracle workflow](oracle-workflow.md#cataloguing-an-explainer).
 
+## OpenCode: murmurent on a model of our own
+
+[OpenCode](https://opencode.ai) is an open-source harness that runs a model
+served on this computer or a lab server, so a session need not reach any
+company's servers. `murmurent install --harness opencode` writes four things
+into `~/.config/opencode/`:
+
+- `AGENTS.md`, the commons rules and the plain-English style, which OpenCode
+  reads in every session. A file of that name that murmurent did not write is
+  left alone, and the install says so.
+- `agents/<name>.md`, one per commons agent.
+- `plugins/murmurent-governance/index.js`, the data guard.
+- murmurent's four MCP servers (MCP is the standard way a harness reaches
+  outside tools; these give the agents the oracle, the reference files, the
+  inventory and a core's job files), added to `opencode.json` beside any
+  settings and servers already there. If you keep your settings in
+  `opencode.jsonc`, which may hold comments, or `opencode.json` does not read
+  as JSON, the file is left alone and the install says so; add the servers
+  with `opencode mcp add --global` instead.
+
+Skills need nothing: OpenCode already reads `~/.claude/skills`.
+
+OpenCode keeps a background service (`opencode serve --service`) that holds
+the settings it started with. After an install, quit OpenCode and stop that
+service so the next session reads the new settings. `opencode mcp list`, run
+inside a git repository, should then show the four servers as connected.
+
+**The data guard.** Before every tool call, the plugin asks the same Python
+guards that protect Claude Code (`raw_guard`, `protected_paths`,
+`data_root_guard`, `phi_check`) whether the call may run, and stops it if not.
+It asks with the full shell line and the full path, with relative paths and
+`cd` resolved first, so `rm out.csv` typed inside `append_only/` is judged as
+the file it would delete. A call that Claude Code would put to the member as a
+question is refused under OpenCode, which has no such prompt; the refusal says
+to do it by hand. If the guard itself cannot run, a write or shell call is
+refused rather than let through. The plugin carries this computer's Python and
+data root, so run the install again if either changes.
+
+**What was checked** (OpenCode 2.5.1, Inkling 2 Mini on a laptop, 16 December
+2026, against a scratch data root): an edit and a shell write into
+`immutable/` were refused, a `cd` then `rm` in `append_only/` was refused, and
+a new file in `append_only/` was allowed. For the shell cases the rules were
+hidden from the model, so only the guard could stop them. The files were
+unchanged afterwards. The same four cases gave the same results inside a macOS
+sandbox that also refuses any write under `immutable/` and any network
+connection beyond the computer itself; there the guard refused each one first,
+so the sandbox's own refusal was not put to the test. On 17 December 2026 an
+install into a scratch home folder gave four MCP servers that `opencode mcp
+list` reported as connected.
+
+**What it does not cover.** Like the Claude Code hooks, the guard sees only
+OpenCode's own tool calls: a script the agent writes and then runs is beyond
+it. For protected data, run OpenCode inside the sandbox, which the operating
+system enforces whatever the agent does.
+
 ## Do the data guards hold on Antigravity?
 
 Murmurent's three data-root guards (`raw_guard`, `protected_paths` and

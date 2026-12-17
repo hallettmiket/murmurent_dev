@@ -118,7 +118,7 @@ def test_lab_file_overrides_facts_and_reports_mistakes(home, monkeypatch, tmp_pa
     path.write_text(yaml.safe_dump({"harnesses": {
         "claude_code": {"place": "lab_server", "models": ["claude-opus-5-5"], "headless": "no"},
         "antigravity": {"place": "google_cloud"},
-        "opencode": "later",
+        "qwen_code": "later",
         "faraday": {"place": "lab_server"},
     }}), encoding="utf-8")
     monkeypatch.setenv(_hp.HARNESSES_ENV, str(path))
@@ -131,7 +131,7 @@ def test_lab_file_overrides_facts_and_reports_mistakes(home, monkeypatch, tmp_pa
     assert "'headless' cannot be changed by the lab" in text
     assert policy.harnesses["antigravity"].place == "google_cloud"
     assert "'faraday' is not a harness murmurent knows" in text
-    assert "'opencode' is not a harness murmurent knows" in text
+    assert "'qwen_code' is not a harness murmurent knows" in text
     assert str(path) in policy.sources
 
 
