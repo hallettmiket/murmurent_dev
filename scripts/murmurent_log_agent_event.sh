@@ -206,6 +206,7 @@ default_voice() {
         centre_millwright) echo "Rocko" ;;
         registrar)         echo "Sandy" ;;
         security_guard)    echo "Rishi" ;;
+        inspector)         echo "Ralph" ;;
         *)                 echo "" ;;        # the system default voice
     esac
 }
@@ -232,6 +233,7 @@ default_piper_voice() {
         centre_millwright) echo "en_US-bryce-medium" ;;
         registrar)         echo "en_US-joe-medium" ;;
         security_guard)    echo "en_GB-northern_english_male-medium" ;;
+        inspector)         echo "en_US-kusal-medium" ;;
         *)                 echo "en_US-lessac-medium" ;;
     esac
 }

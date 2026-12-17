@@ -12,7 +12,7 @@ It does one job, the same everywhere. It reads the repository first, then
 its own earlier reports, then the pages, video channels and searches on the
 repository's **watch list**, and reports at most ten items, best first. Each
 item leads with **why it is suggested, in plain words**, then a label:
-`ADOPT` (a clear gain; the PI decides, the blacksmith builds), `CONSIDER`
+`ADOPT` (a clear gain; the PI decides, the main session builds it and the inspector checks it), `CONSIDER`
 (needs a trial or a decision first) or `WATCH` (worth knowing, not ready).
 Then come the effort to build it, what it is, the file it would touch, the
 link and the date read.
@@ -223,7 +223,7 @@ and there is no `lookout_watch.md` here. It reads murmurent's own files
 first, then its own earlier reports, then every page on that list, then a
 fixed set of searches, and reports at most ten items, best first. Each item leads with
 **why it is suggested, in plain words** a researcher can follow, then one of
-three labels: `ADOPT` (a clear gain, the PI decides, the blacksmith builds),
+three labels: `ADOPT` (a clear gain, the PI decides, the main session builds it and the inspector checks it),
 `CONSIDER` (needs a trial or a scope decision first) or `WATCH` (worth
 knowing, not ready), then the **effort to build it** (`small`, `medium` or
 `large`: the blacksmith's work, not the item's importance). The technical

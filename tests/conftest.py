@@ -13,6 +13,10 @@ from pathlib import Path
 
 import pytest
 
+# The graded cases carry small test files of their own (the inspector's
+# fixtures). They are run by `murmurent agent eval`, not by this suite.
+collect_ignore_glob = ["agent_eval/cases/*"]
+
 
 @pytest.fixture(autouse=True)
 def _no_live_slack(monkeypatch):

@@ -83,6 +83,7 @@ nav:
   - Working day to day:
       - Making a repo Murmurent-ready: ready_vs_projects.md
       - The reference agents: agents.md
+      - "Code work: the blacksmith, the inspector and shared code": code_work.md
       - "The skills (slash commands)": skills.md
       - Choosing an agent's version: agent_versions.md
       - How Murmurent remembers (the three tiers): memory.md

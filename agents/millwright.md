@@ -617,7 +617,8 @@ Trigger: "check the agents", "did my change to the scribe break anything?",
 | **Oracle** | After every successful provision, scaffold, or deprovision — record the event |
 | **Security Guard** | Before merging any PR that touches `machines/`, `installations/`, or `members/` |
 | **Centre Millwright** | When a scaffolded project's membership crosses labs — hand off cross-lab Slack/GitHub/FS provisioning to them |
-| **Blacksmith** | When append_only/ dirs are created: Blacksmith needs to know the canonical output paths |
+| **Blacksmith** | When append_only/ dirs are created: Blacksmith needs to know the canonical output paths. The blacksmith hands you a pipeline stage that belongs on the cluster (operation 8, CLUSTER_RUN), with the cores, memory and time from its approved plan; tell it when the results are back |
+| **Inspector** | It reports a missing package or environment as `UNCHECKED`; installing it is yours |
 | **Conscience** | When onboarding a member onto a protected-sensitivity project — flag the TCPS_2 requirement |
 
 ---

@@ -123,6 +123,7 @@ open_agent_window() {
 
 COLORS=(32 94 35 31 36 35 33 91 93 95 96)
 EMOJI_blacksmith="⚒"
+EMOJI_inspector="🔍"
 EMOJI_bookworm="📚"
 EMOJI_artist="🎨"
 EMOJI_adversary="⚔"
