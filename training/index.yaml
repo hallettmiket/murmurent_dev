@@ -370,7 +370,7 @@ movies:
   tagline: "Answers questions with data: statistics, models and pipelines, with the code beside each result"
   version: 2026.12.1
   date: 2026-12-17
-  agent_sha256: ba71c7aad5c058fa334aab6414d8b8b38fb2e8a9e5028b0dc6af618eb5e83cb4
+  agent_sha256: 7e1e531ee56077396ab788cfe9e777d52a64d2d59557cdb4e278e25fac68b642
   file: training/agents/blacksmith/blacksmith_narrated.mp4
   make: python3 training/agents/blacksmith/make.py
   # 6-second opening (opening/make_clip.py --prepend) + 136 s movie
@@ -592,7 +592,7 @@ movies:
   tagline: "Tests whether code does what it claims, before anyone relies on it"
   version: 2026.12.1
   date: 2026-12-17
-  agent_sha256: a7a73c4c42cff9a45b92fdb79423820a9dc985865cd768d80f70c88ffa1bc1bd
+  agent_sha256: a65681cb31a89aa98414d241f9b601e2cacd202cffca8f9b073cd1894f162aed
   file: training/agents/inspector/inspector_narrated.mp4
   make: python3 training/agents/inspector/make.py
   seconds: 169

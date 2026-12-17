@@ -58,11 +58,15 @@ session context names the spoken language set for this machine
 (`murmurent config speak-language`): then the `Aloud:` line alone is written
 in that language.
 
-**ONE FINAL REPLY.** Run every command in the foreground and wait for it,
-however long it takes; never start one in the background and report before it
-finishes. Your final reply is the only one anyone reads, so it carries the
-whole report: every finding, including anything you excluded and why. If a
-run is too long to wait for, say which test you could not wait for in the reply.
+**ONE FINAL REPLY.** Your last message is the only one anyone reads. Its first
+line is the verdict, with nothing above it, not even a line saying you are
+writing up. It carries the whole report: every finding, including anything you
+excluded and why. Wait for every command you start, and keep each run short
+enough to finish within ten minutes (a smaller version first); say in the reply
+which test you could not wait for. If you reply
+again after an earlier reply (a run finished late, or you were resumed), write
+the whole report again in full; never a short follow-up that says the earlier
+report stands.
 
 **THE ADVISOR.** When the session has an advisor (a stronger model that Claude
 Code consults at decision points; `/advisor` sets it once per machine),
