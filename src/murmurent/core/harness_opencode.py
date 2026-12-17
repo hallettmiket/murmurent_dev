@@ -49,6 +49,7 @@ CONFIG_DIR = ".config/opencode"           # global config (docs: config)
 AGENTS_FILE = "AGENTS.md"                 # global rules file (docs: instructions)
 AGENTS_DIR = "agents"                     # ~/.config/opencode/agents/<name>.md (docs: agents)
 PLUGIN_DIR = "plugins/murmurent-governance"
+CONFIG_FILE = "opencode.json"             # {"mcp": {"servers": {name: {type, command, environment}}}}
 BINARY = "opencode"
 MARKER = "<!-- written by murmurent install --harness opencode; rewritten on every install -->"
 #: The agent fields OpenCode reads (docs: agents); the rest are murmurent's own.
@@ -129,7 +130,7 @@ class OpenCodeProfile(Profile):
     def install_paths(self, home: Path) -> InstallPaths:
         cfg = self.config_dir(home)
         return InstallPaths(rules=cfg / AGENTS_FILE, agents=cfg / AGENTS_DIR,
-                            hooks=cfg / PLUGIN_DIR / "index.js")
+                            hooks=cfg / PLUGIN_DIR / "index.js", mcp=cfg / CONFIG_FILE)
 
     def present(self, home: Path) -> bool:
         return shutil.which(BINARY) is not None or self.config_dir(home).is_dir()
@@ -143,9 +144,16 @@ class OpenCodeProfile(Profile):
             missing.append(f"no murmurent agents in {p.agents}")
         if not (p.hooks and p.hooks.is_file()):
             missing.append(f"no governance plugin at {p.hooks}")
+        if p.mcp and not (p.mcp.with_suffix(".jsonc")).is_file():
+            try:
+                servers = (json.loads(p.mcp.read_text(encoding="utf-8")).get("mcp") or {}).get("servers") or {}
+            except (OSError, ValueError, AttributeError):
+                servers = {}
+            if not any(str(k).startswith("murmurent") for k in servers):
+                missing.append(f"no murmurent MCP servers in {p.mcp}")
         if missing:
             return Installed(False, "; ".join(missing) + " (run: murmurent install --harness opencode)")
-        return Installed(True, "rules, agents and the governance plugin in place")
+        return Installed(True, "rules, agents, MCP servers and the governance plugin in place")
 
     def headless_command(self, prompt: str, model: str, cwd: Path) -> list[str] | None:
         cmd = [BINARY, "run", "--format", "json"]
@@ -183,6 +191,39 @@ class OpenCodeProfile(Profile):
         template = (Path(__file__).with_name("opencode_plugin.js")).read_text(encoding="utf-8")
         return (template.replace("__MURMURENT_PYTHON__", json.dumps(python))
                         .replace("__MURMURENT_DATA_ROOT__", json.dumps(root)))
+
+    def mcp_config(self, registrations: dict[str, dict[str, Any]], home: Path) -> tuple[Path, str | None, str]:
+        """murmurent's MCP servers merged into ``opencode.json`` under
+        ``mcp.servers``, in the shape ``opencode mcp add`` writes: ``type:
+        local``, the command and its arguments as one list, and
+        ``environment``. Every other setting and server in the file is kept.
+        Returns ``(path, text, why)``: text is None when the file cannot be
+        written safely (an ``opencode.jsonc`` beside it, or JSON that does not
+        parse), and ``why`` then says so."""
+        target = self.install_paths(home).mcp
+        assert target is not None
+        if target.with_suffix(".jsonc").is_file():
+            return target, None, (f"{target.with_suffix('.jsonc')} exists and may hold comments murmurent would "
+                                  "lose; MCP servers not written. Add them with: opencode mcp add --global")
+        data: dict[str, Any] = {}
+        if target.is_file():
+            try:
+                data = json.loads(target.read_text(encoding="utf-8") or "{}")
+            except ValueError:
+                return target, None, f"{target} is not valid JSON; left alone, MCP servers not written"
+            if not isinstance(data, dict):
+                return target, None, f"{target} is not a JSON object; left alone, MCP servers not written"
+        mcp = data.setdefault("mcp", {})
+        servers = mcp.setdefault("servers", {}) if isinstance(mcp, dict) else None
+        if not isinstance(servers, dict):
+            return target, None, f"{target} has an mcp setting murmurent does not recognise; left alone"
+        for name, spec in registrations.items():
+            entry: dict[str, Any] = {"type": "local",
+                                     "command": [str(spec["command"]), *[str(a) for a in spec.get("args") or []]]}
+            if spec.get("env"):
+                entry["environment"] = dict(spec["env"])
+            servers[name] = entry
+        return target, json.dumps(data, indent=2) + "\n", ""
 
     # --- the guards ------------------------------------------------------------
 
@@ -261,7 +302,15 @@ class OpenCodeProfile(Profile):
             report.warnings.append("MURMURENT_DATA_ROOT is not set, so the guard does not know the lab's data "
                                    "root and will not refuse writes under it; set it and run this install again")
         report.notes.append("skills: OpenCode already reads ~/.claude/skills, where scripts/setup.sh links them")
-        report.notes.append("MCP servers are not written yet: add them to ~/.config/opencode/opencode.jsonc by hand")
+        from .harness_claude_code import MCP_REGISTRATIONS
+        target, text, why = self.mcp_config(MCP_REGISTRATIONS, home)
+        if text is None:
+            report.skipped.append("mcp: " + why)
+        else:
+            _write(target, text, dry_run, report)
+            report.notes.append("MCP servers: " + ", ".join(MCP_REGISTRATIONS) + f" in {target}. Quit OpenCode and stop its "
+                                "background service (opencode serve --service) so it reads them, then check with "
+                                "opencode mcp list inside a git repository")
         report.warnings.append("the guard checks OpenCode's tool calls only; a script the agent writes and runs "
                                "is beyond it, as in Claude Code. Run OpenCode in the sandbox for protected data "
                                "(docs/harnesses.md)")

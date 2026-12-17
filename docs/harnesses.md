@@ -41,7 +41,7 @@ catalogued in the lab Oracle is in
 
 [OpenCode](https://opencode.ai) is an open-source harness that runs a model
 served on this computer or a lab server, so a session need not reach any
-company's servers. `murmurent install --harness opencode` writes three things
+company's servers. `murmurent install --harness opencode` writes four things
 into `~/.config/opencode/`:
 
 - `AGENTS.md`, the commons rules and the plain-English style, which OpenCode
@@ -49,9 +49,20 @@ into `~/.config/opencode/`:
   left alone, and the install says so.
 - `agents/<name>.md`, one per commons agent.
 - `plugins/murmurent-governance/index.js`, the data guard.
+- murmurent's four MCP servers (MCP is the standard way a harness reaches
+  outside tools; these give the agents the oracle, the reference files, the
+  inventory and a core's job files), added to `opencode.json` beside any
+  settings and servers already there. If you keep your settings in
+  `opencode.jsonc`, which may hold comments, or `opencode.json` does not read
+  as JSON, the file is left alone and the install says so; add the servers
+  with `opencode mcp add --global` instead.
 
-Skills need nothing: OpenCode already reads `~/.claude/skills`. MCP servers are
-not written yet.
+Skills need nothing: OpenCode already reads `~/.claude/skills`.
+
+OpenCode keeps a background service (`opencode serve --service`) that holds
+the settings it started with. After an install, quit OpenCode and stop that
+service so the next session reads the new settings. `opencode mcp list`, run
+inside a git repository, should then show the four servers as connected.
 
 **The data guard.** Before every tool call, the plugin asks the same Python
 guards that protect Claude Code (`raw_guard`, `protected_paths`,
@@ -72,7 +83,9 @@ hidden from the model, so only the guard could stop them. The files were
 unchanged afterwards. The same four cases gave the same results inside a macOS
 sandbox that also refuses any write under `immutable/` and any network
 connection beyond the computer itself; there the guard refused each one first,
-so the sandbox's own refusal was not put to the test.
+so the sandbox's own refusal was not put to the test. On 17 December 2026 an
+install into a scratch home folder gave four MCP servers that `opencode mcp
+list` reported as connected.
 
 **What it does not cover.** Like the Claude Code hooks, the guard sees only
 OpenCode's own tool calls: a script the agent writes and then runs is beyond

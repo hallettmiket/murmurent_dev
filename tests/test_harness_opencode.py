@@ -97,3 +97,38 @@ def test_install_leaves_own_agents_md(tmp_path, root):
     report = OpenCodeProfile().install(tmp_path, Path(__file__).resolve().parents[1])
     assert (cfg / "AGENTS.md").read_text() == "mine"
     assert any("your own" in s for s in report.skipped)
+
+
+def test_install_writes_mcp_servers_and_keeps_the_rest(tmp_path, root):
+    import json
+    from murmurent.core.harness_claude_code import MCP_REGISTRATIONS
+    cfg = tmp_path / ".config" / "opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "opencode.json").write_text(json.dumps(
+        {"model": "local/inkling", "mcp": {"servers": {"mine": {"type": "local", "command": ["x"]}}}}))
+    OpenCodeProfile().install(tmp_path, Path(__file__).resolve().parents[1])
+    data = json.loads((cfg / "opencode.json").read_text())
+    assert data["model"] == "local/inkling"
+    servers = data["mcp"]["servers"]
+    assert servers["mine"] == {"type": "local", "command": ["x"]}
+    for name, spec in MCP_REGISTRATIONS.items():
+        assert servers[name]["type"] == "local"
+        assert servers[name]["command"] == [spec["command"], *spec["args"]]
+        assert "env" not in servers[name]
+
+
+def test_install_leaves_jsonc_and_bad_json_alone(tmp_path, root):
+    cfg = tmp_path / ".config" / "opencode"
+    cfg.mkdir(parents=True)
+    (cfg / "opencode.jsonc").write_text("// mine\n{}")
+    report = OpenCodeProfile().install(tmp_path, Path(__file__).resolve().parents[1])
+    assert not (cfg / "opencode.json").exists()
+    assert any(s.startswith("mcp:") and "jsonc" in s for s in report.skipped)
+
+    other = tmp_path / "b"
+    (other / ".config" / "opencode").mkdir(parents=True)
+    (other / ".config" / "opencode" / "opencode.json").write_text("{not json")
+    report = OpenCodeProfile().install(other, Path(__file__).resolve().parents[1])
+    assert (other / ".config" / "opencode" / "opencode.json").read_text() == "{not json"
+    assert any("not valid JSON" in s for s in report.skipped)
+    assert not OpenCodeProfile().installed(other).yes

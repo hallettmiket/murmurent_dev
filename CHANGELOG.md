@@ -18,7 +18,7 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 ## [Unreleased]
 
 ### Added
-- OpenCode as a harness (#407): `murmurent install --harness opencode` writes the rules, the agents and a governance plugin that runs murmurent's data guards before every OpenCode tool call, refusing when the guard cannot run. See `docs/harnesses.md`, "OpenCode: murmurent on a model of our own".
+- OpenCode as a harness (#407): `murmurent install --harness opencode` writes the rules, the agents, murmurent's four MCP servers (into `opencode.json`, keeping what is there) and a governance plugin that runs murmurent's data guards before every OpenCode tool call, refusing when the guard cannot run. See `docs/harnesses.md`, "OpenCode: murmurent on a model of our own".
 
 ### Changed
 - The hook adapter used by harnesses other than Claude Code now also runs `data_root_guard`, and refuses a call that guard would put to the member as a question, since those harnesses cannot ask.
