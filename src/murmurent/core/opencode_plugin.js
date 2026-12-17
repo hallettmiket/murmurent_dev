@@ -13,11 +13,13 @@ import { spawnSync } from "node:child_process"
 
 const PYTHON = __MURMURENT_PYTHON__
 const DATA_ROOT = __MURMURENT_DATA_ROOT__
+const PYTHONPATH = __MURMURENT_PYTHONPATH__
 const READ_ONLY = new Set(["read", "glob", "grep", "list", "skill", "todoread", "todowrite", "question"])
 
 function ask(payload) {
   const env = { ...process.env }
   if (DATA_ROOT) env.MURMURENT_DATA_ROOT = DATA_ROOT
+  if (PYTHONPATH) env.PYTHONPATH = PYTHONPATH
   const r = spawnSync(PYTHON, ["-m", "murmurent.hooks.adapter", "--harness", "opencode", "--event", "PreToolUse"], {
     input: JSON.stringify(payload), env, encoding: "utf8", timeout: 30000,
   })

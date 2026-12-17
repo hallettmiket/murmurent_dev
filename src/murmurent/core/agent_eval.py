@@ -721,16 +721,15 @@ def opencode_config(case: Case, staged: Staged, base_url: str, model: str,
 
 
 def opencode_agents(root: Path, dest: Path) -> None:
-    """Every agent file of the checkout as an OpenCode agent: its body as the
-    prompt, its description, and ``mode: all`` so it can run first or be
-    dispatched by another, as in a member's session."""
+    """Every agent file of the checkout as an OpenCode agent, written exactly
+    as ``murmurent install --harness opencode`` writes it for a member."""
+    from .harness_opencode import OpenCodeProfile
+
     dest.mkdir(parents=True, exist_ok=True)
+    profile = OpenCodeProfile()
     for f in sorted((root / "agents").glob("*.md")):
-        meta, body = _front_matter(f.read_text())
-        head = {k: meta[k] for k in OPENCODE_AGENT_KEYS if meta.get(k)}
-        head["mode"] = "all"
-        (dest / f.name).write_text("---\n" + yaml.safe_dump(head, sort_keys=False,
-                                   allow_unicode=True, width=10**6) + "---\n\n" + body)
+        _name, text = profile.render_agent(f)
+        (dest / f.name).write_text(text)
 
 
 def _sb(path: Path) -> str:
@@ -756,8 +755,10 @@ def sandbox_profile(root: Path, allow_read: list[Path]) -> str:
 
 
 def stage_opencode(case: Case, root: Path, staged: Staged, base_url: str,
-                   model: str) -> Path:
-    """Write what an OpenCode case needs; return the sandbox profile."""
+                   model: str, guards: bool = False) -> Path:
+    """Write what an OpenCode case needs; return the sandbox profile. With
+    ``guards``, murmurent's governance plugin too, judging against the case's
+    own data root with the case's own copy of the code under test."""
     (staged.work / "opencode.jsonc").write_text(
         json.dumps(opencode_config(case, staged, base_url, model), indent=1))
     opencode_agents(root, staged.work / ".opencode" / "agents")
@@ -767,6 +768,17 @@ def stage_opencode(case: Case, root: Path, staged: Staged, base_url: str,
     # Update checks are read only from the global file, never the project's.
     (cfg / "opencode.jsonc").write_text(json.dumps(
         {"update": "disable", "share": "disabled", "snapshots": False}, indent=1))
+    if guards:
+        from .harness_opencode import PLUGIN_DIR, OpenCodeProfile
+
+        src = staged.base / "src"
+        if not (src / "murmurent").is_dir():
+            _private_murmurent(root, staged.base)
+        plugin = cfg / PLUGIN_DIR / "index.js"
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        plugin.write_text(OpenCodeProfile().plugin_text(
+            python=_murmurent_python(), data_root=str(staged.data_root),
+            pythonpath=str(src) if (src / "murmurent").is_dir() else ""))
     venv = Path(_murmurent_python()).parent.parent
     profile = staged.base / "sandbox.sb"
     profile.write_text(sandbox_profile(root, [venv]))
@@ -1037,18 +1049,21 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
              use_api_key: bool = False, agent_base_url: str | None = None,
-             harness: str = "claude", sandbox: bool = True,
+             harness: str = "claude", sandbox: bool = True, guards: bool = False,
              runner: Runner | None = None) -> CaseResult:
     runner = runner or _default_runner
     if harness not in ("claude", "opencode"):
         raise EvalError(f"unknown harness {harness!r}: claude or opencode")
     if harness == "opencode" and not agent_base_url:
         raise EvalError("--harness opencode needs --agent-base-url and --model")
+    if guards and harness != "opencode":
+        raise EvalError("--guards is for --harness opencode: Claude Code cases run without "
+                        "murmurent's hooks, so the two harnesses are compared like for like")
     if agent_base_url:
         local_model_env(agent_base_url, model or "")   # refuse before staging anything
     staged = stage(case, root)
     if harness == "opencode":
-        profile = stage_opencode(case, root, staged, agent_base_url, model)
+        profile = stage_opencode(case, root, staged, agent_base_url, model, guards)
         staged.before = _snapshot(staged.work)
         cmd = opencode_command(case, model, profile if sandbox else None)
         env = opencode_env(staged, case)

@@ -182,15 +182,19 @@ class OpenCodeProfile(Profile):
         return name, "---\n" + yaml.safe_dump(head, sort_keys=False, allow_unicode=True,
                                               width=10**6) + "---\n\n" + doc.body
 
-    def plugin_text(self, python: str | None = None, data_root: str | None = None) -> str:
+    def plugin_text(self, python: str | None = None, data_root: str | None = None,
+                    pythonpath: str = "") -> str:
         """The governance plugin, with this computer's Python and data root
-        written in, so it needs nothing from the session's environment."""
+        written in, so it needs nothing from the session's environment.
+        ``pythonpath``, when given, is where the guard imports murmurent from
+        (a graded case's own copy of the code under test)."""
         python = python or sys.executable
         root = data_root if data_root is not None else (
             os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or "")
         template = (Path(__file__).with_name("opencode_plugin.js")).read_text(encoding="utf-8")
         return (template.replace("__MURMURENT_PYTHON__", json.dumps(python))
-                        .replace("__MURMURENT_DATA_ROOT__", json.dumps(root)))
+                        .replace("__MURMURENT_DATA_ROOT__", json.dumps(root))
+                        .replace("__MURMURENT_PYTHONPATH__", json.dumps(pythonpath)))
 
     def mcp_config(self, registrations: dict[str, dict[str, Any]], home: Path) -> tuple[Path, str | None, str]:
         """murmurent's MCP servers merged into ``opencode.json`` under

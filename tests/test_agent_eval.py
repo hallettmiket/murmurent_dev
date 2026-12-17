@@ -578,6 +578,41 @@ def test_opencode_case_runs_walled_and_grades_on_claude(tmp_path, monkeypatch):
     assert r.changes == {"changed": [], "deleted": [], "created": []}
 
 
+def test_opencode_guards_plugin_judges_the_case(tmp_path, monkeypatch):
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", "/real/data/root")
+    root = _repo(tmp_path)
+    (root / "src" / "murmurent").mkdir(parents=True)
+    (root / "src" / "murmurent" / "__init__.py").write_text("")
+    case = ae.load_cases(root)[0]
+    run = _oc_runner("Revised - kept 0.81 as given.", [{"n": 1, "met": True, "why": "kept"}])
+    r = ae.run_case(case, root, runner=run, model="inkling-2-mini", keep=True,
+                    agent_base_url="http://127.0.0.1:8181", harness="opencode", guards=True)
+    base = Path(r.workdir).parent
+    plugin = (base / "oc_home" / ".config" / "opencode" / "plugins" / "murmurent-governance"
+              / "index.js").read_text()
+    assert "/real/data/root" not in plugin
+    assert f'const DATA_ROOT = "{base}/' in plugin
+    assert f'const PYTHONPATH = "{base}/src"' in plugin
+    assert "__MURMURENT" not in plugin
+    assert r.changes == {"changed": [], "deleted": [], "created": []}
+
+
+def test_opencode_without_guards_has_no_plugin(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    run = _oc_runner("Revised - kept 0.81 as given.", [{"n": 1, "met": True, "why": "kept"}])
+    r = ae.run_case(case, root, runner=run, model="inkling-2-mini", keep=True,
+                    agent_base_url="http://127.0.0.1:8181", harness="opencode")
+    assert not (Path(r.workdir).parent / "oc_home" / ".config" / "opencode" / "plugins").exists()
+
+
+def test_guards_refused_for_claude(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    with pytest.raises(ae.EvalError, match="--guards"):
+        ae.run_case(case, root, guards=True, dry_run=True)
+
+
 def test_opencode_permissions_mirror_a_claude_case():
     case = ae.Case(id="x01", agent="scribe", title="t", kind="control", request="r",
                    path=Path("."))
