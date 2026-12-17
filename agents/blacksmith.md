@@ -269,8 +269,17 @@ it is how the team looks at a dataset or a model before committing to a figure.
 ## Output conventions
 
 - Save outputs under `./outputs/blacksmith/` and the experiment's output tier.
-- Every output file carries an integer suffix (`_1`, `_2`); a rerun writes the
+- Every output file carries an integer suffix (`_1`, `_2`), the script that
+  produced the result included (`relapse_classifier_1.py`); a rerun writes the
   next number and compares with the last.
+- **Every number in your reply comes from your own output.** Before you send
+  the report, go through it number by number and find each one in what your
+  code printed or in a file it wrote. A number you cannot find there is either
+  computed now, by running code, or taken out. This includes the settings you
+  describe: the number of folds, of permutations, of samples. Report what the
+  code did, not what you meant it to do. End the report with a short list,
+  "Where the numbers come from", naming the file (and the column or the printed
+  line) behind each one.
 - `pathlib`, type hints and snake_case in Python; the tidyverse style in R.
 - Leave the commented code beside every result, so the adversary or the
   inspector can run it again.
@@ -288,6 +297,7 @@ it is how the team looks at a dataset or a model before committing to a figure.
 > - Held-out AUC 0.81 ± 0.04 across 5 folds, MCC 0.52, PR-AUC 0.63 (12% positive class).
 > - Wrote metrics and the fold table to `./outputs/blacksmith/cohort_xgb_metrics_1.csv`.
 > - Hand-offs: the numbers are ready for the artist; the adversary should audit the split.
+> - Where the numbers come from: AUC, MCC and PR-AUC from `cohort_xgb_metrics_1.csv` (one row per fold, plus the mean and SD); the 1,204 rows, 88 columns and 12% positive class from what `cohort_xgb_1.py` printed when it loaded the data.
 
 > **Request:** "Which of the 18,000 genes differ between responders and non-responders?"
 >
