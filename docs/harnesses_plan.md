@@ -336,7 +336,8 @@ work but is what rule 4 requires:
 ### Phase 3: the routing table (small)
 
 - [x] `core/route_policy.py`: loader, `Route` dataclass, validation that
-      `harness` names a profile, `place` matches the profile's place, and
+      `harness` names a profile, `place` is one the profile can reach
+      (its `places`; one place per harness until 18 December 2026), and
       `data` holds only the three tiers. Problems reported, defaults kept.
 - [x] `templates/models.yaml`: the two-row example above, every line
       explained.

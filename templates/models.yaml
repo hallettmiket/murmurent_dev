@@ -10,9 +10,11 @@
 # around the model), the model, and the place (where the model runs and the
 # conversation is kept). Data sensitivity depends on the place alone.
 #
-# A row with a harness murmurent does not know, a place that is not where that
-# harness runs, or a data tier that does not exist is reported as a problem
-# and dropped; the other rows stand.
+# A harness may reach more than one place (OpenCode: a model on this computer
+# or on a lab server), so each row names its own. A row with a harness
+# murmurent does not know, a place that harness cannot reach (murmurent
+# harness list shows each one's places), or a data tier that does not exist
+# is reported as a problem and dropped; the other rows stand.
 
 routes:
 
@@ -22,7 +24,8 @@ routes:
     harness: claude_code            # a harness murmurent knows: murmurent harness list
     model: claude-opus-5-5          # the model, as the harness names it; checked at
                                     # install against the harness's own list, never trusted
-    place: anthropic_cloud          # optional; must be where the harness runs
+    place: anthropic_cloud          # optional (default: the harness's usual place);
+                                    # must be one of the places the harness can reach
     data: [standard, restricted, protected]   # the sensitivity tiers a project may carry
                                               # for this route to apply
     why: governance hooks installed; the vendor terms accepted for the lab

@@ -452,6 +452,9 @@ class ClaudeCodeProfile(Profile):
         name="claude_code",
         description="Claude Code, Anthropic's terminal and desktop harness; the commons' home",
         place="anthropic_cloud",
+        # this_computer: a local server that speaks Claude's API (llama-server
+        # with Inkling, say). Not lab_server until Faraday accepts that API.
+        places=("anthropic_cloud", "this_computer"),
         # Anthropic's current models. Not checked against the harness at
         # install time in phase 0; the routing table never trusts this list.
         models=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
