@@ -47,7 +47,7 @@ PLACES: tuple[str, ...] = ("anthropic_cloud", "google_personal", "google_cloud",
 TIERS: tuple[str, ...] = ("standard", "restricted", "protected")
 
 #: What the lab may change about a profile in ``policy/harnesses.yaml``.
-OVERRIDABLE: tuple[str, ...] = ("description", "place", "models")
+OVERRIDABLE: tuple[str, ...] = ("description", "place", "places", "models")
 
 #: The key in ``~/.murmurent/machine.yaml`` that lists the harnesses this
 #: machine uses (rule 6 of the plan: none is required, Claude Code included).
@@ -66,6 +66,10 @@ class Harness:
     name: str
     description: str
     place: str
+    #: Every place the harness can send a conversation to, the default
+    #: ``place`` among them. Empty means ``place`` alone. A route may name any
+    #: of these; the lab may narrow the list, never widen it.
+    places: tuple[str, ...] = ()
     #: What it can run today. Read from the harness's own list at install
     #: time where the harness has one; never trusted from a table.
     models: tuple[str, ...] = ()
@@ -74,11 +78,17 @@ class Harness:
     #: The command that runs one prompt and exits, or an empty string.
     headless: str = ""
 
+    @property
+    def reachable(self) -> tuple[str, ...]:
+        """The places a route on this harness may name."""
+        return self.places or (self.place,)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "description": self.description,
             "place": self.place,
+            "places": list(self.reachable),
             "models": list(self.models),
             "hooks_can_deny": self.hooks_can_deny,
             "headless": self.headless,
@@ -355,6 +365,17 @@ def _override(harness: Harness, raw: dict[str, Any], where: str, problems: list[
                 problems.append(f"{where}: place {value!r} is not one of {', '.join(PLACES)}; kept {harness.place!r}")
                 continue
             out = replace(out, place=str(value))
+        elif key == "places":
+            if (not isinstance(value, list) or not value
+                    or not all(isinstance(p, str) for p in value)):
+                problems.append(f"{where}: places must be a non-empty list of place names; kept the profile's")
+                continue
+            beyond = [p for p in value if p not in harness.reachable]
+            if beyond:
+                problems.append(f"{where}: places {', '.join(map(repr, beyond))} are beyond what "
+                                f"{harness.name} can reach ({', '.join(harness.reachable)}); kept the profile's")
+                continue
+            out = replace(out, places=tuple(dict.fromkeys(value)))   # duplicates once
         elif key == "models":
             if not isinstance(value, list) or not all(isinstance(m, str) for m in value):
                 problems.append(f"{where}: models must be a list of names; kept the profile's")
@@ -365,6 +386,12 @@ def _override(harness: Harness, raw: dict[str, Any], where: str, problems: list[
                 problems.append(f"{where}: {key} must be text; kept the profile's")
                 continue
             out = replace(out, description=value)
+    if out.place not in out.reachable:
+        # The profile's own default if the lab's list still holds it, else the list's first.
+        keep = harness.place if harness.place in out.reachable else out.reachable[0]
+        problems.append(f"{where}: place {out.place!r} is not among its places "
+                        f"({', '.join(out.reachable)}); kept {keep!r}")
+        out = replace(out, place=keep)
     return out
 
 

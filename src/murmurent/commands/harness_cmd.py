@@ -87,7 +87,7 @@ def harness_list(as_json: bool) -> None:
     table = [
         [
             r["name"],
-            r["place"],
+            ", ".join(r.get("places") or [r["place"]]),
             "yes" if r["hooks_can_deny"] else "no",
             r["headless"] or "-",
             "yes" if r["chosen"] else "-",
@@ -95,7 +95,7 @@ def harness_list(as_json: bool) -> None:
         ]
         for r in rows
     ]
-    click.echo(_table(table, ["harness", "place", "hooks can refuse", "headless", "chosen", "on this machine"]))
+    click.echo(_table(table, ["harness", "places (usual first)", "hooks can refuse", "headless", "chosen", "on this machine"]))
     if not _hp.machine_harnesses():
         found = [r["name"] for r in rows if r["allowed"] and r["present"]]
         click.echo("\nNo harness chosen on this machine yet"

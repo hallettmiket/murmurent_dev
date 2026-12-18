@@ -127,6 +127,7 @@ class AntigravityProfile(Profile):
         name="antigravity",
         description="Google Antigravity (the App, the IDE or the agy CLI); runs Gemini and Claude models",
         place="google_personal",
+        places=("google_personal", "google_cloud"),
         # The model list of 2026-11-16 (docs/models); it changes often and is
         # never trusted from here.
         models=("gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen", "gemini-3.8-flash",

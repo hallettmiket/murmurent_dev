@@ -113,10 +113,36 @@ def test_installed_reports_what_is_missing(home):
 # ---------------------------------------------------------------------------
 
 
+def test_every_profile_lists_its_places(home):
+    for name, facts in _hp.load_harnesses().harnesses.items():
+        assert facts.place in facts.reachable, name
+        assert set(facts.reachable) <= set(_hp.PLACES), name
+    oc = _hp.load_harnesses().harnesses["opencode"]
+    assert set(oc.reachable) == {"this_computer", "lab_server"}
+
+
+def test_places_narrow_never_widen(home, monkeypatch, tmp_path):
+    path = tmp_path / "harnesses.yaml"
+    path.write_text(yaml.safe_dump({"harnesses": {
+        "opencode": {"places": ["lab_server"]},                # narrowed; default moves inside it
+        "antigravity": {"places": ["google_personal", "lab_server"]},   # widened: refused
+        "claude_code": {"place": "lab_server"},                # beyond its places: refused
+    }}), encoding="utf-8")
+    monkeypatch.setenv(_hp.HARNESSES_ENV, str(path))
+    policy = _hp.load_harnesses()
+    text = "\n".join(policy.problems)
+    oc = policy.harnesses["opencode"]
+    assert oc.reachable == ("lab_server",) and oc.place == "lab_server"
+    assert "beyond what antigravity can reach" in text
+    assert policy.harnesses["antigravity"].reachable == ("google_personal", "google_cloud")
+    assert "place 'lab_server' is not among its places" in text
+    assert policy.harnesses["claude_code"].place == "anthropic_cloud"
+
+
 def test_lab_file_overrides_facts_and_reports_mistakes(home, monkeypatch, tmp_path):
     path = tmp_path / "harnesses.yaml"
     path.write_text(yaml.safe_dump({"harnesses": {
-        "claude_code": {"place": "lab_server", "models": ["claude-opus-5-5"], "headless": "no"},
+        "claude_code": {"place": "this_computer", "models": ["claude-opus-5-5"], "headless": "no"},
         "antigravity": {"place": "google_cloud"},
         "qwen_code": "later",
         "faraday": {"place": "lab_server"},
@@ -124,7 +150,7 @@ def test_lab_file_overrides_facts_and_reports_mistakes(home, monkeypatch, tmp_pa
     monkeypatch.setenv(_hp.HARNESSES_ENV, str(path))
     policy = _hp.load_harnesses()
     cc = policy.harnesses["claude_code"]
-    assert cc.place == "lab_server"
+    assert cc.place == "this_computer"
     assert cc.models == ("claude-opus-5-5",)
     assert cc.headless == "claude -p"
     text = "\n".join(policy.problems)

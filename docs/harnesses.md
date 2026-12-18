@@ -161,6 +161,49 @@ A harness inside a container (Faraday's on biodatsci, say) is not on the
 machine's path and so is not found; it will appear once murmurent knows how to
 look inside.
 
+## One harness, several places
+
+A **place** is where the model runs and the conversation is kept, and it is
+the only thing the routing table's sensitivity check reads. Some harnesses
+can reach more than one:
+
+| Harness | Places it can reach (the first is its usual one) |
+|---|---|
+| Claude Code | Anthropic's cloud; this computer (a local server that speaks Claude's API, such as llama-server with Inkling) |
+| OpenCode | this computer; a lab server (Faraday, say) |
+| Antigravity | Google under a personal sign-in; Google Cloud |
+
+So each route in the lab's `policy/models.yaml` names its own place. The same
+OpenCode can hold one route to Qwen on the lab server and another to Inkling
+on this laptop:
+
+```yaml
+routes:
+  memory_lookup:
+    harness: opencode
+    model: qwen3.8-27b-fp8
+    place: lab_server
+    agent: oracle
+    data: [standard, restricted]
+  memory_lookup_laptop:
+    harness: opencode
+    model: inkling-2-mini
+    place: this_computer
+    agent: oracle
+    data: [standard, restricted]
+```
+
+A route with no place gets the harness's usual one. A route naming a place
+its harness cannot reach is dropped and reported, never moved to another
+place, because another place could allow more than the lab meant. The lab
+may narrow a harness's places in `policy/harnesses.yaml`
+(`places: [this_computer]`), never widen them.
+
+Two limits. The place is what the lab's file says, not something murmurent
+detects: a route that says `this_computer` but whose model is on another
+machine is not caught. And the session record (`murmurent sessions`) still
+shows a harness's usual place, not the route's.
+
 ## The matrix
 
 Each agent's front matter carries a `harnesses:` block, one entry per system:

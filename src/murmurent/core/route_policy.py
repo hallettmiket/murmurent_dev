@@ -90,10 +90,12 @@ def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.Harne
         return None
     facts = harnesses.harnesses[harness]
     place = str(raw.get("place") or facts.place)
-    if place != facts.place:
-        problems.append(f"{where}: place {place!r} is not where {harness} runs ({facts.place}); "
-                        f"kept {facts.place!r}")
-        place = facts.place
+    if place not in facts.reachable:
+        # Dropped, not corrected: a corrected place could be more permissive
+        # than the one the lab wrote.
+        problems.append(f"{where}: place {place!r} is not one {harness} can reach "
+                        f"({', '.join(facts.reachable)}); row dropped")
+        return None
     model = str(raw.get("model") or "")
     if not model:
         problems.append(f"{where}: no model named; row dropped")
