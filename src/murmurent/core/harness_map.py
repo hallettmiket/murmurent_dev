@@ -254,17 +254,23 @@ def offers_for(row: MachineRow, oc: dict[str, Any] | None, qw: dict[str, Any] | 
                 out.append(Offer(harness, m, "murmurent's list" if m else "no models listed", facts.place))
         else:
             out.append(Offer(harness, "", "found; murmurent has no profile for it yet", "", profile=False))
+    def same(o: Offer, r: Any, loose: bool) -> bool:
+        """A route belongs on a row with its harness and model, and, where the
+        row names a place, the same place: a route to this computer never
+        lends its tiers to a cloud row."""
+        model = (not o.model and loose) or r.model in (o.model, o.model.split("/", 1)[-1])
+        return r.harness == o.harness and model and (o.runs_on not in _hp.PLACES or o.runs_on == r.place)
+
     for o in out:
         o.profile = o.profile and o.harness in policy.harnesses
         tiers: list[str] = []
         for r in routes:
-            if r.harness == o.harness and (not o.model or r.model in (o.model, o.model.split("/", 1)[-1])):
+            if same(o, r, loose=True):
                 tiers += [t for t in r.data if t not in tiers]
         o.allowed_for = tiers
-    # A route naming a model this machine's harness has but no file listed.
+    # A route this machine's harness can take but no row shows at its place.
     for r in routes:
-        if any(o.harness == r.harness for o in out) and not any(
-                o.harness == r.harness and r.model in (o.model, o.model.split("/", 1)[-1]) for o in out):
+        if any(o.harness == r.harness for o in out) and not any(same(o, r, loose=False) for o in out):
             out.append(Offer(r.harness, r.model, f"lab route {r.kind}", r.place, "", list(r.data)))
     return out
 

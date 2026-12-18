@@ -375,7 +375,7 @@ def _override(harness: Harness, raw: dict[str, Any], where: str, problems: list[
                 problems.append(f"{where}: places {', '.join(map(repr, beyond))} are beyond what "
                                 f"{harness.name} can reach ({', '.join(harness.reachable)}); kept the profile's")
                 continue
-            out = replace(out, places=tuple(value))
+            out = replace(out, places=tuple(dict.fromkeys(value)))   # duplicates once
         elif key == "models":
             if not isinstance(value, list) or not all(isinstance(m, str) for m in value):
                 problems.append(f"{where}: models must be a list of names; kept the profile's")
@@ -387,9 +387,11 @@ def _override(harness: Harness, raw: dict[str, Any], where: str, problems: list[
                 continue
             out = replace(out, description=value)
     if out.place not in out.reachable:
+        # The profile's own default if the lab's list still holds it, else the list's first.
+        keep = harness.place if harness.place in out.reachable else out.reachable[0]
         problems.append(f"{where}: place {out.place!r} is not among its places "
-                        f"({', '.join(out.reachable)}); kept {out.reachable[0]!r}")
-        out = replace(out, place=out.reachable[0])
+                        f"({', '.join(out.reachable)}); kept {keep!r}")
+        out = replace(out, place=keep)
     return out
 
 
