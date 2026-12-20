@@ -62,10 +62,53 @@ murmurent agent eval scribe --harness opencode --model inkling-2-mini --agent-ba
 ```
 
 The agents are written exactly as `murmurent install --harness opencode`
-writes them for a member. The whole OpenCode program runs inside the macOS
-sandbox, which allows no network beyond the computer itself. The case gets the
-same permissions a Claude Code case gets, including reading (never editing)
-the case's copy of the commons, where the writing guide is.
+writes them for a member. On a Mac, the whole OpenCode program runs inside the
+macOS sandbox, which allows no network beyond the computer itself. On Linux it
+runs inside a sealed box, described next. The case gets the same permissions a
+Claude Code case gets, including reading (never editing) the case's copy of
+the commons, where the writing guide is.
+
+**On a Linux server: the sealed box.** Linux has no macOS sandbox, so on Linux
+each OpenCode case runs in a container, which is a sealed-off copy of the
+system that a program cannot see out of. The container program is Singularity,
+which a lab server usually has already and which needs no administrator
+rights. Inside the box the case can see its own throwaway folder, the server's
+installed programs (read-only), and the one door to the model. It cannot see
+your home folder, the lab's data, any repository, or what else is running on
+the server, and it has no network at all, not even to other programs on the
+same server.
+
+Because the box has no network, the model must be offered at a Unix socket,
+which is a door between programs that is a file on the server and not a web
+address. A lab server's model proxy is one. Give its path with
+`--agent-model-socket` in place of `--agent-base-url`:
+
+```bash
+murmurent agent eval-box        # once for each machine: fetch the box's image
+murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 \
+    --agent-model-socket /path/to/model.sock
+```
+
+The first command fetches a small Ubuntu image (about 30 MB) into
+`~/.murmurent/eval_box/`. Only the skeleton of the box comes from it; every
+program that runs in the box is the server's own.
+
+To see for yourself that the box holds:
+
+```bash
+murmurent agent eval-box --check --model-socket /path/to/model.sock
+```
+
+This runs no model. From inside the box it tries to read your folders and the
+lab's data, to reach the internet and the server's own programs, and to write
+outside the case's folder, and prints what happened to each attempt. It exits
+with status 1 if any attempt succeeded.
+
+On Linux a case is never run unsealed. Without Singularity, without the image,
+or with a web address in place of a socket, the run stops and says why. A case
+that needs the web is reported as an error, since the box has no network. And
+the box does not hide everything: the server's installed programs under `/usr`
+and the Python installation the case uses are readable inside it.
 
 Add `--guards` to give each case murmurent's data guard as well: the plugin a
 member gets from the install. It judges every tool call against the case's own

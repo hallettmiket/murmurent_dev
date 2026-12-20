@@ -53,6 +53,11 @@ from ..core import agent_eval as _ae
                    "Anthropic's message format (for example http://127.0.0.1:8181 for a local "
                    "llama-server). Needs --model, the name the server gives its model. "
                    "Grading stays on Claude.")
+@click.option("--agent-model-socket", default=None, metavar="PATH",
+              help="With --harness opencode on Linux: the Unix socket where a lab server offers "
+                   "its model, in place of --agent-base-url. Each case runs in a sealed box with "
+                   "no network and none of your folders (fetch its image once with murmurent "
+                   "agent eval-box), and reaches the model through this socket alone.")
 @click.option("--harness", type=click.Choice(["claude", "opencode"]), default="claude",
               show_default=True,
               help="The program that runs the agent. opencode needs --agent-base-url and "
@@ -74,7 +79,8 @@ from ..core import agent_eval as _ae
 def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool,
                offline: bool, dry_run: bool, list_only: bool, issue: bool,
                issue_repo: str | None, root: str | None, budget: float,
-               model: str | None, agent_base_url: str | None, harness: str, guards: bool,
+               model: str | None, agent_base_url: str | None, agent_model_socket: str | None,
+               harness: str, guards: bool,
                grader_model: str | None, timeout: int,
                keep: bool, use_api_key: bool, as_json: bool) -> None:
     try:
@@ -108,8 +114,13 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
 
     if not dry_run:
         try:
-            if harness == "opencode" and not agent_base_url:
-                raise _ae.EvalError("--harness opencode needs --agent-base-url and --model")
+            if harness == "opencode" and not (agent_base_url or agent_model_socket):
+                raise _ae.EvalError("--harness opencode needs --model and --agent-base-url "
+                                    "(or, on Linux, --agent-model-socket)")
+            if agent_model_socket:
+                click.echo(f"Agent sessions run in {harness}, each in a sealed box with no network, and "
+                           f"go to the model at {agent_model_socket} (model {model}); "
+                           f"only the grading goes to Claude.", err=True)
             if guards and harness != "opencode":
                 raise _ae.EvalError("--guards is for --harness opencode")
             if agent_base_url:
@@ -132,7 +143,7 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
                              dry_run=dry_run, keep=keep,
                              use_api_key=use_api_key,
                              agent_base_url=agent_base_url, harness=harness,
-                             guards=guards)
+                             guards=guards, agent_model_socket=agent_model_socket)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)
@@ -166,3 +177,30 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         except _ae.EvalError as exc:
             click.echo(f"GitHub: not filed: {exc}", err=True)
     sys.exit(1 if bad else 0)
+
+
+@click.command("eval-box", help="Fetch the image of the sealed box that graded cases run in on Linux "
+                                "(once for each machine), or check that the box holds.")
+@click.option("--check", is_flag=True, default=False,
+              help="Fetch nothing. From inside the box, try to read your folders, reach the network and "
+                   "write outside the case's folder, and say what happened. Exit 1 on a hole.")
+@click.option("--model-socket", default="", metavar="PATH",
+              help="With --check: also check that the box can reach the model at this Unix socket.")
+@click.option("--root", default=None, help="The murmurent checkout whose cases are hidden (default: found from here).")
+def agent_eval_box(check: bool, model_socket: str, root: str | None) -> None:
+    """The box itself is described in docs/agent_eval.md."""
+    try:
+        if not check:
+            click.echo(f"the box's image is at {_ae.box_fetch()}")
+            return
+        rows = _ae.box_check(Path(root) if root else _ae.find_root(), model_socket)
+    except _ae.EvalError as exc:
+        click.echo(f"agent eval-box: {exc}", err=True)
+        sys.exit(2)
+    holes = 0
+    for attempt, expected, got in rows:
+        ok = expected == got
+        holes += not ok
+        click.echo(f"{'ok  ' if ok else 'HOLE'}  {attempt}: {got}")
+    click.echo(f"{len(rows) - holes} of {len(rows)} as they should be" + ("" if not holes else f"; {holes} hole(s)"))
+    sys.exit(1 if holes else 0)

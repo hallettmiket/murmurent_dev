@@ -403,8 +403,10 @@ def agent_group() -> None:
 
 
 from .commands.agent_eval_cmd import agent_eval as _agent_eval  # noqa: E402
+from .commands.agent_eval_cmd import agent_eval_box as _agent_eval_box  # noqa: E402
 
 agent_group.add_command(_agent_eval)
+agent_group.add_command(_agent_eval_box)
 
 
 @agent_group.command("list", help="List installed agents with linked/forked + drift status.")

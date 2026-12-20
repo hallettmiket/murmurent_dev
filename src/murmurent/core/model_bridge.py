@@ -457,9 +457,40 @@ def stop(home: Path | None = None) -> bool:
     return stopped
 
 
+def wrap(settings_file: Path, command: list[str], wait: float = 10.0) -> int:
+    """Run the connector for as long as ``command`` runs, and return the
+    command's exit status. For a sealed box with no network of its own, where
+    the connector must live inside the box beside the harness it serves."""
+    import threading
+
+    try:
+        raw = json.loads(Path(settings_file).read_text(encoding="utf-8"))
+        settings = Settings(socket=str(raw["socket"]), port=int(raw["port"]), token=str(raw["token"]))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise BridgeError(f"the connector's settings at {settings_file} do not read ({exc})") from exc
+    failed: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            asyncio.run(serve(settings))
+        except BaseException as exc:  # noqa: BLE001 - reported below
+            failed.append(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    deadline = time.monotonic() + wait
+    while not running(settings, timeout=1.0):
+        if failed or time.monotonic() > deadline:
+            raise BridgeError(f"the connector did not start on port {settings.port}"
+                              + (f" ({failed[0]})" if failed else ""))
+        time.sleep(0.05)
+    return subprocess.call(command)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     try:
+        if len(args) >= 4 and args[0] == "--wrap" and args[2] == "--":
+            return wrap(Path(args[1]), args[3:])
         if args == ["--ensure"]:   # for OpenCode's plugin: any failure stops OpenCode
             ensure()
             return 0
