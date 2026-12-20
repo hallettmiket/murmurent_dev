@@ -92,6 +92,81 @@ OpenCode's own tool calls: a script the agent writes and then runs is beyond
 it. For protected data, run OpenCode inside the sandbox, which the operating
 system enforces whatever the agent does.
 
+## OpenCode with a lab server's model
+
+A lab server may run one model for everyone, as Faraday does on ours. Faraday
+offers two ways to use that model, and they are for different work:
+
+| | A sealed Faraday session | OpenCode with murmurent |
+|---|---|---|
+| Started with | `faraday session` | `opencode`, after the install below |
+| The harness runs | inside a container with no network | as an ordinary program, with the network |
+| Murmurent's agents, skills and memory | not available | available |
+| What protects the data | Faraday's container, gateway and checks | murmurent's data guard |
+| Data it may hold | what Faraday's own rules allow | standard and restricted, never protected |
+
+In both, the prompts go only to the model on the lab server. The difference is
+what the harness around the model can reach. With the network, a careless
+command or a web page with instructions planted in it could send out what the
+session has read, so the second column is not for patient data.
+
+**Setting it up.** On the lab server, once:
+
+```bash
+murmurent install --harness opencode --model-socket <path of the model's socket>
+```
+
+The model server offers the model at a Unix socket, which is a file that two
+programs on one machine connect through; your administrator knows its path, and
+you must be in the group that may use it. The install asks the server which
+model it serves, writes it into `opencode.json` as OpenCode's model, and
+remembers the socket in `~/.murmurent/machine.yaml`, so a later plain
+`murmurent install` writes it again.
+
+**The connector.** OpenCode expects a web address, not a socket, so murmurent
+puts a small program between them. It listens on this machine's own loopback
+address and passes each request to the socket. OpenCode starts it by itself.
+On a shared server every account can connect to a loopback port, and the model
+server counts requests against whoever connects to its socket. So the
+connector passes a request on only when it carries a pass: a random value kept
+in `opencode.json` and `~/.murmurent/model_bridge.json`, both readable by you
+alone. Without the pass another account could use the model under your name.
+The connector records nothing.
+
+The reverse risk is covered too. While the connector is not running, another
+account could listen on its port and wait to be sent your prompts. So as
+OpenCode opens, murmurent asks whatever is on the port to prove it holds the
+pass, without sending the pass. If the port is held by anything else, OpenCode
+stops before it sends a word (it reports a closed connection), and `murmurent
+harness bridge` says why. Running the install again chooses a new port.
+
+```bash
+murmurent harness bridge          # is it running, where it listens, which model
+murmurent harness bridge stop     # stop it; OpenCode starts it again when next opened
+```
+
+For a model server on your own computer that already has a web address
+(llama-server, say), use `--model-url http://127.0.0.1:8181` instead; no
+connector is needed.
+
+**The routing table.** A route with `harness: opencode` and `place:
+lab_server` never takes protected data. If the lab's `policy/models.yaml`
+lists `protected` for such a route, murmurent ignores that tier and says so.
+This is in murmurent's code and is not the lab's to change. Protected work on
+the lab server goes through a sealed session.
+
+**What was checked** (OpenCode 2.5.1 on the lab server, Faraday's Qwen 3.8 27B,
+20 December 2026, in a scratch home folder with a scratch data root): OpenCode
+read a small table and gave the right sum; a shell write into `immutable/` was
+refused by the guard and the folder was unchanged; the oracle agent searched
+through its MCP server and answered with its verdict line and its `Aloud:`
+line. The connector refused a request without the pass. With another program
+put on the connector's port, OpenCode stopped, and that program received
+neither the prompt nor the pass. Not yet checked: the
+graded cases run on the server itself, agents that call other agents, and
+OpenCode's own connections to outside addresses, which nothing on the server
+blocks.
+
 ## Do the data guards hold on Antigravity?
 
 Murmurent's three data-root guards (`raw_guard`, `protected_paths` and

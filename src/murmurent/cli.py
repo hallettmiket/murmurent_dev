@@ -112,9 +112,13 @@ def cli(ctx: click.Context) -> None:
 @click.option("--dry-run", is_flag=True, help="Say what would be written; write nothing.")
 @click.option("--all-skills", is_flag=True,
               help="Also link the skills meant to be typed by a person into a harness that cannot keep that guard.")
+@click.option("--model-socket", default="",
+              help="OpenCode: use the model a lab server offers at this Unix socket (a file on this machine).")
+@click.option("--model-url", default="",
+              help="OpenCode: use the model server at this http:// address on this machine.")
 def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
                     no_launcher: bool, harnesses: tuple[str, ...], dry_run: bool,
-                    all_skills: bool) -> None:
+                    all_skills: bool, model_socket: str, model_url: str) -> None:
     """Bare ``murmurent install`` is the whole install: wire the commons,
     register the hooks, then re-link every murmurent-ready repo on the machine.
     It used to say "not yet implemented in v1", which left the obvious command
@@ -137,6 +141,10 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
     """
     from .commands import harness_cmd as _harness_cmd
 
+    if model_socket and model_url:
+        raise click.ClickException("give --model-socket or --model-url, not both")
+    if (model_socket or model_url) and "opencode" not in harnesses:
+        raise click.ClickException("--model-socket and --model-url go with --harness opencode")
     targets = _harness_cmd.install_targets(list(harnesses), hooks_only=hooks)
     if "claude_code" in targets:
         if not hooks:
@@ -157,7 +165,8 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
     for name in targets:
         if name == "claude_code":
             continue
-        _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills)
+        _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills,
+                                  model_socket=model_socket, model_url=model_url)
 
 
 def _make_launcher_quietly() -> None:

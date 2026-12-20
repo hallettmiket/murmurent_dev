@@ -1,0 +1,483 @@
+"""
+Purpose: The model connector: lets a harness on this machine (OpenCode) use a
+         model that a lab server offers at a Unix socket, which is a file that
+         two programs on one machine connect through. A harness expects a web
+         address, so this small program listens on this machine's own loopback
+         address and passes each request to the socket.
+Author:  Mike Hallett (with Claude Code)
+Date:    2026-12-20
+Input:   ``~/.murmurent/model_bridge.json`` (the socket, the port, the pass),
+         written by ``murmurent install --harness opencode --model-socket``.
+Output:  A listener on ``127.0.0.1:<port>``; a process number in
+         ``~/.murmurent/model_bridge.pid``.
+
+Every account on a shared server can connect to a loopback port, and the
+model server counts requests against the account that connects to its socket.
+So the connector passes a request on only when it carries the pass (a random
+value in the member's own settings, readable by them alone). Without it,
+another account could use the model under this member's name.
+
+One request for each connection, and only as many body bytes as the request
+declares, so nothing a client sends after its request reaches the socket. The
+pass is removed before the request is passed on. Nothing is recorded.
+
+The other direction matters as much: while the connector is not running,
+another account could listen on its port and be sent the member's prompts and
+pass. So nothing here ever sends the pass to find out what holds the port. The
+connector proves itself instead: asked with a random value, it answers with a
+keyed digest of it that only a holder of the pass can compute. A port held by
+anything that cannot is reported, never used, and OpenCode's plugin then stops
+OpenCode before it sends a word.
+
+Run in the foreground with ``python -m murmurent.core.model_bridge``;
+``murmurent harness bridge`` starts it in the background.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import http.client
+import json
+import os
+import secrets
+import signal
+import socket
+import subprocess
+import sys
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+SETTINGS_NAME = "model_bridge.json"
+PID_NAME = "model_bridge.pid"
+#: The key in ``machine.yaml`` that remembers which model server this machine
+#: uses, so a plain ``murmurent install`` writes it again.
+MACHINE_KEY = "model_server"
+HOST = "127.0.0.1"
+MAX_HEAD = 64 * 1024
+HEAD_SECONDS = 30.0
+CONNECT_SECONDS = 5.0
+#: The connector answers this path itself, so a caller can tell it from any
+#: other program that happens to hold the port.
+SELF_PATH = "/murmurent-bridge"
+#: Headers that are the connector's own business and are not passed on.
+_NOT_PASSED = {b"authorization", b"connection", b"proxy-authorization", b"proxy-connection", b"keep-alive"}
+
+
+class BridgeError(Exception):
+    """A plain-English reason the connector cannot be set up or started."""
+
+
+class PortHeld(BridgeError):
+    """Another program listens on the connector's port."""
+
+
+def proof(token: str, nonce: str, socket_path: str) -> str:
+    """What only a holder of the pass can answer to ``nonce``."""
+    return hmac.new(token.encode(), f"{nonce}|{socket_path}".encode(), "sha256").hexdigest()
+
+
+def port_open(port: int, timeout: float = 1.0) -> bool:
+    """Whether anything at all listens on the loopback port."""
+    try:
+        with socket.create_connection((HOST, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Settings:
+    socket: str
+    port: int
+    token: str
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{HOST}:{self.port}/v1"
+
+
+def _home(home: Path | None = None) -> Path:
+    env = os.environ.get("MURMURENT_HOME")
+    if home is not None:
+        return home / ".murmurent"
+    return Path(env) if env else Path.home() / ".murmurent"
+
+
+def settings_path(home: Path | None = None) -> Path:
+    return _home(home) / SETTINGS_NAME
+
+
+def pid_path(home: Path | None = None) -> Path:
+    return _home(home) / PID_NAME
+
+
+def load(home: Path | None = None) -> Settings | None:
+    """The connector's settings, or None when there are none or they do not read."""
+    try:
+        raw = json.loads(settings_path(home).read_text(encoding="utf-8"))
+        return Settings(socket=str(raw["socket"]), port=int(raw["port"]), token=str(raw["token"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((HOST, 0))
+        return int(s.getsockname()[1])
+
+
+def _write_private(path: Path, text: str) -> None:
+    """Write a file only its owner can read, never open to others for a moment."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".new")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def configure(socket_path: str, home: Path | None = None) -> Settings:
+    """Record the socket, with a port and a pass. A second call for the same
+    socket keeps both, so a connector already running stays the right one."""
+    old = load(home)
+    if (old is not None and old.socket == socket_path and len(old.token) >= 32
+            and (running(old) or not port_open(old.port))):   # never keep a port another program holds
+        settings = old
+    else:
+        settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32))
+    _write_private(settings_path(home), json.dumps(asdict(settings), indent=2) + "\n")
+    return settings
+
+
+def machine_model() -> dict[str, str]:
+    """The model server this machine was last installed for: ``{"socket": ...}``,
+    ``{"url": ...}`` or empty."""
+    from .repo import MACHINE_SETTINGS_FILE
+
+    try:
+        data = yaml.safe_load(MACHINE_SETTINGS_FILE.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 - a missing or broken file means "none chosen"
+        return {}
+    value = data.get(MACHINE_KEY) if isinstance(data, dict) else None
+    if not isinstance(value, dict):
+        return {}
+    return {k: str(value[k]) for k in ("socket", "url") if value.get(k)}
+
+
+def set_machine_model(value: dict[str, str]) -> None:
+    """Remember the model server in ``machine.yaml``; every other line is kept."""
+    from .repo import MACHINE_SETTINGS_FILE
+
+    path = MACHINE_SETTINGS_FILE
+    data: dict = {}
+    if path.is_file():
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = loaded if isinstance(loaded, dict) else {}
+    data[MACHINE_KEY] = dict(value)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Asking a model server what it serves
+# ---------------------------------------------------------------------------
+
+
+class _UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float) -> None:
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self) -> None:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._path)
+        self.sock = s
+
+
+def served_models(*, socket_path: str = "", url: str = "", timeout: float = 10.0) -> list[dict[str, Any]]:
+    """The models a server offers, each ``{"id": ..., "context": ...}`` (context
+    is 0 when the server does not say). Raises :class:`BridgeError` with the
+    reason when the server does not answer."""
+    try:
+        if socket_path:
+            conn: http.client.HTTPConnection = _UnixConnection(socket_path, timeout)
+            path = "/v1/models"
+        else:
+            from urllib.parse import urlsplit
+
+            parts = urlsplit(url)
+            if parts.scheme != "http" or not parts.hostname:
+                raise BridgeError(f"the model address must begin http://, not {url!r}")
+            conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=timeout)
+            base = parts.path.rstrip("/")
+            path = (base if base.endswith("/v1") else base + "/v1") + "/models"
+        conn.request("GET", path, headers={"Connection": "close"})
+        resp = conn.getresponse()
+        body = resp.read(4 * 1024 * 1024)
+        conn.close()
+    except BridgeError:
+        raise
+    except (OSError, http.client.HTTPException) as exc:
+        where = socket_path or url
+        raise BridgeError(f"the model server at {where} did not answer ({exc})") from exc
+    if resp.status != 200:
+        raise BridgeError(f"the model server answered {resp.status} to the list of models")
+    try:
+        rows = json.loads(body).get("data") or []
+    except (ValueError, AttributeError) as exc:
+        raise BridgeError("the model server's list of models did not read as JSON") from exc
+    out = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("id"):
+            limit = row.get("max_model_len")
+            out.append({"id": str(row["id"]), "context": int(limit) if isinstance(limit, int) else 0})
+    if not out:
+        raise BridgeError("the model server lists no model")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The connector itself
+# ---------------------------------------------------------------------------
+
+
+def parse_head(head: bytes) -> tuple[bytes, list[tuple[bytes, bytes]]] | None:
+    """The request line and the headers of a request's first lines, or None
+    when they are not a request this connector passes on."""
+    lines = head.split(b"\r\n")
+    if len(lines[0].split(b" ")) != 3:
+        return None
+    headers: list[tuple[bytes, bytes]] = []
+    for line in lines[1:]:
+        if not line:
+            continue
+        name, sep, value = line.partition(b":")
+        if not sep or not name or name != name.strip():
+            return None
+        headers.append((name, value.strip()))
+    return lines[0], headers
+
+
+def allowed(headers: list[tuple[bytes, bytes]], token: str) -> bool:
+    """Whether the request carries the pass. Compared in constant time."""
+    want = b"Bearer " + token.encode()
+    got = [v for n, v in headers if n.lower() == b"authorization"]
+    return len(got) == 1 and hmac.compare_digest(got[0], want)
+
+
+def _reply(status: int, reason: str, message: str) -> bytes:
+    body = json.dumps({"error": {"message": message, "type": "murmurent_bridge"}}).encode()
+    return (f"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body
+
+
+async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, settings: Settings) -> None:
+    up_writer: asyncio.StreamWriter | None = None
+    try:
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEAD_SECONDS)
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
+            return
+        parsed = parse_head(head[:-4])
+        if parsed is None:
+            writer.write(_reply(400, "Bad Request", "not a request the connector passes on"))
+            return
+        line, headers = parsed
+        target = line.split(b" ")[1]
+        if target.startswith(SELF_PATH.encode() + b"?nonce="):
+            # Asked to prove itself. Needs no pass and gives none away: the
+            # answer is a keyed digest of the caller's own random value.
+            nonce = target.split(b"=", 1)[1][:128].decode("ascii", "replace")
+            body = json.dumps({"proof": proof(settings.token, nonce, settings.socket)}).encode()
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                         + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+            return
+        if not allowed(headers, settings.token):
+            writer.write(_reply(401, "Unauthorized", "this connector serves one member; the pass is missing or wrong"))
+            return
+        names = {n.lower() for n, _ in headers}
+        if b"transfer-encoding" in names:
+            writer.write(_reply(411, "Length Required", "send the request with a Content-Length"))
+            return
+        lengths = [v for n, v in headers if n.lower() == b"content-length"]
+        if len(lengths) > 1 or (lengths and not lengths[0].isdigit()):
+            writer.write(_reply(400, "Bad Request", "one Content-Length, in digits"))
+            return
+        left = int(lengths[0]) if lengths else 0
+        try:
+            up_reader, up_writer = await asyncio.wait_for(
+                asyncio.open_unix_connection(settings.socket), CONNECT_SECONDS)
+        except (OSError, asyncio.TimeoutError) as exc:
+            writer.write(_reply(502, "Bad Gateway", f"the model server's socket did not answer ({exc})"))
+            return
+        kept = [(n, v) for n, v in headers if n.lower() not in _NOT_PASSED]
+        up_writer.write(line + b"\r\n" + b"".join(n + b": " + v + b"\r\n" for n, v in kept)
+                        + b"Connection: close\r\n\r\n")
+
+        async def send_body() -> None:
+            remaining = left
+            while remaining > 0:
+                chunk = await reader.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                up_writer.write(chunk)
+                await up_writer.drain()
+
+        async def send_reply() -> None:
+            while True:
+                chunk = await up_reader.read(65536)
+                if not chunk:
+                    break
+                writer.write(chunk)
+                await writer.drain()
+
+        body_task = asyncio.ensure_future(send_body())
+        try:
+            await send_reply()
+        finally:
+            body_task.cancel()
+            await asyncio.gather(body_task, return_exceptions=True)
+    except (OSError, ConnectionError):
+        pass
+    finally:
+        for w in (up_writer, writer):
+            if w is None:
+                continue
+            try:
+                await w.drain()
+            except (OSError, ConnectionError):
+                pass
+            w.close()
+
+
+async def serve(settings: Settings, ready: asyncio.Event | None = None) -> None:
+    """Listen on the loopback address until cancelled."""
+    server = await asyncio.start_server(lambda r, w: _handle(r, w, settings), HOST, settings.port,
+                                        limit=MAX_HEAD)
+    if ready is not None:
+        ready.set()
+    async with server:
+        await server.serve_forever()
+
+
+# ---------------------------------------------------------------------------
+# Starting, stopping and asking after it
+# ---------------------------------------------------------------------------
+
+
+def running(settings: Settings, timeout: float = 2.0) -> bool:
+    """Whether this member's connector, for this socket, answers on the port.
+    The pass is never sent: whatever listens there must prove it holds it."""
+    nonce = secrets.token_hex(16)
+    try:
+        conn = http.client.HTTPConnection(HOST, settings.port, timeout=timeout)
+        conn.request("GET", f"{SELF_PATH}?nonce={nonce}", headers={"Connection": "close"})
+        resp = conn.getresponse()
+        body = resp.read(65536)
+        conn.close()
+        answer = json.loads(body)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    got = answer.get("proof") if isinstance(answer, dict) else None
+    return (resp.status == 200 and isinstance(got, str)
+            and hmac.compare_digest(got, proof(settings.token, nonce, settings.socket)))
+
+
+def ensure(home: Path | None = None, wait: float = 10.0) -> Settings:
+    """Start the connector in the background unless it already answers."""
+    settings = load(home)
+    if settings is None:
+        raise BridgeError("no model connector is set up on this machine; run: "
+                          "murmurent install --harness opencode --model-socket <the socket's path>")
+    if running(settings):
+        return settings
+    if port_open(settings.port):
+        raise PortHeld(f"another program is listening on port {settings.port}, where the connector "
+                       "should be, so nothing was sent to it. Choose a new port by running the install "
+                       "again: murmurent install --harness opencode")
+    if not Path(settings.socket).exists():
+        raise BridgeError(f"there is no socket at {settings.socket}: the model server may be stopped, "
+                          "or you may not be in the group that can reach it")
+    env = dict(os.environ)
+    if home is not None:
+        env["MURMURENT_HOME"] = str(_home(home))
+    with open(os.devnull, "rb") as null_in, open(os.devnull, "wb") as null_out:
+        proc = subprocess.Popen([sys.executable, "-m", "murmurent.core.model_bridge"], stdin=null_in,
+                                stdout=null_out, stderr=null_out, env=env, start_new_session=True)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if running(settings, timeout=1.0):
+            return settings
+        if proc.poll() is not None:
+            break
+        time.sleep(0.1)
+    raise BridgeError(f"the connector did not start on port {settings.port}. Run the install again: "
+                      "murmurent install --harness opencode")
+
+
+def _is_bridge(pid: int) -> bool:
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
+                             timeout=5, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "murmurent.core.model_bridge" in out
+
+
+def stop(home: Path | None = None) -> bool:
+    """Stop this member's connector. True if one was stopped."""
+    try:
+        pid = int(pid_path(home).read_text().strip())
+    except (OSError, ValueError):
+        return False
+    stopped = False
+    if _is_bridge(pid):   # never signal a process number that is now another program's
+        try:
+            os.kill(pid, signal.SIGTERM)
+            stopped = True
+        except OSError:
+            pass
+    try:
+        pid_path(home).unlink()
+    except OSError:
+        pass
+    return stopped
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if args == ["--ensure"]:   # for OpenCode's plugin: any failure stops OpenCode
+            ensure()
+            return 0
+        settings = load()
+        if settings is None:
+            raise BridgeError("no model connector is set up on this machine")
+        _write_private(pid_path(), f"{os.getpid()}\n")
+        try:
+            asyncio.run(serve(settings))
+        except KeyboardInterrupt:
+            pass
+        except OSError as exc:
+            raise BridgeError(f"could not listen on port {settings.port} ({exc})") from exc
+        return 0
+    except BridgeError as exc:
+        print(f"murmurent model connector: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

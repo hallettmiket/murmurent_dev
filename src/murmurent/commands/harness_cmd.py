@@ -170,7 +170,8 @@ def install_targets(asked: list[str], *, hooks_only: bool = False) -> list[str]:
     return chosen
 
 
-def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False) -> None:
+def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False, model_socket: str = "",
+                 model_url: str = "") -> None:
     """Render the commons into one harness and print the report."""
     from ..core.commons import commons_root
 
@@ -181,9 +182,51 @@ def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False) 
     click.echo(f"{name}: " + ("would write" if dry_run else "writing") + f" the commons into {where}")
     if not profile.present(home):
         click.echo(f"  ! {name} is not on this machine; the files are written anyway and wait for it")
-    report = profile.install(home, commons_root(), dry_run=dry_run, all_skills=all_skills)
+    extra = {"model_socket": model_socket, "model_url": model_url} if name == "opencode" else {}
+    report = profile.install(home, commons_root(), dry_run=dry_run, all_skills=all_skills, **extra)
     for line in report.lines():
         click.echo(line)
+
+
+# ---------------------------------------------------------------------------
+# `murmurent harness bridge`: the connector to a lab server's model
+# ---------------------------------------------------------------------------
+
+
+@harness_group.command("bridge")
+@click.argument("action", type=click.Choice(["status", "start", "stop"]), default="status")
+def harness_bridge(action: str) -> None:
+    """The connector between OpenCode and a lab server's model: say whether it
+    is running (the default), start it, or stop it. OpenCode starts it by
+    itself; this is for looking, and for stopping it."""
+    from ..core import model_bridge as _mb
+
+    settings = _mb.load()
+    if settings is None:
+        raise click.ClickException("no model connector is set up on this machine. Set one up with: "
+                                   "murmurent install --harness opencode --model-socket <the socket's path>")
+    if action == "stop":
+        click.echo("stopped" if _mb.stop() else "it was not running")
+        return
+    if action == "start":
+        try:
+            _mb.ensure()
+        except _mb.BridgeError as exc:
+            raise click.ClickException(str(exc))
+    up = _mb.running(settings)
+    held = not up and _mb.port_open(settings.port)
+    click.echo(f"model connector: {'running' if up else 'not running'}")
+    if held:
+        click.echo(f"  ! another program is listening on port {settings.port}, so OpenCode stops when it "
+                   "opens rather than send it anything. Choose a new port: murmurent install --harness opencode")
+    click.echo(f"  listens on  127.0.0.1:{settings.port} (this machine only; needs your pass)")
+    click.echo(f"  passes to   {settings.socket}")
+    if up:
+        try:
+            models = _mb.served_models(socket_path=settings.socket)
+            click.echo("  model       " + ", ".join(m["id"] for m in models))
+        except _mb.BridgeError as exc:
+            click.echo(f"  model       {exc}")
 
 
 # ---------------------------------------------------------------------------

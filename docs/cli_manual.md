@@ -548,6 +548,7 @@ call tools: Claude Code, Antigravity, and others. Guide:
 | `murmurent harness map [--json] [--no-check]` | For each machine you can reach: the harnesses found on it, the models each can use, where each model runs, and the tiers the lab's routing table allows. Chooses nothing. A machine with no harness is shown as compute only. `--no-check` shows the last answer without reaching out |
 | `murmurent harness enable <name>` / `disable <name>` | Record in `~/.murmurent/machine.yaml` that this machine uses, or no longer uses, a harness. Nothing is installed or removed |
 | `murmurent harness smoke [name]` | Feed recorded calls from that harness through the data guards in a scratch data root and check each decision; exit 1 when one disagrees |
+| `murmurent harness bridge [status\|start\|stop]` | The connector between OpenCode and a lab server's model: say whether it is running, where it listens and which model answers; start it; or stop it. OpenCode starts it by itself. Set up by `murmurent install --harness opencode --model-socket <path>` |
 | `murmurent route [kind] [--project P] [--command PROMPT] [--json]` | Which harness, model and place take a kind of task, from the lab's routing table and the project's sensitivity. Without a kind, every route the lab has declared. `--command` prints the command line that would run, without running it |
 | `murmurent sessions [--since YYYY-MM-DD] [--all] [--json]` | One row per session across every harness on this machine, since yesterday unless you say otherwise |
 

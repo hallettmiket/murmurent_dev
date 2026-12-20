@@ -36,7 +36,8 @@ def lab(monkeypatch, tmp_path):
 def test_template_loads_with_no_problems(lab):
     policy = _rp.load_routes()
     assert policy.problems == []
-    assert set(policy.kinds()) == {"software_build", "literature_scan"}
+    assert set(policy.kinds()) == {"software_build", "literature_scan", "everyday_work"}
+    assert policy.routes["everyday_work"].data == ("standard", "restricted")
     r = policy.routes["literature_scan"]
     assert (r.harness, r.model, r.place, r.data, r.agent) == (
         "antigravity", "gemini-4-argon", "google_personal", ("standard",), "bookworm")

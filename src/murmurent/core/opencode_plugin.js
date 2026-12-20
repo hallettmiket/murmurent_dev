@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process"
 const PYTHON = __MURMURENT_PYTHON__
 const DATA_ROOT = __MURMURENT_DATA_ROOT__
 const PYTHONPATH = __MURMURENT_PYTHONPATH__
+const BRIDGE = __MURMURENT_BRIDGE__
 const READ_ONLY = new Set(["read", "glob", "grep", "list", "skill", "todoread", "todowrite", "question"])
 
 function ask(payload) {
@@ -37,6 +38,21 @@ function refusal(answer, action) {
 export default {
   id: "murmurent-governance",
   async setup(ctx) {
+    // The lab's model is reached through murmurent's connector; start it if it
+    // is not running. If it cannot be started, or another program holds its
+    // port, OpenCode stops here: it would otherwise send the prompt and the
+    // connector's pass to whatever is listening there.
+    if (BRIDGE) {
+      const env = { ...process.env }
+      if (PYTHONPATH) env.PYTHONPATH = PYTHONPATH
+      const r = spawnSync(PYTHON, ["-m", "murmurent.core.model_bridge", "--ensure"], { env, encoding: "utf8", timeout: 20000 })
+      if (r.error || r.status !== 0) {
+        process.stderr.write("\n" + String(r.stderr || r.error || "murmurent model connector: could not be checked").trim()
+          + "\nOpenCode is stopped, so that nothing is sent to the wrong place.\n")
+        process.exit(1)
+      }
+    }
+
     const cwd = () => (ctx.location && (ctx.location.directory || ctx.location.worktree)) || process.cwd()
 
     await ctx.tool.hook("execute.before", async (event) => {

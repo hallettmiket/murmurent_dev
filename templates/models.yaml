@@ -39,3 +39,13 @@ routes:
                                     # session (docs/harnesses.md, the three facts)
     agent: bookworm                 # optional: the agent that takes the task
     why: cheap long-context reading of public text; nothing of the lab's leaves
+
+  everyday_work:
+    harness: opencode
+    model: qwen3.8-27b-fp8          # the name the lab server gives its model
+    place: lab_server               # OpenCode here is an ordinary program with the
+                                    # network, not a sealed session, so murmurent
+                                    # ignores `protected` for this route whatever
+                                    # this file says (docs/harnesses.md)
+    data: [standard, restricted]
+    why: the lab's own model; nothing goes to a company; the session keeps the network

@@ -112,6 +112,12 @@ def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.Harne
             problems.append(f"{where}: data tier {t!r} is not one of {', '.join(_hp.TIERS)}; ignored")
             continue
         tiers.append(str(t))
+    if place in facts.open_places and "protected" in tiers:
+        # Not the lab's to allow: the harness there has the network, so what
+        # it reads can leave the building by a command or a web page.
+        problems.append(f"{where}: {harness} at {place} runs outside a sealed session, so it does not "
+                        "take protected data; 'protected' ignored")
+        tiers = [t for t in tiers if t != "protected"]
     if not tiers:
         problems.append(f"{where}: no valid data tier left; row dropped")
         return None
