@@ -180,6 +180,19 @@ choice made, into every allowed harness it finds on the machine. `murmurent
 doctor` checks only those. The guide to what each harness gets and what it
 cannot yet: [`antigravity_harness.md`](antigravity_harness.md).
 
+**Using the lab server's own model.** If your lab server runs a model for
+everyone (Faraday does), OpenCode can use it with murmurent's agents, so
+nothing you type goes to a company:
+
+```bash
+murmurent install --harness opencode --model-socket <path of the model's socket>   # once, on the lab server
+opencode                                                                            # then, in a project folder
+```
+
+Your administrator knows the socket's path. This is for standard and
+restricted work, never protected data: [`harnesses.md`](harnesses.md#opencode-with-a-lab-servers-model)
+says why, and what the install sets up.
+
 ## Initializing a directory for Murmurent
 
 A **repository** (or "repo") is a folder of code and files tracked by git,

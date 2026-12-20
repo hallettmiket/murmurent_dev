@@ -452,6 +452,7 @@ or models in `policy/harnesses.yaml` of its records repository.
 | `murmurent harness smoke [<name>]` | Feed the recorded hook payloads of a harness (`templates/hook_payloads/`) through the governance hooks in a scratch data root and check every decision. Exit 1 on a disagreement. |
 | `murmurent security acl-check [<data-root>]` | What the mode bits of `immutable/` and `append_only/` say: owner, group, mode, set-gid and sticky bits, in words. Read-only, prescribes nothing: on a network mount the storage array's own rules decide, and a change is a request to its administrators. `--json`. |
 | `murmurent install --harness <name> [--dry-run] [--all-skills]` | Render the commons into that harness (repeatable) and record the choice. `--dry-run` says what would be written. `--all-skills` also links the skills meant to be typed by a person, which Antigravity cannot keep from the model. A plain `murmurent install` acts on the chosen harnesses, or on every allowed one it finds. |
+| `murmurent install --harness opencode --model-socket <path>` | Also set OpenCode's model: the one a lab server offers at that Unix socket (a file on this machine that programs connect through). Asks the server which model it serves, sets up the connector, and remembers the socket for later installs. `--model-url <http://...>` is for a model server with a web address on this computer. Standard and restricted work only |
 
 ### Papers and theses
 

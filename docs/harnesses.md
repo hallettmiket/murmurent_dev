@@ -1,9 +1,10 @@
 # Which agent works where
 
 Murmurent is written for more than one system. Claude Code runs it today;
-Antigravity runs the same agent files; the institution's own model server
-(Faraday, with open-weight models such as Qwen) is next, for work that must
-not leave the building. The agents are the same files on all three. What
+Antigravity runs the same agent files; OpenCode runs them on a model of our
+own, on a laptop or on the institution's model server (Faraday, with
+open-weight models such as Qwen). Running them inside one of Faraday's sealed
+sessions, for work that must not leave the building, is next. The agents are the same files on all three. What
 differs is what each system offers around them: which plugins, skills and
 connectors exist, which tools a subagent gets, and how well a given model
 follows a long agent file.
