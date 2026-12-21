@@ -134,7 +134,11 @@ same shape.
    international: `WebSearch` with queries made of the profile's public
    terms ("cystic fibrosis research grant Canada 2027", "postdoctoral
    fellowship immunology open to Canadians"), then open every candidate's
-   own page. A charity, foundation or agency the registry lacks and that
+   own page. A query names the funder, the subject and the career stage,
+   never an amount, a deadline or an eligibility rule you expect to find:
+   a query that carries the answer finds the pages that repeat it, and the
+   funder's own page may say otherwise. Read those off the page.
+   A charity, foundation or agency the registry lacks and that
    funds this subject every year is worth proposing to the bookworm; say so
    at the end of the report.
 4. **Hand each external deadline to the clerk's rule.** `murmurent prospect

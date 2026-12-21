@@ -115,7 +115,10 @@ and the domains you may read.
 2. **Search the institution's own site.** `WebSearch` with
    `allowed_domains` set to the pack's `domains` and nothing else, with a
    query made of the question's public words (a course code, an office, a
-   term), never a sentence from a document or a person's details. Then read
+   term), never a sentence from a document or a person's details, and
+   never the answer you expect (a name you think holds the office, a date
+   you think is the deadline): a query that carries the answer finds the
+   pages that repeat it, old ones included. Then read
    the page with `WebFetch`. If the question is a date rule plus a date
    (the printing deadline for a course's exam), read the rule page and the
    schedule page and combine them with `murmurent institution date`; say
