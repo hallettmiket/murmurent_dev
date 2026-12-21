@@ -127,7 +127,12 @@ discussion category, so a maintainer does it by hand: turn Discussions on
 add a category named **Lookout**, format **Announcement** (only maintainers
 and the scheduled run can start a discussion in it; anyone can comment).
 `murmurent lookout report where` says which the next report will
-be. Older reports filed as issues move across with `murmurent
+be. One case is neither: a discussion can only be created through GraphQL,
+one of GitHub's two programming interfaces, and a Claude Code cloud session,
+where the scheduled run happens, is not allowed to use it. There the command
+files the report as an issue labelled `lookout` and says so, and reads the
+earlier reports through the other interface. Run `murmurent lookout report
+move-issues` from your own computer to turn that issue into a discussion. Older reports filed as issues move across with `murmurent
 lookout report move-issues` (`--dry-run` first): each becomes a
 discussion with its comments and a link back, and the issue is closed with
 the new address. Without the category the label is used instead; the
