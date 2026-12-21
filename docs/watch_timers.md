@@ -75,8 +75,11 @@ the repository's default branch, on a schedule kept on your claude.ai
 account, not in any file. Two consequences shape the prompt below: the
 clone has none of your machine's files, so the agent is read from the
 repository rather than from `~/.claude/agents/`; and the `murmurent` command
-is not installed there, so the report is the GitHub discussion alone and no
-Slack note is posted (GitHub's own notifications carry it).
+is not installed there, so the report is on GitHub alone and no
+Slack note is posted (GitHub's own notifications carry it). A cloud session
+is also refused the GitHub interface that creates discussions, so the report
+arrives as an issue labelled `lookout`; `murmurent lookout report
+move-issues`, from your own computer, turns it into a discussion.
 
 Set it up once, from any Claude Code session:
 
@@ -95,12 +98,14 @@ Set it up once, from any Claude Code session:
    page on docs/watch.md, then its fixed searches. File one report with
    python3 scripts/lookout_reports.py post --title "Lookout: <date>: <the
    verdict's one line>" --body-file <file>, with at most ten items in the
-   report table and the two closing sections; it becomes a discussion in the
-   Lookout category. Install nothing, enable nothing, edit nothing, commit
+   report table and the two closing sections. That command decides where
+   the report goes (a discussion in the Lookout category, or an issue
+   labelled lookout where this machine may not create a discussion); never
+   file it any other way. Install nothing, enable nothing, edit nothing, commit
    nothing. If you could read nothing, file nothing.
    ```
 
-3. Run it once by hand with `/schedule run` and read the discussion it files.
+3. Run it once by hand with `/schedule run` and read the report it files.
    `/schedule list` shows it; claude.ai/code/routines pauses or deletes it.
 
 ### The network setting

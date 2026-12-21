@@ -116,6 +116,7 @@ class OpenCodeProfile(Profile):
         name="opencode",
         description="OpenCode, the open-source harness; runs a model served on this computer or a lab server",
         place="this_computer",
+        places=("this_computer", "lab_server"),
         models=(),
         hooks_can_deny=True,
         headless="opencode run",

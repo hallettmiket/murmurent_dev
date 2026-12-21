@@ -142,3 +142,84 @@ def test_cli_report_where_and_list(monkeypatch):
     assert r.exit_code == 0 and "discussion" in r.output and "#3" in r.output
     r = CliRunner().invoke(cli, ["lookout", "report", "--repo", "bad", "list"])
     assert r.exit_code != 0 and "owner/name" in r.output
+
+
+# --- a machine that is refused GitHub's GraphQL interface (a Claude Code cloud session)
+
+REFUSAL = ("gh: GitHub GraphQL is not available from Claude Code sessions; use the REST API "
+           "(gh api repos/{owner}/{repo}/...).")
+
+
+class RefusedGh:
+    """gh on a machine where GraphQL is refused and REST works."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, cmd, **kw):
+        self.calls.append(cmd)
+        args = cmd[1:]
+        if args[:2] == ["api", "graphql"]:
+            return SimpleNamespace(returncode=1, stdout="", stderr=REFUSAL + "\n")
+        path, out = args[1], "null"
+        if path.startswith("repos/o/n/discussions?"):
+            out = json.dumps([
+                {"number": 5, "title": "Lookout: 2026-12-17: a", "html_url": "https://github.com/o/n/discussions/5",
+                 "created_at": "2026-12-17T14:00:00Z", "category": {"name": "Lookout"}},
+                {"number": 6, "title": "Welcome", "html_url": "https://github.com/o/n/discussions/6",
+                 "created_at": "2026-12-18T00:00:00Z", "category": {"name": "Announcements"}}])
+        elif path == "repos/o/n/discussions/5":
+            out = json.dumps({"title": "Lookout: 2026-12-17: a", "html_url": "https://github.com/o/n/discussions/5",
+                              "created_at": "2026-12-17T14:00:00Z", "body": "the report"})
+        elif path.startswith("repos/o/n/discussions/5/comments"):
+            out = json.dumps([{"created_at": "2026-12-18T09:00:00Z", "body": "the videos"}])
+        elif path.startswith("repos/o/n/issues?"):
+            out = json.dumps([
+                {"number": 3, "title": "Lookout: 2026-12-14: b", "html_url": "https://github.com/o/n/issues/3",
+                 "created_at": "2026-12-14T12:00:00Z"},
+                {"number": 4, "title": "a pull request", "html_url": "https://github.com/o/n/pull/4",
+                 "created_at": "2026-12-20T12:00:00Z", "pull_request": {}}])
+        elif path == "repos/o/n/issues":
+            out = json.dumps({"html_url": "https://github.com/o/n/issues/9"})
+        return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+
+def test_refused_graphql_files_the_report_as_an_issue_and_says_so(capsys):
+    m, gh = _mod(), RefusedGh()
+    url = m.post("o", "n", "Lookout: 2026-12-21: x", "body text", runner=gh)
+    assert url == "https://github.com/o/n/issues/9"
+    made = [c for c in gh.calls if c[1:3] == ["api", "repos/o/n/issues"]][0]
+    assert "title=Lookout: 2026-12-21: x" in made and "body=body text" in made and "labels[]=lookout" in made
+    said = capsys.readouterr().err
+    assert "filed as an issue" in said and "move-issues" in said
+
+
+def test_refused_graphql_still_reads_both_kinds_of_report():
+    m, gh = _mod(), RefusedGh()
+    rows = m.list_reports("o", "n", limit=10, runner=gh)
+    assert [(r["kind"], r["number"]) for r in rows] == [("discussion", 5), ("issue", 3)]   # newest first; no pull request, no other category
+    text = m.view("o", "n", "https://github.com/o/n/discussions/5", runner=gh)
+    assert "the report" in text and "the videos" in text
+
+
+def test_refused_graphql_cannot_comment_on_a_discussion_and_says_why():
+    m, gh = _mod(), RefusedGh()
+    try:
+        m.comment("o", "n", "https://github.com/o/n/discussions/5", "x", runner=gh)
+    except m.ReportError as exc:
+        assert "your own computer" in str(exc)
+    else:
+        raise AssertionError("expected a refusal")
+
+
+def test_another_graphql_failure_is_not_mistaken_for_a_refusal():
+    m = _mod()
+
+    def gh(cmd, **kw):
+        return SimpleNamespace(returncode=1, stdout="", stderr="gh: HTTP 502 Bad Gateway\n")
+    try:
+        m.post("o", "n", "t", "b", runner=gh)
+    except m.GraphqlRefused:
+        raise AssertionError("a passing fault must not file an issue")
+    except m.ReportError:
+        pass
