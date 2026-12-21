@@ -107,6 +107,21 @@ murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 
 The box's connector adds the value to each request that does not set one of
 its own. It works only with `--agent-model-socket`.
 
+**A shorter set of rules.** Before its own instructions, an agent in a case is
+given all of murmurent's general rules. A small model follows a few rules more
+reliably than many, so `murmurent install --harness opencode --short-rules`
+gives it only a short list that a person keeps in `rules/short/keep.yaml`. To
+grade the agents as that install leaves them, add `--agent-short-rules`:
+
+```bash
+murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 \
+    --agent-model-socket /path/to/model.sock --agent-short-rules
+```
+
+Use it to try a change to the list before installing it. The list and the
+trial behind it: [`docs/harnesses.md`](harnesses.md), "A shorter set of rules
+for a small model".
+
 To see for yourself that the box holds:
 
 ```bash

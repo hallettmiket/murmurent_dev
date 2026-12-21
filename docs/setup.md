@@ -193,6 +193,11 @@ Your administrator knows the socket's path. This is for standard and
 restricted work, never protected data: [`harnesses.md`](harnesses.md#opencode-with-a-lab-servers-model)
 says why, and what the install sets up.
 
+A small model follows a few rules more reliably than many. If your
+administrator says the server's model is a small one, add `--short-rules` to
+the install line; it gives OpenCode a shorter set of murmurent's rules
+([`harnesses.md`](harnesses.md#a-shorter-set-of-rules-for-a-small-model)).
+
 ## Initializing a directory for Murmurent
 
 A **repository** (or "repo") is a folder of code and files tracked by git,

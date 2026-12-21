@@ -116,9 +116,15 @@ def cli(ctx: click.Context) -> None:
               help="OpenCode: use the model a lab server offers at this Unix socket (a file on this machine).")
 @click.option("--model-url", default="",
               help="OpenCode: use the model server at this http:// address on this machine.")
+@click.option("--short-rules/--full-rules", "short_rules", default=None,
+              help="OpenCode: give the model only the short set of rules a person keeps in "
+                   "rules/short/keep.yaml, for a small model that follows a few rules more "
+                   "reliably than many; --full-rules gives every rule again. The choice is "
+                   "remembered on this machine.")
 def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
                     no_launcher: bool, harnesses: tuple[str, ...], dry_run: bool,
-                    all_skills: bool, model_socket: str, model_url: str) -> None:
+                    all_skills: bool, model_socket: str, model_url: str,
+                    short_rules: bool | None) -> None:
     """Bare ``murmurent install`` is the whole install: wire the commons,
     register the hooks, then re-link every murmurent-ready repo on the machine.
     It used to say "not yet implemented in v1", which left the obvious command
@@ -145,6 +151,8 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
         raise click.ClickException("give --model-socket or --model-url, not both")
     if (model_socket or model_url) and "opencode" not in harnesses:
         raise click.ClickException("--model-socket and --model-url go with --harness opencode")
+    if short_rules is not None and "opencode" not in harnesses:
+        raise click.ClickException("--short-rules and --full-rules go with --harness opencode")
     targets = _harness_cmd.install_targets(list(harnesses), hooks_only=hooks)
     if "claude_code" in targets:
         if not hooks:
@@ -166,7 +174,8 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
         if name == "claude_code":
             continue
         _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills,
-                                  model_socket=model_socket, model_url=model_url)
+                                  model_socket=model_socket, model_url=model_url,
+                                  short_rules=short_rules)
 
 
 def _make_launcher_quietly() -> None:

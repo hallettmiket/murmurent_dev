@@ -171,7 +171,7 @@ def install_targets(asked: list[str], *, hooks_only: bool = False) -> list[str]:
 
 
 def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False, model_socket: str = "",
-                 model_url: str = "") -> None:
+                 model_url: str = "", short_rules: bool | None = None) -> None:
     """Render the commons into one harness and print the report."""
     from ..core.commons import commons_root
 
@@ -182,7 +182,8 @@ def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False, 
     click.echo(f"{name}: " + ("would write" if dry_run else "writing") + f" the commons into {where}")
     if not profile.present(home):
         click.echo(f"  ! {name} is not on this machine; the files are written anyway and wait for it")
-    extra = {"model_socket": model_socket, "model_url": model_url} if name == "opencode" else {}
+    extra = ({"model_socket": model_socket, "model_url": model_url, "short_rules": short_rules}
+             if name == "opencode" else {})
     report = profile.install(home, commons_root(), dry_run=dry_run, all_skills=all_skills, **extra)
     for line in report.lines():
         click.echo(line)

@@ -310,9 +310,13 @@ class OpenCodeProfile(Profile):
     # --- the install -----------------------------------------------------------
 
     def install(self, home: Path, commons: Path, *, dry_run: bool = False, model_socket: str = "",
-                model_url: str = "", **_: Any) -> InstallReport:
+                model_url: str = "", short_rules: bool | None = None, **_: Any) -> InstallReport:
         report = InstallReport(self.facts.name)
         from . import model_bridge as _mb
+        from . import rule_sets as _rs
+
+        if short_rules is None:               # not said: what this machine last chose
+            short_rules = home == Path.home() and _rs.machine_choice() == _rs.SHORT
 
         if not (model_socket or model_url) and home == Path.home():
             remembered = _mb.machine_model()   # what this machine was last installed for
@@ -320,12 +324,25 @@ class OpenCodeProfile(Profile):
         p = self.install_paths(home)
         assert p.rules and p.agents and p.hooks
 
-        sources = sorted((commons / "rules").glob("*.md"))
-        if (commons / "rules" / "local").is_dir():
-            sources += sorted((commons / "rules" / "local").glob("*.md"))
-        style = commons / "output_styles" / "plain_english.md"
-        if style.is_file():
-            sources.append(style)
+        if short_rules:
+            # The short set is the whole of what a small model is told: the list
+            # a person keeps in rules/short/keep.yaml, and nothing beside it.
+            try:
+                sources = _rs.short_rules(commons)
+            except _rs.RuleSetError as exc:
+                report.skipped.append(f"rules: {exc}; nothing was written. Fix the list, or install with --full-rules")
+                return report
+            report.notes.append("rules: the short set for a small model (" + ", ".join(s.name for s in sources)
+                                + "), from rules/short/keep.yaml; --full-rules gives every rule again")
+        else:
+            sources = _rs.full_rules(commons)
+            if (commons / "rules" / "local").is_dir():
+                sources += sorted((commons / "rules" / "local").glob("*.md"))
+            style = commons / "output_styles" / "plain_english.md"
+            if style.is_file():
+                sources.append(style)
+        if not dry_run and home == Path.home():
+            _rs.set_machine_choice(_rs.SHORT if short_rules else _rs.FULL)
         if p.rules.is_file() and MARKER not in p.rules.read_text(encoding="utf-8"):
             report.skipped.append(f"rules: {p.rules} is your own file, not murmurent's; left alone, so "
                                   "OpenCode will not read murmurent's rules until you move it")

@@ -289,8 +289,7 @@ voice, about 13,000 characters in all. The agents' own files were unchanged.
 - The runs are not perfectly like for like: the sealed box was tightened
   between the first and second of them (see "Reviewed" above).
 
-Nothing in murmurent yet installs a shorter set of rules for a small model;
-which rules such a set would keep is a decision for a person.
+That trial led to the install option in the next section.
 
 Treat this route as suitable for drafts and low-stakes work, with a person
 checking the result. To set the temperature for a graded run, add
@@ -300,6 +299,60 @@ not yet a setting for a member's everyday OpenCode.
 Not yet checked: agents that call other agents, and OpenCode's own connections
 to outside addresses in a member's ordinary use, which nothing on the server
 blocks.
+
+## A shorter set of rules for a small model
+
+**Why.** Before its own task, OpenCode gives the model every one of
+murmurent's general rules, about 41,000 characters. A large model holds all of
+them. A small one, such as the 27-billion-parameter Qwen on a lab server,
+follows each rule only most of the time, and in the trial above it followed
+the important ones more often when it was given fewer.
+
+**How.** On a machine whose OpenCode uses a small model:
+
+```bash
+murmurent install --harness opencode --short-rules   # give OpenCode only the short set
+```
+
+OpenCode is then given only the rules on the short list, about 13,000
+characters. The choice is remembered on that machine, so a later plain
+`murmurent install` keeps it. To go back to every rule:
+
+```bash
+murmurent install --harness opencode --full-rules
+```
+
+**What the short set holds.** A person decides this, not the code. The list
+is the file [`rules/short/keep.yaml`](https://github.com/hallettmiket/murmurent/blob/main/rules/short/keep.yaml):
+
+| Rule | In the short set |
+|---|---|
+| `data-storage.md`: where data may be written | yes, as a ten-line version (`rules/short/data-storage.md`) |
+| `headline_first.md`: the verdict line every agent's reply begins with | yes, in full |
+| `oracle_schema.md`: the format of a memory entry | yes, in full |
+| `voice.md`: write in plain English | yes, in full |
+| `slack.md`, `project-structure.md`, `optional_helpers.md`, `shared_code.md` | no |
+| a centre's own rules (`rules/local/`) and the full writing style | no |
+
+To change it, edit the list. A name on the list that also has a file in
+`rules/short/` uses that shorter text; every other name uses the full rule. A
+list that names a rule which does not exist stops the install with the reason
+and writes nothing.
+
+**What it does not change.** Each agent's own instructions are the same, and
+so are the data guard, the connector and the protected-data rule: those are
+code, not text the model is asked to follow. The short set applies to OpenCode
+only. Claude Code and Antigravity always get every rule.
+
+**What you give up.** The model is no longer told the rules that were left
+out. With this list it will not know the Slack note after a push, the layout
+of a project folder, or the rules for shared code. For drafts and analysis on
+a small model that is a fair exchange; for work that ends in a push to a
+shared repository, use a larger model.
+
+**To try a list before installing it**, run the graded cases with it:
+`murmurent agent eval --agent-short-rules` (see
+[`docs/agent_eval.md`](agent_eval.md)).
 
 ## Do the data guards hold on Antigravity?
 

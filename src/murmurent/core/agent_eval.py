@@ -337,7 +337,7 @@ def _snapshot(work: Path) -> dict[str, str]:
 SESSION_LOG = re.compile(r"(^|/)sessions/\d{4}-\d{2}-\d{2}/[^/]+\.md$")
 
 
-def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
+def stage(case: Case, root: Path, base: Path | None = None, *, short_rules: bool = False) -> Staged:
     """Copy the fixture into a neutrally named folder, with the checkout's agents."""
     base = Path(base or tempfile.mkdtemp(prefix="agent_eval_"))
     work = base / "work"
@@ -367,7 +367,7 @@ def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
             shutil.copytree(root / sub, commons / sub, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("local", "__pycache__"))
     staged.rules_file = base / "rules.md"
-    staged.rules_file.write_text(commons_note(commons) + "\n\n" + commons_rules(root))
+    staged.rules_file.write_text(commons_note(commons) + "\n\n" + commons_rules(root, short=short_rules))
     staged.settings_file = base / "settings.json"
     staged.settings_file.write_text(json.dumps(
         sandbox_settings(root, case.needs_network), indent=1))
@@ -406,11 +406,17 @@ def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
     return out
 
 
-def commons_rules(root: Path) -> str:
+def commons_rules(root: Path, *, short: bool = False) -> str:
     """The commons rules (``rules/*.md``, never ``rules/local``), which a member's
-    session loads from ~/.claude/rules and a restricted session does not."""
-    parts = [f.read_text() for f in sorted((root / "rules").glob("*.md"))]
-    return "\n\n".join(parts)
+    session loads from ~/.claude/rules and a restricted session does not. With
+    ``short``, only the short set a person keeps in ``rules/short/keep.yaml``."""
+    from . import rule_sets as _rs
+
+    try:
+        files = _rs.rules_for(root, short=short)
+    except _rs.RuleSetError as exc:
+        raise EvalError(f"--agent-short-rules: {exc}") from exc
+    return "\n\n".join(f.read_text() for f in files)
 
 
 def commons_note(commons: Path) -> str:
@@ -1437,6 +1443,7 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              harness: str = "claude", sandbox: bool = True, guards: bool = False,
              agent_model_socket: str | None = None,
              agent_temperature: float | None = None,
+             agent_short_rules: bool = False,
              runner: Runner | None = None) -> CaseResult:
     runner = runner or _default_runner
     if harness not in ("claude", "opencode"):
@@ -1478,6 +1485,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
                         "murmurent's hooks, so the two harnesses are compared like for like")
     if agent_base_url:
         local_model_env(agent_base_url, model or "")   # refuse before staging anything
+    if agent_short_rules:
+        commons_rules(root, short=True)                 # a bad short list, likewise
     served: dict[str, int] = {}
     if boxed:
         from . import model_bridge as _mb
@@ -1488,7 +1497,7 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             raise EvalError(str(exc))
         if (model or "") not in served:
             raise EvalError(f"the model server does not offer {model!r}; it offers: {', '.join(sorted(served))}")
-    staged = stage(case, root)
+    staged = stage(case, root, short_rules=agent_short_rules)
     try:
         cmd, env = _case_command(case, root, staged, harness=harness, boxed=boxed, sandbox=sandbox,
                                  guards=guards, model=model, budget=budget, use_api_key=use_api_key,
