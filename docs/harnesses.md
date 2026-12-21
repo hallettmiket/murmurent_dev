@@ -140,15 +140,25 @@ OpenCode opens, and again before every request it sends to the model,
 murmurent asks whatever is on the port to prove it holds the pass, without
 sending the pass. If the connector has merely stopped, OpenCode starts it
 again and carries on. If the port is held by anything else, OpenCode stops
-before it sends a word and says why. Running the install again chooses a new
-port and a new pass.
+before it sends a word and says why. The check is made against the address
+OpenCode is about to use, so if the connector's settings change while
+OpenCode is open (an install run again, say), OpenCode stops and asks to be
+opened again. Running the install again chooses a new pass.
+
+One small window remains. Between the proof and the request that follows it,
+a few thousandths of a second pass. If the connector failed in exactly that
+time and another account took its port at once, that account would receive
+one request. Nothing in murmurent can close this; a model server that offered
+a private address to each member would.
 
 One thing another account can still do is get in the way. Any account on the
 server can open connections to the connector's port. The connector holds at
 most 64 that have not yet sent a request, drops each after ten seconds, and
 refuses more, so this cannot use up your account's resources; but an account
-that keeps doing it can make your OpenCode slow or stop it answering. Nothing
-of yours is exposed by it. Tell your administrator if you see it.
+that keeps doing it can make your OpenCode slow. While the connector is too
+busy to prove itself, OpenCode holds each request back, tries for a few
+seconds, and then refuses that one request with the reason; it stays open,
+and nothing of yours is exposed. Tell your administrator if you see it.
 
 ```bash
 murmurent harness bridge          # is it running, where it listens, which model
@@ -168,7 +178,10 @@ the lab server goes through a sealed session.
 The label is not what decides. On a machine where the install above has
 pointed OpenCode at a shared server's model, every OpenCode route is treated
 this way, including one that calls the place `this_computer`: to the person
-logged in to the lab server, the lab server is this computer.
+logged in to the lab server, the lab server is this computer. The same holds
+where OpenCode was pointed at a model by an address that is not this
+machine's own, and where the machine's settings file cannot be read: what is
+not known is not treated as safe.
 
 **What was checked** (OpenCode 2.5.1 on the lab server, Faraday's Qwen 3.8 27B,
 20 December 2026, in a scratch home folder with a scratch data root): OpenCode
@@ -185,9 +198,14 @@ OpenCode started it again and finished the reply. (These two were run against
 a stand-in for the model, not Faraday's.)
 
 **Reviewed** on 20 December 2026 by the security guard and the inspector
-agents. Neither found a way for another account to use the model under a
-member's name or to read a prompt. The faults they did find are fixed and each
-has a test: the sealed box was given whole folders it should not see and most
+agents, and the fixes by the security guard a second time. No way was found
+for another account to use the model under a member's name. One way to
+receive a member's request was found and closed (settings changed while
+OpenCode was open), and one remains, described above (the few thousandths of
+a second between proof and request). The second review also found that a
+test case could set, for itself, a setting that made the box's starter add
+any folder; a case can no longer set anything the starter reads. The faults
+found are fixed and each has a test: the sealed box was given whole folders it should not see and most
 of the session's settings; stopping the connector could fail without saying
 so; an install made while the model server was down left OpenCode unable to
 open; the proof was asked for only once; the protected-data rule followed the

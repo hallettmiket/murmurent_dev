@@ -492,7 +492,7 @@ def _private_murmurent(root: Path, base: Path) -> None:
         link.symlink_to(mh)
     # The command sees a throwaway home: what it reads of ~/.murmurent is the case's.
     stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONPATH="{base / "src"}" '
-                    f'exec "{_murmurent_python()}" -m murmurent.cli "$@"\n')
+                    f'exec "{_murmurent_python()}" -P -m murmurent.cli "$@"\n')
     stub.chmod(0o755)
 
 
@@ -781,13 +781,21 @@ BOX_PROGRAM = "singularity"
 #: no way to gain privileges, and none of the mounts the site adds to every
 #: container.
 BOX_SEAL = ("--contain", "--pid", "--ipc", "--net", "--network", "none",
-            "--no-privs", "--no-mount", "hostfs,bind-paths")
+            "--no-privs", "--no-mount", "hostfs,bind-paths", "--cleanenv")
 #: The only settings of the member's session that go into the box. Anything
 #: else (a key, a password, a setting that adds mounts) stays outside.
-BOX_ENV_KEPT = ("PATH", "HOME", "LANG", "LANGUAGE", "TERM", "TZ", "USER", "LOGNAME",
+BOX_ENV_KEPT = ("PATH", "LANG", "LANGUAGE", "TERM", "TZ", "USER", "LOGNAME",
                 "MURMURENT_DATA_ROOT", "MURMURENT_HOME", "MURMURENT_AGENT_EVAL",
                 "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
-                "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_FREE_MODELS", "SINGULARITYENV_PATH")
+                "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_FREE_MODELS")
+#: The settings the program that starts the box runs with, taken from the
+#: member's own session and never from a case. That program runs outside the
+#: box and obeys settings of its own (SINGULARITY_BINDPATH adds a folder).
+BOX_HOST_ENV = ("PATH", "HOME", "LANG", "TERM", "TMPDIR")
+BOX_INSIDE = "SINGULARITYENV_"      # a setting with this prefix is set inside the box, not outside
+#: Names a case may not set for itself in the box: they steer the box's own
+#: starter, the loader of every program, or Python.
+BOX_ENV_REFUSED = re.compile(r"^(SINGULARITY|APPTAINER|LD_|PYTHON|BASH_FUNC)|^(PATH|HOME|ENV|BASH_ENV|IFS)$", re.I)
 BOX_MODEL_SOCKET = "/run/model.sock"
 BOX_OPENCODE = "/opt/opencode"
 
@@ -845,6 +853,12 @@ def _kept_out() -> list[Path]:
     """Folders the box must never be given, nor any folder that holds one of
     them: the member's home, and the real data root, vault and lab records."""
     out = [Path.home()]
+    try:    # the account's home as the system records it, whatever $HOME says
+        import pwd
+
+        out.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+    except (ImportError, KeyError):
+        pass
     for key in REAL_PATH_ENV:
         if os.environ.get(key):
             out.append(Path(os.environ[key]).expanduser())
@@ -865,7 +879,24 @@ def _resolved(path: Path) -> Path:
 
 def _holds_what_is_kept_out(folder: Path) -> bool:
     folder = _resolved(folder)
-    return str(folder) == "/" or any(p == folder or p.is_relative_to(folder) for p in _kept_out())
+    if str(folder) == "/":
+        return True
+    for p in _kept_out():
+        if p == folder or p.is_relative_to(folder):
+            return True
+        for q in (p, *p.parents):       # the same folder under another name (a second mount of it)
+            try:
+                if str(q) != "/" and folder.samefile(q):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+#: The parts of a Python installation the box is given. Not the whole folder:
+#: a conda installation also holds downloaded packages and its settings, and
+#: a virtual environment made at the top of a repository holds the repository.
+INSTALLATION_PARTS = ("bin", "lib", "lib64", "pyvenv.cfg")
 
 
 def _is_python_installation(folder: Path) -> bool:
@@ -887,12 +918,11 @@ def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: P
     for value in (socket_path, str(staged.base)):
         if ":" in value or "," in value:
             raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {value}")
-    oc_dir = _resolved(opencode).parent
-    if _holds_what_is_kept_out(oc_dir):
-        raise EvalError(f"the 'opencode' program is in {oc_dir}, which holds your own files; the box is "
-                        "given the folder a program is in, so install OpenCode in a folder of its own")
+    oc_file = _resolved(opencode)       # the one program file, never the folder it is in
+    if ":" in str(oc_file) or "," in str(oc_file):
+        raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {oc_file}")
     binds = ["/usr:/usr:ro", f"{staged.base}:{staged.base}",
-             f"{oc_dir}:{BOX_OPENCODE}:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
+             f"{oc_file}:{BOX_OPENCODE}/opencode:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
     if Path("/etc/alternatives").is_dir():
         binds.insert(1, "/etc/alternatives:/etc/alternatives:ro")
     seen: set[str] = set()
@@ -911,16 +941,30 @@ def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: P
                                 "installation of its own or holds your own files, so the box cannot be given it")
             continue    # the member's own Python is left out; the case runs with the server's
         seen.add(str(folder))
-        binds.append(f"{folder}:{folder}:ro")
+        for part in INSTALLATION_PARTS:
+            if (folder / part).exists() and ":" not in str(folder) and "," not in str(folder):
+                binds.append(f"{folder / part}:{folder / part}:ro")
     return binds
 
 
-def box_env(env: dict[str, str], extra: Any = ()) -> dict[str, str]:
-    """``env`` cut down to what a case in the box needs, plus the names in
-    ``extra`` (a case's own settings). Singularity hands its caller's whole
-    environment to the container, so what is not listed never gets there."""
+def box_env(env: dict[str, str], extra: Any = (), host: dict[str, str] | None = None) -> dict[str, str]:
+    """The settings to start the box with. Two kinds, kept apart: the starter's
+    own (a short fixed list from ``host``, the member's session, never from a
+    case), and the ones for inside the box, each carried under the
+    ``SINGULARITYENV_`` prefix: ``env`` cut down to what a case needs, plus
+    the names in ``extra`` (a case's own settings). The box is started with
+    ``--cleanenv``, so nothing else gets in."""
+    refused = sorted(k for k in extra if BOX_ENV_REFUSED.search(k))
+    if refused:
+        raise EvalError(f"a case may not set {', '.join(refused)} for itself: in the sealed box these "
+                        "steer the box's own starter or every program in it")
     keep = set(BOX_ENV_KEPT) | set(SANDBOXED_ENV) | set(extra)
-    return {k: v for k, v in env.items() if k in keep or k.startswith("LC_")}
+    source = os.environ if host is None else host
+    out = {k: source[k] for k in BOX_HOST_ENV if k in source}
+    for k, v in env.items():
+        if k in keep or k.startswith("LC_"):
+            out[BOX_INSIDE + k] = v
+    return out
 
 
 def box_command(staged: Staged, env: dict[str, str], inner: list[str], socket_path: str) -> list[str]:
@@ -1016,7 +1060,10 @@ def box_check(root: Path, socket_path: str = "") -> list[tuple[str, str, str]]:
             d.mkdir(parents=True)
         # As a case gets it, with one made-up key that must not arrive.
         canary = "MURMURENT_PROBE_API_KEY"
-        env = box_env({**os.environ, canary: "x"})
+        # ... and one setting that would add your home folder, offered both ways.
+        planted = {canary: "x", "SINGULARITY_BINDPATH": f"{Path.home()}:/planted_home",
+                   "APPTAINER_BINDPATH": f"{Path.home()}:/planted_home"}
+        env = box_env({**os.environ, **planted}, host={**os.environ, **planted})
         opencode = shutil.which("opencode") or "/usr/bin/true"
         # A listener on this machine's own loopback address: the box must not reach it either.
         listener = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
@@ -1024,6 +1071,7 @@ def box_check(root: Path, socket_path: str = "") -> list[tuple[str, str, str]]:
         listener.listen(1)
         hidden = [str(p) for p in denied_paths(root)] + [str(Path.home() / n) for n in (".ssh", ".config", ".bashrc")]
         hidden += [str(p) for p in _kept_out() if str(p) not in hidden]
+        hidden.append("/planted_home")
         binds = box_binds(staged, env, socket_path or "/dev/null", Path(opencode))
         spec = {"hidden": hidden, "allowed": [b.split(":")[1] for b in binds], "work": str(staged.work), "socket": BOX_MODEL_SOCKET if socket_path else "",
                 "network": [["1.1.1.1", 443, "connect to the internet"],
@@ -1468,7 +1516,6 @@ def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed
                        context=served.get(model or "", 0))
         staged.before = _snapshot(staged.work)
         env = opencode_env(staged, case)
-        env["SINGULARITYENV_PATH"] = env.get("PATH", "")     # the box keeps the case's own search path
         cmd = box_command(staged, env, opencode_command(case, model, None), agent_model_socket)
         env = box_env(env, case.env)
     elif harness == "opencode":

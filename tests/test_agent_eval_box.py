@@ -5,6 +5,7 @@ and, where Singularity and the image are present, that the box holds."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -249,21 +250,37 @@ def test_the_box_is_never_given_the_data_root_or_a_folder_that_is_not_an_install
     loose = _python_at(tmp_path / "shared", installation=False)   # a folder of many things, python3 among them
     binds = ae.box_binds(staged, {"PATH": str(loose.parent)}, str(tmp_path / "m.sock"), oc)
     assert str(tmp_path / "shared") not in [b.split(":")[0] for b in binds]
-    conda = _python_at(tmp_path / "conda", installation=True)     # a real installation is given, read-only
+    conda = _python_at(tmp_path / "conda", installation=True)     # a real installation: its programs and libraries, read-only
+    for extra in ("pkgs", ".git"):
+        (tmp_path / "conda" / extra).mkdir()
+    (tmp_path / "conda" / ".condarc").write_text("channel_alias: https://token@host\n")
+    (tmp_path / "conda" / ".env").write_text("KEY=1\n")
     binds = ae.box_binds(staged, {"PATH": str(conda.parent)}, str(tmp_path / "m.sock"), oc)
-    assert f"{tmp_path / 'conda'}:{tmp_path / 'conda'}:ro" in binds
+    mine = [b.split(":")[0] for b in binds if str(tmp_path / "conda") in b]
+    assert mine == [str(tmp_path / "conda" / "bin"), str(tmp_path / "conda" / "lib")]     # not the folder itself
+    assert all(b.endswith(":ro") for b in binds if str(tmp_path / "conda") in b)
 
 
-def test_opencode_in_a_folder_of_your_own_files_is_refused(tmp_path, monkeypatch):
+def test_the_box_is_given_the_opencode_program_and_not_the_folder_it_is_in(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setattr(ae.Path, "home", classmethod(lambda cls: home))
-    oc = _python_at(home, installation=False).with_name("opencode")     # ~/bin/opencode: its folder is ~/bin
+    (home / "bin").mkdir(parents=True)
+    (home / "bin" / "notes.txt").write_text("mine")
+    oc = home / "bin" / "opencode"
     oc.write_text("")
-    ae.box_binds(_staged(tmp_path), {}, str(tmp_path / "m.sock"), oc)    # ~/bin holds nothing kept out: allowed
-    top = home / "opencode"
-    top.write_text("")
-    with pytest.raises(ae.EvalError, match="folder of its own"):         # ~/opencode: its folder is the home
-        ae.box_binds(_staged(tmp_path), {}, str(tmp_path / "m.sock"), top)
+    binds = ae.box_binds(_staged(tmp_path), {}, str(tmp_path / "m.sock"), oc)
+    assert f"{oc}:{ae.BOX_OPENCODE}/opencode:ro" in binds
+    assert str(home / "bin") not in [b.split(":")[0] for b in binds]
+
+
+def test_a_folder_that_is_the_home_under_another_name_is_not_given(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(ae.Path, "home", classmethod(lambda cls: home))
+    assert ae._holds_what_is_kept_out(home) and ae._holds_what_is_kept_out(tmp_path)
+    assert not ae._holds_what_is_kept_out(tmp_path / "elsewhere")
+    import pwd
+    assert Path(pwd.getpwuid(os.getuid()).pw_dir) in ae._kept_out()      # whatever $HOME says
 
 
 def test_a_path_the_box_would_misread_is_refused(tmp_path):
@@ -273,25 +290,51 @@ def test_a_path_the_box_would_misread_is_refused(tmp_path):
 
 
 def test_only_listed_settings_go_into_the_box():
-    env = {"PATH": "/bin", "HOME": "/h", "LC_ALL": "C", "MURMURENT_DATA_ROOT": "/d", "MURMURENT_VAULT_ROOT": "/v",
-           "SSH_AUTH_SOCK": "/s", "MY_API_KEY": "k", "DB_PASSWORD": "p", "SINGULARITY_BIND": "/home",
-           "APPTAINER_BINDPATH": "/data", "MURMURENT_LOOKOUT_VIA": "host", "SINGULARITYENV_PATH": "/bin",
+    env = {"PATH": "/case/stub_bin:/bin", "HOME": "/h", "LC_ALL": "C", "MURMURENT_DATA_ROOT": "/d",
+           "MURMURENT_VAULT_ROOT": "/v", "SSH_AUTH_SOCK": "/s", "MY_API_KEY": "k", "DB_PASSWORD": "p",
+           "SINGULARITY_BIND": "/home", "APPTAINER_BINDPATH": "/data", "MURMURENT_LOOKOUT_VIA": "host",
            "CASE_SETTING": "x"}
-    kept = ae.box_env(env, extra={"CASE_SETTING": "x"})
-    assert set(kept) == {"PATH", "HOME", "LC_ALL", "MURMURENT_DATA_ROOT", "MURMURENT_VAULT_ROOT",
-                         "SINGULARITYENV_PATH", "CASE_SETTING"}
+    host = {"PATH": "/usr/bin", "HOME": "/home/me", "SINGULARITY_BINDPATH": "/home", "LD_PRELOAD": "/x.so", "MY_API_KEY": "k"}
+    kept = ae.box_env(env, extra={"CASE_SETTING": "x"}, host=host)
+    inside = {k[len(ae.BOX_INSIDE):] for k in kept if k.startswith(ae.BOX_INSIDE)}
+    assert inside == {"PATH", "LC_ALL", "MURMURENT_DATA_ROOT", "MURMURENT_VAULT_ROOT", "CASE_SETTING"}
+    # The box's starter runs with the member's own search path and home, never the case's.
+    assert {k: v for k, v in kept.items() if not k.startswith(ae.BOX_INSIDE)} == {"PATH": "/usr/bin", "HOME": "/home/me"}
+    assert kept[ae.BOX_INSIDE + "PATH"] == "/case/stub_bin:/bin"
+    assert "--cleanenv" in ae.BOX_SEAL
+
+
+@pytest.mark.parametrize("name", ["SINGULARITY_BINDPATH", "SINGULARITYENV_LD_PRELOAD", "APPTAINER_BINDPATH",
+                                  "LD_PRELOAD", "LD_LIBRARY_PATH", "PATH", "HOME", "PYTHONPATH", "BASH_ENV",
+                                  "singularity_bind"])
+def test_a_case_cannot_set_what_steers_the_box(tmp_path, boxed, name):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.env = {name: "/home:/h"}
+
+    def boom(*a, **k):
+        raise AssertionError("must not run")
+    with pytest.raises(ae.EvalError, match="may not set"):
+        ae.run_case(case, root, runner=boom, model="qwen", harness="opencode", agent_model_socket=str(boxed))
 
 
 def test_a_boxed_case_is_started_with_only_the_listed_settings(tmp_path, boxed, monkeypatch):
     monkeypatch.setenv("SOME_API_KEY", "secret")
     monkeypatch.setenv("SINGULARITY_BIND", str(Path.home()))
+    monkeypatch.setenv("SINGULARITY_BINDPATH", str(Path.home()))
+    monkeypatch.setenv("LD_PRELOAD", "/tmp/x.so")
     root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.env = {"CASE_SETTING": "{work}/x"}
     run = _runner("Revised - kept 0.81 as given.", [{"n": 1, "met": True, "why": "k"}, {"n": 2, "met": False, "why": "n"}])
-    ae.run_case(ae.load_cases(root)[0], root, runner=run, model="qwen", harness="opencode",
-                agent_model_socket=str(boxed))
+    ae.run_case(case, root, runner=run, model="qwen", harness="opencode", agent_model_socket=str(boxed))
     env = run.calls[0]["env"]
-    assert "SOME_API_KEY" not in env and "SINGULARITY_BIND" not in env and "SSH_AUTH_SOCK" not in env
-    assert env["MURMURENT_AGENT_EVAL"] == "1" and "PATH" in env
+    outside = {k for k in env if not k.startswith(ae.BOX_INSIDE)}
+    assert outside <= set(ae.BOX_HOST_ENV)
+    assert env["PATH"] == os.environ["PATH"]                    # the starter is found on the member's own path
+    assert env[ae.BOX_INSIDE + "MURMURENT_AGENT_EVAL"] == "1"
+    assert env[ae.BOX_INSIDE + "CASE_SETTING"].endswith("/work/x")
+    assert not any("API_KEY" in k or "BIND" in k or "LD_PRELOAD" in k for k in env)
 
 
 @pytest.mark.parametrize("bad", [float("nan"), 2.1, -0.1])

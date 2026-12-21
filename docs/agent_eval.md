@@ -115,8 +115,9 @@ murmurent agent eval-box --check --model-socket /path/to/model.sock
 
 This runs no model. From inside the box it tries to read your folders and the
 lab's data, to reach the internet and the server's own programs, to write
-outside the case's folder, to gain privileges, and to read a made-up key
-placed in your session's settings, and prints what happened to each attempt.
+outside the case's folder, to gain privileges, to read a made-up key placed
+in your session's settings, and to read your home folder through a setting
+that asks the starter to add it, and prints what happened to each attempt.
 It exits with status 1 if any attempt succeeded.
 
 On Linux a case is never run unsealed. Without Singularity, without the image,
@@ -126,19 +127,25 @@ that needs the web is reported as an error, since the box has no network.
 What the box is given, and what it is not:
 
 - **Folders.** The case's throwaway folder (the only one it can write to),
-  the server's installed programs under `/usr`, the folder OpenCode is
-  installed in, and two Python installations: the one that runs murmurent and
-  your own `python3`, so that a case can use the libraries you have. All but
-  the first are read-only. A folder is given only when it is a program's own
-  installation. Your home folder, the data root, your vault, the lab's
+  the server's installed programs under `/usr`, the OpenCode program file
+  itself, and the programs and libraries (`bin` and `lib`) of two Python
+  installations: the one that runs murmurent and your own `python3`, so that
+  a case can use the libraries you have. All but the first are read-only.
+  Only those parts of an installation are given, never the folder itself,
+  which in a conda installation also holds downloaded packages and settings. Your home folder, the data root, your vault, the lab's
   records, and any folder that holds one of them are never given, whatever a
   path leads to. If your `python3` is not in an installation of its own (a
   virtual environment, a conda installation), the box is not given it and the
   case uses the server's Python. If OpenCode or murmurent's Python is in such
   a place, the run stops and says so.
-- **Settings.** Only a short list of your session's settings (environment
-  variables) goes in: the search path, the language, and the ones the runner
-  sets for the case. Keys, passwords and anything else stay outside.
+- **Settings.** Only a short list of settings (environment variables) goes
+  in: the search path, the language, the ones the runner sets for the case,
+  and the case's own. Keys, passwords and anything else of your session stay
+  outside. The program that starts the box runs with a separate, fixed list
+  taken from your session, and a case's own settings never reach it. A case
+  that tries to set a name that steers the starter, the loader of programs or
+  Python (`SINGULARITY...`, `APPTAINER...`, `LD_...`, `PYTHON...`, `PATH`,
+  `HOME`) is refused before anything runs.
 - **The same image every time.** The box's image is fetched by its digest,
   the fingerprint of its exact contents, not by a name that could point to
   something else later.

@@ -203,7 +203,8 @@ class OpenCodeProfile(Profile):
         return (template.replace("__MURMURENT_PYTHON__", json.dumps(python))
                         .replace("__MURMURENT_DATA_ROOT__", json.dumps(root))
                         .replace("__MURMURENT_PYTHONPATH__", json.dumps(pythonpath))
-                        .replace("__MURMURENT_BRIDGE__", json.dumps(str(bridge or ""))))
+                        .replace("__MURMURENT_BRIDGE__", json.dumps(str(bridge or "")))
+                        .replace("__MURMURENT_PROVIDER__", json.dumps(PROVIDER)))
 
     def model_config(self, text: str, *, base_url: str, api_key: str, models: list[dict[str, Any]],
                      where: str) -> str:

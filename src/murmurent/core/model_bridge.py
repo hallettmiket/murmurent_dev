@@ -43,6 +43,7 @@ import os
 import secrets
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -183,7 +184,11 @@ def _settings(raw: dict[str, Any]) -> Settings:
 def load(home: Path | None = None) -> Settings | None:
     """The connector's settings, or None when there are none or they do not read."""
     try:
-        raw = json.loads(settings_path(home).read_text(encoding="utf-8"))
+        path = settings_path(home)
+        st = path.stat()
+        if st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+            return None     # it holds the pass: one that other accounts can read or write is not used
+        raw = json.loads(path.read_text(encoding="utf-8"))
         return _settings(raw)
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -197,7 +202,7 @@ def _free_port() -> int:
 
 def _write_private(path: Path, text: str) -> None:
     """Write a file only its owner can read, never open to others for a moment."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # A new file under a name nobody can guess, refused if anything is already
     # there or the name is a link, so the text is never written into a file
     # that another account made or can read.
@@ -485,9 +490,11 @@ async def serve(settings: Settings, ready: asyncio.Event | None = None,
 # ---------------------------------------------------------------------------
 
 
-def running(settings: Settings, timeout: float = 2.0) -> bool:
-    """Whether this member's connector, for this socket, answers on the port.
-    The pass is never sent: whatever listens there must prove it holds it."""
+def state(settings: Settings, timeout: float = 2.0) -> str:
+    """What is on the connector's port: ``ours`` (this member's connector for
+    this socket), ``busy`` (it holds too many waiting connections to answer),
+    ``down`` (nothing listens) or ``other`` (another program). The pass is
+    never sent: whatever listens there must prove it holds it."""
     nonce = secrets.token_hex(16)
     try:
         conn = http.client.HTTPConnection(HOST, settings.port, timeout=timeout)
@@ -495,12 +502,27 @@ def running(settings: Settings, timeout: float = 2.0) -> bool:
         resp = conn.getresponse()
         body = resp.read(65536)
         conn.close()
+    except ConnectionRefusedError:
+        return "down"
+    except TimeoutError:
+        return "busy"
+    except (OSError, http.client.HTTPException):
+        return "other" if port_open(settings.port) else "down"
+    if resp.status == 503:
+        return "busy"
+    try:
         answer = json.loads(body)
-    except (OSError, ValueError, http.client.HTTPException):
-        return False
+    except ValueError:
+        return "other"
     got = answer.get("proof") if isinstance(answer, dict) else None
-    return (resp.status == 200 and isinstance(got, str)
+    ours = (resp.status == 200 and isinstance(got, str)
             and hmac.compare_digest(got, proof(settings.token, nonce, settings.socket)))
+    return "ours" if ours else "other"
+
+
+def running(settings: Settings, timeout: float = 2.0) -> bool:
+    """Whether this member's connector, for this socket, answers on the port."""
+    return state(settings, timeout) == "ours"
 
 
 def ensure(home: Path | None = None, wait: float = 10.0) -> Settings:
@@ -509,9 +531,18 @@ def ensure(home: Path | None = None, wait: float = 10.0) -> Settings:
     if settings is None:
         raise BridgeError("no model connector is set up on this machine; run: "
                           "murmurent install --harness opencode --model-socket <the socket's path>")
-    if running(settings):
+    now = state(settings)
+    for _ in range(5):      # busy is not proof of another program: ask again before saying so
+        if now != "busy":
+            break
+        time.sleep(1.0)
+        now = state(settings)
+    if now == "ours":
         return settings
-    if port_open(settings.port):
+    if now == "busy":
+        raise BridgeError(f"the connector on port {settings.port} is too busy to answer. Try again; if it "
+                          "goes on, another account on this machine may be holding connections to it")
+    if now == "other" or port_open(settings.port):
         raise PortHeld(f"another program is listening on port {settings.port}, where the connector "
                        "should be, so nothing was sent to it. Choose a new port by running the install "
                        "again: murmurent install --harness opencode")
@@ -548,13 +579,11 @@ def _command_line(pid: int) -> list[str]:
     except OSError:
         return []
     try:   # no /proc (macOS): ps, told not to cut the line to the width of a terminal
-        out = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "user=,command="], capture_output=True,
+        out = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "uid=,command="], capture_output=True,
                              text=True, timeout=5, check=False).stdout.split()
     except (OSError, subprocess.TimeoutExpired):
         return []
-    import getpass
-
-    return out[1:] if out and out[0] == getpass.getuser() else []
+    return out[1:] if out and out[0] == str(os.getuid()) else []
 
 
 def _is_bridge(pid: int) -> bool:
@@ -565,7 +594,8 @@ def _is_bridge(pid: int) -> bool:
     if "--wrap" in words or "--ensure" in words:
         return False
     as_module = any(a == "-m" and b == "murmurent.core.model_bridge" for a, b in zip(words, words[1:]))
-    as_file = any(Path(w).name == "model_bridge.py" for w in words[1:2] + words[2:3])
+    as_file = ("python" in Path(words[0]).name.lower() if words else False) and any(
+        Path(w).name == "model_bridge.py" for w in words[1:3])
     return as_module or as_file
 
 

@@ -317,15 +317,6 @@ def test_the_label_does_not_decide_where_the_lab_model_is_installed(monkeypatch)
     assert cc is not None and cc.data == ("protected",)
 
 
-def test_lab_model_here_reads_the_machine_file(monkeypatch):
-    monkeypatch.setattr(mb, "machine_model", lambda: {"socket": "/srv/model.sock"})
-    assert rp.lab_model_here()
-    monkeypatch.setattr(mb, "machine_model", lambda: {"url": "http://127.0.0.1:11434"})
-    assert not rp.lab_model_here()      # a model on this computer's own address is not a shared server's
-    monkeypatch.setattr(mb, "machine_model", lambda: {})
-    assert not rp.lab_model_here()
-
-
 # ------------------------------------------------- sampling defaults
 
 
@@ -548,3 +539,89 @@ def test_the_pass_is_never_written_into_a_file_someone_else_made(upstream, tmp_p
     assert stat.S_IMODE(mb.settings_path(home).stat().st_mode) == 0o600
     assert settings.token in mb.settings_path(home).read_text()
     assert [p.name for p in (home / ".murmurent").iterdir() if p.name.startswith(".")] == []   # no temporary file left
+
+
+# ------------------------------------------------- the second review
+
+
+def test_a_busy_connector_is_not_mistaken_for_another_program(upstream, monkeypatch):
+    monkeypatch.setattr(mb, "MAX_WAITING", 2)
+    monkeypatch.setattr(mb, "HEAD_SECONDS", 30.0)
+    settings = mb.Settings(socket=upstream.path, port=mb._free_port(), token="p" * 32)
+    stop = _serve(settings)
+    idle = [socket.create_connection((mb.HOST, settings.port), timeout=5) for _ in range(2)]
+    try:
+        time.sleep(0.3)
+        assert mb.state(settings) == "busy"
+        for s in idle:
+            s.close()
+        time.sleep(0.3)
+        assert mb.state(settings) == "ours"
+    finally:
+        stop()
+    assert mb.state(settings) == "down"
+
+
+def test_another_program_on_the_port_is_told_apart(upstream):
+    port = mb._free_port()
+    squatter = socket.socket()
+    squatter.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    squatter.bind((mb.HOST, port))
+    squatter.listen(1)
+
+    def answer() -> None:
+        conn, _ = squatter.accept()
+        conn.recv(65536)
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\n{\"proof\":\"x\"}")
+        conn.close()
+    threading.Thread(target=answer, daemon=True).start()
+    try:
+        assert mb.state(mb.Settings(socket=upstream.path, port=port, token="p" * 32)) == "other"
+    finally:
+        squatter.close()
+
+
+def test_settings_that_other_accounts_can_read_are_not_used(upstream, tmp_path):
+    mb.configure(upstream.path, tmp_path)
+    assert mb.load(tmp_path) is not None
+    os.chmod(mb.settings_path(tmp_path), 0o640)
+    assert mb.load(tmp_path) is None
+    fresh = tmp_path / "new_home"
+    mb.configure(upstream.path, fresh)
+    assert stat.S_IMODE((fresh / ".murmurent").stat().st_mode) == 0o700      # made private when murmurent makes it
+
+
+def test_a_file_viewer_on_the_connectors_source_is_not_the_connector(monkeypatch):
+    for words, expected in {("less", "model_bridge.py"): False, ("/usr/bin/python3.12", "model_bridge.py"): True,
+                            ("pytest", "-q", "tests/model_bridge.py"): False}.items():
+        monkeypatch.setattr(mb, "_command_line", lambda pid, words=words: list(words))
+        assert mb._is_bridge(1) is expected, words
+
+
+def test_the_plugin_ties_its_check_to_the_address_opencode_uses():
+    js = (Path(mb.__file__).with_name("opencode_plugin.js")).read_text()
+    assert "event.baseURL" in js and '"busy"' in js and "NO_PROXY" in js and "statSync" in js
+
+
+@pytest.mark.parametrize("model,file_text,settings,expected", [
+    ({"socket": "/srv/m.sock"}, "x: 1\n", False, True),
+    ({"url": "http://127.0.0.1:8181"}, "x: 1\n", False, False),
+    ({"url": "http://localhost:8181/v1"}, "x: 1\n", False, False),
+    ({"url": "http://gpu-server.example:8000/v1"}, "x: 1\n", False, True),     # a shared server by its address
+    ({}, "x: 1\n", True, True),                                                # a connector is set up here
+    ({}, "- not\n- a mapping\n", False, True),                                 # a machine file that does not read
+    ({}, "x: [unclosed\n", False, True),
+    ({}, None, False, False),                                                   # no machine file at all
+])
+def test_where_the_lab_model_may_be(monkeypatch, tmp_path, model, file_text, settings, expected):
+    from murmurent.core import repo
+    machine = tmp_path / "machine.yaml"
+    if file_text is not None:
+        machine.write_text(file_text)
+    monkeypatch.setattr(repo, "MACHINE_SETTINGS_FILE", machine)
+    monkeypatch.setattr(mb, "machine_model", lambda: model)
+    present = tmp_path / "bridge.json"
+    if settings:
+        present.write_text("{}")
+    monkeypatch.setattr(mb, "settings_path", lambda home=None: present)
+    assert rp.lab_model_here() is expected

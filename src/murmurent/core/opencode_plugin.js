@@ -11,13 +11,15 @@
 
 import { spawnSync } from "node:child_process"
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 
 const PYTHON = __MURMURENT_PYTHON__
 const DATA_ROOT = __MURMURENT_DATA_ROOT__
 const PYTHONPATH = __MURMURENT_PYTHONPATH__
 // Where the model connector's settings are, or "" when OpenCode does not use it.
 const BRIDGE = __MURMURENT_BRIDGE__
+// The name OpenCode knows the lab's model provider by.
+const PROVIDER = __MURMURENT_PROVIDER__
 const READ_ONLY = new Set(["read", "glob", "grep", "list", "skill", "todoread", "todowrite", "question"])
 
 function ask(payload) {
@@ -49,29 +51,88 @@ function ensureBridge() {
   return ""
 }
 
-// Whether the program on the connector's port is the connector. The pass is
-// never sent to find out: the connector is asked with a random value and must
-// answer with a keyed digest of it that only a holder of the pass can compute.
-async function bridgeIsOurs() {
+// The connector's settings, read only from a file that is this account's and
+// that nobody else can read or write.
+function bridgeSettings() {
+  const st = statSync(BRIDGE)
+  if ((st.mode & 0o077) !== 0 || (process.getuid && st.uid !== process.getuid()))
+    throw new Error("the connector's settings file is open to other accounts")
+  return JSON.parse(readFileSync(BRIDGE, "utf8"))
+}
+
+// What is on the connector's port: "ours" (the connector), "busy" (it holds
+// too many waiting connections to answer), "down" (nothing answers) or
+// "other" (another program). The pass is never sent to find out: the
+// connector is asked with a random value and must answer with a keyed digest
+// of it that only a holder of the pass can compute.
+async function bridgeState() {
+  let s
+  try { s = bridgeSettings() } catch (e) { return "other" }
   try {
-    const s = JSON.parse(readFileSync(BRIDGE, "utf8"))
     const nonce = randomBytes(16).toString("hex")
     const r = await fetch("http://127.0.0.1:" + Number(s.port) + "/murmurent-bridge?nonce=" + nonce,
                           { signal: AbortSignal.timeout(2000), redirect: "error" })
-    if (r.status !== 200) return false
+    if (r.status === 503) return "busy"
+    if (r.status !== 200) return "other"
     const got = Buffer.from(String((await r.json()).proof || ""))
     const want = Buffer.from(createHmac("sha256", String(s.token)).update(nonce + "|" + String(s.socket)).digest("hex"))
-    return got.length === want.length && timingSafeEqual(got, want)
-  } catch (e) { return false }
+    return got.length === want.length && timingSafeEqual(got, want) ? "ours" : "other"
+  } catch (e) {
+    if (e && (e.name === "TimeoutError" || e.name === "AbortError")) return "busy"
+    const code = String((e && (e.code || (e.cause && e.cause.code))) || "")
+    return code === "ECONNREFUSED" || code === "ConnectionRefused" ? "down" : "other"
+  }
 }
 
-function stopOpenCode(why) {
+// Refuse one request to the model: point it at an address nothing listens
+// on, then raise the reason.
+function refuseRequest(event, why) {
+  try { if (event && typeof event === "object" && "baseURL" in event) event.baseURL = "http://127.0.0.1:9/" } catch (e) {}
+  throw new Error(why)
+}
+
+function stopOpenCode(event, why) {
   const message = why + "\nOpenCode is stopped, so that nothing is sent to the wrong place."
   process.stderr.write("\n" + message + "\n")
   // The error below refuses the request and carries the reason to the screen.
   // OpenCode then stops, a moment later so that the reason is shown first.
   setTimeout(() => process.exit(1), 1500)
-  throw new Error(message)
+  refuseRequest(event, message)
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+
+// Before a request to the model goes out: is it going to the connector, and
+// is the connector the one on that port?
+async function checkBridge(event) {
+  // A request to another provider the member has set up is not the connector's.
+  const provider = event && event.model && event.model.providerID
+  if (provider && provider !== PROVIDER) return
+  const url = event && typeof event.baseURL === "string" ? event.baseURL : ""
+  if (url) {
+    let port = "", host = ""
+    try { const u = new URL(url); port = u.port; host = u.hostname } catch (e) {}
+    let s = null
+    try { s = bridgeSettings() } catch (e) {}
+    if (!s || host !== "127.0.0.1" || port !== String(Number(s.port)))
+      stopOpenCode(event, "murmurent model connector: its settings have changed since OpenCode opened, or cannot be read. Open OpenCode again.")
+  }
+  let state = "other"
+  for (let i = 0; i < 6; i++) {
+    state = await bridgeState()
+    if (state !== "busy") break
+    await pause(1000)
+  }
+  if (state === "ours") return
+  if (state === "busy")   // not proof of another program: refuse this request, keep OpenCode open
+    refuseRequest(event, "murmurent model connector: it is too busy to answer, so this request was not sent. " +
+                         "Try again; if it goes on, another account on this machine may be holding connections to it (tell your administrator).")
+  if (state === "down") {
+    const again = ensureBridge()
+    if (!again && (await bridgeState()) === "ours") return
+    stopOpenCode(event, again || "murmurent model connector: it could not be started again")
+  }
+  stopOpenCode(event, "murmurent model connector: the program on the connector's port is not the connector")
 }
 
 export default {
@@ -82,6 +143,13 @@ export default {
     // port, OpenCode stops here: it would otherwise send the prompt and the
     // connector's pass to whatever is listening there.
     if (BRIDGE) {
+      // Requests to this machine's own address never go through a web proxy,
+      // whatever the session's proxy settings say.
+      for (const k of ["NO_PROXY", "no_proxy"]) {
+        const have = (process.env[k] || "").split(",").map((x) => x.trim()).filter(Boolean)
+        for (const h of ["127.0.0.1", "localhost"]) if (!have.includes(h)) have.push(h)
+        process.env[k] = have.join(",")
+      }
       const why = ensureBridge()
       if (why) {   // at once: an error here would only switch this plugin off, and OpenCode would go on without it
         process.stderr.write("\n" + why + "\nOpenCode is stopped, so that nothing is sent to the wrong place.\n")
@@ -89,12 +157,7 @@ export default {
       }
       // And again before every request to the model. The connector can stop
       // while OpenCode is open, and another account could then take its port.
-      await ctx.session.hook("model.request", async () => {
-        if (await bridgeIsOurs()) return
-        const again = ensureBridge()
-        if (again || !(await bridgeIsOurs()))
-          stopOpenCode(again || "murmurent model connector: the program on the connector's port is not the connector")
-      })
+      await ctx.session.hook("model.request", checkBridge)
     }
 
     const cwd = () => (ctx.location && (ctx.location.directory || ctx.location.worktree)) || process.cwd()

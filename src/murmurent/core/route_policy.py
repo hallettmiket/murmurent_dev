@@ -78,16 +78,30 @@ def _read_yaml(path: Path) -> tuple[dict | None, str | None]:
 
 
 def lab_model_here() -> bool:
-    """Whether this machine's harness is set up to use a model that a shared
-    server offers at a socket (``murmurent install --harness opencode
-    --model-socket``). Such a harness runs with the network beside other
-    accounts, whatever a route calls the place."""
+    """Whether this machine's harness is, or may be, set up to use a model
+    that a shared server offers: at a socket (``murmurent install --harness
+    opencode --model-socket``) or at an address that is not this machine's
+    own. Such a harness runs with the network beside other accounts, whatever
+    a route calls the place. A machine file that cannot be read counts as yes:
+    what is not known is not treated as safe."""
     try:
         from . import model_bridge as _mb
+        from .repo import MACHINE_SETTINGS_FILE
 
-        return bool(_mb.machine_model().get("socket"))
-    except Exception:  # noqa: BLE001 - an unreadable machine file is not a lab model
+        model = _mb.machine_model()
+        if model.get("socket") or _mb.settings_path().is_file():
+            return True
+        url = model.get("url") or ""
+        if url:
+            from urllib.parse import urlsplit
+
+            return (urlsplit(url).hostname or "") not in ("127.0.0.1", "localhost", "::1")
+        if MACHINE_SETTINGS_FILE.is_file():
+            data = yaml.safe_load(MACHINE_SETTINGS_FILE.read_text(encoding="utf-8"))
+            return data is not None and not isinstance(data, dict)
         return False
+    except Exception:  # noqa: BLE001 - unreadable: not known to be safe
+        return True
 
 
 def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.HarnessPolicy,
