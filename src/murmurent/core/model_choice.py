@@ -57,8 +57,10 @@ def installed(home: Path | None = None) -> tuple[str, list[str]]:
     """The model OpenCode opens with (``""`` when it is not a lab model) and
     the lab models it has been given, in the order the install wrote them."""
     _, data = _read(home)
-    lab = (data.get("providers") or {}).get(PROVIDER) or {}
-    models = [m for m in (lab.get("models") or {}) if isinstance(m, str)]
+    providers = data.get("providers")
+    lab = providers.get(PROVIDER) if isinstance(providers, dict) else None
+    listed = lab.get("models") if isinstance(lab, dict) else None
+    models = [m for m in listed if isinstance(m, str)] if isinstance(listed, dict) else []
     if not models:
         raise ChoiceError("OpenCode has no lab model set up on this machine. Set one up with: "
                           "murmurent install --harness opencode --model-socket <the socket's path>")
@@ -104,9 +106,17 @@ def match(words: str, models: list[str]) -> list[str]:
     for m in models:                       # the exact name, with or without "lab/", always wins
         if said in (m, f"{PROVIDER}/{m}"):
             return [m]
-    wanted = [p for p in pieces(said) if p not in FILLER]
+    # Filler is dropped only as a whole word: the "a" of "a3b" is part of a
+    # name. And when every word said, filler included, fits exactly one model
+    # ("org model 9" for org/model-9b), that reading wins.
+    whole = [w for w in said.split() if pieces(w)]
+    everything = [p for w in whole for p in pieces(w)]
+    wanted = [p for w in whole if w.lower().strip(".,;:!?\"'") not in FILLER for p in pieces(w)]
     if not wanted:
         return []
+    strict = [m for m in models if _fits(everything, pieces(m))]
+    if len(strict) == 1:
+        return strict
     return [m for m in models if _fits(wanted, pieces(m))]
 
 
@@ -123,11 +133,18 @@ def choose(words: str, home: Path | None = None) -> tuple[str, list[str]]:
     text = json.dumps(data, indent=2) + "\n"
     # The file holds the connector's pass: this account's alone, and never
     # written through a link another program put in its place.
-    fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        raise ChoiceError(f"{path} cannot be written ({exc.strerror or exc}), so nothing was changed. "
+                          "If it is a link, or not yours to write, run the install again: "
+                          "murmurent install --harness opencode") from exc
     try:
         os.fchmod(fd, 0o600)
         os.ftruncate(fd, 0)
         os.write(fd, text.encode("utf-8"))
+    except OSError as exc:
+        raise ChoiceError(f"{path} could not be written: {exc.strerror or exc}") from exc
     finally:
         os.close(fd)
     return fits[0], fits

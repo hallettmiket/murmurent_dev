@@ -47,6 +47,9 @@ def home(tmp_path, monkeypatch):
     ("35b", ["Qwen4-35B-A3B-FP8"]),
     ("glimmer 30", ["Muse-Glimmer-30B"]),
     ("devstral small 2", ["Devstral-Small-2-24B-Instruct-2512"]),
+    ("qwen a3b", ["Qwen4-35B-A3B-FP8"]),  # the "a" of a3b is part of a name, not filler
+    ("a3b", ["Qwen4-35B-A3B-FP8"]),
+    ("use a qwen", ["qwen3.8-27b-fp8", "Qwen4-35B-A3B-FP8"]),   # "a" as a word of its own is filler
     ("claude", []),
     ("use the model please", []),
     ("", []),
@@ -80,7 +83,7 @@ def test_a_settings_file_that_is_a_link_is_not_written_through(home, tmp_path):
     f.unlink()
     f.symlink_to(real)
     before = real.read_text()
-    with pytest.raises(OSError):
+    with pytest.raises(mc.ChoiceError, match="cannot be written"):
         mc.choose("devstral", home)
     assert real.read_text() == before
 
@@ -103,3 +106,28 @@ def test_the_command_lists_chooses_and_refuses(home):
     none = run.invoke(cli, ["harness", "model", "claude"])
     assert none.exit_code == 1 and "fits none" in none.output
     assert json.loads(mc.config_path(home).read_text())["model"] == "lab/Muse-Glimmer-30B"
+
+
+def test_a_filler_word_that_is_part_of_a_name_still_counts():
+    assert mc.match("org model 9", ["org/model-7b", "org/model-9b"]) == ["org/model-9b"]
+
+
+@pytest.mark.parametrize("body", ['{"providers": ["lab"]}', '{"providers": {"lab": "x"}}',
+                                  '{"providers": {"lab": {"models": 5}}}',
+                                  '{"providers": {"lab": {"models": "abc"}}}'])
+def test_a_settings_file_of_the_wrong_shape_is_refused_and_left_alone(home, body):
+    f = mc.config_path(home)
+    f.write_text(body)
+    with pytest.raises(mc.ChoiceError, match="no lab model"):
+        mc.choose("a", home)
+    assert f.read_text() == body
+
+
+def test_a_read_only_settings_file_is_a_reason(home):
+    from murmurent.cli import cli
+
+    f = mc.config_path(home)
+    f.chmod(0o400)
+    before = f.read_text()
+    res = CliRunner().invoke(cli, ["harness", "model", "devstral"])
+    assert res.exit_code == 1 and "cannot be written" in res.output and f.read_text() == before

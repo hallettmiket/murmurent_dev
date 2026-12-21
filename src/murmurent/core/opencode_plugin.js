@@ -41,8 +41,8 @@ function refusal(answer, action) {
   return ""
 }
 
-// Start the connector if it is not running. False when it cannot be started
-// or another program holds its port.
+// Start the connector if it is not running. Returns "" when it is running,
+// else the reason it cannot be started (another program holds its port, say).
 function ensureBridge() {
   const env = { ...process.env }
   if (PYTHONPATH) env.PYTHONPATH = PYTHONPATH
@@ -144,8 +144,9 @@ export default {
   async setup(ctx) {
     // The lab's model is reached through murmurent's connector; start it if it
     // is not running. If it cannot be started, or another program holds its
-    // port, OpenCode stops here: it would otherwise send the prompt and the
-    // connector's pass to whatever is listening there.
+    // port, the first request to the model is refused and OpenCode stops: it
+    // would otherwise send the prompt and the connector's pass to whatever
+    // is listening there.
     if (BRIDGE) {
       // Requests to this machine's own address never go through a web proxy,
       // whatever the session's proxy settings say.

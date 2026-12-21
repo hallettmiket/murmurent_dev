@@ -115,7 +115,7 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
         cases = _ae.load_cases(repo_root)
         for problem in _ae.unpaired(cases):
             click.echo(f"agent eval: warning: {problem}", err=True)
-        if set_name:
+        if set_name is not None:
             case_ids = tuple(case_ids) + tuple(i for i in _ae.case_set(repo_root, set_name, cases)
                                                if i not in case_ids)
         chosen = _ae.select(cases, list(agents) or None, list(case_ids) or None, offline)

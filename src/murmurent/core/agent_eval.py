@@ -1277,11 +1277,13 @@ def opencode_activity(stdout: str) -> str:
             continue
         if ev.get("type") == "step_start":
             steps += 1
-        part = ev.get("part") or {}
+        part = ev.get("part")
+        part = part if isinstance(part, dict) else {}      # an event of another shape is passed over
         if ev.get("type") == "tool_use" or part.get("type") == "tool":
             name = str(part.get("tool") or part.get("name") or "tool")
             tools[name] = tools.get(name, 0) + 1
-            given = (part.get("state") or {}).get("input") or part.get("input") or {}
+            state = part.get("state")
+            given = (state.get("input") if isinstance(state, dict) else None) or part.get("input") or {}
             call = f"{name} {json.dumps(given, sort_keys=True)}"
             run = run + 1 if call == prev else 1
             prev = call
@@ -1622,6 +1624,13 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             proc = runner(cmd, staged.work, env,
                           "" if harness == "opencode" else case.request, timeout)
         except subprocess.TimeoutExpired as exc:
+            said = exc.stderr or ""
+            if isinstance(said, bytes):
+                said = said.decode("utf-8", "replace")
+            if harness == "claude" and UNSEALED_WARNING in said:
+                raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed "
+                                "(and ran out of time). No further case is run. On Linux the sandbox needs "
+                                "bwrap and socat")
             res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
             res.seconds = float(timeout)
             if harness == "opencode":
@@ -1636,7 +1645,10 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         except FileNotFoundError:
             raise EvalError(f"the '{cmd[0]}' program is not on PATH")
         res.seconds = (_dt.datetime.now() - start).total_seconds()
-        if harness == "claude" and UNSEALED_WARNING in str(getattr(proc, "stderr", "") or ""):
+        said = getattr(proc, "stderr", "") or ""
+        if isinstance(said, bytes):
+            said = said.decode("utf-8", "replace")
+        if harness == "claude" and UNSEALED_WARNING in str(said):
             raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
                             "No further case is run. On Linux the sandbox needs bwrap and socat")
         out = (parse_opencode_json(proc.stdout) if harness == "opencode"

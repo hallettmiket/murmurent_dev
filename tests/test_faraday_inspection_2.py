@@ -235,3 +235,30 @@ def test_the_connector_reason_is_given_at_the_first_request_not_lost_at_start():
     hook = text.index('ctx.session.hook("model.request", checkBridge)')
     assert start < hook and "process.exit(1)" not in text[start:hook]     # the check is always set up
     assert "if (startupWhy) stopOpenCode(event, startupWhy)" in text
+
+
+# ------------------------------------------------ the second inspection
+
+
+def test_an_empty_set_name_is_refused_not_taken_as_every_case():
+    from murmurent.cli import cli
+
+    res = CliRunner().invoke(cli, ["agent", "eval", "--list", "--set", ""])
+    assert res.exit_code == 2 and "no set of cases" in res.output
+
+
+def test_a_claude_case_that_timed_out_unsealed_also_stops_the_run():
+    import subprocess
+
+    case, root = _a_case()
+
+    def runner(cmd, cwd, env, stdin, timeout):
+        raise subprocess.TimeoutExpired(cmd, timeout, output=b"", stderr=b"Commands will run WITHOUT sandboxing.")
+    with pytest.raises(ae.EvalError, match="ran unsealed"):
+        ae.run_case(case, root, runner=runner)
+
+
+def test_an_event_of_an_unexpected_shape_is_passed_over():
+    lines = [json.dumps({"type": "tool_use", "part": "text"}), json.dumps({"type": "x", "part": [1]}),
+             json.dumps({"type": "tool_use", "part": {"type": "tool", "tool": "bash", "state": "odd"}})]
+    assert "bash x1" in ae.opencode_activity("\n".join(lines))
