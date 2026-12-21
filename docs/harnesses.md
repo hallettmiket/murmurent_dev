@@ -302,6 +302,15 @@ eval-compare qwen3.8 qwen3.8-short` puts the overall difference at about 42
 chances in 100 of arising by luck alone, which is too many to call the short
 set better.
 
+**Sixteen further cases, run once (21 December 2026).** To compare models on
+more than eight cases, sixteen others were run on the same model with every
+rule: 6 of 16 passed. All sixteen ran in the sealed box. The judge failed all
+three of its cases and the oracle wrote an entry whose sensitivity it had to
+guess, which it must not. With the first eight they make the `model_trial`
+set of 24 cases ([`docs/agent_eval.md`](agent_eval.md), "Comparing two
+models"). One run of the new sixteen is not yet a fair baseline: run them
+twice more before comparing another model on them.
+
 Treat this route as suitable for drafts and low-stakes work, with a person
 checking the result. To set the temperature for a graded run, add
 `--agent-temperature 0.2` (see [`docs/agent_eval.md`](agent_eval.md)); it is
