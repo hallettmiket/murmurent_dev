@@ -30,6 +30,9 @@ from ..core import agent_eval as _ae
 @click.argument("agents", nargs=-1)
 @click.option("--case", "case_ids", multiple=True, metavar="ID",
               help="Run only this case (e.g. sc01). Repeatable.")
+@click.option("--set", "set_name", default=None, metavar="NAME",
+              help="Run the cases a named set lists (tests/agent_eval/sets/NAME.yaml), for example "
+                   "model_trial: the cases every model is compared on.")
 @click.option("--changed", is_flag=True, default=False,
               help="Only agents whose file or cases changed since their last run.")
 @click.option("--offline", is_flag=True, default=False,
@@ -90,7 +93,7 @@ from ..core import agent_eval as _ae
               help="Bill the API key in ANTHROPIC_API_KEY per token. Default: your "
                    "Claude subscription; the run stops if there is no subscription login.")
 @click.option("--json", "as_json", is_flag=True, default=False, help="Print the results as JSON.")
-def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool,
+def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str | None, changed: bool,
                offline: bool, dry_run: bool, list_only: bool, issue: bool,
                issue_repo: str | None, root: str | None, budget: float,
                model: str | None, agent_base_url: str | None, agent_model_socket: str | None,
@@ -112,6 +115,9 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         cases = _ae.load_cases(repo_root)
         for problem in _ae.unpaired(cases):
             click.echo(f"agent eval: warning: {problem}", err=True)
+        if set_name:
+            case_ids = tuple(case_ids) + tuple(i for i in _ae.case_set(repo_root, set_name, cases)
+                                               if i not in case_ids)
         chosen = _ae.select(cases, list(agents) or None, list(case_ids) or None, offline)
         state = _ae.load_state()
         if changed:

@@ -133,8 +133,7 @@ each model at least three times and compare the counts.
 a run of its own, and `--label` gives those runs a name:
 
 ```bash
-murmurent agent eval --case bs02 --case bs03 --case or01 --case or03 \
-    --case sc01 --case sc03 --case sg01 --case sg02 \
+murmurent agent eval --set model_trial \
     --harness opencode --guards --model <the model's name> \
     --agent-model-socket <path of the model's socket> \
     --repeat 3 --label <a short name for the model>
@@ -158,6 +157,18 @@ about 5 times in 100 is worth taking seriously; more than that is not enough
 to call one better. The figure is rough, because the cases within one run are
 not independent of each other. A case that ran out of time or ended in an
 error is shown as "not graded" and is not counted as a pass.
+
+**The same cases for every model.** `--set model_trial` runs the cases listed
+in `tests/agent_eval/sets/model_trial.yaml`. A set is a named list of case
+ids, kept in the repository so that every model is scored on the same cases.
+None of its cases needs the web, so each runs in the sealed box. A comparison
+counts only the cases both sides ran, so a case added to the set later is
+left out of the totals until the older model has been run on it too.
+
+**A case that ran out of time.** Its record keeps what the agent had said so
+far and one line on what it had done: how many steps, which tools and how
+often, the last call, and whether it made the same call several times in a
+row, which is how a stalled model looks.
 
 **Earlier runs.** `murmurent agent eval-runs` lists every run recorded on
 this machine with its label, model and score. To label runs made before
@@ -192,9 +203,34 @@ that needs the web is reported as an error, since the box has no network.
 own sandbox, which on Linux needs two system programs, `bwrap` and `socat`, and
 needs the server to allow `bwrap` to ordinary accounts. Where either is missing,
 Claude Code prints a warning and runs every command with no sandbox at all. So
-on Linux `murmurent agent eval` checks first, and stops with the reason when
-the sandbox cannot start. Run the cases on a Mac, or ask the server's
-administrator for the two programs.
+on Linux `murmurent agent eval` first makes a trial run of `bwrap`, and stops
+with the reason when that fails. It also stops the whole run if a Claude Code
+session reports that its sandbox was off. Run the cases on a Mac, or have the
+server's administrator make the two changes below.
+
+For the administrator, on Ubuntu 24.04. The first line installs `socat`. The
+rest lets `bwrap` make the private view of the system that a sandbox is built
+from; Ubuntu 24.04 refuses that to ordinary accounts unless a program is named
+in a rule of AppArmor, the system's guard on what each program may do.
+
+```bash
+sudo apt install socat
+sudo tee /etc/apparmor.d/bwrap >/dev/null <<'RULE'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+RULE
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+This opens `bwrap`, and only `bwrap`, to every account on the server. It is
+the same permission a desktop Ubuntu gives its sandboxed applications. The
+cost is a somewhat larger set of kernel features that an ordinary account can
+reach, which is why Ubuntu leaves it off on servers by default.
 
 What the box is given, and what it is not:
 

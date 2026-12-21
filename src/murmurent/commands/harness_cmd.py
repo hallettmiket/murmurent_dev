@@ -197,6 +197,43 @@ def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False,
 # ---------------------------------------------------------------------------
 
 
+@harness_group.command("model")
+@click.argument("words", nargs=-1)
+def harness_model(words: tuple[str, ...]) -> None:
+    """Choose which lab model OpenCode opens with, in a few words: murmurent
+    harness model use muse glimmer. With no words, list the models. The words
+    are matched against the models' names; nothing is changed unless exactly
+    one model fits. Inside OpenCode, its own model list switches at any time."""
+    from ..core import model_choice as _mc
+
+    said = " ".join(words).strip()
+    try:
+        current, models = _mc.installed()
+        if not said:
+            click.echo("Lab models OpenCode has been given (* opens by default):")
+            for m in models:
+                click.echo(f"  {'*' if m == current else ' '} {m}")
+            click.echo("Choose one with a few words of its name: murmurent harness model use <words>")
+            return
+        chosen, fits = _mc.choose(said)
+    except _mc.ChoiceError as exc:
+        raise click.ClickException(str(exc))
+    if chosen:
+        click.echo(f"OpenCode now opens with {chosen}." + ("" if chosen != current else " (It already did.)"))
+        click.echo("A session already open keeps its model; switch there from OpenCode's own model list.")
+        return
+    if fits:
+        click.echo(f"\"{said}\" fits more than one model, so nothing was changed:")
+        for m in fits:
+            click.echo(f"    {m}")
+        click.echo("Say a little more of the name.")
+    else:
+        click.echo(f"\"{said}\" fits none of the lab models, so nothing was changed. They are:")
+        for m in models:
+            click.echo(f"    {m}")
+    raise click.exceptions.Exit(1)
+
+
 @harness_group.command("bridge")
 @click.argument("action", type=click.Choice(["status", "start", "stop"]), default="status")
 def harness_bridge(action: str) -> None:

@@ -154,3 +154,84 @@ def test_the_sandbox_check_names_what_is_missing(monkeypatch):
     assert ae.claude_sandbox_missing() == "socat is not installed"
     monkeypatch.setattr(ae.shutil, "which", lambda name: None)
     assert ae.claude_sandbox_missing() == "bwrap and socat are not installed"
+
+
+# ------------------------------------------------ the security guard's review
+
+
+def test_a_connector_too_busy_to_answer_is_still_stopped(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    old = mb.configure("/tmp/a.sock", home)
+    stopped = []
+    opened = iter([True, True, False, False, False])           # held, then gone once stopped
+    monkeypatch.setattr(mb, "running", lambda s, timeout=2.0: False)      # busy: it cannot prove itself
+    monkeypatch.setattr(mb, "port_open", lambda port, timeout=0.5: port == old.port and next(opened, False))
+    monkeypatch.setattr(mb, "stop", lambda h=None: stopped.append(h) or True)
+    new = mb.configure("/tmp/b.sock", home)
+    assert stopped == [home] and new.token != old.token
+
+
+def test_run_records_are_kept_to_this_account(tmp_path, monkeypatch):
+    import stat
+
+    base = tmp_path / "agent_eval"
+    base.mkdir(mode=0o755)
+    monkeypatch.setenv("MURMURENT_AGENT_EVAL_DIR", str(base))
+    ae.new_run_dir()
+    assert stat.S_IMODE(base.stat().st_mode) == 0o700
+
+
+def test_a_run_stops_when_claude_says_its_sandbox_was_off(monkeypatch):
+    import subprocess
+
+    case, root = _a_case()
+
+    def runner(cmd, cwd, env, stdin, timeout):
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr=(
+            "Sandbox disabled: dependencies are missing\n  Commands will run WITHOUT sandboxing."))
+    with pytest.raises(ae.EvalError, match="ran unsealed"):
+        ae.run_case(case, root, runner=runner)
+
+
+def test_a_stalled_session_is_described_by_its_repeated_call():
+    ev = lambda cmd: json.dumps({"type": "tool_use", "part": {"type": "tool", "tool": "bash",   # noqa: E731
+                                                              "state": {"input": {"command": cmd}}}})
+    text = ae.opencode_activity("\n".join([ev("ls")] + [ev("python fit.py")] * 5))
+    assert "the same call was made 5 times in a row" in text
+    assert "times in a row" not in ae.opencode_activity("\n".join([ev("ls"), ev("pwd"), ev("ls")]))
+
+
+# ------------------------------------------------------- named sets of cases
+
+
+def test_the_model_trial_set_names_cases_that_exist_and_need_no_web():
+    root = ae.find_root(Path(__file__).resolve().parent)
+    cases = ae.load_cases(root)
+    ids = ae.case_set(root, "model_trial", cases)
+    by_id = {c.id: c for c in cases}
+    assert len(ids) >= 8 and len(set(ids)) == len(ids)
+    assert not [i for i in ids if by_id[i].needs_network]     # the sealed box has no network
+
+
+@pytest.mark.parametrize("name", ["nope", "../cases", "", "a b"])
+def test_an_unknown_set_is_refused_with_the_names_of_the_sets(name):
+    root = ae.find_root(Path(__file__).resolve().parent)
+    with pytest.raises(ae.EvalError, match="model_trial"):
+        ae.case_set(root, name, ae.load_cases(root))
+
+
+def test_a_set_that_names_a_missing_case_is_refused(tmp_path):
+    (tmp_path / "tests" / "agent_eval" / "sets").mkdir(parents=True)
+    (tmp_path / "tests" / "agent_eval" / "sets" / "x.yaml").write_text("cases: [zz99]\n")
+    with pytest.raises(ae.EvalError, match="do not exist: zz99"):
+        ae.case_set(tmp_path, "x", [])
+
+
+def test_the_connector_reason_is_given_at_the_first_request_not_lost_at_start():
+    from murmurent.core.harness_opencode import OpenCodeProfile
+
+    text = OpenCodeProfile().plugin_text(python="/usr/bin/python3", data_root="/tmp/d", bridge="/tmp/b.json")
+    start = text.index("startupWhy = ensureBridge()")
+    hook = text.index('ctx.session.hook("model.request", checkBridge)')
+    assert start < hook and "process.exit(1)" not in text[start:hook]     # the check is always set up
+    assert "if (startupWhy) stopOpenCode(event, startupWhy)" in text

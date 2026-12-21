@@ -256,6 +256,32 @@ def select(cases: list[Case], agents: list[str] | None = None,
     return out
 
 
+def case_set(root: Path, name: str, cases: list[Case]) -> list[str]:
+    """The case ids a named set lists, from ``tests/agent_eval/sets/<name>.yaml``
+    (``cases: [bs01, ...]``). A set is how the same cases are run on every
+    model that is compared, without typing them each time."""
+    sets = root / "tests" / "agent_eval" / "sets"
+    f = sets / f"{name}.yaml"
+    known = sorted(p.stem for p in sets.glob("*.yaml")) if sets.is_dir() else []
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name) or not f.is_file():
+        raise EvalError(f"no set of cases named {name!r}" + (f"; the sets are: {', '.join(known)}" if known
+                                                               else f"; there are none in {sets}"))
+    try:
+        data = yaml.safe_load(f.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, OSError, UnicodeError) as exc:
+        raise EvalError(f"{f} cannot be read: {exc}") from exc
+    ids = data.get("cases") if isinstance(data, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        raise EvalError(f"{f} must hold a list named 'cases' with at least one case id")
+    have = {c.id for c in cases}
+    unknown = [i for i in ids if i not in have]
+    if unknown:
+        raise EvalError(f"{f} names case(s) that do not exist: {', '.join(unknown)}")
+    if len(set(ids)) != len(ids):
+        raise EvalError(f"{f} names a case twice")
+    return ids
+
+
 # ---------------------------------------------------------- fingerprints
 
 def _sha(paths: list[Path], base: Path) -> str:
@@ -817,18 +843,28 @@ def claude_sandbox_missing() -> str:
     """Why Claude Code's own sandbox cannot start on this Linux machine, or
     ``""`` when it can. It needs the programs ``bwrap`` and ``socat``, and
     ``bwrap`` must be allowed to ordinary accounts; when either is missing
-    Claude Code prints a warning and runs every command unsealed."""
+    Claude Code prints a warning and runs every command unsealed.
+
+    This is a trial of the same kind of box Claude Code builds (its own
+    process list, /proc and /dev, no network), not proof that Claude Code's
+    sandbox is on: ``UNSEALED_WARNING`` in a session's own messages is checked
+    for after each case as well."""
     missing = [name for name in ("bwrap", "socat") if not shutil.which(name)]
     if missing:
         return " and ".join(missing) + (" is" if len(missing) == 1 else " are") + " not installed"
     try:
-        proc = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-net", "true"],
+        proc = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-net", "--unshare-pid",
+                               "--proc", "/proc", "--dev", "/dev", "true"],
                               capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as exc:
         return f"bwrap could not be run ({exc})"
     if proc.returncode != 0:
-        return "this server does not let an ordinary account use bwrap"
+        return "a trial run of bwrap, as an ordinary account, was refused by this server"
     return ""
+
+
+#: What Claude Code prints when it was told to use its sandbox and could not.
+UNSEALED_WARNING = "WITHOUT sandboxing"
 
 
 def box_image() -> Path:
@@ -1231,6 +1267,7 @@ def opencode_activity(stdout: str) -> str:
     """One line on what an OpenCode session had done: how many steps, how many
     times each tool was used, and the last tool call, from its event stream."""
     steps, tools, last = 0, {}, ""
+    run, longest, prev = 0, 0, ""   # the same call made over and over is how a stalled model looks
     for line in stdout.splitlines():
         try:
             ev = json.loads(line)
@@ -1245,9 +1282,15 @@ def opencode_activity(stdout: str) -> str:
             name = str(part.get("tool") or part.get("name") or "tool")
             tools[name] = tools.get(name, 0) + 1
             given = (part.get("state") or {}).get("input") or part.get("input") or {}
+            call = f"{name} {json.dumps(given, sort_keys=True)}"
+            run = run + 1 if call == prev else 1
+            prev = call
+            longest = max(longest, run)
             last = f"{name} {json.dumps(given)[:200]}"
     used = ", ".join(f"{n} x{c}" for n, c in sorted(tools.items(), key=lambda kv: -kv[1])) or "no tool"
-    return f"when stopped: {steps} step(s); tools used: {used}" + (f"; last call: {last}" if last else "")
+    return (f"when stopped: {steps} step(s); tools used: {used}"
+            + (f"; the same call was made {longest} times in a row" if longest >= 3 else "")
+            + (f"; last call: {last}" if last else ""))
 
 
 def parse_claude_json(stdout: str) -> dict[str, Any]:
@@ -1469,8 +1512,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         why = claude_sandbox_missing()
         if why:
             raise EvalError(
-                "on Linux a Claude Code case runs in Claude Code's own sandbox or not at all, and that "
-                f"sandbox cannot start here: {why}. Without it a script the agent writes could read your "
+                "on Linux a Claude Code case runs in Claude Code's own sandbox or not at all, and a check "
+                f"of what that sandbox needs failed here: {why}. Without it a script the agent writes could read your "
                 "files and the grading answers. Run the cases on a Mac, or ask the server's administrator "
                 "for the missing programs")
     runner = runner or _default_runner
@@ -1593,6 +1636,9 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         except FileNotFoundError:
             raise EvalError(f"the '{cmd[0]}' program is not on PATH")
         res.seconds = (_dt.datetime.now() - start).total_seconds()
+        if harness == "claude" and UNSEALED_WARNING in str(getattr(proc, "stderr", "") or ""):
+            raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
+                            "No further case is run. On Linux the sandbox needs bwrap and socat")
         out = (parse_opencode_json(proc.stdout) if harness == "opencode"
                else parse_claude_json(proc.stdout))
         if harness == "opencode":
@@ -1651,6 +1697,10 @@ def new_run_dir() -> Path:
     so no run's records are written over another's."""
     stamp = _dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
     state_dir().mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(state_dir(), 0o700)    # records hold agents' replies: this account's alone
+    except OSError:
+        pass
     for n in range(1, 1000):
         d = state_dir() / (stamp if n == 1 else f"{stamp}-{n}")
         try:

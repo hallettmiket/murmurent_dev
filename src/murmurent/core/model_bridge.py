@@ -308,11 +308,14 @@ def configure(socket_path: str, home: Path | None = None, routes: dict[str, str]
                 settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32),
                                     defaults=old.defaults, routes=routes)
     else:
-        if old is not None and running(old):
+        if old is not None and (running(old) or port_open(old.port)):
             # The first socket changed (another server, the sockets in another
             # order, the first one dropped). The connector still running holds
             # the old socket, the old routes and the old pass: stop it, so the
-            # old pass opens nothing once the new settings are written.
+            # old pass opens nothing once the new settings are written. The
+            # port being open is enough to try: a connector kept too busy to
+            # answer is still one to stop, and stop() signals nothing that is
+            # not this member's connector.
             stop(home)
             deadline = time.monotonic() + 3.0
             while port_open(old.port, timeout=0.2) and time.monotonic() < deadline:

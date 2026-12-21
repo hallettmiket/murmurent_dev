@@ -17,6 +17,12 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+- `murmurent harness model use <words>` chooses which lab model OpenCode opens
+  with from a few words of its name. `murmurent agent eval --set model_trial`
+  runs a named set of cases, so every model is scored on the same ones. When
+  another program holds the connector's port, OpenCode now shows the reason
+  instead of a closed connection.
+
 - Graded cases and the lab-server connector, after an inspection: two runs that
   start in the same second no longer share one record folder; a run that graded
   nothing is not counted as a run when two models are compared; a connector

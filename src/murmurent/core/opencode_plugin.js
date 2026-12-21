@@ -104,10 +104,14 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 
 // Before a request to the model goes out: is it going to the connector, and
 // is the connector the one on that port?
+// Why the connector could not be started when OpenCode opened; "" when it could.
+let startupWhy = ""
+
 async function checkBridge(event) {
   // A request to another provider the member has set up is not the connector's.
   const provider = event && event.model && event.model.providerID
   if (provider && provider !== PROVIDER) return
+  if (startupWhy) stopOpenCode(event, startupWhy)
   const url = event && typeof event.baseURL === "string" ? event.baseURL : ""
   if (url) {
     let port = "", host = ""
@@ -150,14 +154,21 @@ export default {
         for (const h of ["127.0.0.1", "localhost"]) if (!have.includes(h)) have.push(h)
         process.env[k] = have.join(",")
       }
-      const why = ensureBridge()
-      if (why) {   // at once: an error here would only switch this plugin off, and OpenCode would go on without it
-        process.stderr.write("\n" + why + "\nOpenCode is stopped, so that nothing is sent to the wrong place.\n")
+      // When the connector cannot be started, the reason is kept and given
+      // at the first request to the model, which is then refused and OpenCode
+      // stopped. Stopping here instead would lose the reason: this plugin
+      // runs in OpenCode's background program, whose messages the screen does
+      // not show, so the member would see only a closed connection.
+      startupWhy = ensureBridge()
+      // Before every request to the model: the connector can stop while
+      // OpenCode is open, and another account could then take its port.
+      try {
+        await ctx.session.hook("model.request", checkBridge)
+      } catch (e) {   // without this check nothing may be sent at all
+        process.stderr.write("\nmurmurent model connector: the check before each request could not be set up\n" +
+                             "OpenCode is stopped, so that nothing is sent to the wrong place.\n")
         process.exit(1)
       }
-      // And again before every request to the model. The connector can stop
-      // while OpenCode is open, and another account could then take its port.
-      await ctx.session.hook("model.request", checkBridge)
     }
 
     const cwd = () => (ctx.location && (ctx.location.directory || ctx.location.worktree)) || process.cwd()

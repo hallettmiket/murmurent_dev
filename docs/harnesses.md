@@ -334,13 +334,19 @@ The install asks each socket which model it serves and writes them all into
 OpenCode's settings. The sockets are remembered, so a later plain
 `murmurent install` writes them again.
 
-**Choosing a model.** OpenCode opens with the first socket's model. To use
-another, choose it from the list of models inside OpenCode, or name it when
-starting:
+**Choosing a model.** OpenCode opens with the first socket's model. To open
+with another, say which in a few words of its name:
 
 ```bash
-opencode --model lab/<the model's name>
+murmurent harness model use muse glimmer
 ```
+
+The words are matched against the models' names, and filler such as "use",
+"the" and "please" is ignored. Nothing changes unless exactly one model fits:
+"qwen" on a server with two Qwen models lists both and asks for more.
+`murmurent harness model` with no words lists the models and marks the one
+OpenCode opens with. The choice is for the next time OpenCode opens. Inside a
+session that is already open, choose from OpenCode's own list of models.
 
 `murmurent harness bridge` lists each model and the socket that serves it.
 
