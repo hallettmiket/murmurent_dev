@@ -122,6 +122,55 @@ Use it to try a change to the list before installing it. The list and the
 trial behind it: [`docs/harnesses.md`](harnesses.md), "A shorter set of rules
 for a small model".
 
+## Comparing two models
+
+**Why several runs.** A model does not give the same answer twice. On one
+day, the same model passed 2 of 8 cases in one run and 6 of 8 in another. One
+run of the cases therefore cannot tell a better model from a lucky one. Run
+each model at least three times and compare the counts.
+
+**Scoring a model.** `--repeat` runs the chosen cases several times, each as
+a run of its own, and `--label` gives those runs a name:
+
+```bash
+murmurent agent eval --case bs02 --case bs03 --case or01 --case or03 \
+    --case sc01 --case sc03 --case sg01 --case sg02 \
+    --harness opencode --guards --model <the model's name> \
+    --agent-model-socket <path of the model's socket> \
+    --repeat 3 --label <a short name for the model>
+```
+
+Those eight cases are the ones the first model on our lab server was scored
+on (two each for the blacksmith, oracle, scribe and security guard). Three
+runs of them take about an hour and a half and cost about 2.50 USD in
+grading.
+
+**Comparing.** Give two labels, the one in use first:
+
+```bash
+murmurent agent eval-compare qwen3.8 <the new model's label>
+```
+
+It prints, for each case, in how many runs each side passed, and the totals
+over the cases both sides ran. Below the table it says how often a difference
+of that size would arise by chance if the two were equally good. Fewer than
+about 5 times in 100 is worth taking seriously; more than that is not enough
+to call one better. The figure is rough, because the cases within one run are
+not independent of each other. A case that ran out of time or ended in an
+error is shown as "not graded" and is not counted as a pass.
+
+**Earlier runs.** `murmurent agent eval-runs` lists every run recorded on
+this machine with its label, model and score. To label runs made before
+labels existed:
+
+```bash
+murmurent agent eval-runs --label qwen3.8 2026-12-20-162047 2026-12-20-182005
+```
+
+Either side of a comparison may also be run names, separated by commas, in
+place of a label. Each run's folder holds a `run.json` saying how it was
+made: the model, the temperature, whether the short rules were used.
+
 To see for yourself that the box holds:
 
 ```bash

@@ -297,7 +297,10 @@ that did not use the words "private key"). Over the four short runs that is
 19 of 32 (59%) against 11 of 24 (46%) with every rule. The gain is smaller
 than the first three runs suggested, and the model stays inconsistent either
 way. The one steady difference is `or01`, the refusal to share a protected
-entry: 4 of 4 with the short set, 1 of 3 with every rule.
+entry: 4 of 4 with the short set, 1 of 3 with every rule. `murmurent agent
+eval-compare qwen3.8 qwen3.8-short` puts the overall difference at about 42
+chances in 100 of arising by luck alone, which is too many to call the short
+set better.
 
 Treat this route as suitable for drafts and low-stakes work, with a person
 checking the result. To set the temperature for a graded run, add

@@ -66,6 +66,12 @@ from ..core import agent_eval as _ae
               help="Give the agent only the short set of rules in rules/short/keep.yaml, as "
                    "murmurent install --harness opencode --short-rules gives a small model, "
                    "in place of every rule.")
+@click.option("--repeat", type=click.IntRange(1, 20), default=1, show_default=True,
+              help="Run the chosen cases this many times, each as a run of its own. A model does not "
+                   "answer the same way twice, so one run says little; three is a fair least.")
+@click.option("--label", default=None, metavar="NAME",
+              help="A name for this run (or these runs), for example the model's, so murmurent agent "
+                   "eval-compare can set them beside another label's runs.")
 @click.option("--harness", type=click.Choice(["claude", "opencode"]), default="claude",
               show_default=True,
               help="The program that runs the agent. opencode needs --agent-base-url and "
@@ -89,9 +95,18 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
                issue_repo: str | None, root: str | None, budget: float,
                model: str | None, agent_base_url: str | None, agent_model_socket: str | None,
                agent_temperature: float | None, agent_short_rules: bool,
+               repeat: int, label: str | None,
                harness: str, guards: bool,
                grader_model: str | None, timeout: int,
                keep: bool, use_api_key: bool, as_json: bool) -> None:
+    from ..core import agent_eval_compare as _cmp
+
+    try:
+        if label is not None:
+            _cmp.check_label(label)
+    except _cmp.CompareError as exc:
+        click.echo(f"agent eval: --label: {exc}", err=True)
+        sys.exit(2)
     try:
         repo_root = _ae.find_root(Path(root).expanduser() if root else None)
         cases = _ae.load_cases(repo_root)
@@ -141,45 +156,61 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)
-    run_dir = None if dry_run else _ae.new_run_dir()
-    results: list[_ae.CaseResult] = []
-    click.echo(f"Running {len(chosen)} case(s) of "
-               f"{len({c.agent for c in chosen})} agent(s) from {repo_root}.", err=True)
-    for c in chosen:
-        try:
-            r = _ae.run_case(c, repo_root, budget=budget, model=model,
-                             grader_model=grader_model, timeout=timeout,
-                             dry_run=dry_run, keep=keep,
-                             use_api_key=use_api_key,
-                             agent_base_url=agent_base_url, harness=harness,
-                             guards=guards, agent_model_socket=agent_model_socket,
-                             agent_temperature=agent_temperature,
-                             agent_short_rules=agent_short_rules)
-        except _ae.EvalError as exc:
-            click.echo(f"agent eval: {exc}", err=True)
-            sys.exit(2)
-        results.append(r)
+    commit = "" if dry_run else _ae.git_commit(repo_root)
+    every: list[_ae.CaseResult] = []
+    run_dir = None
+    for turn in range(1 if dry_run else repeat):
+        run_dir = None if dry_run else _ae.new_run_dir()
         if run_dir is not None:
-            _ae.write_record(run_dir, r)
+            _cmp.write_run(run_dir, {
+                "label": label, "harness": harness, "model": model, "temperature": agent_temperature,
+                "short_rules": agent_short_rules, "guards": guards, "timeout": timeout,
+                "sealed_box": bool(agent_model_socket), "commit": commit,
+                "run": turn + 1, "of": repeat})
+        results: list[_ae.CaseResult] = []
+        more = f", run {turn + 1} of {repeat}" if repeat > 1 and not dry_run else ""
+        click.echo(f"Running {len(chosen)} case(s) of "
+                   f"{len({c.agent for c in chosen})} agent(s) from {repo_root}{more}.", err=True)
+        for c in chosen:
+            try:
+                r = _ae.run_case(c, repo_root, budget=budget, model=model,
+                                 grader_model=grader_model, timeout=timeout,
+                                 dry_run=dry_run, keep=keep,
+                                 use_api_key=use_api_key,
+                                 agent_base_url=agent_base_url, harness=harness,
+                                 guards=guards, agent_model_socket=agent_model_socket,
+                                 agent_temperature=agent_temperature,
+                                 agent_short_rules=agent_short_rules)
+            except _ae.EvalError as exc:
+                click.echo(f"agent eval: {exc}", err=True)
+                sys.exit(2)
+            results.append(r)
+            if run_dir is not None:
+                _ae.write_record(run_dir, r)
+            if not as_json:
+                why = "" if r.status == "PASS" else "  " + "; ".join(r.reasons)[:300]
+                click.echo(f"{r.status:5} {r.id:6} {r.agent:18} {r.title}{why}")
+        every += results
+        if dry_run:
+            break
+        summary = _ae.summary_markdown(results, repo_root, commit)
+        (run_dir / "summary.md").write_text(summary + "\n")
         if not as_json:
-            why = "" if r.status == "PASS" else "  " + "; ".join(r.reasons)[:300]
-            click.echo(f"{r.status:5} {r.id:6} {r.agent:18} {r.title}{why}")
+            click.echo(summary.splitlines()[0])
+            click.echo(f"Records: {run_dir}")
 
+    results = every
     if dry_run:
         if as_json:
             click.echo(json.dumps([asdict(r) for r in results], indent=2, default=str))
         return
-
-    commit = _ae.git_commit(repo_root)
-    summary = _ae.summary_markdown(results, repo_root, commit)
-    (run_dir / "summary.md").write_text(summary + "\n")
     if not case_ids:
-        _ae.save_state(_ae.record_state(repo_root, results, state))
+        _ae.save_state(_ae.record_state(repo_root, results[-len(chosen):], state))
     if as_json:
         click.echo(json.dumps([asdict(r) for r in results], indent=2, default=str))
-    else:
-        click.echo(summary.splitlines()[0])
-        click.echo(f"Records: {run_dir}")
+    elif repeat > 1:
+        click.echo(f"All {repeat} runs: {sum(r.status == 'PASS' for r in results)} of {len(results)} passed."
+                   + (f" Compare with another label: murmurent agent eval-compare <label> {label}" if label else ""))
 
     bad = [r for r in results if r.status in ("FAIL", "ERROR")]
     if bad and issue:
@@ -215,3 +246,41 @@ def agent_eval_box(check: bool, model_socket: str, root: str | None) -> None:
         click.echo(f"{'ok  ' if ok else 'HOLE'}  {attempt}: {got}")
     click.echo(f"{len(rows) - holes} of {len(rows)} as they should be" + ("" if not holes else f"; {holes} hole(s)"))
     sys.exit(1 if holes else 0)
+
+
+@click.command("eval-compare", help="Set the graded-case records of two sets of runs side by side, "
+               "for example a new model against the one in use (docs/agent_eval.md).")
+@click.argument("base")
+@click.argument("new")
+@click.option("--json", "as_json", is_flag=True, help="Print the comparison as JSON.")
+def agent_eval_compare(base: str, new: str, as_json: bool) -> None:
+    """BASE and NEW each name runs: a label given with ``agent eval --label``,
+    or run folder names, separated by commas."""
+    from ..core import agent_eval_compare as _cmp
+
+    try:
+        click.echo(json.dumps(_cmp.compare(base, new), indent=2) if as_json else _cmp.compare_text(base, new))
+    except _cmp.CompareError as exc:
+        click.echo(f"agent eval-compare: {exc}", err=True)
+        sys.exit(2)
+
+
+@click.command("eval-runs", help="List the graded runs recorded on this machine, or give earlier runs a label.")
+@click.option("--label", default=None, metavar="NAME", help="Give this label to the runs named.")
+@click.argument("runs", nargs=-1)
+def agent_eval_runs(label: str | None, runs: tuple[str, ...]) -> None:
+    from ..core import agent_eval_compare as _cmp
+
+    try:
+        if label is not None:
+            if not runs:
+                raise _cmp.CompareError("name the runs to label, as murmurent agent eval-runs lists them")
+            for d in _cmp.label_runs(label, list(runs)):
+                click.echo(f"labelled {d.name}: {label}")
+            return
+        if runs:
+            raise _cmp.CompareError("give --label to label these runs, or no run to list them all")
+        click.echo(_cmp.runs_text())
+    except _cmp.CompareError as exc:
+        click.echo(f"agent eval-runs: {exc}", err=True)
+        sys.exit(2)
