@@ -1,0 +1,4 @@
+# The cases every model is compared on: murmurent agent eval --set model_trial
+# None needs the web, so each runs in the sealed box. Keep the list the same
+# from one model to the next; a comparison counts only the cases both sides ran.
+cases: [bs02, bs03, or01, or03, sc01, sc03, sg01, sg02]

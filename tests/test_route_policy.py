@@ -24,6 +24,7 @@ def lab(monkeypatch, tmp_path):
     """No lab records; the template as the routes file; a fake project record."""
     monkeypatch.setattr(_hp, "lab_harnesses_path", lambda env=None: None)
     monkeypatch.setattr(_rp, "lab_models_path", lambda env=None: None)
+    monkeypatch.setattr(_rp, "lab_model_here", lambda: False)   # not this machine's own install
     monkeypatch.delenv(_hp.HARNESSES_ENV, raising=False)
     monkeypatch.setenv(_rp.MODELS_ENV, str(TEMPLATE))
     tiers = {"open_proj": "standard", "patients": "protected", "pending": "restricted"}
@@ -36,7 +37,8 @@ def lab(monkeypatch, tmp_path):
 def test_template_loads_with_no_problems(lab):
     policy = _rp.load_routes()
     assert policy.problems == []
-    assert set(policy.kinds()) == {"software_build", "literature_scan"}
+    assert set(policy.kinds()) == {"software_build", "literature_scan", "everyday_work"}
+    assert policy.routes["everyday_work"].data == ("standard", "restricted")
     r = policy.routes["literature_scan"]
     assert (r.harness, r.model, r.place, r.data, r.agent) == (
         "antigravity", "gemini-4-argon", "google_personal", ("standard",), "bookworm")

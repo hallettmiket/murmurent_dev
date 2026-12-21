@@ -77,6 +77,33 @@ def _read_yaml(path: Path) -> tuple[dict | None, str | None]:
     return data, None
 
 
+def lab_model_here() -> bool:
+    """Whether this machine's harness is, or may be, set up to use a model
+    that a shared server offers: at a socket (``murmurent install --harness
+    opencode --model-socket``) or at an address that is not this machine's
+    own. Such a harness runs with the network beside other accounts, whatever
+    a route calls the place. A machine file that cannot be read counts as yes:
+    what is not known is not treated as safe."""
+    try:
+        from . import model_bridge as _mb
+        from .repo import MACHINE_SETTINGS_FILE
+
+        model = _mb.machine_model()
+        if model.get("socket") or _mb.settings_path().is_file():
+            return True
+        url = model.get("url") or ""
+        if url:
+            from urllib.parse import urlsplit
+
+            return (urlsplit(url).hostname or "") not in ("127.0.0.1", "localhost", "::1")
+        if MACHINE_SETTINGS_FILE.is_file():
+            data = yaml.safe_load(MACHINE_SETTINGS_FILE.read_text(encoding="utf-8"))
+            return data is not None and not isinstance(data, dict)
+        return False
+    except Exception:  # noqa: BLE001 - unreadable: not known to be safe
+        return True
+
+
 def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.HarnessPolicy,
                 problems: list[str]) -> Route | None:
     harness = str(raw.get("harness") or "")
@@ -112,6 +139,18 @@ def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.Harne
             problems.append(f"{where}: data tier {t!r} is not one of {', '.join(_hp.TIERS)}; ignored")
             continue
         tiers.append(str(t))
+    open_here = place in facts.open_places
+    if not open_here and facts.open_places and lab_model_here():
+        # The label is not what decides. On a machine whose harness is set up
+        # to use a shared server's model, a route that calls the place
+        # 'this_computer' reaches that same model.
+        open_here = True
+    if open_here and "protected" in tiers:
+        # Not the lab's to allow: the harness there has the network, so what
+        # it reads can leave the building by a command or a web page.
+        problems.append(f"{where}: {harness} at {place} runs outside a sealed session, so it does not "
+                        "take protected data; 'protected' ignored")
+        tiers = [t for t in tiers if t != "protected"]
     if not tiers:
         problems.append(f"{where}: no valid data tier left; row dropped")
         return None

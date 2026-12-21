@@ -54,6 +54,8 @@ BINARY = "opencode"
 MARKER = "<!-- written by murmurent install --harness opencode; rewritten on every install -->"
 #: The agent fields OpenCode reads (docs: agents); the rest are murmurent's own.
 AGENT_KEYS: tuple[str, ...] = ("description", "model")
+#: The name murmurent gives the lab's own model server in ``opencode.json``.
+PROVIDER = "lab"
 
 #: OpenCode's permission actions and murmurent's kind for each. An action not
 #: listed whose resources look like paths is governed as a write (the safe
@@ -117,6 +119,9 @@ class OpenCodeProfile(Profile):
         description="OpenCode, the open-source harness; runs a model served on this computer or a lab server",
         place="this_computer",
         places=("this_computer", "lab_server"),
+        # On a lab server OpenCode runs as an ordinary program with the
+        # network, outside any sealed session, so it never takes protected data.
+        open_places=("lab_server",),
         models=(),
         hooks_can_deny=True,
         headless="opencode run",
@@ -184,18 +189,43 @@ class OpenCodeProfile(Profile):
                                               width=10**6) + "---\n\n" + doc.body
 
     def plugin_text(self, python: str | None = None, data_root: str | None = None,
-                    pythonpath: str = "") -> str:
+                    pythonpath: str = "", bridge: str = "") -> str:
         """The governance plugin, with this computer's Python and data root
         written in, so it needs nothing from the session's environment.
         ``pythonpath``, when given, is where the guard imports murmurent from
-        (a graded case's own copy of the code under test)."""
+        (a graded case's own copy of the code under test). ``bridge`` is
+        the path of the model connector's settings: with it, the plugin starts
+        the connector as OpenCode starts and checks it before each request."""
         python = python or sys.executable
         root = data_root if data_root is not None else (
             os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or "")
         template = (Path(__file__).with_name("opencode_plugin.js")).read_text(encoding="utf-8")
         return (template.replace("__MURMURENT_PYTHON__", json.dumps(python))
                         .replace("__MURMURENT_DATA_ROOT__", json.dumps(root))
-                        .replace("__MURMURENT_PYTHONPATH__", json.dumps(pythonpath)))
+                        .replace("__MURMURENT_PYTHONPATH__", json.dumps(pythonpath))
+                        .replace("__MURMURENT_BRIDGE__", json.dumps(str(bridge or "")))
+                        .replace("__MURMURENT_PROVIDER__", json.dumps(PROVIDER)))
+
+    def model_config(self, text: str, *, base_url: str, api_key: str, models: list[dict[str, Any]],
+                     where: str) -> str:
+        """``opencode.json`` with the lab's model server added as a provider
+        (the settings OpenCode needs to reach a model) and its first model
+        made the default. Every other setting is kept. ``text`` is the file as
+        :meth:`mcp_config` returned it."""
+        data = json.loads(text)
+        providers = data.setdefault("providers", {})
+        providers[PROVIDER] = {
+            "name": f"Lab model server ({where})",
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": base_url, "apiKey": api_key,
+                         # A shared model can make a request wait its turn for
+                         # longer than OpenCode's five minutes.
+                         "headerTimeout": False},
+            "models": {m["id"]: ({"name": m["id"], "limit": {"context": m["context"]}} if m.get("context")
+                                 else {"name": m["id"]}) for m in models},
+        }
+        data["model"] = f"{PROVIDER}/{models[0]['id']}"
+        return json.dumps(data, indent=2) + "\n"
 
     def mcp_config(self, registrations: dict[str, dict[str, Any]], home: Path) -> tuple[Path, str | None, str]:
         """murmurent's MCP servers merged into ``opencode.json`` under
@@ -279,17 +309,52 @@ class OpenCodeProfile(Profile):
 
     # --- the install -----------------------------------------------------------
 
-    def install(self, home: Path, commons: Path, *, dry_run: bool = False, **_: Any) -> InstallReport:
+    def install(self, home: Path, commons: Path, *, dry_run: bool = False,
+                model_socket: str | list[str] | tuple[str, ...] = "",
+                model_url: str = "", short_rules: bool | None = None, **_: Any) -> InstallReport:
         report = InstallReport(self.facts.name)
+        from . import model_bridge as _mb
+        from . import rule_sets as _rs
+
+        # One socket is the usual case. Several, each a model server of its
+        # own, are kept in the order given: the first one's first model is the
+        # default, and the connector sends each request to its model's socket.
+        sockets = [model_socket] if isinstance(model_socket, str) else list(model_socket)
+        sockets = list(dict.fromkeys(s for s in sockets if s))
+        if not (sockets or model_url) and home == Path.home():
+            sockets = _mb.machine_sockets()   # what this machine was last installed for
+        model_socket = sockets[0] if sockets else ""
+
+        if short_rules is None:               # not said: what this machine last chose
+            short_rules = home == Path.home() and _rs.machine_choice() == _rs.SHORT
+
+        if not (model_socket or model_url) and home == Path.home():
+            model_url = _mb.machine_model().get("url", "")
         p = self.install_paths(home)
         assert p.rules and p.agents and p.hooks
 
-        sources = sorted((commons / "rules").glob("*.md"))
-        if (commons / "rules" / "local").is_dir():
-            sources += sorted((commons / "rules" / "local").glob("*.md"))
-        style = commons / "output_styles" / "plain_english.md"
-        if style.is_file():
-            sources.append(style)
+        if short_rules:
+            # The short set is the whole of what a small model is told: the list
+            # a person keeps in rules/short/keep.yaml, and nothing beside it.
+            try:
+                sources = _rs.short_rules(commons)
+            except _rs.RuleSetError as exc:
+                report.skipped.append(f"rules: {exc}; nothing was written. Fix the list, or install with --full-rules")
+                return report
+            report.notes.append("rules: the short set for a small model (" + ", ".join(s.name for s in sources)
+                                + "), from rules/short/keep.yaml; --full-rules gives every rule again")
+        else:
+            sources = _rs.full_rules(commons)
+            if (commons / "rules" / "local").is_dir():
+                sources += sorted((commons / "rules" / "local").glob("*.md"))
+            style = commons / "output_styles" / "plain_english.md"
+            if style.is_file():
+                sources.append(style)
+        if not dry_run and home == Path.home():
+            try:
+                _rs.set_machine_choice(_rs.SHORT if short_rules else _rs.FULL)
+            except _rs.RuleSetError as exc:
+                report.warnings.append(f"rules: {exc}. Repair that file, then install again")
         if p.rules.is_file() and MARKER not in p.rules.read_text(encoding="utf-8"):
             report.skipped.append(f"rules: {p.rules} is your own file, not murmurent's; left alone, so "
                                   "OpenCode will not read murmurent's rules until you move it")
@@ -300,7 +365,6 @@ class OpenCodeProfile(Profile):
             name, text = self.render_agent(src)
             _write(p.agents / f"{name}.md", text, dry_run, report)
 
-        _write(p.hooks, self.plugin_text(), dry_run, report)
         if os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT"):
             report.notes.append("the governance plugin carries this computer's data root; re-run this install if it changes")
         else:
@@ -311,21 +375,102 @@ class OpenCodeProfile(Profile):
         target, text, why = self.mcp_config(MCP_REGISTRATIONS, home)
         if text is None:
             report.skipped.append("mcp: " + why)
+            if model_socket or model_url:
+                report.skipped.append("model: not written either, for the same reason")
         else:
-            _write(target, text, dry_run, report)
+            if model_socket or model_url:
+                text = self._with_model(text, home, sockets, model_url, dry_run, report)
+            _write(target, text, dry_run, report, private=bool(model_socket))
             report.notes.append("MCP servers: " + ", ".join(MCP_REGISTRATIONS) + f" in {target}. Quit OpenCode and stop its "
                                 "background service (opencode serve --service) so it reads them, then check with "
                                 "opencode mcp list inside a git repository")
+        # Written last: the plugin stops OpenCode when the connector cannot be
+        # started, so it is told of the connector only when one is set up. A
+        # first install made while the model server is down leaves it out.
+        own_home = None if home == Path.home() else home
+        bridge, connector = "", _mb.load(own_home)
+        points_at_it = bool(connector and text and connector.base_url in text)
+        if (connector is not None and (model_socket or points_at_it)) or (model_socket and dry_run and text is not None):
+            bridge = str(_mb.settings_path(own_home))
+        _write(p.hooks, self.plugin_text(bridge=bridge), dry_run, report)
         report.warnings.append("the guard checks OpenCode's tool calls only; a script the agent writes and runs "
                                "is beyond it, as in Claude Code. Run OpenCode in the sandbox for protected data "
                                "(docs/harnesses.md)")
         return report
 
 
-def _write(path: Path, text: str, dry_run: bool, report: InstallReport) -> None:
+    def _with_model(self, text: str, home: Path, sockets: list[str], model_url: str, dry_run: bool,
+                    report: InstallReport) -> str:
+        """``text`` with the model server (or servers) added, or unchanged with
+        the reason in the report when one does not answer."""
+        from . import model_bridge as _mb
+
+        model_socket = sockets[0] if sockets else ""
+        where = model_socket or model_url
+        left_alone = ("OpenCode's model setting is left as it was. Run this install again when the server answers")
+        models: list[dict[str, Any]] = []
+        routes: dict[str, str] = {}
+        try:
+            if not sockets:
+                models = _mb.served_models(url=model_url)
+            for sock in sockets:
+                for m in _mb.served_models(socket_path=sock):
+                    if routes.get(m["id"]) == sock:
+                        continue    # one server listing a name twice is one model
+                    if m["id"] in routes:
+                        report.skipped.append(f"model: {m['id']} is offered at both {routes[m['id']]} and {sock}, "
+                                              "so a request for it could not be sent to one of them. Give each "
+                                              "socket once, and only sockets whose models have different names. "
+                                              "OpenCode's model setting is left as it was")
+                        return text
+                    routes[m["id"]] = sock
+                    models.append(m)
+        except _mb.BridgeError as exc:
+            report.skipped.append(f"model: {exc}; {left_alone}")
+            return text
+        if len(sockets) < 2:
+            routes = {}             # one server: nothing to choose between, and requests pass unread
+        if model_socket:
+            if dry_run:
+                base, key = "http://127.0.0.1:<port>/v1", "<pass>"
+            else:
+                try:
+                    settings = _mb.configure(model_socket, None if home == Path.home() else home, routes=routes)
+                except ValueError as exc:
+                    report.skipped.append(f"model: {exc}; OpenCode's model setting is left as it was")
+                    return text
+                base, key = settings.base_url, settings.token
+            if routes:
+                where = f"{len(sockets)} sockets"
+                report.notes.append("models: " + "; ".join(f"{m['id']} at {routes[m['id']]}" for m in models)
+                                    + ". OpenCode opens with the first; choose another by name inside OpenCode, "
+                                    f"or with: opencode --model {PROVIDER}/<name>")
+            report.notes.append(f"model: {models[0]['id']} at the socket {model_socket}, through murmurent's "
+                                "connector, which OpenCode starts by itself (murmurent harness bridge shows it). "
+                                "opencode.json now holds a pass and is readable by you alone")
+            report.warnings.append("OpenCode here is an ordinary program with the network, not a sealed "
+                                   "session: standard and restricted work only, never protected data")
+        else:
+            base = model_url.rstrip("/")
+            base, key = (base if base.endswith("/v1") else base + "/v1"), "local"
+            report.notes.append(f"model: {models[0]['id']} at {model_url}")
+        if not dry_run and home == Path.home():
+            _mb.set_machine_model(({"socket": model_socket, "sockets": sockets} if len(sockets) > 1 else
+                                   {"socket": model_socket}) if model_socket else {"url": model_url})
+        return self.model_config(text, base_url=base, api_key=key, models=models, where=where)
+
+
+def _write(path: Path, text: str, dry_run: bool, report: InstallReport, *, private: bool = False) -> None:
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        if private:   # the file holds the connector's pass: never readable by others, even for a moment
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            os.fchmod(fd, 0o600)    # before a byte is written, for a file that was there already
+            os.ftruncate(fd, 0)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        else:
+            path.write_text(text, encoding="utf-8")
     report.written.append(path)
 
 

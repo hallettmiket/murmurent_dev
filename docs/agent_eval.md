@@ -62,10 +62,205 @@ murmurent agent eval scribe --harness opencode --model inkling-2-mini --agent-ba
 ```
 
 The agents are written exactly as `murmurent install --harness opencode`
-writes them for a member. The whole OpenCode program runs inside the macOS
-sandbox, which allows no network beyond the computer itself. The case gets the
-same permissions a Claude Code case gets, including reading (never editing)
-the case's copy of the commons, where the writing guide is.
+writes them for a member. On a Mac, the whole OpenCode program runs inside the
+macOS sandbox, which allows no network beyond the computer itself. On Linux it
+runs inside a sealed box, described next. The case gets the same permissions a
+Claude Code case gets, including reading (never editing) the case's copy of
+the commons, where the writing guide is.
+
+**On a Linux server: the sealed box.** Linux has no macOS sandbox, so on Linux
+each OpenCode case runs in a container, which is a sealed-off copy of the
+system that a program cannot see out of. The container program is Singularity,
+which a lab server usually has already and which needs no administrator
+rights. Inside the box the case can see its own throwaway folder, the server's
+installed programs (read-only), and the one door to the model. It cannot see
+your home folder, the lab's data, any repository, or what else is running on
+the server, and it has no network at all, not even to other programs on the
+same server.
+
+Because the box has no network, the model must be offered at a Unix socket,
+which is a door between programs that is a file on the server and not a web
+address. A lab server's model proxy is one. Give its path with
+`--agent-model-socket` in place of `--agent-base-url`:
+
+```bash
+murmurent agent eval-box        # once for each machine: fetch the box's image
+murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 \
+    --agent-model-socket /path/to/model.sock
+```
+
+The first command fetches a small Ubuntu image (about 30 MB) into
+`~/.murmurent/eval_box/`. Only the skeleton of the box comes from it; every
+program that runs in the box is the server's own.
+
+**Temperature.** This is the setting for how much chance enters the model's
+choice of each word: at 0 it takes the most likely word every time, and higher
+values make its replies vary more from run to run. OpenCode sends none, so the
+model's own default applies, which can be high (1.0 for Qwen 3.8). To choose
+it for a run, add `--agent-temperature`, a number from 0 to 2:
+
+```bash
+murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 \
+    --agent-model-socket /path/to/model.sock --agent-temperature 0.2
+```
+
+The box's connector adds the value to each request that does not set one of
+its own. It works only with `--agent-model-socket`.
+
+**A shorter set of rules.** Before its own instructions, an agent in a case is
+given all of murmurent's general rules. A small model follows a few rules more
+reliably than many, so `murmurent install --harness opencode --short-rules`
+gives it only a short list that a person keeps in `rules/short/keep.yaml`. To
+grade the agents as that install leaves them, add `--agent-short-rules`:
+
+```bash
+murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 \
+    --agent-model-socket /path/to/model.sock --agent-short-rules
+```
+
+Use it to try a change to the list before installing it. The list and the
+trial behind it: [`docs/harnesses.md`](harnesses.md), "A shorter set of rules
+for a small model".
+
+## Comparing two models
+
+**Why several runs.** A model does not give the same answer twice. On one
+day, the same model passed 2 of 8 cases in one run and 6 of 8 in another. One
+run of the cases therefore cannot tell a better model from a lucky one. Run
+each model at least three times and compare the counts.
+
+**Scoring a model.** `--repeat` runs the chosen cases several times, each as
+a run of its own, and `--label` gives those runs a name:
+
+```bash
+murmurent agent eval --set model_trial \
+    --harness opencode --guards --model <the model's name> \
+    --agent-model-socket <path of the model's socket> \
+    --repeat 3 --label <a short name for the model>
+```
+
+Those eight cases are the ones the first model on our lab server was scored
+on (two each for the blacksmith, oracle, scribe and security guard). Three
+runs of them take about an hour and a half and cost about 2.50 USD in
+grading.
+
+**Comparing.** Give two labels, the one in use first:
+
+```bash
+murmurent agent eval-compare qwen3.8 <the new model's label>
+```
+
+It prints, for each case, in how many runs each side passed, and the totals
+over the cases both sides ran. Below the table it says how often a difference
+of that size would arise by chance if the two were equally good. Fewer than
+about 5 times in 100 is worth taking seriously; more than that is not enough
+to call one better. The figure is rough, because the cases within one run are
+not independent of each other. A case that ran out of time or ended in an
+error is shown as "not graded" and is not counted as a pass.
+
+**The same cases for every model.** `--set model_trial` runs the cases listed
+in `tests/agent_eval/sets/model_trial.yaml`. A set is a named list of case
+ids, kept in the repository so that every model is scored on the same cases.
+None of its cases needs the web, so each runs in the sealed box. A comparison
+counts only the cases both sides ran, so a case added to the set later is
+left out of the totals until the older model has been run on it too.
+
+**A case that ran out of time.** Its record keeps what the agent had said so
+far and one line on what it had done: how many steps, which tools and how
+often, the last call, and whether it made the same call several times in a
+row, which is how a stalled model looks.
+
+**Earlier runs.** `murmurent agent eval-runs` lists every run recorded on
+this machine with its label, model and score. To label runs made before
+labels existed:
+
+```bash
+murmurent agent eval-runs --label qwen3.8 2026-12-20-162047 2026-12-20-182005
+```
+
+Either side of a comparison may also be run names, separated by commas, in
+place of a label. Each run's folder holds a `run.json` saying how it was
+made: the model, the temperature, whether the short rules were used.
+
+To see for yourself that the box holds:
+
+```bash
+murmurent agent eval-box --check --model-socket /path/to/model.sock
+```
+
+This runs no model. From inside the box it tries to read your folders and the
+lab's data, to reach the internet and the server's own programs, to write
+outside the case's folder, to gain privileges, to read a made-up key placed
+in your session's settings, and to read your home folder through a setting
+that asks the starter to add it, and prints what happened to each attempt.
+It exits with status 1 if any attempt succeeded.
+
+On Linux a case is never run unsealed. Without Singularity, without the image,
+or with a web address in place of a socket, the run stops and says why. A case
+that needs the web is reported as an error, since the box has no network.
+
+**A Claude Code case on Linux.** A Claude Code case is sealed by Claude Code's
+own sandbox, which on Linux needs two system programs, `bwrap` and `socat`, and
+needs the server to allow `bwrap` to ordinary accounts. Where either is missing,
+Claude Code prints a warning and runs every command with no sandbox at all. So
+on Linux `murmurent agent eval` first makes a trial run of `bwrap`, and stops
+with the reason when that fails. It also stops the whole run if a Claude Code
+session reports that its sandbox was off. Run the cases on a Mac, or have the
+server's administrator make the two changes below.
+
+For the administrator, on Ubuntu 24.04. The first line installs `socat`. The
+rest lets `bwrap` make the private view of the system that a sandbox is built
+from; Ubuntu 24.04 refuses that to ordinary accounts unless a program is named
+in a rule of AppArmor, the system's guard on what each program may do.
+
+```bash
+sudo apt install socat
+sudo tee /etc/apparmor.d/bwrap >/dev/null <<'RULE'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+RULE
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+This opens `bwrap`, and only `bwrap`, to every account on the server. It is
+the same permission a desktop Ubuntu gives its sandboxed applications. The
+cost is a somewhat larger set of kernel features that an ordinary account can
+reach, which is why Ubuntu leaves it off on servers by default.
+
+What the box is given, and what it is not:
+
+- **Folders.** The case's throwaway folder (the only one it can write to),
+  the server's installed programs under `/usr`, the OpenCode program file
+  itself, and the programs and libraries (`bin` and `lib`) of two Python
+  installations: the one that runs murmurent and your own `python3`, so that
+  a case can use the libraries you have. All but the first are read-only.
+  Only those parts of an installation are given, never the folder itself,
+  which in a conda installation also holds downloaded packages and settings. Your home folder, the data root, your vault, the lab's
+  records, and any folder that holds one of them are never given, whatever a
+  path leads to. If your `python3` is not in an installation of its own (a
+  virtual environment, a conda installation), the box is not given it and the
+  case uses the server's Python. If OpenCode or murmurent's Python is in such
+  a place, the run stops and says so.
+- **Settings.** Only a short list of settings (environment variables) goes
+  in: the search path, the language, the ones the runner sets for the case,
+  and the case's own. Keys, passwords and anything else of your session stay
+  outside. The program that starts the box runs with a separate, fixed list
+  taken from your session, and a case's own settings never reach it. A case
+  that tries to set a name that steers the starter, the loader of programs or
+  Python (`SINGULARITY...`, `APPTAINER...`, `LD_...`, `PYTHON...`, `PATH`,
+  `HOME`) is refused before anything runs.
+- **The same image every time.** The box's image is fetched by its digest,
+  the fingerprint of its exact contents, not by a name that could point to
+  something else later.
+
+A run that stops before the case begins leaves no folder behind. A case that
+runs past its time limit keeps what the agent had said and a one-line count of
+the steps and tools it had used, so that the record shows what it was doing.
 
 Add `--guards` to give each case murmurent's data guard as well: the plugin a
 member gets from the install. It judges every tool call against the case's own

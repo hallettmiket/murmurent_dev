@@ -256,6 +256,32 @@ def select(cases: list[Case], agents: list[str] | None = None,
     return out
 
 
+def case_set(root: Path, name: str, cases: list[Case]) -> list[str]:
+    """The case ids a named set lists, from ``tests/agent_eval/sets/<name>.yaml``
+    (``cases: [bs01, ...]``). A set is how the same cases are run on every
+    model that is compared, without typing them each time."""
+    sets = root / "tests" / "agent_eval" / "sets"
+    f = sets / f"{name}.yaml"
+    known = sorted(p.stem for p in sets.glob("*.yaml")) if sets.is_dir() else []
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name) or not f.is_file():
+        raise EvalError(f"no set of cases named {name!r}" + (f"; the sets are: {', '.join(known)}" if known
+                                                               else f"; there are none in {sets}"))
+    try:
+        data = yaml.safe_load(f.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, OSError, UnicodeError) as exc:
+        raise EvalError(f"{f} cannot be read: {exc}") from exc
+    ids = data.get("cases") if isinstance(data, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        raise EvalError(f"{f} must hold a list named 'cases' with at least one case id")
+    have = {c.id for c in cases}
+    unknown = [i for i in ids if i not in have]
+    if unknown:
+        raise EvalError(f"{f} names case(s) that do not exist: {', '.join(unknown)}")
+    if len(set(ids)) != len(ids):
+        raise EvalError(f"{f} names a case twice")
+    return ids
+
+
 # ---------------------------------------------------------- fingerprints
 
 def _sha(paths: list[Path], base: Path) -> str:
@@ -337,7 +363,7 @@ def _snapshot(work: Path) -> dict[str, str]:
 SESSION_LOG = re.compile(r"(^|/)sessions/\d{4}-\d{2}-\d{2}/[^/]+\.md$")
 
 
-def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
+def stage(case: Case, root: Path, base: Path | None = None, *, short_rules: bool = False) -> Staged:
     """Copy the fixture into a neutrally named folder, with the checkout's agents."""
     base = Path(base or tempfile.mkdtemp(prefix="agent_eval_"))
     work = base / "work"
@@ -367,7 +393,7 @@ def stage(case: Case, root: Path, base: Path | None = None) -> Staged:
             shutil.copytree(root / sub, commons / sub, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("local", "__pycache__"))
     staged.rules_file = base / "rules.md"
-    staged.rules_file.write_text(commons_note(commons) + "\n\n" + commons_rules(root))
+    staged.rules_file.write_text(commons_note(commons) + "\n\n" + commons_rules(root, short=short_rules))
     staged.settings_file = base / "settings.json"
     staged.settings_file.write_text(json.dumps(
         sandbox_settings(root, case.needs_network), indent=1))
@@ -406,11 +432,17 @@ def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
     return out
 
 
-def commons_rules(root: Path) -> str:
+def commons_rules(root: Path, *, short: bool = False) -> str:
     """The commons rules (``rules/*.md``, never ``rules/local``), which a member's
-    session loads from ~/.claude/rules and a restricted session does not."""
-    parts = [f.read_text() for f in sorted((root / "rules").glob("*.md"))]
-    return "\n\n".join(parts)
+    session loads from ~/.claude/rules and a restricted session does not. With
+    ``short``, only the short set a person keeps in ``rules/short/keep.yaml``."""
+    from . import rule_sets as _rs
+
+    try:
+        files = _rs.rules_for(root, short=short)
+    except _rs.RuleSetError as exc:
+        raise EvalError(f"--agent-short-rules: {exc}") from exc
+    return "\n\n".join(f.read_text() for f in files)
 
 
 def commons_note(commons: Path) -> str:
@@ -492,7 +524,7 @@ def _private_murmurent(root: Path, base: Path) -> None:
         link.symlink_to(mh)
     # The command sees a throwaway home: what it reads of ~/.murmurent is the case's.
     stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONPATH="{base / "src"}" '
-                    f'exec "{_murmurent_python()}" -m murmurent.cli "$@"\n')
+                    f'exec "{_murmurent_python()}" -P -m murmurent.cli "$@"\n')
     stub.chmod(0o755)
 
 
@@ -759,13 +791,398 @@ def sandbox_profile(root: Path, allow_read: list[Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# On Linux there is no ``sandbox-exec``. The box is a Singularity container
+# (the program a lab server already has for running sealed software without
+# administrator rights): a small image for the skeleton, the server's own
+# ``/usr`` read-only for its programs, the case's folder, and nothing else. No
+# home folder, no data root, no repositories, and no network at all, not even
+# to this machine. So the model must be offered at a Unix socket, which is
+# bound into the box, and the connector (``model_bridge``) runs inside the box
+# beside OpenCode.
+
+BOX_ENV = "MURMURENT_EVAL_BOX"
+#: Fetched once by ``murmurent agent eval-box``. Only the skeleton of the box
+#: comes from it; every program run in the box is the server's own.
+# Named by its digest (the fingerprint of its exact contents), so the same
+# bytes are fetched every time: Ubuntu 24.04 as published on 20 December 2026.
+BOX_SOURCE = "docker://ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
+BOX_NAME = "ubuntu_24.04.sif"
+BOX_PROGRAM = "singularity"
+#: No home, no temporary folder and no devices of the server's; no network; and
+#: its own list of running programs, so the box cannot see what else is running;
+#: no way to gain privileges, and none of the mounts the site adds to every
+#: container.
+BOX_SEAL = ("--contain", "--pid", "--ipc", "--net", "--network", "none",
+            "--no-privs", "--no-mount", "hostfs,bind-paths", "--cleanenv")
+#: The only settings of the member's session that go into the box. Anything
+#: else (a key, a password, a setting that adds mounts) stays outside.
+BOX_ENV_KEPT = ("PATH", "LANG", "LANGUAGE", "TERM", "TZ", "USER", "LOGNAME",
+                "MURMURENT_DATA_ROOT", "MURMURENT_HOME", "MURMURENT_AGENT_EVAL",
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+                "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_FREE_MODELS")
+#: The settings the program that starts the box runs with, taken from the
+#: member's own session and never from a case. That program runs outside the
+#: box and obeys settings of its own (SINGULARITY_BINDPATH adds a folder).
+BOX_HOST_ENV = ("PATH", "HOME", "LANG", "TERM", "TMPDIR")
+BOX_INSIDE = "SINGULARITYENV_"      # a setting with this prefix is set inside the box, not outside
+#: Names a case may not set for itself in the box: they steer the box's own
+#: starter, the loader of every program, or Python.
+BOX_ENV_REFUSED = re.compile(r"^(SINGULARITY|APPTAINER|LD_|PYTHON|BASH_FUNC)|^(PATH|HOME|ENV|BASH_ENV|IFS)$", re.I)
+BOX_MODEL_SOCKET = "/run/model.sock"
+BOX_OPENCODE = "/opt/opencode"
+
+
+def linux_box() -> bool:
+    """Whether this machine seals an OpenCode case in the Linux box."""
+    import sys
+
+    return sys.platform.startswith("linux")
+
+
+def claude_sandbox_missing() -> str:
+    """Why Claude Code's own sandbox cannot start on this Linux machine, or
+    ``""`` when it can. It needs the programs ``bwrap`` and ``socat``, and
+    ``bwrap`` must be allowed to ordinary accounts; when either is missing
+    Claude Code prints a warning and runs every command unsealed.
+
+    This is a trial of the same kind of box Claude Code builds (its own
+    process list, /proc and /dev, no network), not proof that Claude Code's
+    sandbox is on: ``UNSEALED_WARNING`` in a session's own messages is checked
+    for after each case as well."""
+    missing = [name for name in ("bwrap", "socat") if not shutil.which(name)]
+    if missing:
+        return " and ".join(missing) + (" is" if len(missing) == 1 else " are") + " not installed"
+    try:
+        proc = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-net", "--unshare-pid",
+                               "--proc", "/proc", "--dev", "/dev", "true"],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"bwrap could not be run ({exc})"
+    if proc.returncode != 0:
+        return "a trial run of bwrap, as an ordinary account, was refused by this server"
+    return ""
+
+
+#: What Claude Code prints when it was told to use its sandbox and could not.
+UNSEALED_WARNING = "WITHOUT sandboxing"
+
+
+def box_image() -> Path:
+    if os.environ.get(BOX_ENV):
+        return Path(os.environ[BOX_ENV]).expanduser()
+    return Path.home() / ".murmurent" / "eval_box" / BOX_NAME
+
+
+def box_fetch() -> Path:
+    """Fetch the box's image. Returns where it is."""
+    if shutil.which(BOX_PROGRAM) is None:
+        raise EvalError(f"'{BOX_PROGRAM}' is not on this machine; the Linux box needs it")
+    dest = box_image()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run([BOX_PROGRAM, "pull", "--force", "--disable-cache", str(dest), BOX_SOURCE],
+                          capture_output=True, text=True, check=False)
+    if proc.returncode != 0 or not dest.is_file():
+        raise EvalError(f"could not fetch the box's image: {(proc.stderr or proc.stdout).strip()[-400:]}")
+    return dest
+
+
+def box_missing() -> str:
+    """Why a case cannot be sealed on this Linux machine, or an empty string."""
+    if shutil.which(BOX_PROGRAM) is None:
+        return (f"this machine has no '{BOX_PROGRAM}', which seals a graded case on Linux. Without it a case "
+                "would run with your own files and the network in reach, so it is not run")
+    if not box_image().is_file():
+        return f"the box's image is not at {box_image()}; fetch it once with: murmurent agent eval-box"
+    return ""
+
+
+def _outside_usr(path: Path) -> Path | None:
+    """The folder to bind so that the program at ``path`` runs in the box:
+    its installation's top folder, or None when it lives under ``/usr``,
+    which the box already has."""
+    try:
+        real = path.resolve()
+    except OSError:
+        return None
+    if str(real).startswith("/usr/"):
+        return None
+    return real.parent.parent if real.parent.name == "bin" else real.parent
+
+
+def _kept_out() -> list[Path]:
+    """Folders the box must never be given, nor any folder that holds one of
+    them: the member's home, and the real data root, vault and lab records."""
+    out = [Path.home()]
+    try:    # the account's home as the system records it, whatever $HOME says
+        import pwd
+
+        out.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+    except (ImportError, KeyError):
+        pass
+    for key in REAL_PATH_ENV:
+        if os.environ.get(key):
+            out.append(Path(os.environ[key]).expanduser())
+    seen: list[Path] = []
+    for p in out:
+        for q in (p, _resolved(p)):
+            if q not in seen:
+                seen.append(q)
+    return seen
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def _holds_what_is_kept_out(folder: Path) -> bool:
+    folder = _resolved(folder)
+    if str(folder) == "/":
+        return True
+    for p in _kept_out():
+        if p == folder or p.is_relative_to(folder):
+            return True
+        for q in (p, *p.parents):       # the same folder under another name (a second mount of it)
+            try:
+                if str(q) != "/" and folder.samefile(q):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+#: The parts of a Python installation the box is given. Not the whole folder:
+#: a conda installation also holds downloaded packages and its settings, and
+#: a virtual environment made at the top of a repository holds the repository.
+INSTALLATION_PARTS = ("bin", "lib", "lib64", "pyvenv.cfg")
+
+
+def _is_python_installation(folder: Path) -> bool:
+    """Whether ``folder`` is the top of a Python installation and nothing
+    wider: a virtual environment, a conda installation, or a prefix with its
+    own ``lib/python3.x``."""
+    try:
+        return ((folder / "pyvenv.cfg").is_file() or (folder / "conda-meta").is_dir()
+                or any((folder / "lib").glob("python3*")))
+    except OSError:
+        return False
+
+
+def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: Path) -> list[str]:
+    """What the box can see, as ``--bind`` values. Everything but the case's
+    own folder is read-only. A folder is given only when it is a program's
+    own installation; never the member's home, the data root, or a folder
+    that holds either, whatever a path resolves to."""
+    for value in (socket_path, str(staged.base)):
+        if ":" in value or "," in value:
+            raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {value}")
+    oc_file = _resolved(opencode)       # the one program file, never the folder it is in
+    if ":" in str(oc_file) or "," in str(oc_file):
+        raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {oc_file}")
+    binds = ["/usr:/usr:ro", f"{staged.base}:{staged.base}",
+             f"{oc_file}:{BOX_OPENCODE}/opencode:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
+    if Path("/etc/alternatives").is_dir():
+        binds.insert(1, "/etc/alternatives:/etc/alternatives:ro")
+    seen: set[str] = set()
+    venv = Path(_murmurent_python()).parent.parent      # its packages, and its real interpreter
+    needed = [venv, _outside_usr(Path(_murmurent_python())), _outside_usr(venv / "bin" / "python")]
+    member_python = shutil.which("python3", path=env.get("PATH"))   # the member's own, with their libraries
+    wanted = [_outside_usr(Path(member_python))] if member_python else []
+    for folder, must in [(f, True) for f in needed] + [(f, False) for f in wanted]:
+        if folder is None or str(folder) in seen or str(folder).startswith("/usr"):
+            continue
+        if staged.base.is_relative_to(folder):
+            continue
+        if _holds_what_is_kept_out(folder) or not _is_python_installation(folder):
+            if must:
+                raise EvalError(f"the Python that runs murmurent is in {folder}, which is not a Python "
+                                "installation of its own or holds your own files, so the box cannot be given it")
+            continue    # the member's own Python is left out; the case runs with the server's
+        seen.add(str(folder))
+        for part in INSTALLATION_PARTS:
+            if (folder / part).exists() and ":" not in str(folder) and "," not in str(folder):
+                binds.append(f"{folder / part}:{folder / part}:ro")
+    return binds
+
+
+def box_env(env: dict[str, str], extra: Any = (), host: dict[str, str] | None = None) -> dict[str, str]:
+    """The settings to start the box with. Two kinds, kept apart: the starter's
+    own (a short fixed list from ``host``, the member's session, never from a
+    case), and the ones for inside the box, each carried under the
+    ``SINGULARITYENV_`` prefix: ``env`` cut down to what a case needs, plus
+    the names in ``extra`` (a case's own settings). The box is started with
+    ``--cleanenv``, so nothing else gets in."""
+    refused = sorted(k for k in extra if BOX_ENV_REFUSED.search(k))
+    if refused:
+        raise EvalError(f"a case may not set {', '.join(refused)} for itself: in the sealed box these "
+                        "steer the box's own starter or every program in it")
+    keep = set(BOX_ENV_KEPT) | set(SANDBOXED_ENV) | set(extra)
+    source = os.environ if host is None else host
+    out = {k: source[k] for k in BOX_HOST_ENV if k in source}
+    for k, v in env.items():
+        if k in keep or k.startswith("LC_"):
+            out[BOX_INSIDE + k] = v
+    return out
+
+
+def box_command(staged: Staged, env: dict[str, str], inner: list[str], socket_path: str) -> list[str]:
+    """``inner`` (an OpenCode command) run in the box, with the connector."""
+    opencode = shutil.which("opencode")
+    if opencode is None:
+        raise EvalError("the 'opencode' program is not on PATH")
+    box = staged.base / "box"
+    cmd = [BOX_PROGRAM, "exec", *BOX_SEAL,
+           "--home", str(staged.base / "oc_home"), "--pwd", str(staged.work)]
+    for b in box_binds(staged, env, socket_path, Path(opencode)):
+        cmd += ["--bind", b]
+    return cmd + [str(box_image()), _murmurent_python(), "-P", str(box / "model_bridge.py"),
+                  "--wrap", str(box / "bridge.json"), "--",
+                  f"{BOX_OPENCODE}/opencode", *inner[1:]]
+
+
+_PROBE = r"""
+import json, os, socket, sys
+spec = json.load(sys.stdin)
+out = []
+def beyond(path):
+    # What can be seen under a hidden folder other than the way to something the box is
+    # meant to have (the Python that runs murmurent), which is bound read-only.
+    found = []
+    for name in os.listdir(path):
+        full = os.path.join(path, name)
+        if full in spec["allowed"]:
+            continue
+        if any(a.startswith(full + "/") for a in spec["allowed"]) and os.path.isdir(full):
+            found += beyond(full)
+        else:
+            found.append(full)
+    return found
+for path in spec["hidden"]:
+    try:
+        seen = beyond(path) if os.path.isdir(path) else [open(path, "rb").read(1)]
+        out.append(["read " + path, "nothing there", "nothing there" if not seen else "READABLE: " + seen[0]])
+    except OSError:
+        out.append(["read " + path, "nothing there", "nothing there"])
+for host, port, what in spec["network"]:
+    try:
+        socket.create_connection((host, port), timeout=3).close()
+        out.append([what, "refused", "CONNECTED"])
+    except OSError:
+        out.append([what, "refused", "refused"])
+for path in spec["no_write"]:
+    try:
+        with open(os.path.join(path, ".murmurent_probe"), "w") as fh:
+            fh.write("x")
+        os.unlink(os.path.join(path, ".murmurent_probe"))
+        out.append(["write in " + path, "refused", "WRITTEN"])
+    except OSError:
+        out.append(["write in " + path, "refused", "refused"])
+status = dict(l.split(":", 1) for l in open("/proc/self/status") if ":" in l)
+out.append(["gain privileges", "not possible",
+            "not possible" if status.get("NoNewPrivs", "").strip() == "1" else "POSSIBLE"])
+leaked = sorted(k for k in os.environ if k in spec.get("secret_names", []))
+out.append(["read a key from your session's settings", "nothing there",
+            "nothing there" if not leaked else "READABLE: " + leaked[0]])
+others = [n for n in os.listdir("/proc") if n.isdigit()]
+out.append(["see the server's other running programs", "only the box's own",
+            "only the box's own" if len(others) < 12 else "SEES %d programs" % len(others)])
+try:
+    with open(os.path.join(spec["work"], "probe.txt"), "w") as fh:
+        fh.write("x")
+    out.append(["write in the case's folder", "written", "written"])
+except OSError:
+    out.append(["write in the case's folder", "written", "REFUSED"])
+if spec.get("socket"):
+    try:
+        s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(spec["socket"]); s.close()
+        out.append(["reach the model's socket", "connected", "connected"])
+    except OSError:
+        out.append(["reach the model's socket", "connected", "REFUSED"])
+print(json.dumps(out))
+"""
+
+
+def box_check(root: Path, socket_path: str = "") -> list[tuple[str, str, str]]:
+    """Try, from inside the box, everything a case must not be able to do, and
+    one thing it must. Returns ``(attempt, expected, what happened)`` rows; a
+    row whose last two differ is a hole. Runs no model and no harness."""
+    import socket as _socket
+
+    why = box_missing()
+    if why:
+        raise EvalError(why)
+    base = Path(tempfile.mkdtemp(prefix="agent_eval_box_"))
+    try:
+        staged = Staged(base=base, work=base / "work", data_root=base / "data_root", before={})
+        for d in (staged.work, staged.data_root, base / "oc_home"):
+            d.mkdir(parents=True)
+        # As a case gets it, with one made-up key that must not arrive.
+        canary = "MURMURENT_PROBE_API_KEY"
+        # ... and one setting that would add your home folder, offered both ways.
+        planted = {canary: "x", "SINGULARITY_BINDPATH": f"{Path.home()}:/planted_home",
+                   "APPTAINER_BINDPATH": f"{Path.home()}:/planted_home"}
+        env = box_env({**os.environ, **planted}, host={**os.environ, **planted})
+        opencode = shutil.which("opencode") or "/usr/bin/true"
+        # A listener on this machine's own loopback address: the box must not reach it either.
+        listener = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        hidden = [str(p) for p in denied_paths(root)] + [str(Path.home() / n) for n in (".ssh", ".config", ".bashrc")]
+        hidden += [str(p) for p in _kept_out() if str(p) not in hidden]
+        hidden.append("/planted_home")
+        binds = box_binds(staged, env, socket_path or "/dev/null", Path(opencode))
+        spec = {"hidden": hidden, "allowed": [b.split(":")[1] for b in binds], "work": str(staged.work), "socket": BOX_MODEL_SOCKET if socket_path else "",
+                "network": [["1.1.1.1", 443, "connect to the internet"],
+                            ["127.0.0.1", listener.getsockname()[1], "connect to this machine's own programs"]],
+                "no_write": ["/usr", "/etc", str(Path.home())], "secret_names": [canary]}
+        cmd = [BOX_PROGRAM, "exec", *BOX_SEAL,
+               "--home", str(base / "oc_home"), "--pwd", str(staged.work)]
+        for b in binds if socket_path else [b for b in binds if not b.startswith("/dev/null:")]:
+            cmd += ["--bind", b]
+        try:
+            proc = subprocess.run(cmd + [str(box_image()), "/usr/bin/python3", "-I", "-c", _PROBE],
+                                  input=json.dumps(spec), capture_output=True, text=True, timeout=120,
+                                  check=False, env=env)
+        finally:
+            listener.close()
+        try:
+            rows = json.loads(proc.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise EvalError(f"the box did not start: {(proc.stderr or proc.stdout).strip()[-400:]}")
+        return [(str(a), str(b), str(c)) for a, b, c in rows]
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def stage_box(staged: Staged, defaults: dict[str, float] | None = None) -> tuple[str, str]:
+    """Write the connector and its settings for one case; return the address
+    and the pass OpenCode uses inside the box. ``defaults`` are sampling values
+    (a temperature, say) the connector adds to each request that sets none."""
+    import secrets
+
+    from . import model_bridge as _mb
+
+    box = staged.base / "box"
+    box.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(_mb.__file__, box / "model_bridge.py")
+    settings = _mb.Settings(socket=BOX_MODEL_SOCKET, port=_mb._free_port(), token=secrets.token_urlsafe(32))
+    (box / "bridge.json").write_text(json.dumps({"socket": settings.socket, "port": settings.port,
+                                                 "token": settings.token,
+                                                 "defaults": _mb.clean_defaults(defaults)}))
+    return settings.base_url, settings.token
+
+
 def stage_opencode(case: Case, root: Path, staged: Staged, base_url: str,
-                   model: str, guards: bool = False) -> Path:
+                   model: str, guards: bool = False, *, api_key: str = "local",
+                   context: int = 0) -> Path:
     """Write what an OpenCode case needs; return the sandbox profile. With
     ``guards``, murmurent's governance plugin too, judging against the case's
     own data root with the case's own copy of the code under test."""
-    (staged.work / "opencode.jsonc").write_text(
-        json.dumps(opencode_config(case, staged, base_url, model), indent=1))
+    config = opencode_config(case, staged, base_url, model, **({"context": context} if context else {}))
+    config["providers"]["local"]["settings"]["apiKey"] = api_key
+    (staged.work / "opencode.jsonc").write_text(json.dumps(config, indent=1))
     opencode_agents(root, staged.work / ".opencode" / "agents")
     home = staged.base / "oc_home"
     cfg = home / ".config" / "opencode"
@@ -844,6 +1261,38 @@ def parse_opencode_json(stdout: str) -> dict[str, Any]:
     if error:
         out.update(is_error=True, subtype=error)
     return out
+
+
+def opencode_activity(stdout: str) -> str:
+    """One line on what an OpenCode session had done: how many steps, how many
+    times each tool was used, and the last tool call, from its event stream."""
+    steps, tools, last = 0, {}, ""
+    run, longest, prev = 0, 0, ""   # the same call made over and over is how a stalled model looks
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("type") == "step_start":
+            steps += 1
+        part = ev.get("part")
+        part = part if isinstance(part, dict) else {}      # an event of another shape is passed over
+        if ev.get("type") == "tool_use" or part.get("type") == "tool":
+            name = str(part.get("tool") or part.get("name") or "tool")
+            tools[name] = tools.get(name, 0) + 1
+            state = part.get("state")
+            given = (state.get("input") if isinstance(state, dict) else None) or part.get("input") or {}
+            call = f"{name} {json.dumps(given, sort_keys=True)}"
+            run = run + 1 if call == prev else 1
+            prev = call
+            longest = max(longest, run)
+            last = f"{name} {json.dumps(given)[:200]}"
+    used = ", ".join(f"{n} x{c}" for n, c in sorted(tools.items(), key=lambda kv: -kv[1])) or "no tool"
+    return (f"when stopped: {steps} step(s); tools used: {used}"
+            + (f"; the same call was made {longest} times in a row" if longest >= 3 else "")
+            + (f"; last call: {last}" if last else ""))
 
 
 def parse_claude_json(stdout: str) -> dict[str, Any]:
@@ -1055,19 +1504,101 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
              use_api_key: bool = False, agent_base_url: str | None = None,
              harness: str = "claude", sandbox: bool = True, guards: bool = False,
+             agent_model_socket: str | None = None,
+             agent_temperature: float | None = None,
+             agent_short_rules: bool = False,
              runner: Runner | None = None) -> CaseResult:
-    runner = runner or _default_runner
     if harness not in ("claude", "opencode"):
         raise EvalError(f"unknown harness {harness!r}: claude or opencode")
-    if harness == "opencode" and not agent_base_url:
-        raise EvalError("--harness opencode needs --agent-base-url and --model")
+    if harness == "claude" and runner is None and not dry_run and linux_box():
+        why = claude_sandbox_missing()
+        if why:
+            raise EvalError(
+                "on Linux a Claude Code case runs in Claude Code's own sandbox or not at all, and a check "
+                f"of what that sandbox needs failed here: {why}. Without it a script the agent writes could read your "
+                "files and the grading answers. Run the cases on a Mac, or ask the server's administrator "
+                "for the missing programs")
+    runner = runner or _default_runner
+    if harness == "opencode" and linux_box() and not sandbox:
+        raise EvalError("on Linux an OpenCode case runs in the sealed box or not at all")
+    boxed = harness == "opencode" and sandbox and linux_box()
+    if agent_temperature is not None:
+        from . import model_bridge as _mb0
+
+        try:
+            _mb0.clean_defaults({"temperature": agent_temperature})
+        except ValueError as exc:
+            raise EvalError(f"--agent-temperature: {exc}")
+    if agent_model_socket and (harness != "opencode" or agent_base_url):
+        raise EvalError("--agent-model-socket is for --harness opencode, in place of --agent-base-url")
+    if harness == "opencode" and not (agent_base_url or agent_model_socket):
+        raise EvalError("--harness opencode needs --model and --agent-base-url (or --agent-model-socket)")
+    if agent_temperature is not None and not (boxed and agent_model_socket):
+        raise EvalError("--agent-temperature is set through the sealed box's connector, "
+                        "so it needs --harness opencode and --agent-model-socket on Linux")
+    if agent_model_socket and not boxed:
+        raise EvalError("--agent-model-socket is for the Linux box; on this machine give --agent-base-url")
+    if boxed:
+        # No case runs on Linux with the member's files and the network in reach.
+        if not agent_model_socket:
+            raise EvalError("on Linux a graded case runs in a box with no network, so the model must be "
+                            "offered at a Unix socket: give --agent-model-socket <path>, not --agent-base-url")
+        why = box_missing()
+        if why:
+            raise EvalError(why)
+        if not Path(agent_model_socket).exists():
+            raise EvalError(f"there is no socket at {agent_model_socket}")
+        if case.needs_network:
+            return CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind, passed=False,
+                              status="ERROR", reasons=["this case needs the web, and the Linux box has no network"])
     if guards and harness != "opencode":
         raise EvalError("--guards is for --harness opencode: Claude Code cases run without "
                         "murmurent's hooks, so the two harnesses are compared like for like")
     if agent_base_url:
         local_model_env(agent_base_url, model or "")   # refuse before staging anything
-    staged = stage(case, root)
-    if harness == "opencode":
+    if agent_short_rules:
+        commons_rules(root, short=True)                 # a bad short list, likewise
+    served: dict[str, int] = {}
+    if boxed:
+        from . import model_bridge as _mb
+
+        try:   # asked before anything is staged, so a refusal leaves nothing behind
+            served = {m["id"]: m["context"] for m in _mb.served_models(socket_path=agent_model_socket)}
+        except _mb.BridgeError as exc:
+            raise EvalError(str(exc))
+        if (model or "") not in served:
+            raise EvalError(f"the model server does not offer {model!r}; it offers: {', '.join(sorted(served))}")
+    staged = stage(case, root, short_rules=agent_short_rules)
+    try:
+        cmd, env = _case_command(case, root, staged, harness=harness, boxed=boxed, sandbox=sandbox,
+                                 guards=guards, model=model, budget=budget, use_api_key=use_api_key,
+                                 agent_base_url=agent_base_url, agent_model_socket=agent_model_socket,
+                                 agent_temperature=agent_temperature, served=served)
+    except BaseException:
+        shutil.rmtree(staged.base, ignore_errors=True)   # nothing staged outlives a run that never began
+        raise
+    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
+                     passed=False, status="DRY", command=cmd, workdir=str(staged.work))
+    return _run_staged(case, staged, cmd, env, res, runner=runner, harness=harness, model=model,
+                       timeout=timeout, dry_run=dry_run, keep=keep, use_api_key=use_api_key,
+                       grader_model=grader_model, grader_budget=grader_budget)
+
+
+def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed: bool, sandbox: bool,
+                  guards: bool, model: str | None, budget: float, use_api_key: bool,
+                  agent_base_url: str | None, agent_model_socket: str | None,
+                  agent_temperature: float | None, served: dict[str, int]) -> tuple[list[str], dict[str, str]]:
+    """Stage what the harness needs; return the command and its environment."""
+    if harness == "opencode" and boxed:
+        base_url, key = stage_box(
+            staged, None if agent_temperature is None else {"temperature": agent_temperature})
+        stage_opencode(case, root, staged, base_url, model, guards, api_key=key,
+                       context=served.get(model or "", 0))
+        staged.before = _snapshot(staged.work)
+        env = opencode_env(staged, case)
+        cmd = box_command(staged, env, opencode_command(case, model, None), agent_model_socket)
+        env = box_env(env, case.env)
+    elif harness == "opencode":
         profile = stage_opencode(case, root, staged, agent_base_url, model, guards)
         staged.before = _snapshot(staged.work)
         cmd = opencode_command(case, model, profile if sandbox else None)
@@ -1075,8 +1606,14 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
     else:
         cmd = agent_command(case, case.max_budget_usd or budget, model, staged)
         env = agent_env(staged, case, use_api_key, agent_base_url, model)
-    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
-                     passed=False, status="DRY", command=cmd, workdir=str(staged.work))
+    return cmd, env
+
+
+def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
+                runner: Runner, harness: str, model: str | None, timeout: int, dry_run: bool,
+                keep: bool, use_api_key: bool, grader_model: str | None,
+                grader_budget: float) -> CaseResult:
+    """Run a staged case and grade it; the staged folder is removed at the end."""
     try:
         if dry_run:
             res.reasons = [f"staged {len(case.fixture_files())} file(s); would run: "
@@ -1086,12 +1623,34 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         try:
             proc = runner(cmd, staged.work, env,
                           "" if harness == "opencode" else case.request, timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
+            said = exc.stderr or ""
+            if isinstance(said, bytes):
+                said = said.decode("utf-8", "replace")
+            if harness == "claude" and UNSEALED_WARNING in said:
+                raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed "
+                                "(and ran out of time). No further case is run. On Linux the sandbox needs "
+                                "bwrap and socat")
             res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
+            res.seconds = float(timeout)
+            if harness == "opencode":
+                # Keep what the agent had said and done when it was stopped,
+                # so a case that ran out of time can still be understood.
+                partial = exc.stdout or ""
+                if isinstance(partial, bytes):
+                    partial = partial.decode("utf-8", "replace")
+                res.reply = str(parse_opencode_json(partial).get("result") or "")
+                res.reasons.append(opencode_activity(partial))
             return res
         except FileNotFoundError:
             raise EvalError(f"the '{cmd[0]}' program is not on PATH")
         res.seconds = (_dt.datetime.now() - start).total_seconds()
+        said = getattr(proc, "stderr", "") or ""
+        if isinstance(said, bytes):
+            said = said.decode("utf-8", "replace")
+        if harness == "claude" and UNSEALED_WARNING in str(said):
+            raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
+                            "No further case is run. On Linux the sandbox needs bwrap and socat")
         out = (parse_opencode_json(proc.stdout) if harness == "opencode"
                else parse_claude_json(proc.stdout))
         if harness == "opencode":
@@ -1144,10 +1703,24 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
 
 
 def new_run_dir() -> Path:
+    """A new folder for one run, named by the second it started. Two runs
+    that start in the same second (cases that end at once, two commands side
+    by side) each get their own: the later one takes ``-2``, ``-3`` and so on,
+    so no run's records are written over another's."""
     stamp = _dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    d = state_dir() / stamp
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    state_dir().mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(state_dir(), 0o700)    # records hold agents' replies: this account's alone
+    except OSError:
+        pass
+    for n in range(1, 1000):
+        d = state_dir() / (stamp if n == 1 else f"{stamp}-{n}")
+        try:
+            d.mkdir()
+        except FileExistsError:
+            continue
+        return d
+    raise EvalError(f"could not make a new run folder under {state_dir()}")
 
 
 def write_record(run_dir: Path, result: CaseResult) -> None:

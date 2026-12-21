@@ -70,6 +70,10 @@ class Harness:
     #: ``place`` among them. Empty means ``place`` alone. A route may name any
     #: of these; the lab may narrow the list, never widen it.
     places: tuple[str, ...] = ()
+    #: The places where this harness runs as an ordinary program with the
+    #: network, outside any sealed session. A route there never takes
+    #: protected data, whatever its ``data`` list says. Not the lab's to change.
+    open_places: tuple[str, ...] = ()
     #: What it can run today. Read from the harness's own list at install
     #: time where the harness has one; never trusted from a table.
     models: tuple[str, ...] = ()
@@ -89,6 +93,7 @@ class Harness:
             "description": self.description,
             "place": self.place,
             "places": list(self.reachable),
+            "open_places": list(self.open_places),
             "models": list(self.models),
             "hooks_can_deny": self.hooks_can_deny,
             "headless": self.headless,

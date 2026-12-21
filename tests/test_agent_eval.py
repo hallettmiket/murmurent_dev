@@ -15,6 +15,13 @@ from murmurent.core import agent_eval as ae
 REPO = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _not_the_linux_box(monkeypatch):
+    """These tests describe an OpenCode case under the macOS sandbox, on any
+    machine. The Linux box has its own tests in test_agent_eval_box.py."""
+    monkeypatch.setattr(ae, "linux_box", lambda: False)
+
+
 def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "dev"
     (root / "agents").mkdir(parents=True)
