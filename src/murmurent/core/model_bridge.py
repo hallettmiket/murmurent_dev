@@ -59,7 +59,13 @@ PID_NAME = "model_bridge.pid"
 MACHINE_KEY = "model_server"
 HOST = "127.0.0.1"
 MAX_HEAD = 64 * 1024
-HEAD_SECONDS = 30.0
+HEAD_SECONDS = 10.0
+#: The longest the connector waits for the next piece of a request's body.
+BODY_SECONDS = 120.0
+#: Connections that may be waiting to send their first lines at one time. Any
+#: account on the machine can connect, so without a bound one account could
+#: use up every connection this member's process may hold.
+MAX_WAITING = 64
 #: Sampling values the connector may add to a request that does not set them.
 #: A harness that sends none leaves the choice to the model's own defaults,
 #: which can be high (a temperature of 1.0, say); these make it a setting.
@@ -71,7 +77,8 @@ CONNECT_SECONDS = 5.0
 #: other program that happens to hold the port.
 SELF_PATH = "/murmurent-bridge"
 #: Headers that are the connector's own business and are not passed on.
-_NOT_PASSED = {b"authorization", b"connection", b"proxy-authorization", b"proxy-connection", b"keep-alive"}
+_NOT_PASSED = {b"authorization", b"connection", b"proxy-authorization", b"proxy-connection", b"keep-alive",
+               b"upgrade"}
 
 
 class BridgeError(Exception):
@@ -152,7 +159,7 @@ def with_defaults(body: bytes, defaults: dict[str, float]) -> bytes:
     A body that is not a JSON object is returned as it came."""
     try:
         request = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return body
     if not isinstance(request, dict):
         return body
@@ -160,7 +167,12 @@ def with_defaults(body: bytes, defaults: dict[str, float]) -> bytes:
     if not missing:
         return body
     request.update(missing)
-    return json.dumps(request).encode()
+    try:
+        # A number too large to hold would be written back as a word that is
+        # not JSON; such a body goes on as it came.
+        return json.dumps(request, allow_nan=False).encode()
+    except (ValueError, RecursionError):
+        return body
 
 
 def _settings(raw: dict[str, Any]) -> Settings:
@@ -186,12 +198,21 @@ def _free_port() -> int:
 def _write_private(path: Path, text: str) -> None:
     """Write a file only its owner can read, never open to others for a moment."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".new")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    # A new file under a name nobody can guess, refused if anything is already
+    # there or the name is a link, so the text is never written into a file
+    # that another account made or can read.
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.new")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def configure(socket_path: str, home: Path | None = None) -> Settings:
@@ -285,6 +306,8 @@ def served_models(*, socket_path: str = "", url: str = "", timeout: float = 10.0
         rows = json.loads(body).get("data") or []
     except (ValueError, AttributeError) as exc:
         raise BridgeError("the model server's list of models did not read as JSON") from exc
+    if not isinstance(rows, list):
+        raise BridgeError("the model server's list of models is not a list")
     out = []
     for row in rows:
         if isinstance(row, dict) and row.get("id"):
@@ -304,6 +327,8 @@ def parse_head(head: bytes) -> tuple[bytes, list[tuple[bytes, bytes]]] | None:
     """The request line and the headers of a request's first lines, or None
     when they are not a request this connector passes on."""
     lines = head.split(b"\r\n")
+    if any(b"\n" in ln or b"\r" in ln or b"\x00" in ln for ln in lines):
+        return None     # a bare newline could hide a second header from this check
     if len(lines[0].split(b" ")) != 3:
         return None
     headers: list[tuple[bytes, bytes]] = []
@@ -330,11 +355,21 @@ def _reply(status: int, reason: str, message: str) -> bytes:
             f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body
 
 
-async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, settings: Settings) -> None:
+async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, settings: Settings,
+                  waiting: asyncio.Semaphore | None = None) -> None:
     up_writer: asyncio.StreamWriter | None = None
     try:
+        if waiting is not None and waiting.locked():
+            writer.write(_reply(503, "Service Unavailable", "too many connections are waiting; try again"))
+            return
         try:
-            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEAD_SECONDS)
+            if waiting is not None:
+                await waiting.acquire()
+            try:
+                head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEAD_SECONDS)
+            finally:
+                if waiting is not None:
+                    waiting.release()
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
             return
         parsed = parse_head(head[:-4])
@@ -367,12 +402,17 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
         if (settings.defaults and line.startswith(b"POST ") and 0 < left <= DEFAULTS_MAX_BODY):
             # Read the whole request, add the sampling defaults it does not
             # set, and send it on with its new length.
+            if any(n.lower() == b"expect" and v.lower() == b"100-continue" for n, v in headers):
+                # The client waits to be told to send the body; the model
+                # server cannot tell it, since it has not been asked yet.
+                writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+                await writer.drain()
             try:
-                whole = await reader.readexactly(left)
-            except asyncio.IncompleteReadError:
+                whole = await asyncio.wait_for(reader.readexactly(left), BODY_SECONDS)
+            except (asyncio.IncompleteReadError, asyncio.TimeoutError):
                 return
             ready = with_defaults(whole, settings.defaults)
-            headers = [(n, v) for n, v in headers if n.lower() != b"content-length"]
+            headers = [(n, v) for n, v in headers if n.lower() not in (b"content-length", b"expect")]
             headers.append((b"Content-Length", str(len(ready)).encode()))
             left = 0
         try:
@@ -388,7 +428,10 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
         async def send_body() -> None:
             remaining = left
             while remaining > 0:
-                chunk = await reader.read(min(65536, remaining))
+                try:
+                    chunk = await asyncio.wait_for(reader.read(min(65536, remaining)), BODY_SECONDS)
+                except asyncio.TimeoutError:
+                    break
                 if not chunk:
                     break
                 remaining -= len(chunk)
@@ -422,10 +465,15 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
             w.close()
 
 
-async def serve(settings: Settings, ready: asyncio.Event | None = None) -> None:
-    """Listen on the loopback address until cancelled."""
-    server = await asyncio.start_server(lambda r, w: _handle(r, w, settings), HOST, settings.port,
+async def serve(settings: Settings, ready: asyncio.Event | None = None,
+                listening: Any = None) -> None:
+    """Listen on the loopback address until cancelled. ``listening`` is called
+    once the port is held, and not before."""
+    waiting = asyncio.Semaphore(MAX_WAITING)
+    server = await asyncio.start_server(lambda r, w: _handle(r, w, settings, waiting), HOST, settings.port,
                                         limit=MAX_HEAD)
+    if listening is not None:
+        listening()
     if ready is not None:
         ready.set()
     async with server:
@@ -474,7 +522,8 @@ def ensure(home: Path | None = None, wait: float = 10.0) -> Settings:
     if home is not None:
         env["MURMURENT_HOME"] = str(_home(home))
     with open(os.devnull, "rb") as null_in, open(os.devnull, "wb") as null_out:
-        proc = subprocess.Popen([sys.executable, "-m", "murmurent.core.model_bridge"], stdin=null_in,
+        # -P: never load code from the folder the member happens to be in.
+        proc = subprocess.Popen([sys.executable, "-P", "-m", "murmurent.core.model_bridge"], stdin=null_in,
                                 stdout=null_out, stderr=null_out, env=env, start_new_session=True)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
@@ -487,13 +536,37 @@ def ensure(home: Path | None = None, wait: float = 10.0) -> Settings:
                       "murmurent install --harness opencode")
 
 
-def _is_bridge(pid: int) -> bool:
+def _command_line(pid: int) -> list[str]:
+    """The whole command line of a process of this account's, as its separate
+    words; empty when there is no such process or it is another account's."""
+    proc = Path(f"/proc/{pid}")
     try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
-                             timeout=5, check=False).stdout
+        if proc.is_dir():
+            if proc.stat().st_uid != os.getuid():
+                return []
+            return [w.decode("utf-8", "replace") for w in (proc / "cmdline").read_bytes().split(b"\0") if w]
+    except OSError:
+        return []
+    try:   # no /proc (macOS): ps, told not to cut the line to the width of a terminal
+        out = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "user=,command="], capture_output=True,
+                             text=True, timeout=5, check=False).stdout.split()
     except (OSError, subprocess.TimeoutExpired):
+        return []
+    import getpass
+
+    return out[1:] if out and out[0] == getpass.getuser() else []
+
+
+def _is_bridge(pid: int) -> bool:
+    """Whether the process is this member's background connector: started as
+    the module or as this file, and not the one that lives inside a sealed
+    box for the length of one command."""
+    words = _command_line(pid)
+    if "--wrap" in words or "--ensure" in words:
         return False
-    return "murmurent.core.model_bridge" in out
+    as_module = any(a == "-m" and b == "murmurent.core.model_bridge" for a, b in zip(words, words[1:]))
+    as_file = any(Path(w).name == "model_bridge.py" for w in words[1:2] + words[2:3])
+    return as_module or as_file
 
 
 def stop(home: Path | None = None) -> bool:
@@ -542,7 +615,10 @@ def wrap(settings_file: Path, command: list[str], wait: float = 10.0) -> int:
             raise BridgeError(f"the connector did not start on port {settings.port}"
                               + (f" ({failed[0]})" if failed else ""))
         time.sleep(0.05)
-    return subprocess.call(command)
+    try:
+        return subprocess.call(command)
+    except OSError as exc:
+        raise BridgeError(f"could not run {command[0]} ({exc})") from exc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -556,9 +632,8 @@ def main(argv: list[str] | None = None) -> int:
         settings = load()
         if settings is None:
             raise BridgeError("no model connector is set up on this machine")
-        _write_private(pid_path(), f"{os.getpid()}\n")
-        try:
-            asyncio.run(serve(settings))
+        try:   # the process number is recorded only once the port is held
+            asyncio.run(serve(settings, listening=lambda: _write_private(pid_path(), f"{os.getpid()}\n")))
         except KeyboardInterrupt:
             pass
         except OSError as exc:

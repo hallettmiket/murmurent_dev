@@ -114,15 +114,38 @@ murmurent agent eval-box --check --model-socket /path/to/model.sock
 ```
 
 This runs no model. From inside the box it tries to read your folders and the
-lab's data, to reach the internet and the server's own programs, and to write
-outside the case's folder, and prints what happened to each attempt. It exits
-with status 1 if any attempt succeeded.
+lab's data, to reach the internet and the server's own programs, to write
+outside the case's folder, to gain privileges, and to read a made-up key
+placed in your session's settings, and prints what happened to each attempt.
+It exits with status 1 if any attempt succeeded.
 
 On Linux a case is never run unsealed. Without Singularity, without the image,
 or with a web address in place of a socket, the run stops and says why. A case
-that needs the web is reported as an error, since the box has no network. And
-the box does not hide everything: the server's installed programs under `/usr`
-and the Python installation the case uses are readable inside it.
+that needs the web is reported as an error, since the box has no network.
+
+What the box is given, and what it is not:
+
+- **Folders.** The case's throwaway folder (the only one it can write to),
+  the server's installed programs under `/usr`, the folder OpenCode is
+  installed in, and two Python installations: the one that runs murmurent and
+  your own `python3`, so that a case can use the libraries you have. All but
+  the first are read-only. A folder is given only when it is a program's own
+  installation. Your home folder, the data root, your vault, the lab's
+  records, and any folder that holds one of them are never given, whatever a
+  path leads to. If your `python3` is not in an installation of its own (a
+  virtual environment, a conda installation), the box is not given it and the
+  case uses the server's Python. If OpenCode or murmurent's Python is in such
+  a place, the run stops and says so.
+- **Settings.** Only a short list of your session's settings (environment
+  variables) goes in: the search path, the language, and the ones the runner
+  sets for the case. Keys, passwords and anything else stay outside.
+- **The same image every time.** The box's image is fetched by its digest,
+  the fingerprint of its exact contents, not by a name that could point to
+  something else later.
+
+A run that stops before the case begins leaves no folder behind. A case that
+runs past its time limit keeps what the agent had said and a one-line count of
+the steps and tools it had used, so that the record shows what it was doing.
 
 Add `--guards` to give each case murmurent's data guard as well: the plugin a
 member gets from the install. It judges every tool call against the case's own

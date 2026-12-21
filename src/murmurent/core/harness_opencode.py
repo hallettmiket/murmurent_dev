@@ -189,12 +189,13 @@ class OpenCodeProfile(Profile):
                                               width=10**6) + "---\n\n" + doc.body
 
     def plugin_text(self, python: str | None = None, data_root: str | None = None,
-                    pythonpath: str = "", bridge: bool = False) -> str:
+                    pythonpath: str = "", bridge: str = "") -> str:
         """The governance plugin, with this computer's Python and data root
         written in, so it needs nothing from the session's environment.
         ``pythonpath``, when given, is where the guard imports murmurent from
-        (a graded case's own copy of the code under test). With ``bridge``
-        the plugin starts the model connector as OpenCode starts."""
+        (a graded case's own copy of the code under test). ``bridge`` is
+        the path of the model connector's settings: with it, the plugin starts
+        the connector as OpenCode starts and checks it before each request."""
         python = python or sys.executable
         root = data_root if data_root is not None else (
             os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or "")
@@ -202,7 +203,7 @@ class OpenCodeProfile(Profile):
         return (template.replace("__MURMURENT_PYTHON__", json.dumps(python))
                         .replace("__MURMURENT_DATA_ROOT__", json.dumps(root))
                         .replace("__MURMURENT_PYTHONPATH__", json.dumps(pythonpath))
-                        .replace("__MURMURENT_BRIDGE__", json.dumps(bool(bridge))))
+                        .replace("__MURMURENT_BRIDGE__", json.dumps(str(bridge or ""))))
 
     def model_config(self, text: str, *, base_url: str, api_key: str, models: list[dict[str, Any]],
                      where: str) -> str:
@@ -334,7 +335,6 @@ class OpenCodeProfile(Profile):
             name, text = self.render_agent(src)
             _write(p.agents / f"{name}.md", text, dry_run, report)
 
-        _write(p.hooks, self.plugin_text(bridge=bool(model_socket)), dry_run, report)
         if os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT"):
             report.notes.append("the governance plugin carries this computer's data root; re-run this install if it changes")
         else:
@@ -354,6 +354,15 @@ class OpenCodeProfile(Profile):
             report.notes.append("MCP servers: " + ", ".join(MCP_REGISTRATIONS) + f" in {target}. Quit OpenCode and stop its "
                                 "background service (opencode serve --service) so it reads them, then check with "
                                 "opencode mcp list inside a git repository")
+        # Written last: the plugin stops OpenCode when the connector cannot be
+        # started, so it is told of the connector only when one is set up. A
+        # first install made while the model server is down leaves it out.
+        own_home = None if home == Path.home() else home
+        bridge, connector = "", _mb.load(own_home)
+        points_at_it = bool(connector and text and connector.base_url in text)
+        if (connector is not None and (model_socket or points_at_it)) or (model_socket and dry_run and text is not None):
+            bridge = str(_mb.settings_path(own_home))
+        _write(p.hooks, self.plugin_text(bridge=bridge), dry_run, report)
         report.warnings.append("the guard checks OpenCode's tool calls only; a script the agent writes and runs "
                                "is beyond it, as in Claude Code. Run OpenCode in the sandbox for protected data "
                                "(docs/harnesses.md)")
@@ -397,7 +406,7 @@ def _write(path: Path, text: str, dry_run: bool, report: InstallReport, *, priva
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         if private:   # the file holds the connector's pass: never readable by others, even for a moment
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             os.fchmod(fd, 0o600)    # before a byte is written, for a file that was there already
             os.ftruncate(fd, 0)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:

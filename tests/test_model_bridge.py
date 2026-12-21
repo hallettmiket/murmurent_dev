@@ -11,6 +11,7 @@ import socket
 import stat
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -250,7 +251,8 @@ def test_install_writes_the_model_and_keeps_the_file_private(upstream, commons, 
     assert any(str(k).startswith("murmurent") for k in data["mcp"]["servers"])
     assert stat.S_IMODE((cfg / "opencode.json").stat().st_mode) == 0o600
     plugin = (cfg / "plugins" / "murmurent-governance" / "index.js").read_text()
-    assert "const BRIDGE = true" in plugin and "__MURMURENT" not in plugin
+    assert f"const BRIDGE = {json.dumps(str(mb.settings_path(home)))}" in plugin and "__MURMURENT" not in plugin
+    assert '"model.request"' in plugin      # the connector is checked before every request, not once
     assert any("never protected" in w for w in report.warnings)
 
 
@@ -261,13 +263,17 @@ def test_install_with_a_model_server_that_does_not_answer(commons, tmp_path):
     assert "providers" not in data and "model" not in data
     assert any(s.startswith("model:") and "did not answer" in s for s in report.skipped)
     assert mb.load(home) is None
+    # No connector was set up, so the plugin must not look for one: it stops
+    # OpenCode when the connector cannot be started.
+    plugin = (home / ".config" / "opencode" / "plugins" / "murmurent-governance" / "index.js").read_text()
+    assert 'const BRIDGE = ""' in plugin
 
 
 def test_install_without_a_model_leaves_the_connector_off(commons, tmp_path):
     home = tmp_path / "home"
     OpenCodeProfile().install(home, commons)
     plugin = (home / ".config" / "opencode" / "plugins" / "murmurent-governance" / "index.js").read_text()
-    assert "const BRIDGE = false" in plugin
+    assert 'const BRIDGE = ""' in plugin
 
 
 def test_dry_run_writes_no_pass(upstream, commons, tmp_path):
@@ -279,7 +285,8 @@ def test_dry_run_writes_no_pass(upstream, commons, tmp_path):
 # --- the routing table -------------------------------------------------------
 
 
-def test_an_open_route_on_the_lab_server_never_takes_protected_data():
+def test_an_open_route_on_the_lab_server_never_takes_protected_data(monkeypatch):
+    monkeypatch.setattr(rp, "lab_model_here", lambda: False)
     harnesses = hp.load_harnesses(env={})
     problems: list[str] = []
     raw = {"harness": "opencode", "model": "qwen", "place": "lab_server",
@@ -291,6 +298,32 @@ def test_an_open_route_on_the_lab_server_never_takes_protected_data():
     # on the member's own computer the lab still decides
     laptop = rp._route_from("l", {**raw, "place": "this_computer"}, "x", harnesses, [])
     assert laptop is not None and "protected" in laptop.data
+
+
+def test_the_label_does_not_decide_where_the_lab_model_is_installed(monkeypatch):
+    """A route that calls the place 'this_computer' on a machine whose OpenCode
+    uses a shared server's model reaches that model all the same."""
+    monkeypatch.setattr(rp, "lab_model_here", lambda: True)
+    harnesses = hp.load_harnesses(env={})
+    problems: list[str] = []
+    raw = {"harness": "opencode", "model": "qwen", "place": "this_computer",
+           "data": ["standard", "protected"]}
+    route = rp._route_from("everyday", raw, "models.yaml: everyday", harnesses, problems)
+    assert route is not None and route.data == ("standard",)
+    assert any("does not take protected data" in p for p in problems)
+    assert rp._route_from("p", {**raw, "data": ["clinical"]}, "x", harnesses, []) is None
+    # a harness with no open place of its own is not touched by this
+    cc = rp._route_from("c", {"harness": "claude_code", "model": "m", "data": ["protected"]}, "x", harnesses, [])
+    assert cc is not None and cc.data == ("protected",)
+
+
+def test_lab_model_here_reads_the_machine_file(monkeypatch):
+    monkeypatch.setattr(mb, "machine_model", lambda: {"socket": "/srv/model.sock"})
+    assert rp.lab_model_here()
+    monkeypatch.setattr(mb, "machine_model", lambda: {"url": "http://127.0.0.1:11434"})
+    assert not rp.lab_model_here()      # a model on this computer's own address is not a shared server's
+    monkeypatch.setattr(mb, "machine_model", lambda: {})
+    assert not rp.lab_model_here()
 
 
 # ------------------------------------------------- sampling defaults
@@ -376,3 +409,142 @@ def test_without_defaults_the_request_is_not_touched(bridge, upstream):
 def test_a_default_that_is_unknown_or_out_of_range_is_an_error(bad):
     with pytest.raises(ValueError):
         mb.clean_defaults(bad)
+
+
+# ------------------------------------------------- faults found in review
+
+
+def test_a_header_hidden_behind_a_bare_newline_is_refused(bridge, upstream):
+    raw = (b"POST /v1/chat/completions HTTP/1.1\r\nAuthorization: Bearer " + bridge.token.encode()
+           + b"\r\nX-A: b\nTransfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n{}")
+    assert ask(bridge.port, raw).startswith(b"HTTP/1.1 400")
+    assert upstream.seen == []
+
+
+def test_the_upgrade_header_is_not_passed_on(bridge, upstream):
+    raw = (b"POST /v1/chat/completions HTTP/1.1\r\nAuthorization: Bearer " + bridge.token.encode()
+           + b"\r\nUpgrade: websocket\r\nContent-Length: 2\r\n\r\n{}")
+    assert ask(bridge.port, raw).startswith(b"HTTP/1.1 200")
+    assert b"pgrade" not in upstream.seen[0]
+
+
+@pytest.mark.parametrize("body", [b'{"messages": ' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+                                  b'{"messages": [], "x": 1e400}'])
+def test_a_body_the_connector_cannot_rewrite_goes_on_as_it_came(cool_bridge, upstream, body):
+    assert ask(cool_bridge.port, request(cool_bridge.token, body)).startswith(b"HTTP/1.1 200")
+    assert upstream.seen[0].endswith(body)
+
+
+def test_a_client_that_waits_to_be_told_to_send_is_told(cool_bridge, upstream):
+    body = b'{"messages": []}'
+    head = (b"POST /v1/chat/completions HTTP/1.1\r\nAuthorization: Bearer " + cool_bridge.token.encode()
+            + b"\r\nExpect: 100-continue\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n")
+    with socket.create_connection((mb.HOST, cool_bridge.port), timeout=5) as s:
+        s.sendall(head)
+        assert s.recv(64).startswith(b"HTTP/1.1 100 Continue")
+        s.sendall(body)
+        out = b""
+        while chunk := s.recv(65536):
+            out += chunk
+    assert b"HTTP/1.1 200" in out and b"xpect" not in upstream.seen[0]
+    assert json.loads(upstream.seen[0].partition(b"\r\n\r\n")[2])["temperature"] == 0.2
+
+
+def test_idle_connections_cannot_use_up_the_connector(upstream, monkeypatch):
+    monkeypatch.setattr(mb, "MAX_WAITING", 3)
+    monkeypatch.setattr(mb, "HEAD_SECONDS", 1.0)
+    settings = mb.Settings(socket=upstream.path, port=mb._free_port(), token="p" * 32)
+    stop = _serve(settings)
+    idle = [socket.create_connection((mb.HOST, settings.port), timeout=5) for _ in range(3)]
+    try:
+        time.sleep(0.3)
+        try:    # full: refused at once, with a 503 or, if the request was still arriving, a closed connection
+            assert ask(settings.port, request(settings.token)).startswith(b"HTTP/1.1 503")
+        except ConnectionError:
+            pass
+        assert upstream.seen == []
+        time.sleep(1.2)                                                                 # the idle ones are dropped
+        assert ask(settings.port, request(settings.token)).startswith(b"HTTP/1.1 200")
+    finally:
+        for s in idle:
+            s.close()
+        stop()
+
+
+def test_a_bad_list_of_models_is_a_plain_reason(tmp_path):
+    for answer in (b'{"data": 5}', b'{"data": true}', b'{"data": {"id": "m"}}'):
+        u = Upstream()
+        u_reply = b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(answer)).encode() + b"\r\n\r\n" + answer
+        u.sock.close()                      # replace the stock upstream with one that sends this answer
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        path = str(u.dir / "bad.sock")
+        srv.bind(path)
+        srv.listen(1)
+
+        def once(srv=srv, reply=u_reply) -> None:
+            conn, _ = srv.accept()
+            conn.recv(65536)
+            conn.sendall(reply)
+            conn.close()
+        threading.Thread(target=once, daemon=True).start()
+        with pytest.raises(mb.BridgeError):
+            mb.served_models(socket_path=path)
+        srv.close()
+        shutil.rmtree(u.dir, ignore_errors=True)
+
+
+def test_wrap_with_a_command_that_does_not_exist_gives_a_plain_reason(upstream, tmp_path):
+    f = tmp_path / "bridge.json"
+    f.write_text(json.dumps({"socket": upstream.path, "port": mb._free_port(), "token": "t" * 32}))
+    with pytest.raises(mb.BridgeError, match="could not run"):
+        mb.wrap(f, ["/no/such/program"])
+
+
+def test_only_the_background_connector_counts_as_the_connector(monkeypatch):
+    py = "/a/very/long/path/" + "x" * 90 + "/bin/python"       # longer than the 80 columns ps cuts at
+    cases = {
+        (py, "-P", "-m", "murmurent.core.model_bridge"): True,
+        (py, "-m", "murmurent.core.model_bridge"): True,
+        (py, "/src/murmurent/core/model_bridge.py"): True,
+        (py, "-P", "/case/box/model_bridge.py", "--wrap", "/case/box/bridge.json", "--", "opencode"): False,
+        (py, "-P", "-m", "murmurent.core.model_bridge", "--ensure"): False,
+        (py, "-c", "open('notes_on_murmurent.core.model_bridge.txt')"): False,
+        ("vim", "murmurent.core.model_bridge"): False,
+        (): False,
+    }
+    for words, expected in cases.items():
+        monkeypatch.setattr(mb, "_command_line", lambda pid, words=words: list(words))
+        assert mb._is_bridge(1234) is expected, words
+
+
+def test_the_command_line_is_read_whole_and_only_for_this_account():
+    words = mb._command_line(os.getpid())
+    assert words and "pytest" in " ".join(words)
+    if Path("/proc/1").is_dir() and os.getuid() != 0:
+        assert mb._command_line(1) == []        # another account's process is never ours to stop
+
+
+def test_the_process_number_is_recorded_only_once_the_port_is_held(upstream, tmp_path, monkeypatch):
+    monkeypatch.setenv("MURMURENT_HOME", str(tmp_path / ".murmurent"))
+    settings = mb.configure(upstream.path)
+    holder = socket.socket()
+    holder.bind((mb.HOST, settings.port))       # another program has the port
+    holder.listen(1)
+    try:
+        assert mb.main([]) == 1
+        assert not mb.pid_path().exists()       # so a real connector's record is never overwritten
+    finally:
+        holder.close()
+
+
+def test_the_pass_is_never_written_into_a_file_someone_else_made(upstream, tmp_path):
+    home = tmp_path
+    (home / ".murmurent").mkdir()
+    planted = home / ".murmurent" / (mb.SETTINGS_NAME + ".new")
+    planted.write_text("")
+    os.chmod(planted, 0o644)                    # a leftover under the old temporary name, open to others
+    settings = mb.configure(upstream.path, home)
+    assert planted.read_text() == ""            # the pass did not go into it
+    assert stat.S_IMODE(mb.settings_path(home).stat().st_mode) == 0o600
+    assert settings.token in mb.settings_path(home).read_text()
+    assert [p.name for p in (home / ".murmurent").iterdir() if p.name.startswith(".")] == []   # no temporary file left

@@ -24,6 +24,7 @@ def lab(monkeypatch, tmp_path):
     """No lab records; the template as the routes file; a fake project record."""
     monkeypatch.setattr(_hp, "lab_harnesses_path", lambda env=None: None)
     monkeypatch.setattr(_rp, "lab_models_path", lambda env=None: None)
+    monkeypatch.setattr(_rp, "lab_model_here", lambda: False)   # not this machine's own install
     monkeypatch.delenv(_hp.HARNESSES_ENV, raising=False)
     monkeypatch.setenv(_rp.MODELS_ENV, str(TEMPLATE))
     tiers = {"open_proj": "standard", "patients": "protected", "pending": "restricted"}

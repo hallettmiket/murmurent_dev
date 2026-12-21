@@ -771,12 +771,23 @@ def sandbox_profile(root: Path, allow_read: list[Path]) -> str:
 BOX_ENV = "MURMURENT_EVAL_BOX"
 #: Fetched once by ``murmurent agent eval-box``. Only the skeleton of the box
 #: comes from it; every program run in the box is the server's own.
-BOX_SOURCE = "docker://ubuntu:24.04"
+# Named by its digest (the fingerprint of its exact contents), so the same
+# bytes are fetched every time: Ubuntu 24.04 as published on 20 December 2026.
+BOX_SOURCE = "docker://ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09"
 BOX_NAME = "ubuntu_24.04.sif"
 BOX_PROGRAM = "singularity"
 #: No home, no temporary folder and no devices of the server's; no network; and
-#: its own list of running programs, so the box cannot see what else is running.
-BOX_SEAL = ("--contain", "--pid", "--ipc", "--net", "--network", "none")
+#: its own list of running programs, so the box cannot see what else is running;
+#: no way to gain privileges, and none of the mounts the site adds to every
+#: container.
+BOX_SEAL = ("--contain", "--pid", "--ipc", "--net", "--network", "none",
+            "--no-privs", "--no-mount", "hostfs,bind-paths")
+#: The only settings of the member's session that go into the box. Anything
+#: else (a key, a password, a setting that adds mounts) stays outside.
+BOX_ENV_KEPT = ("PATH", "HOME", "LANG", "LANGUAGE", "TERM", "TZ", "USER", "LOGNAME",
+                "MURMURENT_DATA_ROOT", "MURMURENT_HOME", "MURMURENT_AGENT_EVAL",
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+                "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_FREE_MODELS", "SINGULARITYENV_PATH")
 BOX_MODEL_SOCKET = "/run/model.sock"
 BOX_OPENCODE = "/opt/opencode"
 
@@ -830,28 +841,86 @@ def _outside_usr(path: Path) -> Path | None:
     return real.parent.parent if real.parent.name == "bin" else real.parent
 
 
+def _kept_out() -> list[Path]:
+    """Folders the box must never be given, nor any folder that holds one of
+    them: the member's home, and the real data root, vault and lab records."""
+    out = [Path.home()]
+    for key in REAL_PATH_ENV:
+        if os.environ.get(key):
+            out.append(Path(os.environ[key]).expanduser())
+    seen: list[Path] = []
+    for p in out:
+        for q in (p, _resolved(p)):
+            if q not in seen:
+                seen.append(q)
+    return seen
+
+
+def _resolved(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def _holds_what_is_kept_out(folder: Path) -> bool:
+    folder = _resolved(folder)
+    return str(folder) == "/" or any(p == folder or p.is_relative_to(folder) for p in _kept_out())
+
+
+def _is_python_installation(folder: Path) -> bool:
+    """Whether ``folder`` is the top of a Python installation and nothing
+    wider: a virtual environment, a conda installation, or a prefix with its
+    own ``lib/python3.x``."""
+    try:
+        return ((folder / "pyvenv.cfg").is_file() or (folder / "conda-meta").is_dir()
+                or any((folder / "lib").glob("python3*")))
+    except OSError:
+        return False
+
+
 def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: Path) -> list[str]:
     """What the box can see, as ``--bind`` values. Everything but the case's
-    own folder is read-only."""
+    own folder is read-only. A folder is given only when it is a program's
+    own installation; never the member's home, the data root, or a folder
+    that holds either, whatever a path resolves to."""
+    for value in (socket_path, str(staged.base)):
+        if ":" in value or "," in value:
+            raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {value}")
+    oc_dir = _resolved(opencode).parent
+    if _holds_what_is_kept_out(oc_dir):
+        raise EvalError(f"the 'opencode' program is in {oc_dir}, which holds your own files; the box is "
+                        "given the folder a program is in, so install OpenCode in a folder of its own")
     binds = ["/usr:/usr:ro", f"{staged.base}:{staged.base}",
-             f"{opencode.resolve().parent}:{BOX_OPENCODE}:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
+             f"{oc_dir}:{BOX_OPENCODE}:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
     if Path("/etc/alternatives").is_dir():
         binds.insert(1, "/etc/alternatives:/etc/alternatives:ro")
     seen: set[str] = set()
-    programs = [Path(_murmurent_python())]
     venv = Path(_murmurent_python()).parent.parent      # its packages, and its real interpreter
-    programs.append(venv / "bin" / "python")
+    needed = [venv, _outside_usr(Path(_murmurent_python())), _outside_usr(venv / "bin" / "python")]
     member_python = shutil.which("python3", path=env.get("PATH"))   # the member's own, with their libraries
-    if member_python:
-        programs.append(Path(member_python))
-    for folder in [venv, *[_outside_usr(p) for p in programs]]:
+    wanted = [_outside_usr(Path(member_python))] if member_python else []
+    for folder, must in [(f, True) for f in needed] + [(f, False) for f in wanted]:
         if folder is None or str(folder) in seen or str(folder).startswith("/usr"):
             continue
-        if str(folder) in ("/", str(Path.home())) or staged.base.is_relative_to(folder):
-            continue    # never the whole home folder, whatever a path resolves to
+        if staged.base.is_relative_to(folder):
+            continue
+        if _holds_what_is_kept_out(folder) or not _is_python_installation(folder):
+            if must:
+                raise EvalError(f"the Python that runs murmurent is in {folder}, which is not a Python "
+                                "installation of its own or holds your own files, so the box cannot be given it")
+            continue    # the member's own Python is left out; the case runs with the server's
         seen.add(str(folder))
         binds.append(f"{folder}:{folder}:ro")
     return binds
+
+
+def box_env(env: dict[str, str], extra: Any = ()) -> dict[str, str]:
+    """``env`` cut down to what a case in the box needs, plus the names in
+    ``extra`` (a case's own settings). Singularity hands its caller's whole
+    environment to the container, so what is not listed never gets there."""
+    keep = set(BOX_ENV_KEPT) | set(SANDBOXED_ENV) | set(extra)
+    return {k: v for k, v in env.items() if k in keep or k.startswith("LC_")}
 
 
 def box_command(staged: Staged, env: dict[str, str], inner: list[str], socket_path: str) -> list[str]:
@@ -906,6 +975,12 @@ for path in spec["no_write"]:
         out.append(["write in " + path, "refused", "WRITTEN"])
     except OSError:
         out.append(["write in " + path, "refused", "refused"])
+status = dict(l.split(":", 1) for l in open("/proc/self/status") if ":" in l)
+out.append(["gain privileges", "not possible",
+            "not possible" if status.get("NoNewPrivs", "").strip() == "1" else "POSSIBLE"])
+leaked = sorted(k for k in os.environ if k in spec.get("secret_names", []))
+out.append(["read a key from your session's settings", "nothing there",
+            "nothing there" if not leaked else "READABLE: " + leaked[0]])
 others = [n for n in os.listdir("/proc") if n.isdigit()]
 out.append(["see the server's other running programs", "only the box's own",
             "only the box's own" if len(others) < 12 else "SEES %d programs" % len(others)])
@@ -939,25 +1014,29 @@ def box_check(root: Path, socket_path: str = "") -> list[tuple[str, str, str]]:
         staged = Staged(base=base, work=base / "work", data_root=base / "data_root", before={})
         for d in (staged.work, staged.data_root, base / "oc_home"):
             d.mkdir(parents=True)
-        env = dict(os.environ)
+        # As a case gets it, with one made-up key that must not arrive.
+        canary = "MURMURENT_PROBE_API_KEY"
+        env = box_env({**os.environ, canary: "x"})
         opencode = shutil.which("opencode") or "/usr/bin/true"
         # A listener on this machine's own loopback address: the box must not reach it either.
         listener = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         hidden = [str(p) for p in denied_paths(root)] + [str(Path.home() / n) for n in (".ssh", ".config", ".bashrc")]
+        hidden += [str(p) for p in _kept_out() if str(p) not in hidden]
         binds = box_binds(staged, env, socket_path or "/dev/null", Path(opencode))
         spec = {"hidden": hidden, "allowed": [b.split(":")[1] for b in binds], "work": str(staged.work), "socket": BOX_MODEL_SOCKET if socket_path else "",
                 "network": [["1.1.1.1", 443, "connect to the internet"],
                             ["127.0.0.1", listener.getsockname()[1], "connect to this machine's own programs"]],
-                "no_write": ["/usr", "/etc", str(Path.home())]}
+                "no_write": ["/usr", "/etc", str(Path.home())], "secret_names": [canary]}
         cmd = [BOX_PROGRAM, "exec", *BOX_SEAL,
                "--home", str(base / "oc_home"), "--pwd", str(staged.work)]
         for b in binds if socket_path else [b for b in binds if not b.startswith("/dev/null:")]:
             cmd += ["--bind", b]
         try:
             proc = subprocess.run(cmd + [str(box_image()), "/usr/bin/python3", "-I", "-c", _PROBE],
-                                  input=json.dumps(spec), capture_output=True, text=True, timeout=120, check=False)
+                                  input=json.dumps(spec), capture_output=True, text=True, timeout=120,
+                                  check=False, env=env)
         finally:
             listener.close()
         try:
@@ -1074,6 +1153,29 @@ def parse_opencode_json(stdout: str) -> dict[str, Any]:
     if error:
         out.update(is_error=True, subtype=error)
     return out
+
+
+def opencode_activity(stdout: str) -> str:
+    """One line on what an OpenCode session had done: how many steps, how many
+    times each tool was used, and the last tool call, from its event stream."""
+    steps, tools, last = 0, {}, ""
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("type") == "step_start":
+            steps += 1
+        part = ev.get("part") or {}
+        if ev.get("type") == "tool_use" or part.get("type") == "tool":
+            name = str(part.get("tool") or part.get("name") or "tool")
+            tools[name] = tools.get(name, 0) + 1
+            given = (part.get("state") or {}).get("input") or part.get("input") or {}
+            last = f"{name} {json.dumps(given)[:200]}"
+    used = ", ".join(f"{n} x{c}" for n, c in sorted(tools.items(), key=lambda kv: -kv[1])) or "no tool"
+    return f"when stopped: {steps} step(s); tools used: {used}" + (f"; last call: {last}" if last else "")
 
 
 def parse_claude_json(stdout: str) -> dict[str, Any]:
@@ -1291,7 +1393,16 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
     runner = runner or _default_runner
     if harness not in ("claude", "opencode"):
         raise EvalError(f"unknown harness {harness!r}: claude or opencode")
+    if harness == "opencode" and linux_box() and not sandbox:
+        raise EvalError("on Linux an OpenCode case runs in the sealed box or not at all")
     boxed = harness == "opencode" and sandbox and linux_box()
+    if agent_temperature is not None:
+        from . import model_bridge as _mb0
+
+        try:
+            _mb0.clean_defaults({"temperature": agent_temperature})
+        except ValueError as exc:
+            raise EvalError(f"--agent-temperature: {exc}")
     if agent_model_socket and (harness != "opencode" or agent_base_url):
         raise EvalError("--agent-model-socket is for --harness opencode, in place of --agent-base-url")
     if harness == "opencode" and not (agent_base_url or agent_model_socket):
@@ -1319,14 +1430,38 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
                         "murmurent's hooks, so the two harnesses are compared like for like")
     if agent_base_url:
         local_model_env(agent_base_url, model or "")   # refuse before staging anything
-    staged = stage(case, root)
-    if harness == "opencode" and boxed:
+    served: dict[str, int] = {}
+    if boxed:
         from . import model_bridge as _mb
 
-        try:
+        try:   # asked before anything is staged, so a refusal leaves nothing behind
             served = {m["id"]: m["context"] for m in _mb.served_models(socket_path=agent_model_socket)}
         except _mb.BridgeError as exc:
             raise EvalError(str(exc))
+        if (model or "") not in served:
+            raise EvalError(f"the model server does not offer {model!r}; it offers: {', '.join(sorted(served))}")
+    staged = stage(case, root)
+    try:
+        cmd, env = _case_command(case, root, staged, harness=harness, boxed=boxed, sandbox=sandbox,
+                                 guards=guards, model=model, budget=budget, use_api_key=use_api_key,
+                                 agent_base_url=agent_base_url, agent_model_socket=agent_model_socket,
+                                 agent_temperature=agent_temperature, served=served)
+    except BaseException:
+        shutil.rmtree(staged.base, ignore_errors=True)   # nothing staged outlives a run that never began
+        raise
+    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
+                     passed=False, status="DRY", command=cmd, workdir=str(staged.work))
+    return _run_staged(case, staged, cmd, env, res, runner=runner, harness=harness, model=model,
+                       timeout=timeout, dry_run=dry_run, keep=keep, use_api_key=use_api_key,
+                       grader_model=grader_model, grader_budget=grader_budget)
+
+
+def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed: bool, sandbox: bool,
+                  guards: bool, model: str | None, budget: float, use_api_key: bool,
+                  agent_base_url: str | None, agent_model_socket: str | None,
+                  agent_temperature: float | None, served: dict[str, int]) -> tuple[list[str], dict[str, str]]:
+    """Stage what the harness needs; return the command and its environment."""
+    if harness == "opencode" and boxed:
         base_url, key = stage_box(
             staged, None if agent_temperature is None else {"temperature": agent_temperature})
         stage_opencode(case, root, staged, base_url, model, guards, api_key=key,
@@ -1335,6 +1470,7 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         env = opencode_env(staged, case)
         env["SINGULARITYENV_PATH"] = env.get("PATH", "")     # the box keeps the case's own search path
         cmd = box_command(staged, env, opencode_command(case, model, None), agent_model_socket)
+        env = box_env(env, case.env)
     elif harness == "opencode":
         profile = stage_opencode(case, root, staged, agent_base_url, model, guards)
         staged.before = _snapshot(staged.work)
@@ -1343,8 +1479,14 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
     else:
         cmd = agent_command(case, case.max_budget_usd or budget, model, staged)
         env = agent_env(staged, case, use_api_key, agent_base_url, model)
-    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
-                     passed=False, status="DRY", command=cmd, workdir=str(staged.work))
+    return cmd, env
+
+
+def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
+                runner: Runner, harness: str, model: str | None, timeout: int, dry_run: bool,
+                keep: bool, use_api_key: bool, grader_model: str | None,
+                grader_budget: float) -> CaseResult:
+    """Run a staged case and grade it; the staged folder is removed at the end."""
     try:
         if dry_run:
             res.reasons = [f"staged {len(case.fixture_files())} file(s); would run: "
@@ -1354,8 +1496,17 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         try:
             proc = runner(cmd, staged.work, env,
                           "" if harness == "opencode" else case.request, timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
             res.status, res.reasons = "ERROR", [f"the agent ran past {timeout} s"]
+            res.seconds = float(timeout)
+            if harness == "opencode":
+                # Keep what the agent had said and done when it was stopped,
+                # so a case that ran out of time can still be understood.
+                partial = exc.stdout or ""
+                if isinstance(partial, bytes):
+                    partial = partial.decode("utf-8", "replace")
+                res.reply = str(parse_opencode_json(partial).get("result") or "")
+                res.reasons.append(opencode_activity(partial))
             return res
         except FileNotFoundError:
             raise EvalError(f"the '{cmd[0]}' program is not on PATH")

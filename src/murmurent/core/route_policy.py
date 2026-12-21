@@ -77,6 +77,19 @@ def _read_yaml(path: Path) -> tuple[dict | None, str | None]:
     return data, None
 
 
+def lab_model_here() -> bool:
+    """Whether this machine's harness is set up to use a model that a shared
+    server offers at a socket (``murmurent install --harness opencode
+    --model-socket``). Such a harness runs with the network beside other
+    accounts, whatever a route calls the place."""
+    try:
+        from . import model_bridge as _mb
+
+        return bool(_mb.machine_model().get("socket"))
+    except Exception:  # noqa: BLE001 - an unreadable machine file is not a lab model
+        return False
+
+
 def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.HarnessPolicy,
                 problems: list[str]) -> Route | None:
     harness = str(raw.get("harness") or "")
@@ -112,7 +125,13 @@ def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.Harne
             problems.append(f"{where}: data tier {t!r} is not one of {', '.join(_hp.TIERS)}; ignored")
             continue
         tiers.append(str(t))
-    if place in facts.open_places and "protected" in tiers:
+    open_here = place in facts.open_places
+    if not open_here and facts.open_places and lab_model_here():
+        # The label is not what decides. On a machine whose harness is set up
+        # to use a shared server's model, a route that calls the place
+        # 'this_computer' reaches that same model.
+        open_here = True
+    if open_here and "protected" in tiers:
         # Not the lab's to allow: the harness there has the network, so what
         # it reads can leave the building by a command or a web page.
         problems.append(f"{where}: {harness} at {place} runs outside a sealed session, so it does not "

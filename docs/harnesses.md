@@ -136,10 +136,19 @@ The connector records nothing.
 
 The reverse risk is covered too. While the connector is not running, another
 account could listen on its port and wait to be sent your prompts. So as
-OpenCode opens, murmurent asks whatever is on the port to prove it holds the
-pass, without sending the pass. If the port is held by anything else, OpenCode
-stops before it sends a word (it reports a closed connection), and `murmurent
-harness bridge` says why. Running the install again chooses a new port.
+OpenCode opens, and again before every request it sends to the model,
+murmurent asks whatever is on the port to prove it holds the pass, without
+sending the pass. If the connector has merely stopped, OpenCode starts it
+again and carries on. If the port is held by anything else, OpenCode stops
+before it sends a word and says why. Running the install again chooses a new
+port and a new pass.
+
+One thing another account can still do is get in the way. Any account on the
+server can open connections to the connector's port. The connector holds at
+most 64 that have not yet sent a request, drops each after ten seconds, and
+refuses more, so this cannot use up your account's resources; but an account
+that keeps doing it can make your OpenCode slow or stop it answering. Nothing
+of yours is exposed by it. Tell your administrator if you see it.
 
 ```bash
 murmurent harness bridge          # is it running, where it listens, which model
@@ -156,6 +165,11 @@ lists `protected` for such a route, murmurent ignores that tier and says so.
 This is in murmurent's code and is not the lab's to change. Protected work on
 the lab server goes through a sealed session.
 
+The label is not what decides. On a machine where the install above has
+pointed OpenCode at a shared server's model, every OpenCode route is treated
+this way, including one that calls the place `this_computer`: to the person
+logged in to the lab server, the lab server is this computer.
+
 **What was checked** (OpenCode 2.5.1 on the lab server, Faraday's Qwen 3.8 27B,
 20 December 2026, in a scratch home folder with a scratch data root): OpenCode
 read a small table and gave the right sum; a shell write into `immutable/` was
@@ -163,7 +177,23 @@ refused by the guard and the folder was unchanged; the oracle agent searched
 through its MCP server and answered with its verdict line and its `Aloud:`
 line. The connector refused a request without the pass. With another program
 put on the connector's port, OpenCode stopped, and that program received
-neither the prompt nor the pass.
+neither the prompt nor the pass. The same held when the connector was stopped
+in the middle of a reply and another program took its port at once: OpenCode
+stopped with the reason on the screen, and that program was sent only the
+request to prove itself. With the connector stopped and nothing on its port,
+OpenCode started it again and finished the reply. (These two were run against
+a stand-in for the model, not Faraday's.)
+
+**Reviewed** on 20 December 2026 by the security guard and the inspector
+agents. Neither found a way for another account to use the model under a
+member's name or to read a prompt. The faults they did find are fixed and each
+has a test: the sealed box was given whole folders it should not see and most
+of the session's settings; stopping the connector could fail without saying
+so; an install made while the model server was down left OpenCode unable to
+open; the proof was asked for only once; the protected-data rule followed the
+route's label alone; and idle connections could use up the connector. Not
+checked by either: how Singularity on a given server treats the box beyond
+what `murmurent agent eval-box --check` tries.
 
 **Graded cases on the server** (same day, each case in the sealed box that
 [`docs/agent_eval.md`](agent_eval.md) describes, with `--guards`, graded by
