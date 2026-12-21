@@ -161,7 +161,10 @@ error is shown as "not graded" and is not counted as a pass.
 **The same cases for every model.** `--set model_trial` runs the cases listed
 in `tests/agent_eval/sets/model_trial.yaml`. A set is a named list of case
 ids, kept in the repository so that every model is scored on the same cases.
-None of its cases needs the web, so each runs in the sealed box. A comparison
+It holds 24 cases across seven agents (blacksmith, oracle, lab oracle, scribe,
+security guard, inspector and judge). Three runs of it take several hours on
+a model the size of Qwen 3.8, so leave it running. None of its cases needs
+the web, so each runs in the sealed box. A comparison
 counts only the cases both sides ran, so a case added to the set later is
 left out of the totals until the older model has been run on it too.
 
