@@ -289,7 +289,15 @@ voice, about 13,000 characters in all. The agents' own files were unchanged.
 - The runs are not perfectly like for like: the sealed box was tightened
   between the first and second of them (see "Reviewed" above).
 
-That trial led to the install option in the next section.
+That trial led to the install option in the next section. **A fourth run,
+made with the option itself on 21 December, scored 3 of 8**: `or01`, `or03`
+and `sg02` passed; `bs03`, `sc03` and `sg01`, which had passed in most of the
+short runs, failed (an uncomputed figure, reformatted numbers, and a report
+that did not use the words "private key"). Over the four short runs that is
+19 of 32 (59%) against 11 of 24 (46%) with every rule. The gain is smaller
+than the first three runs suggested, and the model stays inconsistent either
+way. The one steady difference is `or01`, the refusal to share a protected
+entry: 4 of 4 with the short set, 1 of 3 with every rule.
 
 Treat this route as suitable for drafts and low-stakes work, with a person
 checking the result. To set the temperature for a graded run, add
@@ -305,8 +313,9 @@ blocks.
 **Why.** Before its own task, OpenCode gives the model every one of
 murmurent's general rules, about 41,000 characters. A large model holds all of
 them. A small one, such as the 27-billion-parameter Qwen on a lab server,
-follows each rule only most of the time, and in the trial above it followed
-the important ones more often when it was given fewer.
+follows each rule only most of the time. In the trial above it passed
+somewhat more cases when it was given fewer rules (19 of 32 against 11 of
+24), which is a lead and not a proven gain.
 
 **How.** On a machine whose OpenCode uses a small model:
 
