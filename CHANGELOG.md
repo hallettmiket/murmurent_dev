@@ -17,6 +17,14 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+- Graded cases and the lab-server connector, after an inspection: two runs that
+  start in the same second no longer share one record folder; a run that graded
+  nothing is not counted as a run when two models are compared; a connector
+  left running after the model sockets change is stopped, so its old pass opens
+  nothing; a short list of rules that cannot be read gives the reason; an
+  install stopped by a bad list exits with status 1. On Linux a Claude Code
+  case is no longer run when Claude Code's own sandbox cannot start.
+
 ### Added
 - **Comparing two models on the graded cases.** `murmurent agent eval --repeat N --label NAME` runs the chosen cases several times under a name, and each run's folder now holds a `run.json` saying how it was made (model, temperature, short rules). `murmurent agent eval-compare <base> <new>` sets two labels' runs side by side: for each case, in how many runs each side passed, the totals, and how often a difference that size would arise by chance. `murmurent agent eval-runs` lists the runs on a machine and labels earlier ones. Guide: `docs/agent_eval.md`, "Comparing two models".
 - **Several models on one lab server.** `murmurent install --harness opencode --model-socket` may be given more than once, for a server that offers each model at its own socket. The install asks each socket which model it serves, writes every model into OpenCode's settings and remembers the sockets. One connector, with one pass, reads which model a request names and passes it to that model's socket; a request for a model not on the list is refused and reaches no server, and a request can never name a socket of its own. A member chooses a model inside OpenCode or with `opencode --model lab/<name>`; `murmurent harness bridge` lists each model and its socket. With one socket nothing changes: requests are passed on unread, as before. Guide: `docs/harnesses.md`, "Several models on one lab server".

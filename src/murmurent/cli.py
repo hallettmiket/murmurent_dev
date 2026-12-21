@@ -172,12 +172,16 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
                                   all_agents=False, quiet=True, marker_only=True)
             if not no_launcher:
                 _make_launcher_quietly()
+    stopped = []
     for name in targets:
         if name == "claude_code":
             continue
-        _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills,
-                                  model_socket=model_socket, model_url=model_url,
-                                  short_rules=short_rules)
+        if not _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills,
+                                         model_socket=model_socket, model_url=model_url,
+                                         short_rules=short_rules):
+            stopped.append(name)
+    if stopped:
+        raise click.exceptions.Exit(1)
 
 
 def _make_launcher_quietly() -> None:

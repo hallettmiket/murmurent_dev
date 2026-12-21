@@ -1,0 +1,156 @@
+"""
+Purpose: The defects the inspector found on 21 December 2026 in the short
+         rules, the several-model connector and the comparison of runs, each
+         held fixed; and that a Claude Code case is never run unsealed on Linux.
+Author:  Mike Hallett
+Date:    2026-12-21
+Input:   Throwaway folders and stand-in settings.
+Output:  Pass or fail.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from murmurent.core import agent_eval as ae
+from murmurent.core import agent_eval_compare as cmp
+from murmurent.core import model_bridge as mb
+from murmurent.core import rule_sets as rs
+
+
+@pytest.fixture()
+def runs(tmp_path, monkeypatch):
+    base = tmp_path / "agent_eval"
+    monkeypatch.setenv("MURMURENT_AGENT_EVAL_DIR", str(base))
+
+    def make(name: str, statuses: dict[str, str], label: str) -> Path:
+        d = base / name
+        d.mkdir(parents=True)
+        for cid, status in statuses.items():
+            (d / f"{cid}.json").write_text(json.dumps({"id": cid, "agent": "scribe", "title": cid,
+                                                         "status": status}))
+        (d / cmp.RUN_FILE).write_text(json.dumps({"label": label}))
+        return d
+    return make
+
+
+def test_runs_started_in_the_same_second_get_a_folder_each(tmp_path, monkeypatch):
+    monkeypatch.setenv("MURMURENT_AGENT_EVAL_DIR", str(tmp_path / "agent_eval"))
+    made = [ae.new_run_dir() for _ in range(4)]
+    assert len({d.name for d in made}) == 4
+    assert all(d.is_dir() for d in made)
+    assert all(cmp._RUN_NAME.match(d.name) for d in made)     # each can be listed and compared
+
+
+def test_a_run_that_graded_nothing_is_not_counted_as_a_run(runs):
+    for n in (1, 2, 3):
+        runs(f"2026-12-01-00000{n}", {"sc01": "PASS"}, "old")
+    runs("2026-12-02-000001", {"sc01": "PASS"}, "new")
+    runs("2026-12-02-000002", {"sc01": "FAIL"}, "new")
+    runs("2026-12-02-000003", {}, "new")                      # stopped at its first case
+    runs("2026-12-02-000004", {"sc01": "ERROR"}, "new")       # ran, and graded nothing
+    text = cmp.compare_text("old", "new")
+    assert "fewer than three runs" in text
+    assert "2 run(s), and 2 that graded nothing" in text
+    assert cmp.compare("old", "new")["graded_runs"] == {"base": 3, "new": 2}
+
+
+def test_a_label_ending_in_a_newline_is_refused():
+    with pytest.raises(cmp.CompareError):
+        cmp.check_label("qwen4\n")
+    assert cmp.check_label("qwen4") == "qwen4"
+
+
+def test_a_record_whose_id_is_not_text_is_left_out(runs):
+    d = runs("2026-12-03-000001", {"sc01": "PASS"}, "x")
+    (d / "odd.json").write_text(json.dumps({"id": ["sc01"], "status": "PASS"}))
+    assert [r["id"] for r in cmp.case_records(d)] == ["sc01"]
+
+
+def _commons(tmp_path: Path) -> Path:
+    c = tmp_path / "commons"
+    (c / "rules" / rs.SHORT_DIR).mkdir(parents=True)
+    (c / "rules" / "voice.md").write_text("# voice\n")
+    (c / "agents").mkdir()
+    (c / "agents" / "oracle.md").write_text("---\nname: oracle\ndescription: memory\n---\nBody\n")
+    return c
+
+
+def test_a_short_list_that_is_not_utf8_is_a_reason_not_a_crash(tmp_path):
+    c = _commons(tmp_path)
+    (c / "rules" / rs.SHORT_DIR / rs.KEEP_FILE).write_bytes(b"keep: [voice.md]  # caf\xe9\n")
+    with pytest.raises(rs.RuleSetError, match="cannot be read"):
+        rs.short_rules(c)
+
+
+def test_a_broken_machine_file_is_a_reason_not_a_crash(tmp_path, monkeypatch):
+    from murmurent.core import repo
+
+    f = tmp_path / "machine.yaml"
+    f.write_text(": not yaml [")
+    monkeypatch.setattr(repo, "MACHINE_SETTINGS_FILE", f)
+    with pytest.raises(rs.RuleSetError, match="cannot be read"):
+        rs.set_machine_choice(rs.SHORT)
+    assert f.read_text() == ": not yaml ["                   # and the file is left as it was
+
+
+def test_an_install_stopped_by_a_bad_list_does_not_report_success(tmp_path, monkeypatch):
+    from murmurent.cli import cli
+    from murmurent.core import commons as commons_mod
+
+    c = _commons(tmp_path)
+    (c / "rules" / rs.SHORT_DIR / rs.KEEP_FILE).write_text("keep: [nothing.md]\n")
+    monkeypatch.setattr(commons_mod, "commons_root", lambda: c)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    res = CliRunner().invoke(cli, ["install", "--harness", "opencode", "--short-rules"])
+    assert "nothing was written" in res.output
+    assert res.exit_code == 1
+
+
+def test_a_new_first_socket_stops_the_connector_that_held_the_old_one(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    old = mb.configure("/tmp/a.sock", home)
+    stopped = []
+    monkeypatch.setattr(mb, "running", lambda s, timeout=2.0: s.port == old.port)
+    monkeypatch.setattr(mb, "stop", lambda h=None: stopped.append(h) or True)
+    monkeypatch.setattr(mb, "port_open", lambda port, timeout=0.5: False)
+    new = mb.configure("/tmp/b.sock", home, routes={"m1": "/tmp/b.sock", "m2": "/tmp/a.sock"})
+    assert stopped == [home]
+    assert new.token != old.token and new.socket == "/tmp/b.sock"
+
+
+def test_one_server_that_lists_a_model_twice_is_one_model(tmp_path, monkeypatch):
+    from murmurent.core.harness_opencode import OpenCodeProfile
+
+    c = _commons(tmp_path)
+    monkeypatch.setattr(mb, "served_models",
+                        lambda socket_path="", url="", **kw: [{"id": "qwen-test"}, {"id": "qwen-test"}])
+    home = tmp_path / "home"
+    report = OpenCodeProfile().install(home, c, model_socket="/tmp/one.sock")
+    assert not any("offered at both" in s for s in report.skipped)
+    data = json.loads((home / ".config" / "opencode" / "opencode.json").read_text())
+    assert list(data["providers"]["lab"]["models"]) == ["qwen-test"]
+    assert mb.load(home).routes == {}
+
+
+def _a_case() -> tuple[ae.Case, Path]:
+    root = ae.find_root(Path(__file__).resolve().parent)
+    return next(c for c in ae.load_cases(root) if c.id == "sc01"), root
+
+
+def test_a_claude_case_is_not_run_unsealed_on_linux(monkeypatch):
+    case, root = _a_case()
+    monkeypatch.setattr(ae, "linux_box", lambda: True)
+    monkeypatch.setattr(ae, "claude_sandbox_missing", lambda: "socat is not installed")
+    with pytest.raises(ae.EvalError, match="sandbox or not at all"):
+        ae.run_case(case, root)
+
+
+def test_the_sandbox_check_names_what_is_missing(monkeypatch):
+    monkeypatch.setattr(ae.shutil, "which", lambda name: None if name == "socat" else f"/usr/bin/{name}")
+    assert ae.claude_sandbox_missing() == "socat is not installed"
+    monkeypatch.setattr(ae.shutil, "which", lambda name: None)
+    assert ae.claude_sandbox_missing() == "bwrap and socat are not installed"

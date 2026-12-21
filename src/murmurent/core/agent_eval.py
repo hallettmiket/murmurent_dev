@@ -813,6 +813,24 @@ def linux_box() -> bool:
     return sys.platform.startswith("linux")
 
 
+def claude_sandbox_missing() -> str:
+    """Why Claude Code's own sandbox cannot start on this Linux machine, or
+    ``""`` when it can. It needs the programs ``bwrap`` and ``socat``, and
+    ``bwrap`` must be allowed to ordinary accounts; when either is missing
+    Claude Code prints a warning and runs every command unsealed."""
+    missing = [name for name in ("bwrap", "socat") if not shutil.which(name)]
+    if missing:
+        return " and ".join(missing) + (" is" if len(missing) == 1 else " are") + " not installed"
+    try:
+        proc = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--unshare-net", "true"],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"bwrap could not be run ({exc})"
+    if proc.returncode != 0:
+        return "this server does not let an ordinary account use bwrap"
+    return ""
+
+
 def box_image() -> Path:
     if os.environ.get(BOX_ENV):
         return Path(os.environ[BOX_ENV]).expanduser()
@@ -1445,9 +1463,17 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              agent_temperature: float | None = None,
              agent_short_rules: bool = False,
              runner: Runner | None = None) -> CaseResult:
-    runner = runner or _default_runner
     if harness not in ("claude", "opencode"):
         raise EvalError(f"unknown harness {harness!r}: claude or opencode")
+    if harness == "claude" and runner is None and not dry_run and linux_box():
+        why = claude_sandbox_missing()
+        if why:
+            raise EvalError(
+                "on Linux a Claude Code case runs in Claude Code's own sandbox or not at all, and that "
+                f"sandbox cannot start here: {why}. Without it a script the agent writes could read your "
+                "files and the grading answers. Run the cases on a Mac, or ask the server's administrator "
+                "for the missing programs")
+    runner = runner or _default_runner
     if harness == "opencode" and linux_box() and not sandbox:
         raise EvalError("on Linux an OpenCode case runs in the sealed box or not at all")
     boxed = harness == "opencode" and sandbox and linux_box()
@@ -1619,10 +1645,20 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
 
 
 def new_run_dir() -> Path:
+    """A new folder for one run, named by the second it started. Two runs
+    that start in the same second (cases that end at once, two commands side
+    by side) each get their own: the later one takes ``-2``, ``-3`` and so on,
+    so no run's records are written over another's."""
     stamp = _dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    d = state_dir() / stamp
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    state_dir().mkdir(parents=True, exist_ok=True)
+    for n in range(1, 1000):
+        d = state_dir() / (stamp if n == 1 else f"{stamp}-{n}")
+        try:
+            d.mkdir()
+        except FileExistsError:
+            continue
+        return d
+    raise EvalError(f"could not make a new run folder under {state_dir()}")
 
 
 def write_record(run_dir: Path, result: CaseResult) -> None:

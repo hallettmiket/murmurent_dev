@@ -172,8 +172,9 @@ def install_targets(asked: list[str], *, hooks_only: bool = False) -> list[str]:
 
 def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False,
                  model_socket: str | tuple[str, ...] | list[str] = "",
-                 model_url: str = "", short_rules: bool | None = None) -> None:
-    """Render the commons into one harness and print the report."""
+                 model_url: str = "", short_rules: bool | None = None) -> bool:
+    """Render the commons into one harness and print the report. False when
+    the install was stopped before it wrote anything."""
     from ..core.commons import commons_root
 
     profile = _hp.profiles()[name]
@@ -188,6 +189,7 @@ def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False,
     report = profile.install(home, commons_root(), dry_run=dry_run, all_skills=all_skills, **extra)
     for line in report.lines():
         click.echo(line)
+    return not any("nothing was written" in s for s in report.skipped)
 
 
 # ---------------------------------------------------------------------------

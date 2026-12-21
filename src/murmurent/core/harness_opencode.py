@@ -351,7 +351,10 @@ class OpenCodeProfile(Profile):
             if style.is_file():
                 sources.append(style)
         if not dry_run and home == Path.home():
-            _rs.set_machine_choice(_rs.SHORT if short_rules else _rs.FULL)
+            try:
+                _rs.set_machine_choice(_rs.SHORT if short_rules else _rs.FULL)
+            except _rs.RuleSetError as exc:
+                report.warnings.append(f"rules: {exc}. Repair that file, then install again")
         if p.rules.is_file() and MARKER not in p.rules.read_text(encoding="utf-8"):
             report.skipped.append(f"rules: {p.rules} is your own file, not murmurent's; left alone, so "
                                   "OpenCode will not read murmurent's rules until you move it")
@@ -412,6 +415,8 @@ class OpenCodeProfile(Profile):
                 models = _mb.served_models(url=model_url)
             for sock in sockets:
                 for m in _mb.served_models(socket_path=sock):
+                    if routes.get(m["id"]) == sock:
+                        continue    # one server listing a name twice is one model
                     if m["id"] in routes:
                         report.skipped.append(f"model: {m['id']} is offered at both {routes[m['id']]} and {sock}, "
                                               "so a request for it could not be sent to one of them. Give each "

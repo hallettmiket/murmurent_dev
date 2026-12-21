@@ -25,8 +25,8 @@ from typing import Any
 from . import agent_eval as _ae
 
 RUN_FILE = "run.json"
-_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_RUN_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?$")
+_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+_RUN_NAME = re.compile(r"\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?\Z")
 
 
 class CompareError(ValueError):
@@ -67,7 +67,8 @@ def case_records(run_dir: Path) -> list[dict[str, Any]]:
             row = json.loads(f.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(row, dict) and row.get("id") and row.get("status") in ("PASS", "FAIL", "ERROR"):
+        if (isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"]
+                and row.get("status") in ("PASS", "FAIL", "ERROR")):
             out.append(row)
     return out
 
@@ -147,7 +148,17 @@ def _cell(t: dict[str, Any] | None) -> str:
 
 def _describe(run_dirs: list[Path]) -> str:
     models = sorted({str(read_run(d).get("model")) for d in run_dirs if read_run(d).get("model")})
-    return f"{len(run_dirs)} run(s)" + (f", model {', '.join(models)}" if models else "")
+    graded = graded_runs(run_dirs)
+    empty = len(run_dirs) - graded
+    return (f"{graded} run(s)" + (f", and {empty} that graded nothing" if empty else "")
+            + (f", model {', '.join(models)}" if models else ""))
+
+
+def graded_runs(run_dirs: list[Path]) -> int:
+    """How many of the runs graded at least one case. A run that stopped
+    before its first case (a mistyped model name, say) leaves a folder and a
+    label behind, and it is not a run of anything."""
+    return sum(1 for d in run_dirs if any(r["status"] in ("PASS", "FAIL") for r in case_records(d)))
 
 
 def compare(base: str, new: str) -> dict[str, Any]:
@@ -165,6 +176,7 @@ def compare(base: str, new: str) -> dict[str, Any]:
         side["n"] = side["PASS"] + side["FAIL"] + side["ERROR"]
     return {"base": {"selector": base, "runs": [d.name for d in base_runs], "what": _describe(base_runs)},
             "new": {"selector": new, "runs": [d.name for d in new_runs], "what": _describe(new_runs)},
+            "graded_runs": {"base": graded_runs(base_runs), "new": graded_runs(new_runs)},
             "cases": {c: {"agent": (a.get(c) or b.get(c))["agent"], "title": (a.get(c) or b.get(c))["title"],
                           "base": a.get(c), "new": b.get(c)} for c in sorted(set(a) | set(b))},
             "shared": shared, "totals": tot,
@@ -191,7 +203,7 @@ def compare_text(base: str, new: str) -> str:
     if only:
         lines.append(f"Left out of the totals, because only one side ran them: {', '.join(only)}.")
     p = c["chance"]
-    few = min(len(c["base"]["runs"]), len(c["new"]["runs"])) < 3
+    few = min(c["graded_runs"]["base"], c["graded_runs"]["new"]) < 3
     if tb["n"] and tn["n"]:
         lines.append(f"If the two passed equally often, a difference at least this large would arise by chance "
                      f"about {100 * p:.0f} times in 100. " +

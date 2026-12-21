@@ -45,7 +45,7 @@ def short_rules(commons: Path) -> list[Path]:
         raise RuleSetError(f"there is no short list of rules at {keep}")
     try:
         data = yaml.safe_load(keep.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, OSError, UnicodeError) as exc:
         raise RuleSetError(f"{keep} cannot be read: {exc}") from exc
     names = data.get("keep") if isinstance(data, dict) else None
     if not isinstance(names, list) or not names:
@@ -87,7 +87,11 @@ def set_machine_choice(choice: str) -> None:
     path = MACHINE_SETTINGS_FILE
     data: dict = {}
     if path.is_file():
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        try:
+            loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (yaml.YAMLError, OSError, UnicodeError) as exc:
+            raise RuleSetError(f"{path} cannot be read, so the choice of rules cannot be remembered "
+                               f"in it: {exc}") from exc
         data = loaded if isinstance(loaded, dict) else {}
     if choice == SHORT:
         data[MACHINE_KEY] = SHORT

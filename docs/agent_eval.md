@@ -188,6 +188,14 @@ On Linux a case is never run unsealed. Without Singularity, without the image,
 or with a web address in place of a socket, the run stops and says why. A case
 that needs the web is reported as an error, since the box has no network.
 
+**A Claude Code case on Linux.** A Claude Code case is sealed by Claude Code's
+own sandbox, which on Linux needs two system programs, `bwrap` and `socat`, and
+needs the server to allow `bwrap` to ordinary accounts. Where either is missing,
+Claude Code prints a warning and runs every command with no sandbox at all. So
+on Linux `murmurent agent eval` checks first, and stops with the reason when
+the sandbox cannot start. Run the cases on a Mac, or ask the server's
+administrator for the two programs.
+
 What the box is given, and what it is not:
 
 - **Folders.** The case's throwaway folder (the only one it can write to),

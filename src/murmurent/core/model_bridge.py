@@ -308,6 +308,15 @@ def configure(socket_path: str, home: Path | None = None, routes: dict[str, str]
                 settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32),
                                     defaults=old.defaults, routes=routes)
     else:
+        if old is not None and running(old):
+            # The first socket changed (another server, the sockets in another
+            # order, the first one dropped). The connector still running holds
+            # the old socket, the old routes and the old pass: stop it, so the
+            # old pass opens nothing once the new settings are written.
+            stop(home)
+            deadline = time.monotonic() + 3.0
+            while port_open(old.port, timeout=0.2) and time.monotonic() < deadline:
+                time.sleep(0.1)
         settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32),
                             routes=routes)
     _write_private(settings_path(home), json.dumps(asdict(settings), indent=2) + "\n")
