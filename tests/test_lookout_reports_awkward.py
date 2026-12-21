@@ -9,13 +9,18 @@ Output: pytest results.
 """
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+#: `true` is /bin/true on Linux and /usr/bin/true on macOS.
+TRUE = shutil.which("true") or "/bin/true"
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "src" / "murmurent" / "core" / "lookout_reports.py"
@@ -163,7 +168,7 @@ def test_an_18000_character_body_is_a_legal_argument_on_this_system(m):
     def runner(cmd, **kw):
         if cmd[1:3] == ["api", "graphql"]:
             return bad(ONE_LINE)
-        r = subprocess.run(["/bin/true", *cmd[1:]], capture_output=True, text=True, timeout=10)
+        r = subprocess.run([TRUE, *cmd[1:]], capture_output=True, text=True, timeout=10)
         return SimpleNamespace(returncode=r.returncode, stdout='{"html_url": "u"}', stderr="")
     assert m.post("o", "n", "t", BIG, runner=runner) == "u"
     assert m.post("o", "n", "t", "x" * 65536, runner=runner) == "u"       # GitHub's own ceiling for a body
@@ -171,14 +176,16 @@ def test_an_18000_character_body_is_a_legal_argument_on_this_system(m):
 
 def test_a_body_too_long_for_one_argument_is_a_plain_error(m):
     """DEFECT 5 (was there before this commit for `gh issue create --body` too). Linux allows
-    131,072 bytes per argument; past that subprocess raises OSError, which is not caught."""
+    131,072 bytes per argument; past that subprocess raises OSError, which is not caught.
+    macOS has no per-argument limit, only the total (ARG_MAX, about 1 MB), so the body is
+    made longer than that total, which is too long on both systems."""
     def runner(cmd, **kw):
         if cmd[1:3] == ["api", "graphql"]:
             return bad(ONE_LINE)
-        subprocess.run(["/bin/true", *cmd[1:]], capture_output=True, text=True, timeout=10)
+        subprocess.run([TRUE, *cmd[1:]], capture_output=True, text=True, timeout=10)
         return ok({"html_url": "u"})
     with pytest.raises(m.ReportError):
-        m.post("o", "n", "t", "x" * 140000, runner=runner)
+        m.post("o", "n", "t", "x" * max(140000, os.sysconf("SC_ARG_MAX") + 1), runner=runner)
 
 
 def test_empty_title_refused_by_github_is_a_plain_error(m):
