@@ -308,6 +308,64 @@ Not yet checked: agents that call other agents, and OpenCode's own connections
 to outside addresses in a member's ordinary use, which nothing on the server
 blocks.
 
+## Several models on one lab server
+
+**Why.** New open models appear every few weeks, and a lab wants to try them
+side by side and let each member pick one. A lab server may then run several
+models at once, each on its own GPUs.
+
+A model server can offer several models in two ways, and murmurent handles
+both:
+
+- **One socket that lists several models.** Nothing more is needed. The
+  install already writes every model the socket lists.
+- **One socket for each model.** Give each socket to the install:
+
+```bash
+murmurent install --harness opencode \
+    --model-socket <path of the first model's socket> \
+    --model-socket <path of the second model's socket>
+```
+
+The install asks each socket which model it serves and writes them all into
+OpenCode's settings. The sockets are remembered, so a later plain
+`murmurent install` writes them again.
+
+**Choosing a model.** OpenCode opens with the first socket's model. To use
+another, choose it from the list of models inside OpenCode, or name it when
+starting:
+
+```bash
+opencode --model lab/<the model's name>
+```
+
+`murmurent harness bridge` lists each model and the socket that serves it.
+
+**How it works.** There is still one connector and one pass. With several
+sockets, the connector reads which model each request names and passes the
+request to that model's socket. A request that names a model not on the list
+is refused and reaches no server. The list is fixed at install: a request can
+choose among the sockets you gave, never name a socket of its own. Two sockets
+that offer a model of the same name are refused at install, since a request
+for it could not be sent to one of them.
+
+**What does not change.** The protected-data rule covers every model reached
+this way. If a model server keeps a model for sealed work only, its socket
+must not be one your account can open; murmurent cannot enforce that from its
+side.
+
+The security guard reviewed this change on 21 December 2026 and found no way
+for a request to reach a socket outside the list, to skip the pass, or to
+learn the model names without it. One pass opens every model on the list, so
+the list should hold only models meant for the same kind of work.
+
+Checked on 21 December 2026 with OpenCode 2.5.1 against two stand-in model
+servers: each answered under its own name when chosen, the first answered
+when none was named, and neither was sent the pass. A real server with
+several models has not been tried, because Faraday serves one today
+([hallettmiket/faraday#322](https://github.com/hallettmiket/faraday/issues/322)
+asks for more).
+
 ## A shorter set of rules for a small model
 
 **Why.** Before its own task, OpenCode gives the model every one of

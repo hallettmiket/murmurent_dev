@@ -73,6 +73,8 @@ MAX_WAITING = 64
 DEFAULT_KEYS = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0)}
 #: The largest request body the connector reads whole in order to add them.
 DEFAULTS_MAX_BODY = 32 * 1024 * 1024
+#: The most model servers one connector passes to.
+MAX_ROUTES = 32
 CONNECT_SECONDS = 5.0
 #: The connector answers this path itself, so a caller can tell it from any
 #: other program that happens to hold the port.
@@ -80,6 +82,28 @@ SELF_PATH = "/murmurent-bridge"
 #: Headers that are the connector's own business and are not passed on.
 _NOT_PASSED = {b"authorization", b"connection", b"proxy-authorization", b"proxy-connection", b"keep-alive",
                b"upgrade"}
+
+
+class _Listing:
+    """One ``GET /v1/models`` answered at a time, made on first use so it
+    belongs to the loop that serves."""
+
+    def __init__(self) -> None:
+        self._lock: asyncio.Lock | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    async def __aenter__(self) -> None:
+        loop = asyncio.get_running_loop()
+        if self._lock is None or self._loop is not loop:
+            self._lock, self._loop = asyncio.Lock(), loop
+        await self._lock.acquire()
+
+    async def __aexit__(self, *_: object) -> None:
+        assert self._lock is not None
+        self._lock.release()
+
+
+_LISTING = _Listing()
 
 
 class BridgeError(Exception):
@@ -116,6 +140,15 @@ class Settings:
     token: str
     #: Sampling values added to a chat request that does not set them.
     defaults: dict[str, float] = field(default_factory=dict)
+    #: With several model servers, each at its own socket: which socket serves
+    #: which model, by the model's name. Empty with one socket, and then every
+    #: request goes to ``socket`` unread, as before.
+    routes: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def sockets(self) -> list[str]:
+        """Every socket the connector passes requests to, the first one first."""
+        return list(dict.fromkeys([self.socket, *self.routes.values()]))
 
     @property
     def base_url(self) -> str:
@@ -176,9 +209,40 @@ def with_defaults(body: bytes, defaults: dict[str, float]) -> bytes:
         return body
 
 
+def clean_routes(raw: Any) -> dict[str, str]:
+    """The routes of a settings file, checked: model name to the absolute path
+    of a socket. Raises ``ValueError`` for anything else, so a file that does
+    not read is not half used."""
+    if raw in (None, {}):
+        return {}
+    if not isinstance(raw, dict) or len(raw) > MAX_ROUTES:
+        raise ValueError(f"routes must be a mapping of at most {MAX_ROUTES} model names to sockets")
+    out: dict[str, str] = {}
+    for name, where in raw.items():
+        if (not isinstance(name, str) or not name or len(name) > 256 or not isinstance(where, str)
+                or not where.startswith("/") or "\x00" in where or len(where) > 1024):
+            raise ValueError(f"route {name!r}: a model name and the full path of a socket")
+        out[name] = where
+    return out
+
+
+def route_for(body: bytes, settings: Settings) -> tuple[str | None, str]:
+    """Which socket a request's body goes to, and the model it names. A body
+    that names no model goes to the first socket; one that names a model the
+    connector does not know goes nowhere (``None``)."""
+    try:
+        request = json.loads(body)
+    except (ValueError, RecursionError):
+        return settings.socket, ""
+    name = request.get("model") if isinstance(request, dict) else None
+    if not isinstance(name, str) or not name:
+        return settings.socket, ""
+    return settings.routes.get(name), name
+
+
 def _settings(raw: dict[str, Any]) -> Settings:
     return Settings(socket=str(raw["socket"]), port=int(raw["port"]), token=str(raw["token"]),
-                    defaults=clean_defaults(raw.get("defaults")))
+                    defaults=clean_defaults(raw.get("defaults")), routes=clean_routes(raw.get("routes")))
 
 
 def load(home: Path | None = None) -> Settings | None:
@@ -220,15 +284,32 @@ def _write_private(path: Path, text: str) -> None:
         raise
 
 
-def configure(socket_path: str, home: Path | None = None) -> Settings:
+def configure(socket_path: str, home: Path | None = None, routes: dict[str, str] | None = None) -> Settings:
     """Record the socket, with a port and a pass. A second call for the same
-    socket keeps both, so a connector already running stays the right one."""
+    socket keeps both, so a connector already running stays the right one.
+    ``routes`` (several model servers, each at its own socket) replaces the
+    routes recorded before; a running connector that holds other routes is
+    stopped, and OpenCode starts it again with the new ones."""
+    routes = clean_routes(routes or {})
     old = load(home)
     if (old is not None and old.socket == socket_path and len(old.token) >= 32
             and (running(old) or not port_open(old.port))):   # never keep a port another program holds
-        settings = old
+        settings = Settings(socket=old.socket, port=old.port, token=old.token, defaults=old.defaults,
+                            routes=routes)
+        if old.routes != routes and port_open(old.port):
+            # A connector still running holds the old routes, and its proof
+            # would still pass. Stop it; if it cannot be stopped, leave it its
+            # port and pass and take new ones, so nothing mistakes it for this.
+            stop(home)
+            deadline = time.monotonic() + 3.0
+            while port_open(old.port, timeout=0.2) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            if port_open(old.port, timeout=0.2):
+                settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32),
+                                    defaults=old.defaults, routes=routes)
     else:
-        settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32))
+        settings = Settings(socket=socket_path, port=_free_port(), token=secrets.token_urlsafe(32),
+                            routes=routes)
     _write_private(settings_path(home), json.dumps(asdict(settings), indent=2) + "\n")
     return settings
 
@@ -248,6 +329,40 @@ def machine_model() -> dict[str, str]:
     return {k: str(value[k]) for k in ("socket", "url") if value.get(k)}
 
 
+def machine_sockets() -> list[str]:
+    """Every model socket this machine was last installed for, the first one
+    first. One socket is the usual case."""
+    from .repo import MACHINE_SETTINGS_FILE
+
+    try:
+        data = yaml.safe_load(MACHINE_SETTINGS_FILE.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 - a missing or broken file means "none chosen"
+        return []
+    value = data.get(MACHINE_KEY) if isinstance(data, dict) else None
+    if not isinstance(value, dict) or not value.get("socket"):
+        return []
+    more = value.get("sockets") if isinstance(value.get("sockets"), list) else []
+    return list(dict.fromkeys([str(value["socket"]), *(str(s) for s in more if isinstance(s, str) and s)]))
+
+
+def all_models(settings: Settings, timeout: float = 3.0, overall: float = 12.0) -> list[dict[str, Any]]:
+    """The models behind every socket of the connector, each with the socket
+    that serves it. A socket that does not answer in time is left out, and so
+    is every socket not yet asked once ``overall`` seconds have passed."""
+    out: list[dict[str, Any]] = []
+    deadline = time.monotonic() + overall
+    for where in settings.sockets:
+        if time.monotonic() >= deadline:
+            break
+        try:
+            rows = served_models(socket_path=where, timeout=timeout)
+        except BridgeError:
+            continue
+        out += [dict(m, socket=where) for m in rows
+                if not settings.routes or settings.routes.get(m["id"]) == where]
+    return out
+
+
 def set_machine_model(value: dict[str, str]) -> None:
     """Remember the model server in ``machine.yaml``; every other line is kept."""
     from .repo import MACHINE_SETTINGS_FILE
@@ -257,7 +372,7 @@ def set_machine_model(value: dict[str, str]) -> None:
     if path.is_file():
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
         data = loaded if isinstance(loaded, dict) else {}
-    data[MACHINE_KEY] = dict(value)
+    data[MACHINE_KEY] = dict(value)   # "sockets", a list, is kept beside "socket" when there are several
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
@@ -309,7 +424,7 @@ def served_models(*, socket_path: str = "", url: str = "", timeout: float = 10.0
         raise BridgeError(f"the model server answered {resp.status} to the list of models")
     try:
         rows = json.loads(body).get("data") or []
-    except (ValueError, AttributeError) as exc:
+    except (ValueError, AttributeError, RecursionError) as exc:
         raise BridgeError("the model server's list of models did not read as JSON") from exc
     if not isinstance(rows, list):
         raise BridgeError("the model server's list of models is not a list")
@@ -404,9 +519,25 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
             return
         left = int(lengths[0]) if lengths else 0
         ready = b""
-        if (settings.defaults and line.startswith(b"POST ") and 0 < left <= DEFAULTS_MAX_BODY):
+        upstream = settings.socket
+        routed = bool(settings.routes) and line.startswith(b"POST ")
+        if settings.routes and line.startswith(b"GET ") and target.split(b"?")[0] == b"/v1/models":
+            # Several model servers: the list is every model the connector routes to.
+            async with _LISTING:      # one list at a time: a slow model server cannot use up the threads
+                rows = await asyncio.to_thread(all_models, settings)
+            body = json.dumps({"object": "list", "data": [
+                {"id": m["id"], "object": "model", "max_model_len": m["context"] or None} for m in rows]}).encode()
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                         + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+            return
+        if routed and left > DEFAULTS_MAX_BODY:
+            writer.write(_reply(413, "Content Too Large", "the request is too large for the connector to read "
+                                                          "which model it names"))
+            return
+        if ((settings.defaults or routed) and line.startswith(b"POST ") and 0 < left <= DEFAULTS_MAX_BODY):
             # Read the whole request, add the sampling defaults it does not
-            # set, and send it on with its new length.
+            # set, and send it on with its new length. With several model
+            # servers, the model it names decides which socket it goes to.
             if any(n.lower() == b"expect" and v.lower() == b"100-continue" for n, v in headers):
                 # The client waits to be told to send the body; the model
                 # server cannot tell it, since it has not been asked yet.
@@ -416,13 +547,20 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
                 whole = await asyncio.wait_for(reader.readexactly(left), BODY_SECONDS)
             except (asyncio.IncompleteReadError, asyncio.TimeoutError):
                 return
+            if routed:
+                chosen, name = route_for(whole, settings)
+                if chosen is None:
+                    writer.write(_reply(404, "Not Found", f"the connector passes to no model named {name[:80]!r}; "
+                                        "it knows: " + ", ".join(sorted(settings.routes))))
+                    return
+                upstream = chosen
             ready = with_defaults(whole, settings.defaults)
             headers = [(n, v) for n, v in headers if n.lower() not in (b"content-length", b"expect")]
             headers.append((b"Content-Length", str(len(ready)).encode()))
             left = 0
         try:
             up_reader, up_writer = await asyncio.wait_for(
-                asyncio.open_unix_connection(settings.socket), CONNECT_SECONDS)
+                asyncio.open_unix_connection(upstream), CONNECT_SECONDS)
         except (OSError, asyncio.TimeoutError) as exc:
             writer.write(_reply(502, "Bad Gateway", f"the model server's socket did not answer ({exc})"))
             return

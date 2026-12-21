@@ -170,7 +170,8 @@ def install_targets(asked: list[str], *, hooks_only: bool = False) -> list[str]:
     return chosen
 
 
-def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False, model_socket: str = "",
+def install_into(name: str, *, dry_run: bool = False, all_skills: bool = False,
+                 model_socket: str | tuple[str, ...] | list[str] = "",
                  model_url: str = "", short_rules: bool | None = None) -> None:
     """Render the commons into one harness and print the report."""
     from ..core.commons import commons_root
@@ -221,6 +222,13 @@ def harness_bridge(action: str) -> None:
         click.echo(f"  ! another program is listening on port {settings.port}, so OpenCode stops when it "
                    "opens rather than send it anything. Choose a new port: murmurent install --harness opencode")
     click.echo(f"  listens on  127.0.0.1:{settings.port} (this machine only; needs your pass)")
+    if settings.routes:
+        click.echo("  passes each request to its model's socket:")
+        answering = {m["id"] for m in _mb.all_models(settings)} if up else set()
+        for name, where in settings.routes.items():
+            note = "" if not up or name in answering else "   (not answering)"
+            click.echo(f"    {name}  ->  {where}{note}")
+        return
     click.echo(f"  passes to   {settings.socket}")
     if up:
         try:

@@ -112,8 +112,10 @@ def cli(ctx: click.Context) -> None:
 @click.option("--dry-run", is_flag=True, help="Say what would be written; write nothing.")
 @click.option("--all-skills", is_flag=True,
               help="Also link the skills meant to be typed by a person into a harness that cannot keep that guard.")
-@click.option("--model-socket", default="",
-              help="OpenCode: use the model a lab server offers at this Unix socket (a file on this machine).")
+@click.option("--model-socket", "model_socket", multiple=True,
+              help="OpenCode: use the model a lab server offers at this Unix socket (a file on this machine). "
+                   "Repeat it for a server that offers each model at its own socket: OpenCode then lists "
+                   "every model, and opens with the first socket's.")
 @click.option("--model-url", default="",
               help="OpenCode: use the model server at this http:// address on this machine.")
 @click.option("--short-rules/--full-rules", "short_rules", default=None,
@@ -123,7 +125,7 @@ def cli(ctx: click.Context) -> None:
                    "remembered on this machine.")
 def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
                     no_launcher: bool, harnesses: tuple[str, ...], dry_run: bool,
-                    all_skills: bool, model_socket: str, model_url: str,
+                    all_skills: bool, model_socket: tuple[str, ...], model_url: str,
                     short_rules: bool | None) -> None:
     """Bare ``murmurent install`` is the whole install: wire the commons,
     register the hooks, then re-link every murmurent-ready repo on the machine.

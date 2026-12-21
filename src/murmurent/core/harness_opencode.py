@@ -309,18 +309,27 @@ class OpenCodeProfile(Profile):
 
     # --- the install -----------------------------------------------------------
 
-    def install(self, home: Path, commons: Path, *, dry_run: bool = False, model_socket: str = "",
+    def install(self, home: Path, commons: Path, *, dry_run: bool = False,
+                model_socket: str | list[str] | tuple[str, ...] = "",
                 model_url: str = "", short_rules: bool | None = None, **_: Any) -> InstallReport:
         report = InstallReport(self.facts.name)
         from . import model_bridge as _mb
         from . import rule_sets as _rs
 
+        # One socket is the usual case. Several, each a model server of its
+        # own, are kept in the order given: the first one's first model is the
+        # default, and the connector sends each request to its model's socket.
+        sockets = [model_socket] if isinstance(model_socket, str) else list(model_socket)
+        sockets = list(dict.fromkeys(s for s in sockets if s))
+        if not (sockets or model_url) and home == Path.home():
+            sockets = _mb.machine_sockets()   # what this machine was last installed for
+        model_socket = sockets[0] if sockets else ""
+
         if short_rules is None:               # not said: what this machine last chose
             short_rules = home == Path.home() and _rs.machine_choice() == _rs.SHORT
 
         if not (model_socket or model_url) and home == Path.home():
-            remembered = _mb.machine_model()   # what this machine was last installed for
-            model_socket, model_url = remembered.get("socket", ""), remembered.get("url", "")
+            model_url = _mb.machine_model().get("url", "")
         p = self.install_paths(home)
         assert p.rules and p.agents and p.hooks
 
@@ -367,7 +376,7 @@ class OpenCodeProfile(Profile):
                 report.skipped.append("model: not written either, for the same reason")
         else:
             if model_socket or model_url:
-                text = self._with_model(text, home, model_socket, model_url, dry_run, report)
+                text = self._with_model(text, home, sockets, model_url, dry_run, report)
             _write(target, text, dry_run, report, private=bool(model_socket))
             report.notes.append("MCP servers: " + ", ".join(MCP_REGISTRATIONS) + f" in {target}. Quit OpenCode and stop its "
                                 "background service (opencode serve --service) so it reads them, then check with "
@@ -387,25 +396,50 @@ class OpenCodeProfile(Profile):
         return report
 
 
-    def _with_model(self, text: str, home: Path, model_socket: str, model_url: str, dry_run: bool,
+    def _with_model(self, text: str, home: Path, sockets: list[str], model_url: str, dry_run: bool,
                     report: InstallReport) -> str:
-        """``text`` with the model server added, or unchanged with the reason
-        in the report when the server does not answer."""
+        """``text`` with the model server (or servers) added, or unchanged with
+        the reason in the report when one does not answer."""
         from . import model_bridge as _mb
 
+        model_socket = sockets[0] if sockets else ""
         where = model_socket or model_url
+        left_alone = ("OpenCode's model setting is left as it was. Run this install again when the server answers")
+        models: list[dict[str, Any]] = []
+        routes: dict[str, str] = {}
         try:
-            models = _mb.served_models(socket_path=model_socket, url=model_url)
+            if not sockets:
+                models = _mb.served_models(url=model_url)
+            for sock in sockets:
+                for m in _mb.served_models(socket_path=sock):
+                    if m["id"] in routes:
+                        report.skipped.append(f"model: {m['id']} is offered at both {routes[m['id']]} and {sock}, "
+                                              "so a request for it could not be sent to one of them. Give each "
+                                              "socket once, and only sockets whose models have different names. "
+                                              "OpenCode's model setting is left as it was")
+                        return text
+                    routes[m["id"]] = sock
+                    models.append(m)
         except _mb.BridgeError as exc:
-            report.skipped.append(f"model: {exc}; OpenCode's model setting is left as it was. "
-                                  "Run this install again when the server answers")
+            report.skipped.append(f"model: {exc}; {left_alone}")
             return text
+        if len(sockets) < 2:
+            routes = {}             # one server: nothing to choose between, and requests pass unread
         if model_socket:
             if dry_run:
                 base, key = "http://127.0.0.1:<port>/v1", "<pass>"
             else:
-                settings = _mb.configure(model_socket, None if home == Path.home() else home)
+                try:
+                    settings = _mb.configure(model_socket, None if home == Path.home() else home, routes=routes)
+                except ValueError as exc:
+                    report.skipped.append(f"model: {exc}; OpenCode's model setting is left as it was")
+                    return text
                 base, key = settings.base_url, settings.token
+            if routes:
+                where = f"{len(sockets)} sockets"
+                report.notes.append("models: " + "; ".join(f"{m['id']} at {routes[m['id']]}" for m in models)
+                                    + ". OpenCode opens with the first; choose another by name inside OpenCode, "
+                                    f"or with: opencode --model {PROVIDER}/<name>")
             report.notes.append(f"model: {models[0]['id']} at the socket {model_socket}, through murmurent's "
                                 "connector, which OpenCode starts by itself (murmurent harness bridge shows it). "
                                 "opencode.json now holds a pass and is readable by you alone")
@@ -416,7 +450,8 @@ class OpenCodeProfile(Profile):
             base, key = (base if base.endswith("/v1") else base + "/v1"), "local"
             report.notes.append(f"model: {models[0]['id']} at {model_url}")
         if not dry_run and home == Path.home():
-            _mb.set_machine_model({"socket": model_socket} if model_socket else {"url": model_url})
+            _mb.set_machine_model(({"socket": model_socket, "sockets": sockets} if len(sockets) > 1 else
+                                   {"socket": model_socket}) if model_socket else {"url": model_url})
         return self.model_config(text, base_url=base, api_key=key, models=models, where=where)
 
 

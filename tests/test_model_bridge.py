@@ -28,7 +28,8 @@ class Upstream:
     """A stand-in model server on a Unix socket: answers one request for each
     connection and keeps every byte it was sent."""
 
-    def __init__(self) -> None:
+    def __init__(self, model: str = "qwen-test") -> None:
+        self.models = {"object": "list", "data": [{"id": model, "max_model_len": 131072}]}
         self.dir = Path(tempfile.mkdtemp(prefix="mb", dir="/tmp"))   # a socket path must be short
         self.path = str(self.dir / "model.sock")
         self.seen: list[bytes] = []
@@ -67,7 +68,7 @@ class Upstream:
             except OSError:
                 pass
             self.seen.append(head + b"\r\n\r\n" + body)
-            payload = json.dumps(MODELS if b"/v1/models" in head else {"ok": True}).encode()
+            payload = json.dumps(self.models if b"/v1/models" in head else {"ok": True}).encode()
             conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
                          + str(len(payload)).encode() + b"\r\n\r\n" + payload)
             conn.close()
@@ -625,3 +626,206 @@ def test_where_the_lab_model_may_be(monkeypatch, tmp_path, model, file_text, set
         present.write_text("{}")
     monkeypatch.setattr(mb, "settings_path", lambda home=None: present)
     assert rp.lab_model_here() is expected
+
+
+# ---------------------------------------------------------------------------
+# Several model servers, each at its own socket
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def second():
+    u = Upstream("muse-test")
+    yield u
+    u.close()
+
+
+@pytest.fixture()
+def two_way(upstream, second):
+    settings = mb.Settings(socket=upstream.path, port=mb._free_port(), token="p" * 32,
+                           routes={"qwen-test": upstream.path, "muse-test": second.path})
+    stop = _serve(settings)
+    yield settings
+    stop()
+
+
+def _chat(model: str) -> bytes:
+    return json.dumps({"model": model, "messages": [{"role": "user", "content": "hi"}]}).encode()
+
+
+def test_each_request_goes_to_the_socket_of_the_model_it_names(two_way, upstream, second):
+    assert b"200 OK" in ask(two_way.port, request(two_way.token, _chat("muse-test")))
+    assert len(second.seen) == 1 and not upstream.seen
+    assert json.loads(second.seen[0].partition(b"\r\n\r\n")[2])["model"] == "muse-test"
+    assert b"Bearer" not in second.seen[0]           # the pass stops at the connector, as with one socket
+    assert b"200 OK" in ask(two_way.port, request(two_way.token, _chat("qwen-test")))
+    assert len(upstream.seen) == 1 and len(second.seen) == 1
+
+
+def test_a_model_the_connector_does_not_know_reaches_no_server(two_way, upstream, second):
+    out = ask(two_way.port, request(two_way.token, _chat("someone-elses-model")))
+    assert out.startswith(b"HTTP/1.1 404") and b"muse-test" in out and b"qwen-test" in out
+    assert not upstream.seen and not second.seen
+
+
+@pytest.mark.parametrize("name", ["../../etc/passwd", "/tmp/evil.sock", "", "muse-test\x00", "MUSE-TEST"])
+def test_a_request_cannot_name_a_socket_only_a_model_on_the_list(two_way, upstream, second, name):
+    out = ask(two_way.port, request(two_way.token, _chat(name)))
+    if name == "":                    # names no model: the first socket, as a request with none does
+        assert b"200 OK" in out and len(upstream.seen) == 1 and not second.seen
+    else:
+        assert out.startswith(b"HTTP/1.1 404") and not upstream.seen and not second.seen
+
+
+def test_without_the_pass_nothing_is_routed_anywhere(two_way, upstream, second):
+    out = ask(two_way.port, request("wrong" * 8, _chat("muse-test")))
+    assert out.startswith(b"HTTP/1.1 401") and not upstream.seen and not second.seen
+
+
+def test_a_body_that_names_no_model_goes_to_the_first_socket(two_way, upstream, second):
+    for body in (b"not json", b"[1,2]", b'{"model": 7}', b'{"a": 1}'):
+        assert b"200 OK" in ask(two_way.port, request(two_way.token, body))
+    assert len(upstream.seen) == 4 and not second.seen
+    assert upstream.seen[0].endswith(b"not json")    # and it goes on as it came
+
+
+def test_bytes_after_a_routed_request_do_not_reach_either_server(two_way, upstream, second):
+    ask(two_way.port, request(two_way.token, _chat("muse-test"), extra=b"GET /pause HTTP/1.1\r\n\r\n"))
+    assert b"/pause" not in second.seen[0] and not upstream.seen
+
+
+def test_a_request_too_large_to_read_is_refused_not_guessed(two_way, upstream, second, monkeypatch):
+    monkeypatch.setattr(mb, "DEFAULTS_MAX_BODY", 64)
+    out = ask(two_way.port, request(two_way.token, _chat("muse-test") + b" " * 200))
+    assert out.startswith(b"HTTP/1.1 413") and not upstream.seen and not second.seen
+
+
+def test_the_list_of_models_is_every_routed_model(two_way, upstream, second):
+    raw = (b"GET /v1/models HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer " + two_way.token.encode() + b"\r\n\r\n")
+    out = ask(two_way.port, raw)
+    ids = [m["id"] for m in json.loads(out.partition(b"\r\n\r\n")[2])["data"]]
+    assert ids == ["qwen-test", "muse-test"]
+    second.close()                                   # one server down: the other is still listed
+    out = ask(two_way.port, raw)
+    assert [m["id"] for m in json.loads(out.partition(b"\r\n\r\n")[2])["data"]] == ["qwen-test"]
+
+
+def test_the_list_of_models_needs_the_pass(two_way):
+    out = ask(two_way.port, b"GET /v1/models HTTP/1.1\r\nHost: x\r\n\r\n")
+    assert out.startswith(b"HTTP/1.1 401")
+
+
+def test_one_socket_still_passes_requests_on_unread(bridge, upstream):
+    assert bridge.routes == {}
+    body = b'{"model": "anything-at-all", "x": 1}'
+    assert b"200 OK" in ask(bridge.port, request(bridge.token, body))
+    assert upstream.seen[0].endswith(body)
+
+
+def test_a_default_temperature_is_added_to_a_routed_request(upstream, second):
+    settings = mb.Settings(socket=upstream.path, port=mb._free_port(), token="p" * 32,
+                           defaults={"temperature": 0.2},
+                           routes={"qwen-test": upstream.path, "muse-test": second.path})
+    stop = _serve(settings)
+    try:
+        ask(settings.port, request(settings.token, _chat("muse-test")))
+    finally:
+        stop()
+    sent = json.loads(second.seen[0].partition(b"\r\n\r\n")[2])
+    assert sent["temperature"] == 0.2 and sent["model"] == "muse-test"
+
+
+@pytest.mark.parametrize("bad", [
+    {"m": "relative.sock"}, {"m": 3}, {"": "/tmp/a.sock"}, ["/tmp/a.sock"], {"m": "/tmp/a\x00.sock"},
+    {f"m{i}": "/tmp/a.sock" for i in range(mb.MAX_ROUTES + 1)},
+])
+def test_routes_that_do_not_read_are_refused(bad, upstream, tmp_path):
+    with pytest.raises(ValueError):
+        mb.clean_routes(bad)
+    settings = mb.configure(upstream.path, tmp_path)
+    path = mb.settings_path(tmp_path)
+    raw = json.loads(path.read_text())
+    raw["routes"] = bad
+    path.write_text(json.dumps(raw))
+    assert mb.load(tmp_path) is None and settings.routes == {}   # a file that does not read is not half used
+
+
+def test_install_with_two_sockets_writes_every_model_and_the_routes(upstream, second, commons, tmp_path):
+    home = tmp_path / "home"
+    report = OpenCodeProfile().install(home, commons, model_socket=[upstream.path, second.path])
+    data = json.loads((home / ".config" / "opencode" / "opencode.json").read_text())
+    settings = mb.load(home)
+    assert settings.socket == upstream.path
+    assert settings.routes == {"qwen-test": upstream.path, "muse-test": second.path}
+    lab = data["providers"][PROVIDER]
+    assert list(lab["models"]) == ["qwen-test", "muse-test"]
+    assert lab["settings"]["baseURL"] == settings.base_url           # one connector, one pass, for both
+    assert data["model"] == f"{PROVIDER}/qwen-test"                   # the first socket's model opens
+    assert any("muse-test at " + second.path in n for n in report.notes)
+    assert any("never protected" in w for w in report.warnings)
+
+
+def test_install_with_one_socket_records_no_routes(upstream, commons, tmp_path):
+    home = tmp_path / "home"
+    OpenCodeProfile().install(home, commons, model_socket=(upstream.path, upstream.path))   # given twice
+    assert mb.load(home).routes == {}
+
+
+def test_two_sockets_that_offer_the_same_model_are_refused(upstream, commons, tmp_path):
+    twin = Upstream("qwen-test")
+    try:
+        home = tmp_path / "home"
+        report = OpenCodeProfile().install(home, commons, model_socket=[upstream.path, twin.path])
+    finally:
+        twin.close()
+    assert mb.load(home) is None
+    assert any("offered at both" in s for s in report.skipped)
+    assert PROVIDER not in json.loads((home / ".config" / "opencode" / "opencode.json").read_text()).get("providers", {})
+
+
+def test_one_socket_that_does_not_answer_leaves_the_model_setting_alone(upstream, commons, tmp_path):
+    home = tmp_path / "home"
+    report = OpenCodeProfile().install(home, commons, model_socket=[upstream.path, "/tmp/mb-none/x.sock"])
+    assert mb.load(home) is None
+    assert any("did not answer" in s and "left as it was" in s for s in report.skipped)
+
+
+def test_changing_the_routes_keeps_the_port_and_the_pass(upstream, second, tmp_path):
+    one = mb.configure(upstream.path, tmp_path)
+    two = mb.configure(upstream.path, tmp_path, routes={"qwen-test": upstream.path, "muse-test": second.path})
+    assert (two.port, two.token) == (one.port, one.token) and two.routes
+    back = mb.configure(upstream.path, tmp_path)
+    assert (back.port, back.token) == (one.port, one.token) and back.routes == {}
+
+
+def test_the_machine_remembers_every_socket(tmp_path, monkeypatch):
+    from murmurent.core import repo
+
+    monkeypatch.setattr(repo, "MACHINE_SETTINGS_FILE", tmp_path / "machine.yaml")
+    assert mb.machine_sockets() == []
+    mb.set_machine_model({"socket": "/a.sock"})
+    assert mb.machine_sockets() == ["/a.sock"]
+    mb.set_machine_model({"socket": "/a.sock", "sockets": ["/a.sock", "/b.sock"]})
+    assert mb.machine_sockets() == ["/a.sock", "/b.sock"] and mb.machine_model() == {"socket": "/a.sock"}
+    mb.set_machine_model({"url": "http://127.0.0.1:8000"})
+    assert mb.machine_sockets() == []
+
+
+def test_routes_changed_under_a_connector_that_cannot_be_stopped_get_a_new_port_and_pass(
+        upstream, second, tmp_path, monkeypatch):
+    one = mb.configure(upstream.path, tmp_path, routes={"qwen-test": upstream.path, "muse-test": second.path})
+    stop = _serve(one)                               # running, with no pid file: stop() cannot reach it
+    try:
+        two = mb.configure(upstream.path, tmp_path, routes={"qwen-test": upstream.path})
+    finally:
+        stop()
+    assert two.port != one.port and two.token != one.token and two.routes == {"qwen-test": upstream.path}
+
+
+def test_a_list_of_models_nested_too_deep_is_a_plain_reason(upstream, monkeypatch):
+    def too_deep(_text):
+        raise RecursionError
+
+    monkeypatch.setattr(mb.json, "loads", too_deep)
+    with pytest.raises(mb.BridgeError, match="did not read as JSON"):
+        mb.served_models(socket_path=upstream.path)
