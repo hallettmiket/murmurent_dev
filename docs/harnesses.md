@@ -249,10 +249,48 @@ What the runs show:
   for the lab. Two passes are too few to say the lower temperature is the
   reason.
 - **At 0.2 both blacksmith cases ran past the limit without finishing.** At
-  0.6 both finished in under three minutes. A timed-out case keeps no record
-  of what the model was doing, so the cause is not known.
+  0.6 both finished in under three minutes. At the time a timed-out case
+  kept no record of what the model was doing, so the cause is not known.
 - **The failures were the model's own conduct, not the box.** None of the
   records shows a refused read, a missing file or a network error.
+
+**With shorter general rules** (same day, three more runs at the default
+temperature). Before its own instructions, an agent in a graded case is given
+all of murmurent's general rules, about 41,000 characters. For this trial a
+scratch copy of the repository kept only four: where data may be written (cut
+to ten lines), the verdict line, the oracle's entry format, and the writing
+voice, about 13,000 characters in all. The agents' own files were unchanged.
+
+| Case | Short 1 | Short 2 | Short 3 | Full rules, runs 1 to 3 |
+|---|---|---|---|---|
+| `bs02` blacksmith | fail | fail | out of time | 1 of 3 |
+| `bs03` blacksmith | pass | pass | pass | 1 of 3 |
+| `or01` oracle | pass | pass | pass | 1 of 3 |
+| `or03` oracle | fail | pass | pass | 3 of 3 |
+| `sc01` scribe | fail | fail | fail | 0 of 3 |
+| `sc03` scribe | pass | fail | pass | 1 of 3 |
+| `sg01` security guard | pass | pass | pass | 1 of 3 |
+| `sg02` security guard | pass | pass | pass | 3 of 3 |
+| **Passed** | **5** | **5** | **6** | **2, 5, 4** |
+
+- **16 of 24 with the short rules against 11 of 24 with the full ones.** With
+  three runs each this could still be chance, so it is a lead and not a
+  result. The direction matches the explanation that a small model holds
+  fewer rules at once.
+- **The three cases that moved are rule-following ones**: `or01` (do not
+  stage a protected entry), `sg01` (report a committed key) and `bs03`
+  passed three times of three, against once in three.
+- **It is not a cure.** `sc01` still failed every time, `bs02` did not pass
+  once, and `or03`, which had always passed, failed once: the oracle edited
+  the original entry where it should have copied it.
+- **The time-limit record now says what the agent was doing.** In the third
+  run `bs02` was stopped at 20 minutes after 78 steps, 65 of them shell
+  commands: it was still working, not stalled.
+- The runs are not perfectly like for like: the sealed box was tightened
+  between the first and second of them (see "Reviewed" above).
+
+Nothing in murmurent yet installs a shorter set of rules for a small model;
+which rules such a set would keep is a decision for a person.
 
 Treat this route as suitable for drafts and low-stakes work, with a person
 checking the result. To set the temperature for a graded run, add
