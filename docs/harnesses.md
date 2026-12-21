@@ -302,6 +302,16 @@ eval-compare qwen3.8 qwen3.8-short` puts the overall difference at about 42
 chances in 100 of arising by luck alone, which is too many to call the short
 set better.
 
+**Claude on the same eight cases (21 December 2026).** For a baseline, the
+eight cases were run three times on Claude Code, on the same server, each
+inside Claude Code's own sandbox, with the default model of the account.
+Claude passed 24 of 24. Qwen 3.8 with every rule passed 11 of 24. That
+includes `sc01`, the wrong percentage the scribe must flag, which Qwen 3.8
+missed in every run and Claude caught in every run. `murmurent agent
+eval-compare claude qwen3.8` puts the chance of a difference this large
+arising by luck at under 1 in 100. Any other model tried on the lab server
+should be read against both figures.
+
 **Sixteen further cases, run once (21 December 2026).** To compare models on
 more than eight cases, sixteen others were run on the same model with every
 rule: 6 of 16 passed. All sixteen ran in the sealed box. The judge failed all
