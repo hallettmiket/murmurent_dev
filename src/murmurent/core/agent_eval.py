@@ -969,9 +969,10 @@ def box_check(root: Path, socket_path: str = "") -> list[tuple[str, str, str]]:
         shutil.rmtree(base, ignore_errors=True)
 
 
-def stage_box(staged: Staged) -> tuple[str, str]:
+def stage_box(staged: Staged, defaults: dict[str, float] | None = None) -> tuple[str, str]:
     """Write the connector and its settings for one case; return the address
-    and the pass OpenCode uses inside the box."""
+    and the pass OpenCode uses inside the box. ``defaults`` are sampling values
+    (a temperature, say) the connector adds to each request that sets none."""
     import secrets
 
     from . import model_bridge as _mb
@@ -981,7 +982,8 @@ def stage_box(staged: Staged) -> tuple[str, str]:
     shutil.copyfile(_mb.__file__, box / "model_bridge.py")
     settings = _mb.Settings(socket=BOX_MODEL_SOCKET, port=_mb._free_port(), token=secrets.token_urlsafe(32))
     (box / "bridge.json").write_text(json.dumps({"socket": settings.socket, "port": settings.port,
-                                                 "token": settings.token}))
+                                                 "token": settings.token,
+                                                 "defaults": _mb.clean_defaults(defaults)}))
     return settings.base_url, settings.token
 
 
@@ -1284,6 +1286,7 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              use_api_key: bool = False, agent_base_url: str | None = None,
              harness: str = "claude", sandbox: bool = True, guards: bool = False,
              agent_model_socket: str | None = None,
+             agent_temperature: float | None = None,
              runner: Runner | None = None) -> CaseResult:
     runner = runner or _default_runner
     if harness not in ("claude", "opencode"):
@@ -1293,6 +1296,9 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         raise EvalError("--agent-model-socket is for --harness opencode, in place of --agent-base-url")
     if harness == "opencode" and not (agent_base_url or agent_model_socket):
         raise EvalError("--harness opencode needs --model and --agent-base-url (or --agent-model-socket)")
+    if agent_temperature is not None and not (boxed and agent_model_socket):
+        raise EvalError("--agent-temperature is set through the sealed box's connector, "
+                        "so it needs --harness opencode and --agent-model-socket on Linux")
     if agent_model_socket and not boxed:
         raise EvalError("--agent-model-socket is for the Linux box; on this machine give --agent-base-url")
     if boxed:
@@ -1321,7 +1327,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             served = {m["id"]: m["context"] for m in _mb.served_models(socket_path=agent_model_socket)}
         except _mb.BridgeError as exc:
             raise EvalError(str(exc))
-        base_url, key = stage_box(staged)
+        base_url, key = stage_box(
+            staged, None if agent_temperature is None else {"temperature": agent_temperature})
         stage_opencode(case, root, staged, base_url, model, guards, api_key=key,
                        context=served.get(model or "", 0))
         staged.before = _snapshot(staged.work)

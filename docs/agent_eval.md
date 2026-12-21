@@ -93,6 +93,20 @@ The first command fetches a small Ubuntu image (about 30 MB) into
 `~/.murmurent/eval_box/`. Only the skeleton of the box comes from it; every
 program that runs in the box is the server's own.
 
+**Temperature.** This is the setting for how much chance enters the model's
+choice of each word: at 0 it takes the most likely word every time, and higher
+values make its replies vary more from run to run. OpenCode sends none, so the
+model's own default applies, which can be high (1.0 for Qwen 3.8). To choose
+it for a run, add `--agent-temperature`, a number from 0 to 2:
+
+```bash
+murmurent agent eval scribe --harness opencode --guards --model qwen3.8-27b-fp8 \
+    --agent-model-socket /path/to/model.sock --agent-temperature 0.2
+```
+
+The box's connector adds the value to each request that does not set one of
+its own. It works only with `--agent-model-socket`.
+
 To see for yourself that the box holds:
 
 ```bash

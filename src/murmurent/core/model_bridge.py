@@ -46,7 +46,7 @@ import socket
 import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +60,12 @@ MACHINE_KEY = "model_server"
 HOST = "127.0.0.1"
 MAX_HEAD = 64 * 1024
 HEAD_SECONDS = 30.0
+#: Sampling values the connector may add to a request that does not set them.
+#: A harness that sends none leaves the choice to the model's own defaults,
+#: which can be high (a temperature of 1.0, say); these make it a setting.
+DEFAULT_KEYS = {"temperature": (0.0, 2.0), "top_p": (0.0, 1.0)}
+#: The largest request body the connector reads whole in order to add them.
+DEFAULTS_MAX_BODY = 32 * 1024 * 1024
 CONNECT_SECONDS = 5.0
 #: The connector answers this path itself, so a caller can tell it from any
 #: other program that happens to hold the port.
@@ -100,6 +106,8 @@ class Settings:
     socket: str
     port: int
     token: str
+    #: Sampling values added to a chat request that does not set them.
+    defaults: dict[str, float] = field(default_factory=dict)
 
     @property
     def base_url(self) -> str:
@@ -121,11 +129,50 @@ def pid_path(home: Path | None = None) -> Path:
     return _home(home) / PID_NAME
 
 
+def clean_defaults(raw: Any) -> dict[str, float]:
+    """The sampling defaults of a settings file, keeping only the known keys
+    with a number in range. Anything else is an error, not a silent drop."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("defaults must be a mapping")
+    out: dict[str, float] = {}
+    for key, value in raw.items():
+        if key not in DEFAULT_KEYS:
+            raise ValueError(f"unknown default {key!r}: one of {sorted(DEFAULT_KEYS)}")
+        low, high = DEFAULT_KEYS[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+            raise ValueError(f"{key} must be a number from {low} to {high}")
+        out[key] = float(value)
+    return out
+
+
+def with_defaults(body: bytes, defaults: dict[str, float]) -> bytes:
+    """``body`` with each default added where the request does not set it.
+    A body that is not a JSON object is returned as it came."""
+    try:
+        request = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(request, dict):
+        return body
+    missing = {k: v for k, v in defaults.items() if request.get(k) is None}
+    if not missing:
+        return body
+    request.update(missing)
+    return json.dumps(request).encode()
+
+
+def _settings(raw: dict[str, Any]) -> Settings:
+    return Settings(socket=str(raw["socket"]), port=int(raw["port"]), token=str(raw["token"]),
+                    defaults=clean_defaults(raw.get("defaults")))
+
+
 def load(home: Path | None = None) -> Settings | None:
     """The connector's settings, or None when there are none or they do not read."""
     try:
         raw = json.loads(settings_path(home).read_text(encoding="utf-8"))
-        return Settings(socket=str(raw["socket"]), port=int(raw["port"]), token=str(raw["token"]))
+        return _settings(raw)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -316,6 +363,18 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
             writer.write(_reply(400, "Bad Request", "one Content-Length, in digits"))
             return
         left = int(lengths[0]) if lengths else 0
+        ready = b""
+        if (settings.defaults and line.startswith(b"POST ") and 0 < left <= DEFAULTS_MAX_BODY):
+            # Read the whole request, add the sampling defaults it does not
+            # set, and send it on with its new length.
+            try:
+                whole = await reader.readexactly(left)
+            except asyncio.IncompleteReadError:
+                return
+            ready = with_defaults(whole, settings.defaults)
+            headers = [(n, v) for n, v in headers if n.lower() != b"content-length"]
+            headers.append((b"Content-Length", str(len(ready)).encode()))
+            left = 0
         try:
             up_reader, up_writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(settings.socket), CONNECT_SECONDS)
@@ -324,7 +383,7 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, se
             return
         kept = [(n, v) for n, v in headers if n.lower() not in _NOT_PASSED]
         up_writer.write(line + b"\r\n" + b"".join(n + b": " + v + b"\r\n" for n, v in kept)
-                        + b"Connection: close\r\n\r\n")
+                        + b"Connection: close\r\n\r\n" + ready)
 
         async def send_body() -> None:
             remaining = left
@@ -465,7 +524,7 @@ def wrap(settings_file: Path, command: list[str], wait: float = 10.0) -> int:
 
     try:
         raw = json.loads(Path(settings_file).read_text(encoding="utf-8"))
-        settings = Settings(socket=str(raw["socket"]), port=int(raw["port"]), token=str(raw["token"]))
+        settings = _settings(raw)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise BridgeError(f"the connector's settings at {settings_file} do not read ({exc})") from exc
     failed: list[BaseException] = []

@@ -291,3 +291,88 @@ def test_an_open_route_on_the_lab_server_never_takes_protected_data():
     # on the member's own computer the lab still decides
     laptop = rp._route_from("l", {**raw, "place": "this_computer"}, "x", harnesses, [])
     assert laptop is not None and "protected" in laptop.data
+
+
+# ------------------------------------------------- sampling defaults
+
+
+def _serve(settings):
+    """Run a connector with ``settings`` in a thread; return a stop function."""
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def run() -> None:
+        asyncio.set_event_loop(loop)
+        started = asyncio.Event()
+        task = loop.create_task(mb.serve(settings, started))
+        loop.run_until_complete(started.wait())
+        ready.set()
+        try:
+            loop.run_until_complete(task)
+        except asyncio.CancelledError:
+            pass
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    assert ready.wait(5)
+
+    def stop() -> None:
+        loop.call_soon_threadsafe(lambda: [task.cancel() for task in asyncio.all_tasks(loop)])
+        t.join(5)
+
+    return stop
+
+
+@pytest.fixture()
+def cool_bridge(upstream):
+    settings = mb.Settings(socket=upstream.path, port=mb._free_port(), token="p" * 32,
+                           defaults={"temperature": 0.2})
+    stop = _serve(settings)
+    yield settings
+    stop()
+
+
+def _sent_body(upstream) -> tuple[bytes, dict]:
+    head, _, body = upstream.seen[0].partition(b"\r\n\r\n")
+    return head, json.loads(body)
+
+
+def test_a_default_temperature_is_added_to_a_request_that_sets_none(cool_bridge, upstream):
+    body = json.dumps({"model": "m", "messages": [{"role": "user", "content": "hi"}]}).encode()
+    assert ask(cool_bridge.port, request(cool_bridge.token, body)).startswith(b"HTTP/1.1 200")
+    head, sent = _sent_body(upstream)
+    assert sent["temperature"] == 0.2 and sent["messages"][0]["content"] == "hi"
+    lengths = [l for l in head.split(b"\r\n") if l.lower().startswith(b"content-length:")]
+    assert len(lengths) == 1                       # one length, and it is the new body's
+    assert int(lengths[0].split(b":")[1]) == len(upstream.seen[0].partition(b"\r\n\r\n")[2])
+    assert cool_bridge.token.encode() not in upstream.seen[0]
+
+
+def test_a_request_that_sets_its_own_temperature_keeps_it(cool_bridge, upstream):
+    body = json.dumps({"model": "m", "messages": [], "temperature": 0.9}).encode()
+    ask(cool_bridge.port, request(cool_bridge.token, body))
+    assert _sent_body(upstream)[1]["temperature"] == 0.9
+
+
+def test_bytes_after_a_rewritten_request_do_not_reach_the_model(cool_bridge, upstream):
+    second = b"GET /pause HTTP/1.1\r\nHost: x\r\n\r\n"
+    ask(cool_bridge.port, request(cool_bridge.token, b'{"messages": []}', extra=second))
+    assert b"/pause" not in upstream.seen[0]
+
+
+def test_a_body_that_is_not_json_is_passed_on_as_it_came(cool_bridge, upstream):
+    ask(cool_bridge.port, request(cool_bridge.token, b"not json"))
+    assert upstream.seen[0].endswith(b"not json")
+
+
+def test_without_defaults_the_request_is_not_touched(bridge, upstream):
+    assert bridge.defaults == {}
+    ask(bridge.port, request(bridge.token))
+    assert upstream.seen[0].endswith(b'{"a":1}')
+
+
+@pytest.mark.parametrize("bad", [{"temperature": 3}, {"temperature": "low"}, {"seed": 1},
+                                 {"temperature": True}, ["temperature"]])
+def test_a_default_that_is_unknown_or_out_of_range_is_an_error(bad):
+    with pytest.raises(ValueError):
+        mb.clean_defaults(bad)

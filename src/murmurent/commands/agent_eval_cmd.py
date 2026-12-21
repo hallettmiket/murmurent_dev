@@ -58,6 +58,10 @@ from ..core import agent_eval as _ae
                    "its model, in place of --agent-base-url. Each case runs in a sealed box with "
                    "no network and none of your folders (fetch its image once with murmurent "
                    "agent eval-box), and reaches the model through this socket alone.")
+@click.option("--agent-temperature", type=click.FloatRange(0.0, 2.0), default=None,
+              help="With --agent-model-socket: the temperature (how much chance enters the "
+                   "model's choice of each word; 0 is the least) for requests that set none. "
+                   "OpenCode sets none, so without this the model's own default applies.")
 @click.option("--harness", type=click.Choice(["claude", "opencode"]), default="claude",
               show_default=True,
               help="The program that runs the agent. opencode needs --agent-base-url and "
@@ -80,6 +84,7 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
                offline: bool, dry_run: bool, list_only: bool, issue: bool,
                issue_repo: str | None, root: str | None, budget: float,
                model: str | None, agent_base_url: str | None, agent_model_socket: str | None,
+               agent_temperature: float | None,
                harness: str, guards: bool,
                grader_model: str | None, timeout: int,
                keep: bool, use_api_key: bool, as_json: bool) -> None:
@@ -143,7 +148,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
                              dry_run=dry_run, keep=keep,
                              use_api_key=use_api_key,
                              agent_base_url=agent_base_url, harness=harness,
-                             guards=guards, agent_model_socket=agent_model_socket)
+                             guards=guards, agent_model_socket=agent_model_socket,
+                             agent_temperature=agent_temperature)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)
