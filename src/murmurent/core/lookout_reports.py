@@ -6,6 +6,11 @@ Purpose: Where the lookout's reports live (`murmurent lookout report`, and
          exists; otherwise it is an issue labelled `lookout`, as before. Reading lists both, so
          older reports filed as issues stay part of the lookout's memory. Only the `gh` command
          is needed, so the scheduled cloud run (which has no `murmurent` command) can use it.
+         Discussions are created through GraphQL, one of GitHub's two programming interfaces.
+         Some machines are refused it (a Claude Code cloud session is one). There the report
+         is read through the other interface (REST) and filed as an issue labelled `lookout`,
+         with a line saying so; `move-issues`, run from a member's own computer, then turns it
+         into a discussion.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-12-16
 Input: the repository (from --repo, or the current folder's GitHub remote), a signed-in `gh`.
@@ -43,6 +48,10 @@ class ReportError(RuntimeError):
     pass
 
 
+class GraphqlRefused(ReportError):
+    """This machine may not use GitHub's GraphQL interface at all."""
+
+
 def _gh(args: list[str], runner=None) -> str:
     runner = runner or subprocess.run
     try:
@@ -59,7 +68,12 @@ def _graphql(query: str, variables: dict, runner=None) -> dict:
     args = ["api", "graphql", "-f", f"query={query}"]
     for k, v in variables.items():
         args += ["-F" if isinstance(v, int) else "-f", f"{k}={v}"]
-    data = json.loads(_gh(args, runner) or "{}")
+    try:
+        data = json.loads(_gh(args, runner) or "{}")
+    except ReportError as exc:
+        if "graphql is not available" in str(exc).lower():
+            raise GraphqlRefused(str(exc)) from None
+        raise
     if data.get("errors"):
         raise ReportError("GitHub said: " + data["errors"][0].get("message", "error"))
     return data.get("data") or {}
@@ -84,6 +98,38 @@ def repo_slug(repo: str | None = None, runner=None,
     return m.group(1), m.group(2)
 
 
+def _rest(path: str, runner=None, fields: dict | None = None):
+    args = ["api", path]
+    for k, v in (fields or {}).items():
+        args += ["-f", f"{k}={v}"]
+    return json.loads(_gh(args, runner) or "null")
+
+
+def _note(text: str) -> None:
+    print(f"lookout_reports: {text}", file=sys.stderr)
+
+
+def _rest_list(owner: str, name: str, limit: int, runner=None) -> list[dict]:
+    """The reports, read without GraphQL: discussions in the Lookout category
+    (REST can read them, not create them) and issues labelled lookout."""
+    out: list[dict] = []
+    try:
+        found = _rest(f"repos/{owner}/{name}/discussions?per_page=100", runner) or []
+    except ReportError:
+        found = []      # Discussions turned off, or not readable here: the issues still are
+    for d in found:
+        if ((d.get("category") or {}).get("name") or "").strip().lower() == CATEGORY.lower():
+            out.append({"number": d["number"], "title": d["title"], "url": d["html_url"],
+                        "createdAt": d["created_at"], "kind": "discussion"})
+    issues = _rest(f"repos/{owner}/{name}/issues?labels={LABEL}&state=all&per_page={min(limit, 100)}",
+                   runner) or []
+    out += [{"number": i["number"], "title": i["title"], "url": i["html_url"],
+             "createdAt": i["created_at"], "kind": "issue"}
+            for i in issues if "pull_request" not in i]
+    out.sort(key=lambda r: r.get("createdAt") or "", reverse=True)
+    return out[:limit]
+
+
 def where(owner: str, name: str, runner=None) -> dict:
     """The repository's id, and the Lookout category's id when Discussions has one."""
     q = ("query($o:String!,$n:String!){repository(owner:$o,name:$n){id url "
@@ -103,7 +149,10 @@ def where(owner: str, name: str, runner=None) -> dict:
 
 def list_reports(owner: str, name: str, limit: int = 10, runner=None) -> list[dict]:
     """Discussions in the Lookout category and issues labelled lookout, newest first."""
-    w = where(owner, name, runner)
+    try:
+        w = where(owner, name, runner)
+    except GraphqlRefused:
+        return _rest_list(owner, name, limit, runner)
     out: list[dict] = []
     if w["category"]:
         q = ("query($o:String!,$n:String!,$c:ID!,$k:Int!){repository(owner:$o,name:$n){"
@@ -131,8 +180,16 @@ def view(owner: str, name: str, url: str, runner=None) -> str:
         return _gh(["issue", "view", url, "--comments"], runner)
     q = ("query($o:String!,$n:String!,$k:Int!){repository(owner:$o,name:$n){discussion(number:$k){"
          "title url createdAt body comments(first:100){nodes{createdAt body}}}}}")
-    d = (_graphql(q, {"o": owner, "n": name, "k": num}, runner).get("repository") or {}
-         ).get("discussion")
+    try:
+        d = (_graphql(q, {"o": owner, "n": name, "k": num}, runner).get("repository") or {}
+             ).get("discussion")
+    except GraphqlRefused:
+        r = _rest(f"repos/{owner}/{name}/discussions/{num}", runner) or {}
+        notes = _rest(f"repos/{owner}/{name}/discussions/{num}/comments?per_page=100", runner) or []
+        d = r and {"title": r["title"], "url": r["html_url"], "createdAt": r["created_at"],
+                   "body": r.get("body"),
+                   "comments": {"nodes": [{"createdAt": c["created_at"], "body": c.get("body")}
+                                          for c in notes]}}
     if not d:
         raise ReportError(f"no discussion at {url}")
     parts = [f"title: {d['title']}", f"url: {d['url']}", f"created: {d['createdAt']}", "",
@@ -143,7 +200,19 @@ def view(owner: str, name: str, url: str, runner=None) -> str:
 
 
 def post(owner: str, name: str, title: str, body: str, runner=None) -> str:
-    w = where(owner, name, runner)
+    try:
+        w = where(owner, name, runner)
+    except GraphqlRefused:
+        # A discussion cannot be created without GraphQL. An issue can, and the
+        # report is worth more filed than lost.
+        _note(f"this machine may not create a discussion, so the report is filed as an issue "
+              f"labelled {LABEL}; from your own computer, 'murmurent lookout report move-issues' "
+              "turns it into a discussion")
+        made = _rest(f"repos/{owner}/{name}/issues", runner,
+                     {"title": title, "body": body, "labels[]": LABEL}) or {}
+        if not made.get("html_url"):
+            raise ReportError("GitHub did not say where the issue is")
+        return made["html_url"]
     if w["category"]:
         m = ("mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:"
              "{repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{url}}}")
@@ -159,8 +228,12 @@ def comment(owner: str, name: str, url: str, body: str, runner=None) -> str:
     if num is None:
         return _gh(["issue", "comment", url, "--body", body], runner).strip()
     q = "query($o:String!,$n:String!,$k:Int!){repository(owner:$o,name:$n){discussion(number:$k){id}}}"
-    d = (_graphql(q, {"o": owner, "n": name, "k": num}, runner).get("repository") or {}
-         ).get("discussion")
+    try:
+        d = (_graphql(q, {"o": owner, "n": name, "k": num}, runner).get("repository") or {}
+             ).get("discussion")
+    except GraphqlRefused:
+        raise ReportError("this machine may not comment on a discussion (GitHub's GraphQL "
+                          "interface is refused here); add the comment from your own computer") from None
     if not d:
         raise ReportError(f"no discussion at {url}")
     m = ("mutation($d:ID!,$b:String!){addDiscussionComment(input:{discussionId:$d,body:$b})"
@@ -218,7 +291,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         owner, name = repo_slug(a.repo)
         if a.cmd == "where":
-            w = where(owner, name)
+            try:
+                w = where(owner, name)
+            except GraphqlRefused:
+                w = {"url": f"https://github.com/{owner}/{name}", "category": None}
+                _note("this machine may not create discussions; reports are filed as issues here")
             print(f"discussion {w['url']}/discussions/categories/{w['category']['slug']}"
                   if w["category"] else f"issue {w['url']}/issues?q=label%3A{LABEL}")
         elif a.cmd == "list":

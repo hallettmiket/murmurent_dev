@@ -346,7 +346,10 @@ post --title "Lookout: <date>: <the verdict's one line>" --body-file <file>`,
 with the index, the item blocks and the two sections as its body. It becomes
 a discussion in the repository's **Lookout** category, or, where the
 repository has no such category, an issue labelled `lookout`; the command
-prints the address. A report is a list of things worth a look, not a task:
+prints the address. On a machine that GitHub's discussion interface refuses
+(the scheduled cloud run is one), the command files the issue itself and says
+so: that is the report filed, not a failure, so say in your reply that it is
+an issue and why. Never file a report any other way than this command. A report is a list of things worth a look, not a task:
 whoever decides to act on an item makes an issue from the discussion. Then
 post a one-line note through `murmurent project note` naming the report. On a
 machine without the `murmurent` command (the scheduled cloud run of
