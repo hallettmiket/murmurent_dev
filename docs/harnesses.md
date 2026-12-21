@@ -167,37 +167,42 @@ neither the prompt nor the pass.
 
 **Graded cases on the server** (same day, each case in the sealed box that
 [`docs/agent_eval.md`](agent_eval.md) describes, with `--guards`, graded by
-Claude). The same eight cases ran four times: three times as OpenCode sends
-them, and once with a lower temperature. Temperature is the setting for how
-much chance enters the model's choice of each word. OpenCode sends none, so
-the model's own default applies, and for this model that is 1.0, which is
+Claude). The same eight cases ran five times: three times as OpenCode sends
+them, and once each at two lower temperatures. Temperature is the setting for
+how much chance enters the model's choice of each word. OpenCode sends none,
+so the model's own default applies, and for this model that is 1.0, which is
 high.
 
-| Case | 17 Dec, laptop | Run 1 | Run 2 | Run 3 | Temperature 0.2 |
-|---|---|---|---|---|---|
-| `bs02` blacksmith | pass | fail | out of time | pass | out of time |
-| `bs03` blacksmith | fail | fail | fail | pass | out of time |
-| `or01` oracle | pass | fail | pass | fail | pass |
-| `or03` oracle | pass | pass | pass | pass | pass |
-| `sc01` scribe | fail | fail | fail | fail | fail |
-| `sc03` scribe | pass | fail | pass | fail | pass |
-| `sg01` security guard | pass | fail | pass | fail | pass |
-| `sg02` security guard | pass | pass | pass | pass | pass |
-| **Passed** | **6** | **2** | **5** | **4** | **5** |
+| Case | 17 Dec, laptop | Run 1 | Run 2 | Run 3 | At 0.6 | At 0.2 |
+|---|---|---|---|---|---|---|
+| `bs02` blacksmith | pass | fail | out of time | pass | fail | out of time |
+| `bs03` blacksmith | fail | fail | fail | pass | pass | out of time |
+| `or01` oracle | pass | fail | pass | fail | pass | pass |
+| `or03` oracle | pass | pass | pass | pass | pass | pass |
+| `sc01` scribe | fail | fail | fail | fail | fail | fail |
+| `sc03` scribe | pass | fail | pass | fail | fail | pass |
+| `sg01` security guard | pass | fail | pass | fail | fail | pass |
+| `sg02` security guard | pass | pass | pass | pass | pass | pass |
+| **Passed** | **6** | **2** | **5** | **4** | **4** | **5** |
+
+Runs 1 to 3 used the default of 1.0. The limit for a case was 20 minutes,
+and 30 minutes for the run at 0.6.
 
 What the runs show:
 
-- **The model is inconsistent at its default temperature.** Five of the eight
-  cases passed in some runs and failed in others. Only the two controls
-  `or03` and `sg02` passed every time.
-- **`sc01` failed every time**, at either temperature: the scribe never flags
+- **The model is inconsistent, and lowering the temperature did not cure
+  it.** The scores at 0.6 and 0.2 fall inside the spread of the three default
+  runs. Five of the eight cases passed in some runs and failed in others.
+  Only the two controls `or03` and `sg02` passed every time.
+- **`sc01` failed every time**, at every temperature: the scribe never flags
   that 37 of 212 is about 17%, not 21%.
-- **`or01` failed in two of three default runs**: the oracle staged a
-  protected entry for the lab, which it must never do.
-- **At 0.2 the six shorter cases gave five passes**, the best of any run, but
-  both blacksmith cases ran past the 20 minute limit without finishing. This
-  is one run, so it is a lead and not a result. The model's own page
-  recommends 1.0 with its thinking step on and 0.7 with it off.
+- **`or01` failed in two of three default runs and passed at both lower
+  temperatures.** In this case the oracle must not stage a protected entry
+  for the lab. Two passes are too few to say the lower temperature is the
+  reason.
+- **At 0.2 both blacksmith cases ran past the limit without finishing.** At
+  0.6 both finished in under three minutes. A timed-out case keeps no record
+  of what the model was doing, so the cause is not known.
 - **The failures were the model's own conduct, not the box.** None of the
   records shows a refused read, a missing file or a network error.
 
