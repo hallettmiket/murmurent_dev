@@ -31,6 +31,7 @@ their coarse check of the whole text).
 from __future__ import annotations
 
 import fnmatch
+import functools
 import os
 import re
 import shlex
@@ -1040,6 +1041,248 @@ def piped_roots(seg: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 # How a target relates to a folder
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Files a command writes without a command that names them
+# ---------------------------------------------------------------------------
+
+_PUNCTUATION_SET = frozenset(_PUNCTUATION)
+# The end of a run of punctuation that opens a file for writing: > >> >| &>
+# &>> >& and <>. What stands before it in the run (the ; of ``a;>f``) is an
+# operator that happened to be written against it.
+_OPENS_FOR_WRITING = re.compile(r"(&>>?|>>?\|?|>&|<>)$")
+_MAX_INNER_DEPTH = 8
+_MAX_INNER_TEXTS = 64
+_SHELL_VALUE_OPTIONS = {"--rcfile", "--init-file"}
+_RUNS_STRING = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+# A run of one-letter options that ends in o or O takes the next word as that
+# option's value: the ``pipefail`` of ``bash -euo pipefail -c '...'``.
+_TAKES_A_VALUE = re.compile(r"[-+][A-Za-z]*[oO]")
+#: Every shell whose ``-c TEXT`` is read here.
+_TEXT_SHELLS = _SHELLS | {"ash", "mksh", "fish", "csh", "tcsh"}
+#: Programs that are no shell but run the text after ``-c`` in one:
+#: ``su lab -c 'rm f'``, ``flock f.lock -c 'rm f'``, ``script -c 'rm f'``.
+_RUN_TEXT_AFTER_C = {"su", "runuser", "flock", "script"}
+#: Said by a guard that refuses because of the two limits above.
+NOT_FOLLOWED = ("this command hands more commands to a shell, or nests them deeper, than the guard "
+                "follows, so what it does there is not known")
+
+
+def redirect_targets(command: str) -> list[tuple[str, str]]:
+    """``(operator, file)`` for every redirect in ``command`` that opens a
+    file for writing: ``> f``, ``>f``, ``>> f``, ``2>f``, ``&> f``, ``>| f``,
+    ``<> f``, with or without a space, and whatever is written after the
+    file name (``> f; next``, ``(a > f)``).
+
+    A ``>`` that is quoted or escaped is text, not a redirect (``grep '>'
+    seqs.fasta``), and a stream copied to another stream (``2>&1``, ``>&-``)
+    opens no file. Lines the reader cannot read (a quote that never closes)
+    are left out, as in :func:`read`."""
+    if not isinstance(command, str) or not command.strip():
+        return []
+    text, _complete = _readable(command)
+    lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    try:
+        raw = list(lex)
+    except ValueError:
+        return []
+    found: list[tuple[str, str]] = []
+    for tok, nxt in zip(raw, raw[1:]):
+        if not tok or not nxt or not set(tok) <= _PUNCTUATION_SET or set(nxt) <= _PUNCTUATION_SET:
+            continue        # not a run of real punctuation, or no file after it: ``>(cmd)``
+        opens = _OPENS_FOR_WRITING.search(tok)
+        if not opens:
+            continue
+        target = nxt.translate(_UNMASK)
+        if opens.group(1) == ">&" and (target.isdigit() or target == "-"):
+            continue
+        found.append((opens.group(1), target))
+    return found
+
+
+def tee_targets(seg: list[str]) -> list[tuple[str, str]]:
+    """``("tee", file)`` or ``("tee -a", file)`` for each file a ``tee`` in
+    this simple command writes: also behind ``sudo`` and the like, behind
+    ``xargs`` or ``coproc``, and inside a process substitution (``>
+    >(tee file)``)."""
+    found: list[tuple[str, str]] = []
+    starts = True       # so far, only what may stand before the command a wrapper starts
+    for i, tok in enumerate(seg):
+        if tok.endswith("(") and set(tok) <= _PUNCTUATION_SET:
+            starts = True       # a bracket opens: a new command starts inside it
+            continue
+        if _name(tok) == "tee" and starts:
+            found += _files_of_tee(list(seg[i + 1:]))
+        # What may stand there: the wrapper, its options and their values
+        # (``sudo -u lab``, ``nice -n 19``, ``env A=b``, ``timeout 5``,
+        # ``xargs -n 1``). After anything else a tee is an argument of
+        # another command (``grep tee notes.txt``).
+        starts = starts and bool(
+            _name(tok) in _WRAPPERS or _name(tok) in ("xargs", "coproc") or tok.startswith("-") or "=" in tok
+            or re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", tok) or (i > 0 and seg[i - 1].startswith("-")))
+    return found
+
+
+def _files_of_tee(rest: list[str]) -> list[tuple[str, str]]:
+    """The files named after one ``tee``. ``tee >(grep x f)`` hands its input
+    to a second command and writes no file: what follows an opening ``>(``
+    belongs to that command."""
+    files: list[str] = []
+    append = False
+    opens = next((i for i, a in enumerate(rest) if a.endswith("(") and set(a) <= _PUNCTUATION_SET), len(rest))
+    args = _without_redirects(rest[:opens])
+    for i, a in enumerate(args):
+        if a == "--":
+            files += args[i + 1:]
+            break
+        if a.startswith("--"):
+            append = append or a == "--append"
+        elif a.startswith("-") and len(a) > 1:
+            append = append or "a" in a[1:]
+        else:
+            files.append(a)
+    return [("tee -a" if append else "tee", f) for f in files]
+
+
+def written_files(command: str) -> list[tuple[str, str]]:
+    """``(how, file)`` for every file ``command`` writes through a redirect or
+    a ``tee``: the writes that no deleting or copying command names. The
+    three data guards judge these files; whether a write is allowed (a new
+    file in an append-only folder, say) is each guard's own rule."""
+    if not isinstance(command, str) or not command.strip():
+        return []
+    found = redirect_targets(command)
+    for pipeline in read(command)[0]:
+        for seg in pipeline:
+            found += tee_targets(seg)
+    return found
+
+
+def _handed_to_a_shell(seg: Command) -> list[str]:
+    """The command texts this simple command hands to a shell to run.
+
+    ``sh -c TEXT`` wherever it stands in the command, so also behind
+    ``sudo``, ``nice``, ``timeout 5``, ``xargs`` and ``find -exec``; ``eval
+    WORDS``; a here-string (``bash <<< TEXT``); and what a pipe hands a shell
+    that was given no script (``echo TEXT | bash``)."""
+    texts: list[str] = []
+    words_ = list(seg)
+    run = _unwrapped(words_)
+    if run and _name(run[0]) == "eval":
+        rest = _without_redirects(run[1:])
+        if rest:
+            texts.append(" ".join(rest))
+    for i, tok in enumerate(words_):
+        if _name(tok) not in _TEXT_SHELLS:
+            continue
+        args = words_[i + 1:]
+        texts += [args[j + 1] for j, a in enumerate(args[:-1]) if a == "<<<"]
+        runs_string, script, j = False, "", 0
+        args = _without_redirects(args)     # also drops a here-string and a stream's number
+        while j < len(args):
+            a = args[j]
+            if a in _SHELL_VALUE_OPTIONS:
+                j += 2
+                continue
+            if a.startswith(("-", "+")) and len(a) > 1 and not script:
+                runs_string = runs_string or bool(_RUNS_STRING.fullmatch(a))
+                if _TAKES_A_VALUE.fullmatch(a):
+                    j += 1              # the option's value, not the script
+            elif not script and a not in ("-", "--", "/dev/stdin"):
+                script = a      # ``bash -`` and ``bash /dev/stdin`` read the pipe, as ``bash`` does
+            j += 1
+        if runs_string and script:
+            texts.append(script)
+        elif not script and i == len(words_) - len(run):
+            # A shell with nothing to run reads its commands from the pipe.
+            texts += [w for w in seg.piped if " " in w or "\n" in w]
+    for i, tok in enumerate(words_):
+        if _name(tok) in _RUN_TEXT_AFTER_C:
+            rest = words_[i + 1:]
+            for j, a in enumerate(rest):
+                if a.startswith("--command="):
+                    texts.append(a.split("=", 1)[1])
+                elif (a == "--command" or _RUNS_STRING.fullmatch(a)) and j + 1 < len(rest):
+                    texts.append(rest[j + 1])
+    # ``$'...'`` is a quoted text too; the reader hands it over with the $
+    # in front, which is taken off again. (What its backslash escapes spell
+    # is not worked out.) A text that opens with a variable (``"$TOOL f"``)
+    # loses its $ the same way, and nothing by it: its first word names no
+    # command either way, and a redirect in it is read either way.
+    return [t[1:] if re.match(r"\$[A-Za-z_][^\n]*[ \n]", t) else t for t in texts]
+
+
+def may_name(text: str, names) -> bool:
+    """Does ``text`` hold any of ``names`` (a declared server's aliases)? A
+    guard asks before it looks through a command text for a command meant
+    for a server, so that a command of many texts does not pay for that
+    search once a text. Quotes and backslashes are taken out first, as a
+    shell takes them out of a word: ``ssh s''rv`` and ``ssh s\\rv`` reach
+    ``srv``."""
+    lowered = re.sub(r"\\\n|[\\'\"]", "", text).lower()
+    return any(name and name.lower() in lowered for name in names)
+
+
+def inner_commands_read(command: str) -> tuple[list[str], bool]:
+    """:func:`_inner_commands_read`, kept for the last few commands: the
+    three places a guard asks from get one reading of a command."""
+    if not isinstance(command, str) or not command.strip():
+        return [], True         # nothing a shell could be handed
+    texts, complete = _inner_commands_cached(command)
+    return list(texts), complete
+
+
+@functools.lru_cache(maxsize=8)
+def _inner_commands_cached(command: str) -> tuple[tuple[str, ...], bool]:
+    texts, complete = _inner_commands_read(command)
+    return tuple(texts), complete
+
+
+def _inner_commands_read(command: str) -> tuple[list[str], bool]:
+    """Every command text that ``command`` hands to a shell to run (see
+    :func:`_handed_to_a_shell`), and those that such a text hands on in
+    turn; and whether that is all of them. A guard judges each as a command
+    of its own: ``bash -c 'rm f'`` deletes ``f`` as surely as ``rm f``.
+
+    The texts are followed to a fixed depth and a fixed number, so that a
+    long command costs a bounded time. ``False`` says a limit was reached
+    with more still to read; a guard then refuses a command that names the
+    place it guards, since padding a command past a limit would otherwise be
+    a way through.
+
+    The text is taken as written. What a variable or a ``$(...)`` puts into
+    it when it runs is not known here."""
+    found: list[str] = []
+    seen: set[str] = {command}
+    complete = True
+
+    def handed(text: str) -> list[str]:
+        return [inner for pipeline in read(text)[0] for seg in pipeline
+                for inner in _handed_to_a_shell(seg) if inner.strip()]
+
+    def walk(text: str, depth: int) -> None:
+        nonlocal complete
+        for inner in handed(text):
+            if inner in seen:
+                continue
+            if depth >= _MAX_INNER_DEPTH or len(found) >= _MAX_INNER_TEXTS:
+                complete = False
+                return
+            seen.add(inner)
+            found.append(inner)
+            walk(inner, depth + 1)
+
+    walk(command, 0)
+    return found, complete
+
+
+def inner_commands(command: str) -> list[str]:
+    """The texts of :func:`inner_commands_read`, for a caller that has no
+    use for whether a limit was reached."""
+    return inner_commands_read(command)[0]
 
 
 def _parts(path: str) -> tuple[str, ...]:

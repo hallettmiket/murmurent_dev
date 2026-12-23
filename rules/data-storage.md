@@ -123,7 +123,9 @@ another tool, a subagent, a scheduled job, or a job sent to another machine.
 Nor switch off, edit or uninstall a hook, or change the data root setting,
 to get the change through. The same holds when a hook asks the member and
 the member says no, and when a hook could not run at all: that is a refusal
-too. What to do instead depends on which of three cases you are in:
+too. Each of the three hooks ends its refusal with this rule, so an agent
+reads it at the moment it is refused. What to do instead depends on which of
+three cases you are in:
 
 1. **You wanted that change.** Stop. Tell the member what was refused and
    why, in the hook's own words, and leave the decision to them. A person
@@ -197,10 +199,30 @@ it. That text is judged as commands too, because it may be handed to a shell
 (``bash <<EOF``). A line with a quote that never closes cannot be read and is
 left out; the other lines are still judged.
 
+A redirect is read wherever and however it is written: with or without a
+space after the ``>`` (``>file``, ``2>>file``), whatever is written against
+the file name (``> file; next``), and through ``tee``, also behind ``sudo``
+or ``xargs`` and inside a process substitution (``> >(tee file)``).
+A ``>`` that is quoted is text and not a redirect, so ``grep '>'
+seqs.fasta`` only reads.
+
+A command handed to a shell as text is judged as a command of its own:
+``bash -c '...'`` and ``sh -c '...'`` (also behind ``sudo``, ``xargs`` or
+``find -exec``), ``su -c``, ``flock -c`` and ``script -c``, ``eval '...'``,
+a here-string (``bash <<< '...'``) and what an ``echo`` pipes into a shell.
+The text is judged as written, and so is a command for another machine
+inside it (``bash -c "ssh server '...'"``). A command that only mentions
+such a text is judged the same way, so a note or a commit message that
+quotes ``bash -c`` with a delete of a governed file in it is refused; that
+is the safe direction. Such texts are followed eight deep and
+sixty-four in number; a command that goes past either and names a governed
+folder is refused, since what it does there is not known.
+
 Some ways of writing a path are still not followed, because the hooks read
 the text of a command and do not run it: a path written with a variable
-(``$MURMURENT_DATA_ROOT/...``), a command inside ``$(...)`` or
-``bash -c '...'``, and a relative path after a ``cd``.
+(``$MURMURENT_DATA_ROOT/...``), a command inside ``$(...)``, a file of
+commands that a shell runs (``bash tidy.sh``), and a relative path after a
+``cd``.
 
 **A session on another machine.** The three hooks also judge a Bash command
 that reaches a declared server's data root from elsewhere: an ``ssh <server>
@@ -228,7 +250,15 @@ not complete:
 
 - **a program in another language**: a one-line Python, Perl, R, Ruby or
   Node program, or a Python program handed over as a here-document;
-- **a shell inside the command**: ``bash -c '...'``;
+- **a file of commands**: a script that a shell runs (``bash tidy.sh``),
+  since the hooks read the command and not the file;
+- **a command kept for later or made as it runs**: ``watch``, ``trap``,
+  ``at`` and ``parallel``, ``sudo -s``, a shell that reads a process
+  substitution (``bash <(...)``, ``source <(...)``), and letters spelled as
+  escapes inside ``$'...'``;
+- **a tool that does what ``tee`` does**: ``sponge``; and a file named
+  after a process substitution on the same ``tee`` (``tee >(wc -l) file``),
+  since the hooks cannot tell where the bracket closes;
 - **a path the text does not spell out**: one written with a variable, or a
   bare name after a ``cd``;
 - **a tool that writes the file an option names**: ``dd of=<file>``,

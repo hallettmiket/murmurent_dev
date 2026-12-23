@@ -186,6 +186,24 @@ def _exists(candidate: str) -> bool:
 
 
 def _bash_violation(command: str) -> str:
+    """The rejection reason for ``command`` or for a command text it hands
+    to a shell to run (``bash -c '...'``, ``eval``), or ``""`` if allowed."""
+    reason = _command_violation(command)
+    if reason or not command:
+        return reason
+    inner_texts, complete = _shell.inner_commands_read(command)
+    for inner in inner_texts:
+        reason = _command_violation(inner)
+        if reason:
+            return f"{reason} (in a command handed to a shell to run)"
+    if not complete:
+        for prefix in _protected_prefixes():
+            if prefix in command:
+                return f"{_shell.NOT_FOLLOWED}, and it names the protected path {prefix}"
+    return ""
+
+
+def _command_violation(command: str) -> str:
     """Return the rejection reason for ``command``, or ``""`` if allowed.
 
     Conservative: where the parser can't make sense of a line (a quote
@@ -208,6 +226,13 @@ def _bash_violation(command: str) -> str:
         # `>` to existing file = overwrite; `>` to new file = create (ok)
         # `>>` to existing file = append/modify; `>>` to new file = create (ok)
         if _exists(path):
+            return f"shell redirect ({op}) would overwrite protected file: {path}"
+    # The same, read with the parser: a redirect with no space after the
+    # ``>``, with something written against the file name, or a ``tee``
+    # that is not the first word after a pipe, which the pattern above does
+    # not see. A new file is still allowed.
+    for op, path in _shell.written_files(command):
+        if _is_protected_path(path) and _exists(path):
             return f"shell redirect ({op}) would overwrite protected file: {path}"
 
     pipelines, complete = _shell.read(command)
@@ -399,7 +424,12 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
         # The same rule for a stretch of the command that runs on another
         # machine whose data root is declared (ssh, scp, rsync).
         from . import remote_paths
-        for host, root, view in remote_paths.views(command):
+        # A command for the server may itself be handed to a shell here
+        # (``bash -c "ssh server '...'"``): each such text is looked through too.
+        inner = _shell.inner_commands(command)
+        roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
+        for host, root, view in (found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                 for found in remote_paths.views(text)):
             with remote_paths.on_host(host, root):
                 reason = _bash_violation(view)
             if reason:
@@ -407,6 +437,18 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
                     "decision": "deny",
                     "reason": f"protected path is write-once by lab policy; on {host}: {reason}",
                 }
+        if not _shell.inner_commands_read(command)[1]:
+            # More was handed to a shell than is followed, so a command for
+            # a server may be among what was not read.
+            for host, root in roots.items():
+                with remote_paths.on_host(host, root):
+                    named = next((p for p in _refined_prefixes() if p in command), "")
+                if named:
+                    return {
+                        "decision": "deny",
+                        "reason": ("protected path is write-once by lab policy; "
+                                   f"on {host}: {_shell.NOT_FOLLOWED}, and it names the protected path {named}"),
+                    }
     return {"decision": "allow"}
 
 
@@ -431,7 +473,7 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
             "hookSpecificOutput": {
                 "hookEventName": _event.event_name(call),
                 "permissionDecision": "deny",
-                "permissionDecisionReason": decision.get("reason", ""),
+                "permissionDecisionReason": _event.final(decision.get("reason", "")),
             },
         }))
     return 0

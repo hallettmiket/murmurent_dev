@@ -63,13 +63,15 @@ UNTOUCHABLE_FOLDERS: frozenset[str] = frozenset({"mothballed"})
 
 #: Operation kinds a tool call can amount to, in the hook's eyes.
 CREATE, OVERWRITE, DELETE = "create", "overwrite", "delete"
+#: A command that names the data root and could not be read to the end.
+UNREAD = "unread"
 
 #: What each tier answers for each operation kind.
 POLICY: dict[str, dict[str, str]] = {
-    "own_hook": {CREATE: ALLOW, OVERWRITE: ALLOW, DELETE: ALLOW},   # theirs to refuse
-    "modifiable": {CREATE: ALLOW, OVERWRITE: ALLOW, DELETE: ALLOW},
-    "mothballed": {CREATE: ALLOW, OVERWRITE: DENY, DELETE: DENY},
-    "other": {CREATE: ALLOW, OVERWRITE: DENY, DELETE: ASK},
+    "own_hook": {CREATE: ALLOW, OVERWRITE: ALLOW, DELETE: ALLOW, UNREAD: DENY},   # theirs to refuse
+    "modifiable": {CREATE: ALLOW, OVERWRITE: ALLOW, DELETE: ALLOW, UNREAD: DENY},
+    "mothballed": {CREATE: ALLOW, OVERWRITE: DENY, DELETE: DENY, UNREAD: DENY},
+    "other": {CREATE: ALLOW, OVERWRITE: DENY, DELETE: ASK, UNREAD: DENY},
 }
 
 REMOVE_COMMANDS: frozenset[str] = frozenset({"rm", "rmdir", "shred", "unlink"})
@@ -128,7 +130,33 @@ def _is_file(candidate: str) -> bool:
 
 
 def _bash_operations(command: str) -> list[tuple[str, str]]:
-    """Every (operation, path) a Bash command performs on a governed path.
+    """Every (operation, path) a Bash command performs on a governed path,
+    itself or through a command text it hands to a shell to run (``bash -c
+    '...'``, ``eval``)."""
+    return _command_operations(command) + _inner_operations(command)
+
+
+#: Added to a reason found only in a text the command hands to a shell.
+_INNER = " (in a command handed to a shell to run)"
+
+
+def _inner_operations(command: str) -> list[tuple[str, str]]:
+    """The operations of the command texts ``command`` hands to a shell to
+    run; and, when there were more of those than are followed, one that
+    refuses a command naming the data root."""
+    ops: list[tuple[str, str]] = []
+    if command and command.strip():
+        inner_texts, complete = _shell.inner_commands_read(command)
+        for inner in inner_texts:
+            ops += _command_operations(inner)
+        root = data_root()
+        if not complete and root is not None and str(root) in command:
+            ops.append((UNREAD, str(root)))
+    return ops
+
+
+def _command_operations(command: str) -> list[tuple[str, str]]:
+    """:func:`_bash_operations` for one command text, as written.
     Conservative in both directions: a line the parser cannot read (a quote
     that never closes) is let through, as the sister hooks do, and the lines
     it can read are still judged."""
@@ -137,6 +165,12 @@ def _bash_operations(command: str) -> list[tuple[str, str]]:
         return ops
     for m in _REDIRECT.finditer(command):
         path = m.group("path")
+        if tier_of(path):
+            ops.append((OVERWRITE if _is_file(path) else CREATE, path))
+    # The same, read with the parser: a redirect with no space after the
+    # ``>``, with something written against the file name, or a ``tee``
+    # that is not the first word after a pipe.
+    for _how, path in _shell.written_files(command):
         if tier_of(path):
             ops.append((OVERWRITE if _is_file(path) else CREATE, path))
     try:
@@ -233,25 +267,44 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
     worst, reason = ALLOW, ""
     rank = {ALLOW: 0, ASK: 1, DENY: 2}
 
-    def judge(ops: list[tuple[str, str]], where: str) -> None:
+    def judge(ops: list[tuple[str, str]], where: str, how: str = "") -> None:
         nonlocal worst, reason
         for op, path in ops:
             tier = tier_of(path)
             verdict = POLICY[tier][op]
             if rank[verdict] > rank[worst]:
                 worst = verdict
-                reason = f"{_WHY.get((tier, op), 'lab data policy')}: {op} of {where}{path}"
+                reason = f"{_WHY.get((tier, op), 'lab data policy')}: {op} of {where}{path}{how}"
+                if op == UNREAD:
+                    reason = f"{_shell.NOT_FOLLOWED}, and it names the data root {where}{path}"
 
-    judge(operations(call), "")
     tool = call.get("tool_name") or call.get("tool") or ""
-    if tool == "Bash":
-        # The same rules for a stretch of the command that runs on another
-        # machine whose data root is declared (ssh, scp, rsync).
+    if tool != "Bash":
+        judge(operations(call), "")
+    else:
         from . import remote_paths
         args = call.get("tool_input") or call.get("args") or {}
-        for host, root, view in remote_paths.views(args.get("command", "")):
+        command = args.get("command", "")
+        judge(_command_operations(command), "")
+        judge(_inner_operations(command), "", _INNER)
+        # The same rules for a stretch of the command that runs on another
+        # machine whose data root is declared (ssh, scp, rsync); such a
+        # command may itself be handed to a shell here (``bash -c "ssh
+        # server '...'"``), so each such text is looked through too.
+        inner = _shell.inner_commands(command)
+        roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
+        for host, root, view in (found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                 for found in remote_paths.views(text)):
             with remote_paths.on_host(host, root):
-                judge(_bash_operations(view), f"{host}:")
+                judge(_command_operations(view), f"{host}:")
+                judge(_inner_operations(view), f"{host}:", _INNER)
+        if not _shell.inner_commands_read(command)[1]:
+            # More was handed to a shell than is followed, so a command for
+            # a server may be among what was not read.
+            for host, root in roots.items():
+                if str(root) in command:
+                    with remote_paths.on_host(host, root):
+                        judge([(UNREAD, str(root))], f"{host}:")
     return {"decision": worst, "reason": reason} if worst != ALLOW else {"decision": ALLOW}
 
 
@@ -272,11 +325,14 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
         # refuse here, with a reason that says what to do instead.
         decision = {"decision": DENY, "reason": _event.refusal_for_ask(decision.get("reason", ""))}
     if decision["decision"] in (DENY, ASK):
+        reason = decision.get("reason", "")
         dst.write(json.dumps({
             "hookSpecificOutput": {
                 "hookEventName": _event.event_name(call),
                 "permissionDecision": decision["decision"],
-                "permissionDecisionReason": decision.get("reason", ""),
+                # A question goes to the member as it is; a refusal ends with
+                # what the agent is to do next.
+                "permissionDecisionReason": _event.final(reason) if decision["decision"] == DENY else reason,
             },
         }))
     return 0
