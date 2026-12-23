@@ -9,12 +9,13 @@ and are symlinked into `~/.claude/agents/` by `scripts/setup.sh`. They
 fall into three categories:
 
 **▶ Each agent has a two-minute video**: what it does, what it will not do, one real run,
-and how to use it through Claude Code. All seventeen are at
+and how to use it through Claude Code. All twenty-one are at
 [mikehallett.science/assets/videos](https://mikehallett.science/assets/videos/).
 
 - **Member** — the per-member/per-lab science toolkit (Oracle, Lab
-  Oracle, Bookworm, Blacksmith, Adversary, Artist, Teacher, Scribe,
-  Conscience, Lawyer, Millwright, Security Guard).
+  Oracle, Bookworm, Blacksmith, Inspector, Adversary, Detective, Artist,
+  Teacher, Scribe, Docent, Conscience, Lawyer, Prospector, Clerk, Millwright,
+  Security Guard, Lookout).
 - **Administrative** — centre-level singletons that act above any single
   lab (`registrar`, `centre_millwright`; a centre security guard will
   join them).
@@ -110,8 +111,8 @@ and with which it must open its reply.
 | Millwright | Provisions and health-checks member environments, repositories, storage and communication channels for one group | group | Provisioned / Skipped / Failed |
 | Centre Millwright | Centre-wide reconciler: cross-group permissions, membership drift and shared-infrastructure differences | centre | Reconciled / Drift / BLOCKED |
 | Registrar | Registry of groups, cores and collaborations; the centre-level administrative view | centre | Recorded / Conflict / Skipped |
-| Clerk | Ask it anything about the institution: it reads the answer off the institution's own pages, names the page and the date, and remembers it in the institution pack; checks documents, computes working-day dates, walks procedures | `Correct / Fix / Unknown` |
-| Lookout | Reads the places where new agentic-AI techniques appear, on a schedule, and reports the few that would make murmurent better: why in plain words first, then `ADOPT` / `CONSIDER` / `WATCH`; installs nothing | centre | `Found N worth a look / Nothing new / Unknown` |
+| Clerk | Ask it anything about the institution: it reads the answer off the institution's own pages, names the page and the date, and remembers it in the institution pack; checks documents, computes working-day dates, walks procedures | centre | `Correct / Fix / Unknown` |
+| Lookout | Reads the places where new tools, models and techniques appear, on a timer or on request, and reports the few that would improve the repository it is run in: why in plain words first, then `ADOPT` / `CONSIDER` / `WATCH`; installs nothing | member | `Found N worth a look / Nothing new / Unknown` |
 | Prospector | Finds the funding opportunities a person may apply for, internal and external, reading each off the funder's own page: who may apply, what it pays, the deadlines, what the pre-application asks for, the link, the date read | member | `Found N open / None open / Unknown` |
 
 ### Which model each agent runs on
@@ -431,6 +432,17 @@ shared code ([Code work](code_work.md)).
 Its tool and library preferences are configurable: a lab can standardize on,
 say, Streamlit over Dash, or a particular statistics stack, by changing the
 agent's defaults rather than re-instructing it every session.
+
+**Who made the choices.** Agents given the same analysis tend to make the
+same four choices: which samples are in, how the outcome is defined, which
+model or test is used, and what counts as a result. A lab that hands every
+analysis to one agent loses the variety that would catch a mistake. So the
+Blacksmith uses what your request, the experiment's files or an approved plan
+fixes. Where nothing fixes a choice, a plan lists the options and leaves the
+pick to you; a job without a plan runs one option and names the others. Every
+report ends with a list, "Who made the choices", saying for each of the four
+what was chosen, what was not, and who chose. The Adversary asks for that list
+when it reviews an analysis.
 
 **Verdict vocabulary:** `Done / Partial / Failed: <one-line what>`
 
@@ -936,6 +948,10 @@ codes and letterhead; **compute** a date in working days that never lands on
 a holiday; **walk** a procedure to its next steps with their forms. The
 Docent asks the Clerk for the institution-specific paperwork. Everything
 about the pack: [`docs/institution_pack.md`](institution_pack.md).
+
+When it reads several pages together, it opens a page again before crediting
+a fact to it, because facts can be mixed up between pages fetched at the same
+time. The Bookworm and the Prospector do the same.
 
 ## Prospector
 

@@ -245,6 +245,11 @@ Consequences worth knowing before you treat the trees as protected:
 2. **The hook is per-user and mode 0700.** It is installed into one member's
    Claude Code configuration. It does nothing for a second member until they
    run ``murmurent install --hooks`` themselves.
+   It is also installed into one settings folder. Where ``CLAUDE_CONFIG_DIR``
+   moves Claude Code to another folder, Claude Code reads no hook from
+   ``~/.claude``, so the install writes to the folder Claude Code reads, and
+   ``murmurent doctor`` says in its ``settings folder`` line when the two
+   differ. Run the install again after setting or changing that variable.
 3. **It is inert outside a session.** A plain shell, a cron job, a batch
    script, an editor: none of them go through the hook. It only sees tool
    calls made inside Claude Code.

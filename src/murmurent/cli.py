@@ -2494,6 +2494,76 @@ def oracle_doctor_cmd() -> None:
     console.print(probe.detail)
 
 
+@oracle_group.command(
+    "review",
+    help="List Oracle entries worth a second look (schema, duplicates, broken "
+         "links, old entries). Reads only; changes no entry.",
+)
+@click.option("--tier", type=click.Choice(["personal", "lab", "both"]), default="personal",
+              show_default=True, help="Which Oracle to review.")
+@click.option("--older-than", "older_than", type=click.IntRange(min=1), default=None,
+              help="List an entry not revisited for more than this many days "
+                   "(default: 365).")
+@click.option("--out", "out_path", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Also write the report to this new file. Outside your personal vault, "
+                   "findings on entries not marked standard are left out.")
+def oracle_review_cmd(tier: str, older_than: int | None, out_path: Path | None) -> None:
+    """Print a review of the Oracle: proposals for a person to accept or not.
+
+    Reads the entries on disk and nothing else: no entry is edited, renamed
+    or deleted, the vault is not pulled from its remote, and no model or
+    network is used.
+    """
+    from .core import oracle_publish as _op
+    from .core import oracle_review as _rev
+
+    stale_days = older_than or _rev.DEFAULT_STALE_DAYS
+    folders: dict[str, Path] = {}
+    link_roots: dict[str, list[Path]] = {}
+    vault: Path | None = None
+    if tier in ("personal", "both"):
+        try:
+            personal = _op.personal_oracle_dir()
+        except _op.OracleError as exc:
+            raise click.ClickException(str(exc)) from exc
+        folders["personal"] = personal
+        # A link in the vault may name any note of the vault, so links are
+        # looked up in the folder that holds the Oracle folder too, when that
+        # folder is an Obsidian vault (it has a `.obsidian` folder).
+        if (personal.parent / ".obsidian").is_dir():
+            vault = personal.parent
+            link_roots["personal"] = [vault]
+    if tier in ("lab", "both"):
+        try:
+            folders["lab"] = _op.lab_oracle_dir()
+        except Exception as exc:  # noqa: BLE001 - no lab records repository here
+            raise click.ClickException(f"could not find the Lab Oracle: {exc}") from exc
+    for name, folder in folders.items():
+        if not folder.is_dir():
+            raise click.ClickException(f"the {name} Oracle folder does not exist: {folder}")
+
+    result = _rev.review(folders, stale_days=stale_days, link_roots=link_roots)
+    click.echo(_rev.render_report(result, stale_days=stale_days), nl=False)
+
+    if out_path is None:
+        return
+    out_path = out_path.expanduser()
+    if out_path.exists():
+        raise click.ClickException(f"{out_path} already exists; choose a new file name")
+    target = out_path.resolve()
+    for folder in folders.values():
+        if target.is_relative_to(folder.resolve()):
+            raise click.ClickException(
+                "the report is not an entry; write it outside the Oracle folder"
+            )
+    is_in_vault = vault is not None and target.is_relative_to(vault.resolve())
+    out_path.write_text(
+        _rev.render_report(result, stale_days=stale_days, include_sensitive=is_in_vault),
+        encoding="utf-8",
+    )
+    click.echo(f"\nReport written to {out_path}")
+
+
 @oracle_group.command("vault-drafts", help="List personal-vault Oracle drafts awaiting publish.")
 def oracle_vault_drafts_cmd() -> None:
     from .core import oracle_publish as _op

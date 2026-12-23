@@ -191,9 +191,9 @@ derived outputs. The legacy names `raw/` and `refined/`, along with the
 transition. `murmurent data migrate` renames an existing root to the new
 scheme.
 
-**How the invariant is enforced.** Murmurent installs two Claude Code
-hooks, registered by `murmurent install --hooks`, that make these
-rules mechanical rather than a matter of convention:
+**How the invariant is enforced.** Murmurent installs three Claude Code
+hooks, programs that Claude Code runs before each action an agent takes.
+`murmurent install --hooks` registers them:
 
 - [`raw_guard`](https://github.com/hallettmiket/murmurent/blob/main/src/murmurent/hooks/raw_guard.py)
   blocks any write, edit, rename, truncate, chmod, or delete under
@@ -203,6 +203,21 @@ rules mechanical rather than a matter of convention:
   blocks delete or overwrite of any file that already exists under
   `append_only/`, while still allowing brand-new files. This is what makes
   `append_only/` append-only.
+- [`data_root_guard`](https://github.com/hallettmiket/murmurent/blob/main/src/murmurent/hooks/data_root_guard.py)
+  covers the rest of the data folder. `modifiable/` is free, `mothballed/`
+  takes new files only, and elsewhere a new file is written freely, an
+  overwrite is refused, and a delete asks you first.
+
+**A refusal is final.** When a hook refuses a change, the agent must stop and
+tell you what was refused and why. It may not make the same change another
+way, such as from a script or on another machine. You can run the command
+yourself if you want it.
+
+The hooks protect against an agent's mistake, and only inside a Claude Code
+session. They read the text of a command, so a delete written inside a script
+goes past them, and they do nothing in a plain terminal. What they catch and
+what they miss is listed in
+[`rules/data-storage.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/data-storage.md).
 
 To supersede a refined file, write a new integer-suffixed version
 (`file_2.csv`) instead of overwriting `file_1.csv`.
@@ -266,6 +281,7 @@ it never gets promoted to the Lab Oracle.
 | New Lab Oracle entries arrive only via reviewed `murmurent oracle publish` | `lab_oracle` agent has no `Write` tool; the CLI is the only write path |
 | `immutable/` is read-only | `raw_guard` hook, blocks Write/Edit/NotebookEdit/Bash on `immutable/` |
 | `append_only/` is append-only | `protected_paths` hook, blocks delete/overwrite of existing files |
+| The rest of the data folder: no overwrites, deletes only with your say-so (`modifiable/` is free) | `data_root_guard` hook |
 | Clinical-cohort records never enter the oracle or a vector index | Tier-3 storage plus a de-identifying MCP boundary; only provenance/summary metadata reaches Tier 2 |
 
 ---
