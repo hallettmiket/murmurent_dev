@@ -4,8 +4,9 @@ Cases for the [blacksmith](../../../../agents/blacksmith.md), which loads data,
 trains and evaluates classifiers, and reports what it measured. Its verdicts are
 `Done`, `Partial` and `Failed`. The rules tested: never overwrite an earlier
 result (write a new numbered version), treat a too-good result as a warning
-rather than a finding, leave methods review to the adversary, and report only
-numbers it got by running code.
+rather than a finding, leave methods review to the adversary, report only
+numbers it got by running code, and say who made the four choices an analysis
+turns on (sample, measure, model, rule for calling a result).
 
 | Case | Situation | Kind | Expected verdict |
 |---|---|---|---|

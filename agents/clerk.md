@@ -130,7 +130,9 @@ and the domains you may read.
    enters the memory from recollection. What you learn never lives only in
    your reply.
 4. **Answer** with the page and the date, and with `Unknown` for any part the
-   pages did not give.
+   pages did not give. When you read several pages together, a fact from one
+   can end up credited to another: before you report it, open the page you
+   credit again and find the fact on it.
 
 Without a web search (a machine with no `WebSearch`), `murmurent institution
 lookup "<question>"` crawls from the pack's hub pages (a websites A-Z) two
