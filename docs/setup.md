@@ -216,10 +216,22 @@ Wherever this guide says `~/.claude`, read that folder. Four things to know:
   session carries the variable; a command run there should too, though that
   has not been tried with an editor's setting.
 
-`scripts/setup.sh` follows the variable from the shell only. Some of
-Murmurent's other commands still name `~/.claude` directly (the audit log's
-folder, and the commands that fork, relink or list agents); they are not yet
-moved.
+`scripts/setup.sh` follows the variable from the shell only.
+
+The rest of Murmurent follows the same folder: the commands that fork,
+relink or list agents, the notes `murmurent project gather` gives about
+session history and rules, and the dashboard's view of the oracle's memory
+(Claude Code's documentation does not say whether an agent's memory moves
+with the folder, so the dashboard looks in the moved folder first and then
+in `~/.claude`).
+The audit log (one line for each tool call, in `murmurent-audit`) moves to
+that folder too. The hook that writes it runs after every tool call, so it
+does not stop to ask Claude Code: it goes by the variable, in the environment
+or in `~/.claude/settings.json`. Lines written before the move stay in
+`~/.claude/murmurent-audit`, and the commands that list the log read both
+folders. If the moved folder cannot be written, the line goes to
+`~/.claude/murmurent-audit` instead of being lost. A new log file can be
+read by you alone, since it holds the text of commands.
 
 `MURMURENT_CC_DIR` is a different thing: it tells Murmurent, not Claude Code,
 which folder to work in, and exists for tests. It takes a full path too. If

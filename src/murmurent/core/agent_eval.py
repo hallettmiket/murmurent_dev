@@ -428,6 +428,14 @@ def commons_note(commons: Path) -> str:
 def denied_paths(root: Path) -> list[Path]:
     home = Path.home()
     paths = [home / n for n in DENIED_HOME if (home / n).exists()]
+    # Claude Code's records, when CLAUDE_CONFIG_DIR keeps them outside ~/.claude.
+    from . import harness_claude_code as _cc
+
+    # Both the folder murmurent was told to use (MURMURENT_CC_DIR) and the
+    # one Claude Code reads, where the two differ.
+    for claude in (_cc.config_dir(), _cc._found_folder().path):
+        if claude.exists():
+            paths.append(claude)
     paths.append(root.resolve())
     for key in REAL_PATH_ENV:
         if os.environ.get(key):

@@ -26,7 +26,23 @@ from ..core.projects import project_path
 WORKSPACE_DIR = Path.home() / ".murmurent" / "workspaces"
 DEFAULT_NOTEBOOK_SUBFOLDER = "lab-notebook"
 DEFAULT_ORACLE_SUBFOLDER = "oracle"
-PERSONAL_ORACLE_FALLBACK = Path.home() / ".claude" / "agent-memory" / "oracle"
+#: Set to pin the folder (a test does); ``None`` means the oracle's memory
+#: in the settings folder Claude Code reads, found when it is asked for.
+PERSONAL_ORACLE_FALLBACK: Path | None = None
+
+
+def _personal_oracle_fallback() -> Path:
+    """``agent-memory/oracle`` in Claude Code's settings folder. Claude
+    Code's documentation does not say whether a subagent's memory moves with
+    ``CLAUDE_CONFIG_DIR`` (read 23 December 2026), so this looks in the moved
+    folder first and, when the memory is not there, in ``~/.claude``."""
+    if PERSONAL_ORACLE_FALLBACK is not None:
+        return PERSONAL_ORACLE_FALLBACK
+    from ..core import harness_claude_code as _cc
+
+    moved = _cc.config_dir() / "agent-memory" / "oracle"
+    usual = Path.home() / ".claude" / "agent-memory" / "oracle"
+    return usual if usual.is_dir() and not moved.is_dir() else moved
 
 # `claude agents` (the background-session TUI) shipped here. Older CLIs
 # would error out, so the workspace task gates on this version.
@@ -91,8 +107,9 @@ def gather_folders(
         if personal_oracle.is_dir():
             folders.append(WorkspaceFolder(name="My Oracle", path=personal_oracle))
 
-    if not any(f.name == "My Oracle" for f in folders) and PERSONAL_ORACLE_FALLBACK.is_dir():
-        folders.append(WorkspaceFolder(name="My Oracle", path=PERSONAL_ORACLE_FALLBACK))
+    fallback = _personal_oracle_fallback()
+    if not any(f.name == "My Oracle" for f in folders) and fallback.is_dir():
+        folders.append(WorkspaceFolder(name="My Oracle", path=fallback))
 
     if lab_oracle_vault:
         lab_path = Path(lab_oracle_vault).expanduser()
