@@ -3,16 +3,30 @@ Purpose: PHI pattern detection hook for Claude Code. Active *only* when the
          current project is ``sensitivity: protected`` (or the former name
          ``clinical``). Pre-call: refuses
          outbound prompts containing PHI-shaped patterns. Post-call: redacts
-         matches in the returned content.
+         matches in the returned content. Prompt: refuses a prompt that
+         carries an attached document, or an attached image that holds a
+         PHI-shaped pattern or cannot be checked.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-05-07
-Input: Tool-call (PreToolUse) or tool-result (PostToolUse) JSON on stdin.
+Input: Tool-call (PreToolUse), tool-result (PostToolUse) or prompt
+       (UserPromptSubmit) JSON on stdin.
 Output: Decision JSON ({"decision": "allow"|"deny", ...}) or modified result
-        JSON ({"decision": "modify", "tool_response": {...}}) on stdout.
+        JSON ({"decision": "modify", "tool_response": {...}}) on stdout. For a
+        prompt: nothing (the prompt goes ahead) or
+        ``{"decision": "block", "reason": ...}``.
 
 Run as ``python -m murmurent.hooks.phi_check``. The phase-4 ``murmurent install --hooks``
-registers it under ``PreToolUse`` and ``PostToolUse`` matchers in
-``~/.claude/settings.json``.
+registers it under ``PreToolUse``, ``PostToolUse`` and ``UserPromptSubmit``
+matchers in ``~/.claude/settings.json``.
+
+The prompt check (lookout discussion #426, item 9). Claude Code 2.1.348 or
+later tells a ``UserPromptSubmit`` hook what was attached to a prompt: an
+``attachments`` list whose entries have a ``type`` of ``image`` or
+``document``, and can have a ``media_type`` and, for a saved image, a
+``file_path``. A document has no file a hook can read. A file named by its
+path in the prompt (with ``@``) is not listed, so this check never sees it.
+An older Claude Code sends no ``attachments`` key, and the check then does
+nothing, as before.
 """
 
 from __future__ import annotations
@@ -20,7 +34,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import IO, Any
 
@@ -226,14 +243,167 @@ def evaluate_post(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Prompt attachments (UserPromptSubmit)
+# ---------------------------------------------------------------------------
+
+PROMPT_EVENT = "UserPromptSubmit"
+
+#: The program that reads the text in an image (optical character
+#: recognition). Not a dependency of murmurent: used when it is installed.
+TEXT_READER = "tesseract"
+
+#: Claude Code cancels a prompt hook after 30 seconds and then lets the prompt
+#: through. All images of one prompt are read within this many seconds, well
+#: inside that limit, and an image not read in time is refused.
+IMAGE_READ_BUDGET_SECONDS = 15.0
+
+#: An image larger than this is not handed to the text reader.
+IMAGE_MAX_BYTES = 25 * 1024 * 1024
+
+
+def _text_reader() -> str | None:
+    """Full path of the text reader on this machine, or ``None``."""
+    return shutil.which(TEXT_READER)
+
+
+def _read_image_text(path: Path, reader: str, timeout: float) -> str | None:
+    """The text ``reader`` finds in the image at ``path``; ``None`` when it
+    could not read the image (it failed, or took longer than ``timeout``)."""
+    try:
+        res = subprocess.run(  # noqa: S603 - fixed program, path passed as one argument
+            [reader, str(path), "stdout"],
+            capture_output=True, text=True, errors="replace",
+            timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    return res.stdout
+
+
+def _check_image(entry: dict[str, Any], reader: str | None, deadline: float) -> tuple[str, list[str]]:
+    """Judge one attached image.
+
+    Returns ``("clean", [])``, ``("phi", labels)`` or ``("unchecked", [why])``.
+    """
+    raw_path = entry.get("file_path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return "unchecked", ["Claude Code did not save it as a file"]
+    if reader is None:
+        return "unchecked", [f"the text reader `{TEXT_READER}` is not installed on this machine"]
+    try:
+        path = Path(raw_path).expanduser().resolve()
+        if not path.is_file():
+            return "unchecked", ["its saved file could not be found"]
+        if path.stat().st_size > IMAGE_MAX_BYTES:
+            return "unchecked", ["it is too large to read"]
+    except (OSError, RuntimeError, ValueError):
+        return "unchecked", ["its saved file could not be opened"]
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return "unchecked", ["there was no time left to read it"]
+    text = _read_image_text(path, reader, remaining)
+    if text is None:
+        return "unchecked", ["the text reader could not read it in time"]
+    labels = sorted({h[0] for h in _pattern_hits(text)})
+    if labels:
+        return "phi", labels
+    return "clean", []
+
+
+_SEND_AGAIN = (
+    "Remove the attachment and send the prompt again. If you are sure the file holds "
+    "no patient information, save it in the project folder and give its path in the "
+    "prompt instead."
+)
+
+
+def evaluate_prompt(payload: dict[str, Any]) -> dict[str, Any]:
+    """Decide on a submitted prompt by what is attached to it.
+
+    Nothing attached, or no ``attachments`` key at all (Claude Code before
+    2.1.348): allow, without looking the project up. Not a protected project:
+    allow. In a protected project: refuse a document or anything of an unknown
+    kind (neither can be read), and refuse an image that holds a PHI-shaped
+    pattern or that could not be read.
+    """
+    attachments = payload.get("attachments")
+    if not attachments:
+        return {"decision": "allow"}
+    try:
+        return _evaluate_attachments(payload, attachments)
+    except Exception:  # noqa: BLE001 - something is attached and unjudged: refuse
+        return {
+            "decision": "block",
+            "reason": (
+                "murmurent stopped this prompt. Something is attached to it, and the check "
+                "for patient identifiers failed before it could tell whether this project "
+                f"holds patient data. {_SEND_AGAIN}"
+            ),
+        }
+
+
+def _evaluate_attachments(payload: dict[str, Any], attachments: Any) -> dict[str, Any]:
+    cwd = payload.get("cwd")
+    if not _is_protected_project(cwd if isinstance(cwd, str) and cwd else None):
+        return {"decision": "allow"}
+    entries = attachments if isinstance(attachments, list) else [attachments]
+
+    unreadable = 0          # documents and anything that is not an image
+    phi_labels: set[str] = set()
+    unchecked: list[str] = []
+    reader = _text_reader()
+    deadline = time.monotonic() + IMAGE_READ_BUDGET_SECONDS
+    for entry in entries:
+        kind = entry.get("type") if isinstance(entry, dict) else None
+        if kind != "image":
+            unreadable += 1
+            continue
+        verdict, detail = _check_image(entry, reader, deadline)
+        if verdict == "phi":
+            phi_labels.update(detail)
+        elif verdict == "unchecked":
+            unchecked.extend(d for d in detail if d not in unchecked)
+
+    if not (unreadable or phi_labels or unchecked):
+        return {"decision": "allow"}
+
+    why: list[str] = []
+    if unreadable:
+        why.append(
+            "It has an attached document. An attached document goes to the model as it "
+            "is, and murmurent cannot open it to check for patient identifiers."
+        )
+    if phi_labels:
+        why.append(
+            "An attached image holds text shaped like a patient identifier "
+            f"({', '.join(sorted(phi_labels))})."
+        )
+    if unchecked:
+        why.append(
+            "An attached image could not be checked for patient identifiers: "
+            f"{'; '.join(unchecked)}."
+        )
+    return {
+        "decision": "block",
+        "reason": (
+            "murmurent stopped this prompt because this project is marked as holding "
+            f"patient data (sensitivity: protected). {' '.join(why)} {_SEND_AGAIN}"
+        ),
+    }
+
+
 def main(
     stdin: IO[str] | None = None, stdout: IO[str] | None = None, mode: str | None = None
 ) -> int:
     """Read stdin, write the decision JSON to stdout.
 
-    ``mode`` is ``"pre"`` (default) or ``"post"``. Inferred from
+    ``mode`` is ``"pre"`` (default), ``"post"`` or ``"prompt"``. Inferred from
     ``$MURMURENT_PHI_HOOK_MODE`` when not passed. The shipped install registers
-    two hook entries — one per mode — pointing at this same module.
+    one hook entry per mode, each pointing at this same module. An input that
+    names itself a ``UserPromptSubmit`` is judged as a prompt whatever the mode.
     """
     src = stdin or sys.stdin
     dst = stdout or sys.stdout
@@ -248,6 +418,13 @@ def main(
     except json.JSONDecodeError:
         return 0
     if not isinstance(payload, dict):
+        return 0
+    if mode == "prompt" or payload.get("hook_event_name") == PROMPT_EVENT:
+        decision = evaluate_prompt(payload)
+        if decision.get("decision") == "block":
+            # The form Claude Code's hooks page gives for refusing a prompt:
+            # the reason is shown to the member and is not sent to the model.
+            dst.write(json.dumps({"decision": "block", "reason": decision.get("reason", "")}))
         return 0
     decision = evaluate_post(payload) if mode == "post" else evaluate_pre(payload)
     dec = decision.get("decision")

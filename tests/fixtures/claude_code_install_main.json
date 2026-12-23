@@ -206,6 +206,16 @@
         {
           "hooks": [
             {
+              "command": "MURMURENT_PHI_HOOK_MODE=prompt /opt/venv/bin/python -m murmurent.hooks.phi_check",
+              "name": "murmurent-phi-prompt",
+              "type": "command"
+            }
+          ],
+          "matcher": ".*"
+        },
+        {
+          "hooks": [
+            {
               "command": "/opt/venv/bin/python -m murmurent.hooks.context_inject",
               "name": "murmurent-context-inject",
               "type": "command"

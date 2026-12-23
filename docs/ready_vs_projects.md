@@ -41,6 +41,27 @@ What readiness does buy, all of it keyed on that marker file:
    inside a project repo → no PHI context to guard"*. In a folder that is not
    ready, **the check does nothing**. This is the reason to make a folder
    ready, and the only one that can cost you something real.
+
+   The same check looks at what is attached to a prompt, in a project whose
+   sensitivity is `protected` only. A file attached to a message goes to the
+   model as it is, so:
+
+   - a prompt with an attached **document** (a PDF, say) is refused, and the
+     message says why. Claude Code tells the check that a document is
+     attached but gives it no file to read, so it cannot be checked;
+   - an attached **image** is read with `tesseract`, a program that finds the
+     text in a picture, when that program is installed. The prompt is refused
+     if the text holds one of the patterns above;
+   - an image that cannot be read (no `tesseract` on the machine, or Claude
+     Code did not save the image as a file) is refused too.
+
+   Three limits. This needs Claude Code 2.1.348 or later; an older one does
+   not say what is attached, and the check then does nothing. A file you name
+   by its path in the prompt (`@notes.pdf`) is not an attachment and is not
+   seen by this check. And reading the text in an image finds typed
+   identifiers only: a photograph of a person, or handwriting, passes.
+   Projects that are `standard` or `restricted` are not affected. Run
+   `murmurent install --hooks` again to get the check.
 2. **The audit log attributes activity to a project.** `hooks/audit.py` names
    the project the same way; without a marker the entry is recorded without it.
 3. **The repo is found as part of its project.** `core.cert_projects` finds a
