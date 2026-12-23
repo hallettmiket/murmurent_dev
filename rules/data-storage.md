@@ -115,6 +115,44 @@ The three hooks together make the tree read as its names say: nothing in
 overwrites never, deletes only with a person's say-so. With no data root set
 in the environment the third hook guards nothing rather than guessing.
 
+**A command that never names the file.** The hooks also judge a Bash command
+that reaches a governed folder without naming a file in it:
+
+- a delete or a change that ``xargs`` or ``parallel`` runs on paths a pipe
+  hands it (``find <folder> ... | xargs rm``), a ``find`` that deletes or
+  changes what it finds (also one that another ``find`` runs), a copy
+  written over each of those paths (``find <folder> -exec cp new.txt {} \;``),
+  and an in-place edit (``sed -i``). The command may
+  sit behind ``sudo`` or ``nice``, or be handed over as one quoted string
+  (``parallel 'rm {}'``, ``xargs sh -c '...'``). Where it says where each
+  path goes (``xargs -I{}``), it is judged by what it makes of the path
+  there: ``rm {}`` deletes the path itself, ``rm -rf <root>/{}`` is judged
+  as ``<root>/*``, and ``rm /tmp/scratch/{}`` with names read from a
+  governed folder touches nothing governed and is allowed;
+- a command that acts on a folder **holding** ``immutable/``, ``append_only/``
+  or the lab notebook: a recursive delete, a move, a recursive permission
+  change or a deleting ``find`` aimed at the data root or at a folder above
+  it, or at a wildcard the shell expands to the governed folder
+  (``<root>/*``). This is refused where the governed folder exists.
+
+``-prune`` does not make such a ``find`` safe. ``-delete`` handles a folder's
+contents before the folder itself, so the folder you meant to skip is not
+skipped. Start the ``find`` inside the folder you mean
+(``find <root>/modifiable/<project> ...``), and the hooks judge that folder
+alone.
+
+A command of several lines is read a line at a time. A comment ends with its
+line, and the text of a here-document (``cat <<EOF ... EOF``) is read on its
+own, as far as the word that ends it, so neither hides the commands around
+it. That text is judged as commands too, because it may be handed to a shell
+(``bash <<EOF``). A line with a quote that never closes cannot be read and is
+left out; the other lines are still judged.
+
+Some ways of writing a path are still not followed, because the hooks read
+the text of a command and do not run it: a path written with a variable
+(``$MURMURENT_DATA_ROOT/...``), a command inside ``$(...)`` or
+``bash -c '...'``, and a relative path after a ``cd``.
+
 **A session on another machine.** The three hooks also judge a Bash command
 that reaches a declared server's data root from elsewhere: an ``ssh <server>
 '...'`` whose remote command touches that root, or an ``rsync`` or ``scp``

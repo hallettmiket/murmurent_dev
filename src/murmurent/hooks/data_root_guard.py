@@ -33,6 +33,13 @@ Like its sisters this is a guardrail for an agent's mistake, not a security
 perimeter: it sees tool calls made inside a Claude Code session and nothing
 else, and it reads the text of a Bash command, so a command that merely
 mentions a governed path beside a redirect is refused too.
+
+A Bash command is read twice. The first reading takes the whole line and
+finds the commands that name the file they delete, change, move or copy
+onto. The second, with the parser the sister hooks share, finds the ones
+that do not: an in-place edit (``sed -i``), a ``find`` that deletes or
+changes what it finds, and a command that ``xargs`` or ``parallel`` runs on
+paths a pipe hands it (``find <folder> ... | xargs rm``).
 """
 
 from __future__ import annotations
@@ -44,6 +51,8 @@ import shlex
 import sys
 from pathlib import Path
 from typing import IO, Any
+
+from . import _shell
 
 ALLOW, DENY, ASK = "allow", "deny", "ask"
 
@@ -86,7 +95,9 @@ def tier_of(candidate: str) -> str:
     root = data_root()
     if not candidate or root is None:
         return ""
-    path = Path(candidate).expanduser()
+    # os.path.expanduser leaves a "~name" it cannot resolve as it is;
+    # Path.expanduser raises on one, and a file pattern such as '~*' is one.
+    path = Path(os.path.expanduser(candidate))
     if not path.is_absolute():
         return ""
     try:
@@ -118,8 +129,9 @@ def _is_file(candidate: str) -> bool:
 
 def _bash_operations(command: str) -> list[tuple[str, str]]:
     """Every (operation, path) a Bash command performs on a governed path.
-    Conservative in both directions: a command the parser cannot read is
-    let through, as the sister hooks do."""
+    Conservative in both directions: a line the parser cannot read (a quote
+    that never closes) is let through, as the sister hooks do, and the lines
+    it can read are still judged."""
     ops: list[tuple[str, str]] = []
     if not command or not command.strip():
         return ops
@@ -128,25 +140,64 @@ def _bash_operations(command: str) -> list[tuple[str, str]]:
         if tier_of(path):
             ops.append((OVERWRITE if _is_file(path) else CREATE, path))
     try:
-        tokens = shlex.split(command, comments=True, posix=True)
+        runs = [shlex.split(command, comments=True, posix=True)]
     except ValueError:
-        return ops
-    for i, tok in enumerate(tokens):
-        name = Path(tok).name
-        positionals = [a for a in tokens[i + 1:] if not a.startswith("-")]
-        if name in REMOVE_COMMANDS:
-            ops += [(DELETE, a) for a in positionals if tier_of(a)]
-        elif name in MODIFY_COMMANDS:
-            ops += [(OVERWRITE, a) for a in positionals if tier_of(a)]
-        elif name == "mv" and len(positionals) >= 2:
-            *sources, dest = positionals
-            ops += [(DELETE, s) for s in sources if tier_of(s)]
-            if tier_of(dest):
+        # A quote that never closes somewhere: each command on the lines
+        # that can be read is judged on its own.
+        runs = [list(seg) for pipeline in _shell.read(command)[0] for seg in pipeline]
+    for tokens in runs:
+        for i, tok in enumerate(tokens):
+            name = Path(tok).name
+            positionals = [a for a in tokens[i + 1:] if not a.startswith("-")]
+            if name in REMOVE_COMMANDS:
+                ops += [(DELETE, a) for a in positionals if tier_of(a)]
+            elif name in MODIFY_COMMANDS:
+                ops += [(OVERWRITE, a) for a in positionals if tier_of(a)]
+            elif name == "mv" and len(positionals) >= 2:
+                *sources, dest = positionals
+                ops += [(DELETE, s) for s in sources if tier_of(s)]
+                if tier_of(dest):
+                    ops.append((OVERWRITE if _is_file(dest) else CREATE, dest))
+            elif name in COPY_LIKE_COMMANDS and positionals:
+                dest = positionals[-1]
+                if tier_of(dest):
+                    ops.append((OVERWRITE if _is_file(dest) else CREATE, dest))
+    return ops + _indirect_operations(command)
+
+
+def _indirect_operations(command: str) -> list[tuple[str, str]]:
+    """The operations of a Bash command that name no file to a deleting or
+    changing command directly: an in-place edit (``sed -i``), a ``find`` that
+    deletes or changes what it finds, and a command that ``xargs`` or
+    ``parallel`` runs on paths a pipe hands it. The same shapes the two tier
+    guards catch, read with the parser they share."""
+    ops: list[tuple[str, str]] = []
+    for tokens in (seg for pipeline in _shell.read(command)[0] for seg in pipeline):
+        ops += [(OVERWRITE, a) for a in _shell.in_place_targets(tokens) if tier_of(a)]
+        action = _shell.find_action(tokens)
+        if action:
+            kind = DELETE if action == "delete" else OVERWRITE
+            ops += [(kind, a) for a in _shell.find_mutation_targets(tokens) if tier_of(a)]
+        for _name, args in _shell.find_runs(tokens, COPY_LIKE_COMMANDS | {"mv"}):
+            # A copy or a move that a find runs, to a place the command names.
+            positionals = [a for a in args if not a.startswith("-")]
+            if len(positionals) >= 2 and tier_of(positionals[-1]):
+                dest = positionals[-1]
                 ops.append((OVERWRITE if _is_file(dest) else CREATE, dest))
-        elif name in COPY_LIKE_COMMANDS and positionals:
-            dest = positionals[-1]
-            if tier_of(dest):
-                ops.append((OVERWRITE if _is_file(dest) else CREATE, dest))
+        # A copy, read as the one command it is: in the reading above, a
+        # bracket or a separator after it is taken for its destination.
+        for i, tok in enumerate(tokens):
+            if Path(tok).name in COPY_LIKE_COMMANDS:
+                for dest in _shell.copy_destinations(list(tokens[i + 1:])):
+                    if tier_of(dest):
+                        ops.append((OVERWRITE if _is_file(dest) else CREATE, dest))
+        # A copy onto each path a find found or a pipe handed over.
+        ops += [(OVERWRITE, word) for word, _deep in _shell.copied_onto(tokens, COPY_LIKE_COMMANDS)
+                if tier_of(word)]
+        fed = _shell.fed(tokens, REMOVE_COMMANDS | {"mv"}, MODIFY_COMMANDS | {"tee"})
+        if fed:
+            kind = DELETE if fed.kind == "delete" else OVERWRITE
+            ops += [(kind, word) for word, _deep in fed.targets if tier_of(word)]
     return ops
 
 
