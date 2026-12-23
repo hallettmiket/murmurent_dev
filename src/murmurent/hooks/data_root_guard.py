@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-from . import _shell
+from . import _event, _shell
 
 ALLOW, DENY, ASK = "allow", "deny", "ask"
 
@@ -266,10 +266,15 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
     except json.JSONDecodeError:
         return 0
     decision = evaluate(call if isinstance(call, dict) else {})
+    if decision["decision"] == ASK and _event.cannot_ask(call):
+        # A command a skill runs as it loads. Claude Code cannot put the
+        # question to the member there and would refuse with the bare reason;
+        # refuse here, with a reason that says what to do instead.
+        decision = {"decision": DENY, "reason": _event.refusal_for_ask(decision.get("reason", ""))}
     if decision["decision"] in (DENY, ASK):
         dst.write(json.dumps({
             "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
+                "hookEventName": _event.event_name(call),
                 "permissionDecision": decision["decision"],
                 "permissionDecisionReason": decision.get("reason", ""),
             },

@@ -27,6 +27,7 @@ from typing import IO, Any
 from ..core import sensitivity as _sens
 from ..core.frontmatter import parse_file
 from ..core.repo import find_project_repo
+from . import _event
 
 REDACTION = "[REDACTED-PHI]"
 
@@ -251,7 +252,7 @@ def main(
     decision = evaluate_post(payload) if mode == "post" else evaluate_pre(payload)
     dec = decision.get("decision")
     if dec == "deny":
-        event = "PostToolUse" if mode == "post" else "PreToolUse"
+        event = "PostToolUse" if mode == "post" else _event.event_name(payload)
         dst.write(json.dumps({
             "hookSpecificOutput": {
                 "hookEventName": event,

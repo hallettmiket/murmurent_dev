@@ -49,6 +49,8 @@ import sys
 from pathlib import PurePath
 from typing import IO, Any
 
+from . import _event
+
 ALLOW, DENY = "allow", "deny"
 
 #: Kept in step with ``murmurent.core.watch.GUARDED_FILENAMES`` (a test checks
@@ -141,7 +143,7 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
     if decision["decision"] == DENY:
         dst.write(json.dumps({
             "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
+                "hookEventName": _event.event_name(call),
                 "permissionDecision": DENY,
                 "permissionDecisionReason": decision.get("reason", ""),
             },

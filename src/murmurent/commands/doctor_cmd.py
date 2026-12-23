@@ -330,6 +330,47 @@ def check_permission_rules() -> Check:
                  "written: Claude Code's file tools are refused murmurent's secrets; a push of a draft asks first")
 
 
+def check_skill_command_guards() -> Check:
+    """Do the data guards also judge a shell command that a skill runs as it
+    loads? Claude Code does not send those through the hook the guards have
+    always used; from version 2.1.332 it has a second hook point for them,
+    and ``murmurent install --hooks`` registers the guards there. A warning,
+    not a failure: the guards on ordinary tool calls do not depend on it."""
+    from ..core import harness_claude_code as _cc
+
+    name = "skill commands"
+    first = ".".join(map(str, _cc.SKILL_COMMANDS_FROM))
+    settings_path = _cc_dir() / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):       # unreadable, not text, or not JSON
+        return Check(name, WARN, f"{settings_path} could not be read", "run: murmurent install --hooks")
+    missing = _cc.missing_skill_command_guards(settings if isinstance(settings, dict) else {})
+    version = _cc.claude_code_version()
+    old = version is not None and version < _cc.SKILL_COMMANDS_FROM
+    here = "unknown" if version is None else ".".join(map(str, version))
+    if not missing:
+        if old:
+            return Check(name, WARN,
+                         f"the settings register guards that Claude Code {here} does not know, so it shows a "
+                         f"warning at each start and the guards do not see a skill's commands (needs {first})",
+                         "update Claude Code, or run: murmurent install --hooks   (takes the entries out)")
+        return Check(name, OK, "the guards also judge a command a skill runs as it loads")
+    gap = f"{len(missing)} guard(s) do not see a command a skill runs as it loads"
+    if isinstance(settings, dict) and not _cc.skill_hooks_readable(settings) and not old and version is not None:
+        return Check(name, WARN,
+                     f"{gap}: \"{_cc.SKILL_COMMAND_EVENT}\" under \"hooks\" in {settings_path} is not a list, "
+                     "so murmurent leaves it alone",
+                     f"make \"{_cc.SKILL_COMMAND_EVENT}\" a list (or take it out), then run: murmurent install --hooks")
+    if old:
+        return Check(name, WARN, f"{gap}: Claude Code {here} cannot show it to them (needs {first} or later)",
+                     "update Claude Code, then run: murmurent install --hooks")
+    if version is None:
+        return Check(name, WARN, f"{gap}, and the version of Claude Code could not be read (needs {first} or later)",
+                     "make sure `claude --version` works in this shell, then run: murmurent install --hooks")
+    return Check(name, WARN, gap, "run: murmurent install --hooks")
+
+
 def _project_settings_with_agent_hook(start: Path | None = None) -> str:
     """A project-level ``.claude/settings.json`` (here or in a parent folder) that still
     registers the agent-event hook, which the user-level settings also register."""
@@ -449,6 +490,7 @@ def check_harnesses() -> list[Check]:
             out.extend(check_links())
             out.append(check_hooks())
             out.append(check_permission_rules())
+            out.append(check_skill_command_guards())
             continue
         state = _hp.profiles()[name].installed(Path.home())
         if state.yes:

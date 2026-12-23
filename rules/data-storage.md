@@ -115,6 +115,25 @@ The three hooks together make the tree read as its names say: nothing in
 overwrites never, deletes only with a person's say-so. With no data root set
 in the environment the third hook guards nothing rather than guessing.
 
+**A command a skill runs as it loads.** A skill, or a slash command, can
+carry a shell command that runs the moment it loads, written ``!`command```
+in the skill's file. Claude Code does not show such a command to the hooks
+as a tool call. From Claude Code 2.1.332 it shows it to them at a second
+point, and ``murmurent install --hooks`` registers the three hooks there as
+well, with the same ``"onFailure": "block"``. Each judges the command as it
+judges a Bash command, with the same limits. One thing differs: Claude Code
+cannot ask the member anything while a skill loads, so a delete that would
+have asked first is refused there, with a reason that says to run it by
+hand. The skill still loads, with the refusal in place of that command's
+output. On an older Claude Code these commands are not judged at all:
+``murmurent doctor`` says so in its ``skill commands`` line, and the cure is
+to update Claude Code and run the install again. This was tried with a
+skill in a folder and a skill from a plugin; a skill that a connector
+delivers was not tried. A centre that wants no
+skill to run a command as it loads can set Claude Code's
+``disableSkillShellExecution`` in its managed settings; murmurent does not
+set it, because it would also stop members' own skills.
+
 **A command that never names the file.** The hooks also judge a Bash command
 that reaches a governed folder without naming a file in it:
 
@@ -199,7 +218,8 @@ protected:
    of them never blocks a member's work. An older Claude Code ignores the
    field and behaves as before.
 5. **They are checked on Claude Code only.** The guards are Claude Code
-   hooks. On Antigravity, the second system murmurent runs on, no one has yet
+   hooks, and so is their second registration for a command a skill runs as
+   it loads. On Antigravity, the second system murmurent runs on, no one has yet
    recorded whether they run at all, and from version 2.36.0 Antigravity's
    auto mode saves edits in other repositories, and new files outside the
    open project, without asking. Until the trial in

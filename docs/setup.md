@@ -69,6 +69,26 @@ Each step, in order:
    `~/.claude/settings.json`. The command is idempotent and preserves
    existing entries.
 
+   The guards are registered twice: on every tool call, and on the shell
+   commands a skill or slash command runs as it loads (`` !`command` `` in
+   the skill's file), which Claude Code does not treat as tool calls. The
+   second registration needs Claude Code 2.1.332 or later, and the install
+   asks the `claude` on your path for its version:
+
+   - 2.1.332 or later: the second registration is written.
+   - older: it is not written, and one written earlier is taken out, because
+     an older Claude Code warns at every start about a registration it does
+     not know. If you also work in a newer Claude Code that reads the same
+     settings (an editor extension, say), put its `claude` first on the path
+     before you run the install, or the guards are taken away from it too.
+   - the version cannot be read (no `claude` on the path, or it does not
+     answer): nothing is written and nothing is taken out.
+
+   In the last two cases the install says what it did in a line beginning
+   `Note:`, and `murmurent doctor` reports it under `skill commands`. Hooks
+   of your own on that registration are never changed. See
+   [`rules/data-storage.md`](../rules/data-storage.md).
+
    It also writes two kinds of **permission rule**, a line in Claude Code's
    settings that refuses a step or asks you first:
 
