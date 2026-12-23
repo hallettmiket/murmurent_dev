@@ -29,6 +29,16 @@ from .harness_policy import Event, Harness, InstallPaths, Installed, Profile, To
 
 DEFAULT_SETTINGS_PATH = Path("~/.claude/settings.json").expanduser()
 
+# The hook point for a shell command that a skill or a slash command runs as
+# it loads (``!`command``` in the skill's file). ``PreToolUse`` does not fire
+# for those, so the guards are registered here as well. It exists from Claude
+# Code 2.1.332. An older Claude Code opens a warning at every start when its
+# settings name a hook point it does not know, so a registration that carries
+# ``min_version`` is written only where the version is known to be that or
+# later, and taken out again where it is not (Discussion #413, item 1).
+SKILL_COMMAND_EVENT = "PreSkillShellCommand"
+SKILL_COMMANDS_FROM = (2, 1, 332)
+
 
 HOOK_REGISTRATIONS: list[dict[str, Any]] = [
     {
@@ -115,6 +125,55 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         "module": "murmurent.hooks.phi_check",
         "env": {"MURMURENT_PHI_HOOK_MODE": "pre"},
         "label": "murmurent-phi-pre",
+    },
+    # The same five, for a shell command a skill runs as it loads. The four
+    # guards fail closed here too. Claude Code hands them the command as it
+    # does for a Bash tool call, so each judges it the same way; it cannot
+    # put a question to the member at this point, so where the third guard
+    # would ask, it refuses and says to run the command by hand.
+    {
+        "event": SKILL_COMMAND_EVENT,
+        "matcher": "Bash",
+        "module": "murmurent.hooks.raw_guard",
+        "env": {},
+        "on_failure": "block",
+        "min_version": SKILL_COMMANDS_FROM,
+        "label": "murmurent-raw-guard-skill",
+    },
+    {
+        "event": SKILL_COMMAND_EVENT,
+        "matcher": "Bash",
+        "module": "murmurent.hooks.protected_paths",
+        "env": {},
+        "on_failure": "block",
+        "min_version": SKILL_COMMANDS_FROM,
+        "label": "murmurent-protected-paths-skill",
+    },
+    {
+        "event": SKILL_COMMAND_EVENT,
+        "matcher": "Bash",
+        "module": "murmurent.hooks.data_root_guard",
+        "env": {},
+        "on_failure": "block",
+        "min_version": SKILL_COMMANDS_FROM,
+        "label": "murmurent-data-root-guard-skill",
+    },
+    {
+        "event": SKILL_COMMAND_EVENT,
+        "matcher": "Bash",
+        "module": "murmurent.hooks.watch_approval_guard",
+        "env": {},
+        "on_failure": "block",
+        "min_version": SKILL_COMMANDS_FROM,
+        "label": "murmurent-watch-approval-guard-skill",
+    },
+    {
+        "event": SKILL_COMMAND_EVENT,
+        "matcher": "Bash",
+        "module": "murmurent.hooks.phi_check",
+        "env": {"MURMURENT_PHI_HOOK_MODE": "pre"},
+        "min_version": SKILL_COMMANDS_FROM,
+        "label": "murmurent-phi-pre-skill",
     },
     {
         "event": "PostToolUse",
@@ -320,20 +379,9 @@ def _matches_existing(entry: dict[str, Any], reg: dict[str, Any]) -> bool:
     return False
 
 
-def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
-    """Ensure ``reg`` is present under ``settings.hooks[reg.event]``.
-
-    Returns True if anything changed.
-
-    The ``matcher`` key is only emitted when the registration carries
-    a non-None value. CC's settings parser rejects ``matcher: null``
-    (``Expected strings, but received null``), and events like
-    ``SubagentStop`` and ``Stop`` don't conceptually have a matcher —
-    they fire on every occurrence. Omitting the key is the right
-    encoding for matcher-less hooks.
-    """
-    hooks = settings.setdefault("hooks", {})
-    bucket = hooks.setdefault(reg["event"], [])
+def _new_entry(reg: dict[str, Any]) -> dict[str, Any]:
+    """The group Claude Code's settings hold for ``reg``: its matcher, if it
+    has one, and its one hook."""
     hook: dict[str, Any] = {
         "type": "command",
         "command": _resolve_command(reg),
@@ -354,6 +402,24 @@ def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
     # on-disk shape.
     if "matcher" in new_entry:
         new_entry = {"matcher": new_entry["matcher"], "hooks": new_entry["hooks"]}
+    return new_entry
+
+
+def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
+    """Ensure ``reg`` is present under ``settings.hooks[reg.event]``.
+
+    Returns True if anything changed.
+
+    The ``matcher`` key is only emitted when the registration carries
+    a non-None value. CC's settings parser rejects ``matcher: null``
+    (``Expected strings, but received null``), and events like
+    ``SubagentStop`` and ``Stop`` don't conceptually have a matcher —
+    they fire on every occurrence. Omitting the key is the right
+    encoding for matcher-less hooks.
+    """
+    hooks = settings.setdefault("hooks", {})
+    bucket = hooks.setdefault(reg["event"], [])
+    new_entry = _new_entry(reg)
     for i, entry in enumerate(bucket):
         if _matches_existing(entry, reg):
             if entry == new_entry:
@@ -362,6 +428,151 @@ def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
             return True
     bucket.append(new_entry)
     return True
+
+
+def _is_ours(hook: Any, reg: dict[str, Any]) -> bool:
+    """Is ``hook`` the one murmurent wrote for ``reg``? Its ``name`` says so
+    and nothing else does: a member's hook that happens to run the same
+    module is theirs."""
+    return isinstance(hook, dict) and hook.get("name") == reg["label"]
+
+
+def skill_hooks_readable(settings: dict[str, Any]) -> bool:
+    """Is the entry for the skill hook point one murmurent can add to: absent,
+    or a list. Any other shape is left exactly as it is."""
+    hooks = settings.get("hooks", {})
+    return isinstance(hooks, dict) and isinstance(hooks.get(SKILL_COMMAND_EVENT, []), list)
+
+
+def _ensure_named_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
+    """Ensure ``reg`` is under ``settings.hooks[reg.event]``, touching nothing
+    there that is not murmurent's own. Returns True if anything changed.
+
+    Used for the skill hook point, where a member may well keep hooks of
+    their own. ``_ensure_hook`` replaces a whole group; this replaces one
+    hook, found by its name, and leaves the group's other hooks, every other
+    group and anything of an unexpected shape where they are. A second copy
+    of murmurent's hook, or one under another matcher, is taken out, so the
+    guard runs once. An entry for the hook point that is not a list is left
+    alone and nothing is written."""
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict) or not isinstance(hooks.get(reg["event"], []), list):
+        return False
+    bucket = hooks.get(reg["event"], [])
+    entry = _new_entry(reg)
+    hook = entry["hooks"][0]
+    changed = placed = False
+    groups: list[Any] = []
+    for group in bucket:
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(inner, list) or not any(_is_ours(h, reg) for h in inner):
+            groups.append(group)
+            continue
+        fits = (group.get("matcher") or None) == (reg.get("matcher") or None)
+        kept: list[Any] = []
+        for h in inner:
+            if not _is_ours(h, reg):
+                kept.append(h)
+            elif placed or not fits:
+                changed = True                  # a second copy, or one under another matcher
+            else:
+                placed = True
+                changed = changed or h != hook
+                kept.append(hook)
+        if kept:
+            groups.append({**group, "hooks": kept})
+    if not placed:
+        groups.append(entry)
+        changed = True
+    if changed:
+        hooks[reg["event"]] = groups
+    return changed
+
+
+def _remove_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
+    """Take ``reg`` out of ``settings.hooks[reg.event]``, where murmurent
+    wrote it on a newer Claude Code than the one here now. Only a hook that
+    carries ``reg``'s own name goes; a hook a member wrote for the same hook
+    point stays, and so does anything of an unexpected shape. A group or a
+    hook point left empty is removed with it. Returns True if anything
+    changed."""
+    hooks = settings.get("hooks")
+    bucket = hooks.get(reg["event"]) if isinstance(hooks, dict) else None
+    if not isinstance(bucket, list):
+        return False
+    changed = False
+    kept_groups: list[Any] = []
+    for group in bucket:
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(inner, list):
+            kept_groups.append(group)
+            continue
+        kept = [h for h in inner if not _is_ours(h, reg)]
+        if len(kept) == len(inner):
+            kept_groups.append(group)
+            continue
+        changed = True
+        if kept:
+            kept_groups.append({**group, "hooks": kept})
+    if changed:
+        if kept_groups:
+            hooks[reg["event"]] = kept_groups
+        else:
+            del hooks[reg["event"]]
+    return changed
+
+
+def _fires_on_bash(matcher: Any) -> bool:
+    """Does a group with this matcher fire for a shell command? No matcher,
+    ``*`` and ``.*`` fire for everything; else ``Bash`` has to be one of the
+    names between the bars."""
+    if matcher is None or matcher == "":
+        return True
+    return isinstance(matcher, str) and (matcher in ("*", ".*") or "Bash" in matcher.split("|"))
+
+
+def missing_skill_command_guards(settings: dict[str, Any]) -> list[str]:
+    """The labels of the guards that ``settings`` does not register for a
+    command a skill runs as it loads, under a matcher that fires for a shell
+    command. Empty when all are there. Reads any shape without raising."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    bucket = hooks.get(SKILL_COMMAND_EVENT) if isinstance(hooks, dict) else None
+    named: set[str] = set()
+    for group in bucket if isinstance(bucket, list) else []:
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(inner, list) or not _fires_on_bash(group.get("matcher")):
+            continue
+        named.update(h["name"] for h in inner if isinstance(h, dict) and isinstance(h.get("name"), str))
+    return [reg["label"] for reg in HOOK_REGISTRATIONS
+            if reg["event"] == SKILL_COMMAND_EVENT and reg["label"] not in named]
+
+
+def _skill_guards_note(version: tuple[int, ...] | None, removed: bool, settings: dict[str, Any]) -> str:
+    """What to tell the member about the guards on a skill's commands, or
+    ``""`` when they are in place and there is nothing to tell."""
+    first = ".".join(map(str, SKILL_COMMANDS_FROM))
+    asked = shutil.which("claude")
+    asked = f"the `claude` at {asked}" if asked else "no `claude` was found on the path"
+    if version is None:
+        state = ("were left as they are" if not missing_skill_command_guards(settings)
+                 else "were not put on")
+        return (f"The guards on commands a skill runs as it loads {state}: they need Claude Code {first} or "
+                f"later, and the version here could not be read ({asked}). Make sure `claude --version` "
+                "works in this shell, then run this again.")
+    if version < SKILL_COMMANDS_FROM:
+        here = ".".join(map(str, version))
+        if removed:
+            return (f"The guards on commands a skill runs as it loads were removed: {asked} is version {here}, "
+                    f"which is older than {first} and warns at every start about entries it does not know. "
+                    "If you work in a newer Claude Code that reads the same settings, put its `claude` first "
+                    "on the path and run this again.")
+        return (f"The guards were not put on commands a skill runs as it loads: that needs Claude Code {first} "
+                f"or later, and {asked} is version {here}. Update Claude Code, then run this again.")
+    if not skill_hooks_readable(settings):
+        return (f"The guards were not put on commands a skill runs as it loads: \"{SKILL_COMMAND_EVENT}\" under "
+                "\"hooks\" in the settings file is not a list, so murmurent leaves it alone. Correct it by hand, "
+                "then run this again.")
+    return ""
 
 
 def _ensure_env(settings: dict[str, Any]) -> bool:
@@ -652,9 +863,23 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
         shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
 
     changed = False
+    version = claude_code_version()
+    removed = False
     for reg in HOOK_REGISTRATIONS:
-        if _ensure_hook(settings, reg):
-            changed = True
+        least = reg.get("min_version")
+        if least is None:
+            if _ensure_hook(settings, reg):
+                changed = True
+        elif version is None:
+            pass        # it may be old or new: neither write nor remove, and say so below
+        elif version >= tuple(least):
+            if _ensure_named_hook(settings, reg):
+                changed = True
+        elif _remove_hook(settings, reg):
+            changed = removed = True
+    said = _skill_guards_note(version, removed, settings)
+    if said:
+        notes.append(said)
     if _ensure_env(settings):
         changed = True
     if _ensure_mcp(settings):
@@ -668,7 +893,7 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     before = state.get(key)
     before = {kind: [r for r in rules if isinstance(r, str)]
               for kind, rules in before.items() if isinstance(rules, list)} if isinstance(before, dict) else {}
-    rules_changed, ours = _ensure_permissions(settings, permission_rules(claude_code_version()), before)
+    rules_changed, ours = _ensure_permissions(settings, permission_rules(version), before)
     if rules_changed:
         changed = True
     if not permissions_readable(settings):

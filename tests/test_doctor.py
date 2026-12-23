@@ -74,6 +74,12 @@ def _write_settings(cc: Path, interpreter: str = sys.executable) -> None:
                     {"type": "command", "command": f"{interpreter} -m murmurent.hooks.raw_guard"},
                 ]},
             ],
+            _cc.SKILL_COMMAND_EVENT: [
+                {"matcher": "Bash", "hooks": [
+                    {"type": "command", "command": f"{interpreter} -m {reg['module']}", "name": reg["label"]},
+                ]}
+                for reg in _cc.HOOK_REGISTRATIONS if reg["event"] == _cc.SKILL_COMMAND_EVENT
+            ],
         },
         "mcpServers": {"murmurent-oracle": {"command": "x"}},
         "permissions": _cc.permission_rules(),

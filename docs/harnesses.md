@@ -81,6 +81,13 @@ to do it by hand. If the guard itself cannot run, a write or shell call is
 refused rather than let through. The plugin carries this computer's Python and
 data root, so run the install again if either changes.
 
+**Not carried over: the guards on a skill's own commands.** On Claude Code
+2.1.332 or later the install also puts the guards on the shell commands a
+skill runs as it loads. That is a hook point of Claude Code. The OpenCode
+plugin asks the guards before each tool call only; whether OpenCode runs
+commands of that kind, and whether the plugin would see them, has not been
+checked.
+
 **Not carried over: the permission rules.** On Claude Code the install also
 writes rules that refuse Claude Code's file tools murmurent's secrets (the
 Slack tokens, the keys) and that ask before a draft is pushed to GitHub (see

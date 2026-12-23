@@ -60,7 +60,7 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-from . import _shell
+from . import _event, _shell
 
 DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 APPEND_ONLY_SUBDIR = "append_only"
@@ -429,7 +429,7 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
     if decision.get("decision") == "deny":
         dst.write(json.dumps({
             "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
+                "hookEventName": _event.event_name(call),
                 "permissionDecision": "deny",
                 "permissionDecisionReason": decision.get("reason", ""),
             },

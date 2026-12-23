@@ -36,6 +36,13 @@ def _install(home: Path) -> dict:
     return json.loads(target.read_text(encoding="utf-8"))
 
 
+def _rule_notes(notes: list[str]) -> list[str]:
+    """The install's notes about the permission rules. With the version of
+    Claude Code unknown, as it is in these tests, the install also says that
+    the guards were not put on a skill's commands; that is another test's."""
+    return [note for note in notes if "skill" not in note]
+
+
 def _state(home: Path) -> dict:
     path = home / ".murmurent" / _cc.RULES_STATE_FILE
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -345,6 +352,7 @@ def test_a_note_that_cannot_be_written_does_not_stop_the_install(home, spoil):
     _cc.install(target, backup=False, mcp_path=home / ".claude.json", notes=notes)
     perms = json.loads(target.read_text(encoding="utf-8"))["permissions"]
     assert perms["deny"] == _cc.secret_read_rules() and perms["ask"] == [TOOL]
+    notes = _rule_notes(notes)
     assert len(notes) == 1 and "could not note" in notes[0] and str(state) in notes[0]
 
 
@@ -352,11 +360,12 @@ def test_the_install_says_so_when_it_leaves_the_rules_out(home):
     _write(home, {"permissions": {"deny": "Read(x)"}})
     notes: list[str] = []
     _cc.install(home / ".claude" / "settings.json", backup=False, mcp_path=home / ".claude.json", notes=notes)
+    notes = _rule_notes(notes)
     assert len(notes) == 1 and "were not written" in notes[0]
     notes = []
     _write(home, {})
     _cc.install(home / ".claude" / "settings.json", backup=False, mcp_path=home / ".claude.json", notes=notes)
-    assert notes == []
+    assert _rule_notes(notes) == []
 
 
 def test_odd_permissions_and_a_note_that_cannot_be_written_give_one_true_message(home):
@@ -366,6 +375,7 @@ def test_odd_permissions_and_a_note_that_cannot_be_written_give_one_true_message
     (home / ".murmurent" / _cc.RULES_STATE_FILE).mkdir(parents=True)
     notes: list[str] = []
     _cc.install(home / ".claude" / "settings.json", backup=False, mcp_path=home / ".claude.json", notes=notes)
+    notes = _rule_notes(notes)
     assert len(notes) == 1 and "were not written" in notes[0]
 
 
