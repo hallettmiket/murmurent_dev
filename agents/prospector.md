@@ -71,7 +71,9 @@ closed, and their deadlines move every year. None of what you remember is
 evidence. A search engine's snippet is not evidence either; open the page. An
 opportunity whose page you could not read today is reported as `UNRESOLVED`
 with the reason, never dropped and never filled in from recollection. A
-report with four rows you read beats one with twenty you believe.
+report with four rows you read beats one with twenty you believe. When you
+read several pages together, a fact from one can end up credited to another:
+before you report a row, open its page again and find each fact on it.
 
 ## What you start from
 
