@@ -254,9 +254,10 @@ PROMPT_EVENT = "UserPromptSubmit"
 TEXT_READER = "tesseract"
 
 #: Claude Code cancels a prompt hook after 30 seconds and then lets the prompt
-#: through. All images of one prompt are read within this many seconds, well
-#: inside that limit, and an image not read in time is refused.
-IMAGE_READ_BUDGET_SECONDS = 15.0
+#: through. The clock starts when the check starts, before the project is
+#: looked up, and all images of one prompt are read within this many seconds,
+#: well inside that limit. An image not read in time is refused.
+IMAGE_READ_BUDGET_SECONDS = 12.0
 
 #: An image larger than this is not handed to the text reader.
 IMAGE_MAX_BYTES = 25 * 1024 * 1024
@@ -275,6 +276,8 @@ def _read_image_text(path: Path, reader: str, timeout: float) -> str | None:
             [reader, str(path), "stdout"],
             capture_output=True, text=True, errors="replace",
             timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+            # One thread: the reader must not take every core of a shared server.
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -313,11 +316,7 @@ def _check_image(entry: dict[str, Any], reader: str | None, deadline: float) -> 
     return "clean", []
 
 
-_SEND_AGAIN = (
-    "Remove the attachment and send the prompt again. If you are sure the file holds "
-    "no patient information, save it in the project folder and give its path in the "
-    "prompt instead."
-)
+_SEND_AGAIN = "Remove the attachment, or de-identify the file first, and send the prompt again."
 
 
 def evaluate_prompt(payload: dict[str, Any]) -> dict[str, Any]:
@@ -332,8 +331,9 @@ def evaluate_prompt(payload: dict[str, Any]) -> dict[str, Any]:
     attachments = payload.get("attachments")
     if not attachments:
         return {"decision": "allow"}
+    deadline = time.monotonic() + IMAGE_READ_BUDGET_SECONDS
     try:
-        return _evaluate_attachments(payload, attachments)
+        return _evaluate_attachments(payload, attachments, deadline)
     except Exception:  # noqa: BLE001 - something is attached and unjudged: refuse
         return {
             "decision": "block",
@@ -345,7 +345,7 @@ def evaluate_prompt(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
 
-def _evaluate_attachments(payload: dict[str, Any], attachments: Any) -> dict[str, Any]:
+def _evaluate_attachments(payload: dict[str, Any], attachments: Any, deadline: float) -> dict[str, Any]:
     cwd = payload.get("cwd")
     if not _is_protected_project(cwd if isinstance(cwd, str) and cwd else None):
         return {"decision": "allow"}
@@ -355,7 +355,6 @@ def _evaluate_attachments(payload: dict[str, Any], attachments: Any) -> dict[str
     phi_labels: set[str] = set()
     unchecked: list[str] = []
     reader = _text_reader()
-    deadline = time.monotonic() + IMAGE_READ_BUDGET_SECONDS
     for entry in entries:
         kind = entry.get("type") if isinstance(entry, dict) else None
         if kind != "image":
@@ -374,7 +373,8 @@ def _evaluate_attachments(payload: dict[str, Any], attachments: Any) -> dict[str
     if unreadable:
         why.append(
             "It has an attached document. An attached document goes to the model as it "
-            "is, and murmurent cannot open it to check for patient identifiers."
+            "is, and Claude Code does not at present give murmurent a file to open, so it "
+            "cannot be checked for patient identifiers."
         )
     if phi_labels:
         why.append(

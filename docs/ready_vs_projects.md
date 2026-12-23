@@ -47,19 +47,24 @@ What readiness does buy, all of it keyed on that marker file:
    model as it is, so:
 
    - a prompt with an attached **document** (a PDF, say) is refused, and the
-     message says why. Claude Code tells the check that a document is
-     attached but gives it no file to read, so it cannot be checked;
+     message says why. As of Claude Code 2.1.348 the check is told that a
+     document is attached but is given no file to read, so it cannot be
+     checked;
    - an attached **image** is read with `tesseract`, a program that finds the
      text in a picture, when that program is installed. The prompt is refused
      if the text holds one of the patterns above;
-   - an image that cannot be read (no `tesseract` on the machine, or Claude
-     Code did not save the image as a file) is refused too.
+   - an image that cannot be read is refused too: no `tesseract` on the
+     machine, Claude Code did not save the image as a file, the file is very
+     large, or reading it failed or took too long. The message says which.
 
    Three limits. This needs Claude Code 2.1.348 or later; an older one does
    not say what is attached, and the check then does nothing. A file you name
    by its path in the prompt (`@notes.pdf`) is not an attachment and is not
    seen by this check. And reading the text in an image finds typed
-   identifiers only: a photograph of a person, or handwriting, passes.
+   identifiers only: a photograph of a person, or handwriting, passes, and
+   the reader can misread a digit, so an image that passes is not proven free
+   of identifiers. If the check itself cannot start, or Claude Code stops it
+   for taking too long, the prompt goes through.
    Projects that are `standard` or `restricted` are not affected. Run
    `murmurent install --hooks` again to get the check.
 2. **The audit log attributes activity to a project.** `hooks/audit.py` names

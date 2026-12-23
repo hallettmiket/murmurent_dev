@@ -236,6 +236,9 @@ def test_prompt_with_document_refused_in_protected_project(clinical_project):
     assert "attached document" in out["reason"]
     assert "protected" in out["reason"]
     assert "\u2014" not in out["reason"]  # no em dash in a message a member reads
+    # The message must not send the member round the check (a file named by
+    # its path is never seen by it).
+    assert "path" not in out["reason"]
 
 
 def test_prompt_is_recognised_by_its_event_name_when_the_mode_is_missing(clinical_project):
@@ -313,6 +316,22 @@ def test_prompt_refused_when_the_check_itself_fails(monkeypatch):
 
     monkeypatch.setattr(phi_check, "_is_protected_project", boom)
     assert _prompt([DOCUMENT])["decision"] == "block"
+
+
+def test_prompt_clock_starts_before_the_project_is_looked_up(clinical_project, tmp_path, reader, monkeypatch):
+    """A slow project lookup uses up the time: the image is refused, not read."""
+    real = phi_check._is_protected_project
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(phi_check.time, "monotonic", lambda: clock["now"])
+
+    def slow(start=None):
+        clock["now"] += phi_check.IMAGE_READ_BUDGET_SECONDS + 1
+        return real(start)
+
+    monkeypatch.setattr(phi_check, "_is_protected_project", slow)
+    out = _prompt([_image(tmp_path)])
+    assert out["decision"] == "block" and "no time left" in out["reason"]
+    assert reader.calls == []
 
 
 def test_read_image_text_runs_the_reader_without_a_shell(tmp_path):
