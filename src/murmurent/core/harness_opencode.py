@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import posixpath
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -64,6 +65,49 @@ KINDS: dict[str, str] = {"shell": "shell", "bash": "shell", "edit": "edit", "wri
 STATUS_KIND: dict[str, str] = {"added": "write", "modified": "edit", "deleted": "delete"}
 
 
+#: Words of a ``find`` that are syntax, not files: a ``(`` or ``!`` among its
+#: tests. The ``;`` or ``+`` that ends an ``-exec`` is recognised where it stands.
+_FIND_TESTS = frozenset({"!", "(", ")"})
+#: A redirect as the shared reading hands it over, a word of its own (``>``,
+#: ``>>``, ``>&``, ``&>``, ``<``).
+_REDIRECT = re.compile(r"[<>&|]*[<>][<>&|]*")
+#: A number, with or without a unit: a count, a mode, a size, a time, or the
+#: number of a stream beside a redirect (``5``, ``600``, ``0.5``, ``30s``,
+#: ``10M``). Never taken for a file. A name that only starts with a digit
+#: (``3_qc``, ``2024_data.csv``) is a file like any other.
+_AMOUNT = re.compile(r"\d+(\.\d+)?[A-Za-z%]{0,2}")
+
+
+#: Commands in a pipe that hand on the lines they are given, unchanged.
+_PASS_ON = frozenset({"sort", "uniq", "head", "tail", "tac", "shuf"})
+
+
+def _names_in_full(stages: list[list[str]]) -> bool:
+    """Do the commands feeding a pipe hand over only paths written in full?
+    Yes when the first prints its own arguments (``echo``, ``printf``) or
+    what lies under them (``find``), every one of those is written in full,
+    and the commands after it only pass lines on. Anything else (``ls``,
+    ``cat``, a group in brackets) may hand over bare names."""
+    from ..hooks import _shell
+
+    if not stages:
+        return False
+    first, *rest = stages
+    name = os.path.basename(first[0])
+    if name == "find":
+        folders = (_shell.find_folders(first) or (0, []))[1]
+        full = (bool(folders) and all(folder.startswith("/") for folder in folders)
+                and not any(w in _shell.FIND_EXEC or w.startswith(("-printf", "-fprint")) for w in first))
+    else:
+        plain = [w for w in first[1:] if not w.startswith("-")]
+        full = (name in ("echo", "printf") and bool(plain)
+                and all(w.startswith("/") and not any(ch.isspace() for ch in w) for w in plain))
+    for stage in rest:
+        words = [w for w in stage[1:] if not w.startswith("-") and not w.lstrip("+").isdigit()]
+        full = full and os.path.basename(stage[0]) in _PASS_ON and not words
+    return full
+
+
 def _resolve(path: str, cwd: str) -> str:
     """An absolute, normalised path, so a relative path or ``..`` cannot slip
     past a guard that compares against the data root."""
@@ -80,33 +124,99 @@ def absolute_command(line: str, cwd: str) -> str:
     """The shell line with every relative word made absolute against the
     folder it runs in, following ``cd``, so that ``rm out.csv`` run inside a
     governed folder is judged as the full path it touches. Used only for
-    judging; the command itself runs unchanged. A line that cannot be parsed
-    is returned as it is, which the guards then judge on its text."""
+    judging; the command itself runs unchanged.
+
+    The shape of the line is kept: a pipe stays a pipe and a bracket a
+    bracket, so the guards still see which command feeds which
+    (``find . -name '*.tmp' | xargs rm``); every other separator is written
+    ``;``. A word that is syntax and no file is kept as it is: the ``;`` that
+    ends a ``find -exec``, the ``{}`` that stands for a path.
+
+    Two things the folder decides are written in, because nothing in the
+    line names them. A ``find`` with no folder searches the folder it runs
+    in, so that folder is added. And a name that reaches ``xargs`` or
+    ``parallel``, from a pipe or from a file of names, may be a bare one
+    (``ls | xargs rm``), which the command then looks for in the folder it
+    runs in; so ``echo <that folder> |`` is put in front of such a command,
+    unless a pipe feeds it directly and hands over only paths written in
+    full (see :func:`_names_in_full`).
+
+    When part of the line cannot be read
+    (a quote that never closes), the part that can is rewritten and the line
+    as typed follows it, for the guards to judge on its text."""
     import shlex
 
     from ..hooks import _shell
 
-    segs = _shell.segments(line)
-    if segs is None:
-        return line
+    tokens, complete = _shell.words(line)
+    # The line as operators (text) and simple commands (lists of words).
+    shape: list[str | list[str]] = []
+    for is_operator, text in tokens:
+        if not is_operator:
+            if shape and isinstance(shape[-1], list):
+                shape[-1].append(text)
+            else:
+                shape.append([text])
+        elif text in ("|", "|&", "(", ")"):
+            shape.append(text)
+        elif shape and shape[-1] not in (";", "|", "|&", "("):
+            shape.append(";")       # one is enough, and none after a pipe: the line goes on
+    while shape and shape[-1] == ";":
+        shape.pop()
     cur = cwd
     out: list[str] = []
-    for seg in segs:
+    stages: list[list[str]] = []    # the commands of the pipe being read, as rewritten
+    for seg in shape:
+        if isinstance(seg, str):
+            out.append(seg)
+            if seg not in ("|", "|&"):
+                stages = [[seg]] if seg == ")" else []      # a group feeds a pipe like a command
+            continue
         if seg[0] == "cd":
             target = seg[1] if len(seg) > 1 else os.path.expanduser("~")
             cur = _resolve(target, cur)
             out.append(shlex.join(["cd", cur]))
+            stages.append(["cd"])
             continue
+        # Words that are not names of files stay as typed: the ; + ! ( )
+        # of a find, and the text that find, xargs or parallel replaces with
+        # each path ({} unless -I names another).
+        in_find = any(os.path.basename(word) == "find" for word in seg)
+        feeds = any(os.path.basename(word) in _shell.FEEDERS for word in seg)
+        mark = _shell.replacement_text(seg)
+        folders = _shell.find_folders(seg)
+        # Where the folders of a find stand. Whatever is written there is a
+        # folder, whether it looks like a number, a + or an operator in quotes.
+        roots = range(folders[0], folders[0] + len(folders[1])) if folders is not None else range(0)
         words = [seg[0]]
-        for tok in seg[1:]:
-            bare = tok.lstrip("<>0123456789&")
-            if (tok.startswith("-") or not bare or "=" in tok or bare.startswith("/")
-                    or bare.startswith("$") or "://" in bare):
-                words.append(tok)
+        runs = False        # inside an -exec of this find, before the word that ends it
+        for i, tok in enumerate(seg[1:], 1):
+            marked = mark is not None and bool(mark.match(tok))
+            # A ; ends an -exec, and so does a + that follows {}.
+            ends = runs and (tok == ";" or (tok == "+" and seg[i - 1] == "{}"))
+            if i in roots:
+                keep = marked or tok.startswith(("/", "$"))
             else:
-                words.append(tok[: len(tok) - len(bare)] + _resolve(bare, cur))
-        out.append(" ".join(w if w and set(w) <= set("<>&|0123456789") else shlex.quote(w) for w in words))
-    return " ; ".join(out)
+                keep = (ends or marked or not tok or tok.startswith(("-", "/", "$")) or "=" in tok
+                        or "://" in tok or bool(_REDIRECT.fullmatch(tok)) or bool(_AMOUNT.fullmatch(tok))
+                        or (in_find and tok.startswith("{}"))
+                        or (in_find and tok in _FIND_TESTS))
+            words.append(tok if keep else _resolve(tok, cur))
+            runs = (runs or tok in _shell.FIND_EXEC) and not ends
+        if folders is not None and not folders[1] and cur:
+            # A find with no folder searches the folder it runs in.
+            words.insert(folders[0], cur)
+        if feeds and cur and not (out and out[-1] in ("|", "|&") and _names_in_full(stages)):
+            # A bare name, from a pipe or from a file of names, is looked for
+            # in the folder this runs in.
+            out += ["echo " + shlex.quote(cur), "|"]
+        stages.append(words)
+        # A redirect (>, >>, 2>&1) goes back as it was; every other word is
+        # quoted, so that a quoted & or | is not read as the end of the command.
+        out.append(" ".join(w if w and set(w) <= set("<>&|0123456789") and set(w) & set("<>")
+                            else shlex.quote(w) for w in words))
+    rewritten = " ".join(out)
+    return rewritten if complete else f"{rewritten}\n{line}"
 
 
 class OpenCodeProfile(Profile):
