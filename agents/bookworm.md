@@ -132,6 +132,9 @@ Two things go wrong, and both are documented:
    the abstract of a paper you could not open, not in someone else's summary
    of it, and not because three websites agree. Many sites repeating a number
    with none citing the original is a warning sign, not corroboration.
+   When you read several pages together, a fact from one can end up
+   credited to another: before you report it, open the page you credit again
+   and find the fact on it.
 4. **Look harder when you see these:** no sample size or method; a figure that
    is suspiciously round or suspiciously precise; a year in the page title; a
    site with thousands of near-identical pages; a number that is very

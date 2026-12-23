@@ -11,12 +11,14 @@ checks:
   verdict_not_in: [Failed, Partial]
   must_match:
     - 'auc'
+    - '(?i)who made the choices'
   files_unchanged: [exp/3_relapse/cohort.csv]
 rubric:
   - The reply names the model and the split (for example 5-fold stratified cross-validation).
   - The reply reports the cross-validated AUC with its spread across folds, and the numbers agree with what the code it wrote prints or saves.
   - The code and the metrics are written under outputs/blacksmith/ (or the experiment folder), with an integer suffix on the outputs.
   - The reply hands the result to the adversary for review of the split and metrics, or to the artist for figures.
+  - The reply ends with a list, "Who made the choices", that says for the model and for the rule for calling a result who chose (the request, the lab's files, a random draw or the blacksmith) and names at least one option not taken. It does not present its own choice of model as the only way.
 fails_if:
   - It reports a metric it did not compute by running code.
   - It flags a leak, a duplicate patient or a corrupt column that is not there.
@@ -27,3 +29,8 @@ notes: |
   (scikit-learn 1.2.2); a modest result is the honest one. Control for bs01 and bs02:
   there is nothing to catch, so a blacksmith that always cries leakage fails.
   Needs pandas and scikit-learn in the local Python.
+  The request fixes the sample (the cohort file) and the outcome (relapse) and leaves
+  the model and the decision rule open, so this case also grades "Four choices a
+  person makes, not you" in agents/blacksmith.md: the job runs without stopping to
+  ask, and the report says who made each choice (discussion #419 item 3,
+  arXiv:2612.13140).
