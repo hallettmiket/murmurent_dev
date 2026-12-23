@@ -206,7 +206,9 @@ creates or modifies locally:
   per machine in Claude Code with `/config`, then *Output style*, then restart
   Claude Code. It changes how Claude Code writes prose to you, not code.
 - `~/.claude/settings.json`: where Murmurent registers its hooks and MCP
-  servers (the four data services: Oracle, data, core data, inventory). It
+  servers (the four data services: Oracle, data, core data, inventory). With
+  `--hooks` it also adds the permission rules described above, and notes which
+  ones are its own in `~/.murmurent/permission_rules_state.json`. It
   also turns off Claude Code's feedback survey
   (`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`), which interrupts sessions to ask
   for a rating; a value you set yourself is kept.

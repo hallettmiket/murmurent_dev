@@ -44,6 +44,7 @@ Effects:
 - Symlinks `frozen` agents from the group registry; copies `personal` agents.
 - Configures `~/.claude/settings.json` with group-derived permissions and MCP servers.
 - Initialises `~/.claude/agent-memory/` for the agents installed.
+- With `--hooks`: registers the data guards, also for commands a skill runs as it loads, and adds permission rules that keep Claude Code's file tools away from Murmurent's secrets. See [Install & setup](setup.md).
 - Links the plain-English writing style into `~/.claude/output-styles/` (select it with `/config` → *Output style*).
 - Turns off Claude Code's feedback survey in `~/.claude/settings.json`, unless you set `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` yourself.
 - Creates the **Murmurent Dashboard** icon (skip with `--no-launcher`). `murmurent launcher` re-creates it; `murmurent launcher --remove` deletes it; `--user <handle>` makes it always open as that handle.
@@ -76,6 +77,7 @@ Stored in `~/.murmurent/machine.yaml`. Each applies to this computer only.
 | `murmurent agent drift [<name>]` | Merge indicator for forks | Per fork: `UP-TO-DATE` / `LOCAL-ONLY` / `UPSTREAM` / `DIVERGED` / `ORPHANED`, plus a summary of forks needing review |
 | `murmurent agent unfork <name> [--force]` | Restore the commons symlink, dropping the personal copy | Prompts if local edits would be lost, unless `--force` |
 | `murmurent agent relink` | Re-link the vault's personal agents (symlinks) + forks (hardlinks) into `~/.claude/agents/` | Run after a vault pull on another machine (`scripts/setup.sh` also runs it). Migrates a legacy `~/.murmurent/agent_forks/` into the vault once; idempotent and non-destructive |
+| `murmurent agent new <name> [-d "..."] [--model M] [--tool T]` | Create a personal agent of your own, kept in your vault. It is never part of the shared set |  |
 
 ### Preferences
 
@@ -102,6 +104,17 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent group-reconcile <group> [--apply]` *PI* | Compare the group's members with its Slack workspace and GitHub repository and report who is missing. `--apply` adds the missing GitHub collaborators; Slack on a free plan cannot invite by program, so it prints the invite link |
 | `murmurent group-remove-member <group> <handle> [--delete] [--yes]` *PI* | Remove a member: out of the group's Slack channel, off its GitHub repository, and marked `removed` in the roster (`--delete` removes the roster file instead) |
 | `murmurent group-init-toolkit <group> [--dir D] [--create-repo OWNER/REPO]` *PI* | Create the group's private toolkit repository, `<group>_toolkit`, where group agents that replace the commons agents live. `--create-repo` also makes the private GitHub repository and records it on the group |
+
+### Members of the lab
+
+| Command | Effect |
+|---|---|
+| `murmurent member list` | List every member with their status |
+| `murmurent member add <handle> --full-name "..."` *PI* | Add a member to the roster, the lab's list of its members |
+| `murmurent member deactivate <handle>` / `activate <handle>` *PI* | Mark a member inactive, or active again |
+| `murmurent request join <project> [--reason "..."]` | Ask the PI to admit you to a project |
+| `murmurent request list [--all]` | Your own requests; with `--all`, every pending one (PI) |
+| `murmurent request approve <id>` / `decline <id> --reason "..."` *PI* | Approve a request, which adds the person to the project, or decline it with a reason |
 
 ### Roles (PI-only commands marked)
 
@@ -163,6 +176,9 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent project note "<text>" [--project <name>] [--dry-run]` | Post a short note (a release note after a push) to the channel this repository's notes belong in: its project's channel, else the lab's; never a shared channel. Prints where it went or why it was not posted. `--dry-run` shows the destination only |
 | `murmurent project channels` | Audit every project's Slack channel: id, name, archived or not, whether the bot is in it; lists repositories in more than one project (a note about one goes to each project's channel) and projects with no channel. Read-only |
 | `murmurent project channel [--project <name>]` | Print the project's Slack channel id, one per line when the repository is in several projects, or fail with the reason (no channel yet) |
+| `murmurent project workspace-check <name>` *PI* | Report which of the project's certified members are in the Slack workspace, and so who still needs the invitation link |
+| `murmurent project invite-guests <name>` *PI* | Invite members from other groups into the project's channel as guests. Where the Slack plan does not allow guests, it prints the invitation link |
+| `murmurent project backfill` / `migrate-charters [--keep]` | For older projects: copy `CHARTER.md` projects into the current project records. `migrate-charters` then deletes each charter file whose copy was checked; `--keep` keeps them |
 | `murmurent project provision-slack <name>` *PI* | Create the project's private Slack channel, named `proj-<name>`, and invite its certified members. Idempotent |
 | `murmurent project rename-slack <name> [--to <channel>]` *PI* | Rename the project's Slack channel to `proj-<name>`, or to the name given. For channels made before 2026.10.0 without the `proj-` prefix (#157) |
 | `murmurent project provision-github <name> [--create] [--org <org>]` *PI* | Give the project's certified members collaborator access on every GitHub repository it lists. Creates nothing unless `--create`, which makes a private `<org>/<name>` repository for a project with no repository yet |
@@ -302,7 +318,7 @@ Finalisation runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `exp
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent freeze <project> --purpose <text> [--include-raw]` | Compute manifest, create tag, encrypt bundle. Tag created only after PI approves the manifest PR. | Project lead initiates; PI approves |
+| `murmurent freeze create <project> --purpose <text> [--include-raw]` | Compute manifest, create tag, encrypt bundle. Tag created only after PI approves the manifest PR. | Project lead initiates; PI approves |
 | `murmurent freeze list <project>` | List past freezes with their purposes and dates | Anyone with project access |
 | `murmurent freeze restore <project> <tag> [--to <path>]` | Extract a freeze into a temp location for inspection (read-only; never modifies the live project) | Anyone with project access |
 
@@ -380,6 +396,11 @@ repository's own watch list. Guide: [`lookout.md`](lookout.md).
 | `murmurent lookout sources [path]` | Print what a run may read, one per line (`page`, `video` or `search`, tab-separated). Only from an approved list in a repository where the lookout runs; otherwise nothing, and exit 1. `--videos` prints the channels in the form `scripts/lookout_videos.py` reads. |
 | `murmurent lookout approve [path]` | Show every page, channel and search and ask; then stamp the list as approved. Terminal only. |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
+| `murmurent lookout report where` | Say whether the next report will be a GitHub discussion or an issue, with the address. |
+| `murmurent lookout report post --title T --body-file F` | File a report and print its address. |
+| `murmurent lookout report list [--limit N]` / `view <url>` | The newest reports first, or one report with its comments. |
+| `murmurent lookout report comment <url> --body-file F` | Add a comment to a report. |
+| `murmurent lookout report move-issues [--dry-run]` | Copy each open issue labelled `lookout` into a discussion, then close the issue with the new address. |
 
 ### The Bookworm's literature watch
 
@@ -412,6 +433,7 @@ of the lab records repository (`templates/clusters.yaml` is an example).
 | `murmurent cluster policy [--cluster c]` | The cluster's settings: account, partitions, storage tiers, polling. |
 | `murmurent cluster submit [--name n] [--cores N] [--gpus N] [--memory 32G] [--time 2h] [--out dir] [--output-tier append_only\|modifiable] -- <command>` | Copy this folder to the cluster, run the command as a job, start a watcher. Results come back to the experiment's output folder in its tier. |
 | `murmurent cluster status [<id>]` | Where a job stands (asks the scheduler), or every cluster job. |
+| `murmurent cluster jobs [--all]` | Every cluster job, newest last. The same as `cluster status` with no job named; `--all` includes jobs that ended long ago. |
 | `murmurent cluster watch <id> [--once]` | Poll until the job ends; then copy results back and post to Slack. |
 | `murmurent cluster cancel <id>` | Ask the scheduler to stop a job. |
 | `murmurent cluster fetch <id> [--to dir]` | Copy a job's results and log back here (never overwrites). |
@@ -482,6 +504,11 @@ else `$MURMURENT_INSTITUTION_PACK`, else the centre's `unique_name` under
 | `murmurent institution init <unique_name> --name ... --domain ... [--seed-thesis]` | Scaffold a pack; `--seed-thesis` writes `procedures/thesis_examination.yaml` from the seed built into murmurent. Never overwrites. |
 | `murmurent institution validate [--pack P]` | Every fact has `source` and `date_read`, every source is inside the pack's domains, dates parse; lists stale facts. Exits 1 on an error. |
 | `murmurent institution show <office\|procedure\|holiday\|term\|deadline\|course\|letterhead\|packs> [key]` | One thing from the pack with its source, date and age note; `Unknown` with the nearest facts when absent. |
+| `murmurent institution recall <question>` | What the pack already holds on a question, best match first. |
+| `murmurent institution lookup <question> [--max-pages N]` | Look for pages on the institution's own site that mention the question, without a web search. |
+| `murmurent institution learn <question> --answer A --source URL [--evidence E]` | Remember a fact read on one of the institution's pages. The page is fetched and must state it. `--office`, `--title` and `--email` record an office holder instead. |
+| `murmurent institution learn-rule <policy> --id I --says TEXT --source URL` | Remember a rule, quoted as the page words it. |
+| `murmurent institution verify <key>` | Re-read one remembered fact from its page now, and renew its date if the page still says so. |
 | `murmurent institution review <file> [--level undergraduate\|graduate] [--term T] [--html OUT] [--markdown]` | A whole course outline: the term day by day (every date with the outline's events, the pack's holidays and deadlines, and the cutoffs the rules imply), then every policy for the level, the schedule against the pack's holidays and non-instructional days, the grade weights, what is unclear. Writes an HTML report (default `outputs/clerk/<name>_review.html`); exits 1 on a `Fix`. |
 | `murmurent institution check <file> [--pack P]` | Office holders, emails, postal codes, colours and fonts in a document against the pack. `Correct / Fix / Unknown` per finding; exits 1 on a `Fix`. |
 | `murmurent institution date <YYYY-MM-DD> --days N [--pack P]` | N working days before (negative) or after the date, skipping weekends and the pack's holidays; says which holidays it skipped. `--days 0` moves a holiday to the next working day. |
@@ -495,6 +522,7 @@ else `$MURMURENT_INSTITUTION_PACK`, else the centre's `unique_name` under
 |---|---|
 | `murmurent space scan [project] [--no-checksums]` | Look through one project's repositories and data folders and list what could be deleted, compressed, moved or asked about, most pressing first. Reads sizes, dates, owners and names; changes nothing. The table is kept in `~/.murmurent/space/`, readable by you only |
 | `murmurent space show [project] [--category C] [--owner O] [--min-size 10G] [--all]` | The table from the last scan: emergencies, the top three, then every row waiting for a decision |
+| `murmurent space rows [--project P] [--category C] [--suggestion S] [--owner O] [--min-size 10G] [--limit N] [--offset N] [--json]` | Rows waiting for a decision, largest first, a page at a time |
 | `murmurent space decide <row> keep\|delete\|mothball\|compress\|move\|undo [--note …]` | Record your decision on one row. Nothing is carried out; see `carry-out` |
 | `murmurent space carry-out [project] [--row N] [--to <place>] [--apply]` | Carry out mothball, compress and move decisions: copy, check the copy against fingerprints of the original, and log it. Shows the plan unless `--apply` is given. Never removes an original |
 | `murmurent space removable [project]` | Originals a person may now remove: those whose copy was checked, and rows decided `delete`. Projects with a keep-until date in the future are listed as held. Removes nothing |
@@ -523,7 +551,7 @@ The full guide is [Tidying a project's space](space_table.md).
 | Command | Effect |
 |---|---|
 | `murmurent onboard <group> --profile <profile>` | One-shot setup for a new member: clone Murmurent, install agents per profile, configure MCP, generate age key, push key + member profile via PR |
-| `murmurent doctor` | Check the local install and print the one command that fixes each problem: Python version, whether `pip`/`python` on PATH match the interpreter murmurent runs under, agent/rule/skill links into the commons (including dangling ones), registered hooks and their interpreter, whether a clone's `origin` can still `git pull`, whether the Murmurent Dashboard icon exists, and whether this machine has the lab's records repository or, if not, whether your GitHub account can get it (invitation waiting, expired, never sent, or `gh` signed in as another account). Exit 0 = healthy (warnings allowed), 1 = something failed |
+| `murmurent doctor` | Check the local install and print the one command that fixes each problem: Python version, whether `pip`/`python` on PATH match the interpreter murmurent runs under, agent/rule/skill links into the commons (including dangling ones), registered hooks and their interpreter, the guards for commands a skill runs as it loads (`skill commands`), the permission rules that protect Murmurent's secrets, whether a clone's `origin` can still `git pull`, whether the Murmurent Dashboard icon exists, and whether this machine has the lab's records repository or, if not, whether your GitHub account can get it (invitation waiting, expired, never sent, or `gh` signed in as another account). Exit 0 = healthy (warnings allowed), 1 = something failed |
 | `murmurent offboard --member @<handle>` *PI* | Mirror of onboard: revoke roles, release from projects, archive age key, mark profile alumni |
 
 ### This machine
@@ -651,7 +679,7 @@ Note: `provision` is no longer a CLI command; it is a tool on the `inventory` MC
 | `murmurent cite fetch <file> [--out ledger.md] [--email] [--resolver]` | For every DOI, PMID and arXiv ID, whether the paper can be read in full and where: Unpaywall, Europe PMC, PubMed Central, the bioRxiv or medRxiv preprint, the publisher's page (a bot check is `BLOCKED`, a paywall `ABSTRACT ONLY`), the library's link (`--resolver`, else `MURMURENT_LIBRARY_RESOLVER`, else the institution pack's `library.yaml`). Writes the reading ledger the bookworm reports from; always exits 0. `--json` for agents |
 | `murmurent integrity check <manuscript> [--journal NAME \| --issn ISSN]` | The detective's deterministic checks on a `.tex`, `.md`, `.txt`, `.bib` or `.pdf`: every citation through the registries, every data accession at its archive, the availability wording, leftover language-model phrases, the journal in DOAJ and `docs/journals.md`. Findings in four tiers, `PROVEN / SUSPECTED / NOTED / CLEAN`; exits 1 on a `PROVEN` one. `--json` for the detective. Guide: `docs/integrity.md` |
 | `murmurent integrity report <findings.json> [--out page.html] [--pdf-out copy.pdf]` | The manuscript's own text with every finding highlighted where it sits, as a self-contained HTML page; for a PDF, the same as highlight annotations in a copy of the PDF (needs PyMuPDF) |
-| `murmurent audit <target>` | Invoke `adversary` on a path or PR |
+| `murmurent audit run <target>` | Invoke `adversary` on a path or PR |
 | `murmurent publish <artefact> --to <oracle>` | Promote a finding to the group oracle |
 | `murmurent request-sea --to <member> --kind <skill\|experiment\|analysis> --description <...>` | File an SEA request on the group request board |
 | `murmurent review <PR-url>` | Open a review session |

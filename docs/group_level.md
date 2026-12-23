@@ -426,7 +426,7 @@ lead_eligible: false
 expiry: null
 ```
 
-`lawyer` excluded by default: IP concerns rarely matter for students; can be added later via `murmurent agent add`.
+`lawyer` excluded by default: IP concerns rarely matter for students; `murmurent setup` links it, with every other shared agent.
 
 #### `postdoc`
 

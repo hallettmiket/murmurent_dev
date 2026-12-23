@@ -13,10 +13,11 @@ one lab, and some live only on your own machine.
 | `~/repos/murmurent` (`~/repos` is your repositories folder unless you chose another; `murmurent config repos-root` shows it) | your machine | the working clone of the commons; `~/.claude/agents` and `~/.claude/rules` symlink into it | you, per machine |
 | `~/repos/murmurent_lab_mgmt_<lab>` | your machine | the working clone of your lab's governance repo | you, per machine |
 | `~/.claude/agents/`, `~/.claude/rules/`, `~/.claude/skills/` | your machine | symlinks into the commons clone, put there by `scripts/setup.sh` | you, per machine |
-| `~/.claude/settings.json` | your machine | registered hooks (raw_guard, protected_paths, …) and MCP servers (`murmurent-oracle`, `murmurent-inventory`, …) | you, per machine |
+| `~/.claude/settings.json` | your machine | registered hooks (raw_guard, protected_paths, data_root_guard, …), permission rules that keep Claude Code's file tools away from Murmurent's secrets, and MCP servers (`murmurent-oracle`, `murmurent-inventory`, …) | you, per machine |
 | `~/.claude/agent-memory/` | your machine | per-agent working memory | you, per machine |
 | `~/.claude/murmurent-preferences.yaml` | your machine | your personal preference profile (agent defaults you've overridden) | you, per machine |
 | `~/.murmurent/machine.yaml` | your machine | this machine's Murmurent configuration | you, per machine |
+| `~/.murmurent/permission_rules_state.json` | your machine | a note of which permission rules Murmurent added to Claude Code's settings, so that it only ever removes its own | you, per machine |
 | `~/.murmurent/keys/` | your machine | your cryptographic identity key material | you, per machine |
 | `~/.murmurent/` identity/membership cards | your machine | your signed identity certificate and any lab/core membership cards you've imported | you, per machine |
 | `~/.murmurent/lab_info/` | your machine (a registrar's machine, if you run one) | the centre-wide registry: every lab, core, and common SEA in the centre | the registrar |
