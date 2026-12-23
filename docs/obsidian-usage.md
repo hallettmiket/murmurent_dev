@@ -321,13 +321,8 @@ there first.
 
 ## What's in progress
 
-Two capabilities are still being built:
+One capability is still being built:
 
-- **A CLI for writing daily notebook entries.** Today, notebook entries
-  under `<vault>/<notebook_subfolder>/` are plain files you create and
-  edit yourself, in Obsidian, an editor, or whatever you like. A
-  `murmurent notebook ...`-style command that writes one for you is
-  planned.
 - **A vault-map command.** `maps-legends/` (see above) stays a manual,
   human-maintained convention for now; a `murmurent vault map` command
   that inspects or reports on your vault's structure is planned but not

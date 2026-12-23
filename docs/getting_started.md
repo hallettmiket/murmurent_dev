@@ -115,6 +115,9 @@ before it executes and reject it if it would violate a rule:
 > modify or delete files under `immutable/`. If a derived output is superseded, write
 > `file_2.csv` alongside it instead of overwriting `file_1.csv`.
 
+When a hook refuses, the agent stops and tells you why. It may not make the
+same change another way; whether to go ahead by hand is your decision.
+
 The same hook layer also screens candidate commits for sensitive data,
 such as passwords, API keys, and clinical data, before they are recorded.
 These hooks act automatically on every operation. In addition, Murmurent
