@@ -21,11 +21,13 @@ Output:  The two files with murmurent's entries merged in; whether anything chan
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -643,6 +645,16 @@ def _ensure_mcp(settings: dict[str, Any]) -> bool:
     return changed
 
 
+class McpFileUnreadable(Exception):
+    """``.claude.json`` exists and cannot be read as Claude Code writes it.
+    The file also holds the member's login and project history, so it is
+    left exactly as it is; it used to be replaced by an empty one."""
+
+    def __init__(self, path: Path, why: str) -> None:
+        super().__init__(f"{path}: {why}")
+        self.path = path
+
+
 def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
     """Write MCP entries to ``~/.claude.json`` so Claude Code actually
     picks them up. Without this, ``claude mcp list`` doesn't see our
@@ -651,13 +663,15 @@ def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
     Idempotent. Preserves any entries the user added by hand (e.g.
     slack). Writes at user scope (top-level ``mcpServers`` key).
     """
-    target = target or (Path.home() / ".claude.json")
-    data: dict[str, Any] = {}
+    target = target or default_mcp_path()
+    data: Any = {}
     if target.is_file():
         try:
             data = json.loads(target.read_text(encoding="utf-8") or "{}")
-        except json.JSONDecodeError:
-            data = {}
+        except (OSError, ValueError) as exc:
+            raise McpFileUnreadable(target, str(exc)) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
+        raise McpFileUnreadable(target, "it is not shaped as Claude Code writes it")
     servers = data.setdefault("mcpServers", {})
     changed = False
     for name, spec in MCP_REGISTRATIONS.items():
@@ -665,7 +679,23 @@ def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
             servers[name] = spec
             changed = True
     if changed:
-        target.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        # Written beside the file and moved into place, so that a stop half
+        # way never leaves a cut-off file: it also holds the member's login.
+        # A linked file is written where the link points, and the new file
+        # keeps the old one's permissions (owner-only when there was none).
+        real = target.resolve()
+        real.parent.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(dir=real.parent, prefix=real.name + ".", suffix=".murmurent_tmp")
+        beside = Path(name)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                out.write(json.dumps(data, indent=2) + "\n")
+            if real.exists():
+                shutil.copymode(real, beside)
+            beside.replace(real)
+        except BaseException:
+            beside.unlink(missing_ok=True)
+            raise
     return changed
 
 
@@ -782,6 +812,28 @@ def claude_code_version() -> tuple[int, ...] | None:
         return None         # a claude that cannot start may name another program's version
     found = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", done.stdout.decode("utf-8", "replace"))
     return tuple(int(part) for part in found.groups()) if found else None
+
+
+#: From this version a subagent no longer mixes up facts between web pages it
+#: fetched at the same time, the mistake the bookworm, the clerk and the
+#: prospector exist to prevent. ``docs/setup.md`` asks for it or later.
+WEB_PAGES_KEPT_APART_FROM = (2, 1, 349)
+
+
+def default_mcp_path() -> Path:
+    """``~/.claude.json``, where Claude Code reads a member's MCP servers."""
+    return Path.home() / ".claude.json"
+
+
+def _old_version_note(version: tuple[int, ...] | None) -> str:
+    """What to tell a member whose Claude Code is older than the version
+    ``docs/setup.md`` asks for; empty when it is new enough or not known."""
+    if version is None or version >= WEB_PAGES_KEPT_APART_FROM:
+        return ""
+    least = ".".join(map(str, WEB_PAGES_KEPT_APART_FROM))
+    return (f"Claude Code {'.'.join(map(str, version))} is older than {least}. Before {least} an agent that "
+            "read several web pages at once could report a fact from one page as coming from another, "
+            "so a citation or a deadline could carry the wrong source. Update Claude Code (claude update).")
 
 
 class ConfigFolder(NamedTuple):
@@ -1222,6 +1274,9 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     said = _skill_guards_note(version, removed, settings)
     if said:
         notes.append(said)
+    said = _old_version_note(version)
+    if said:
+        notes.append(said)
     if _ensure_env(settings):
         changed = True
     if _ensure_mcp(settings):
@@ -1245,8 +1300,13 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     # ALSO write MCP entries to ~/.claude.json — that's where Claude Code
     # actually reads from. (~/.claude/settings.json's mcpServers block
     # is a legacy murmurent convention that CC ignores at runtime.)
-    if _ensure_mcp_claude_json(mcp_path):
-        changed = True
+    try:
+        if _ensure_mcp_claude_json(mcp_path):
+            changed = True
+    except McpFileUnreadable as exc:
+        notes.append(f"The MCP servers were not written: {exc.path} could not be read ({exc}). Murmurent "
+                     "left the file as it is, because it also holds your Claude Code login. Start Claude "
+                     "Code once so that it repairs the file, then run this again.")
 
     target.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     if ours != before:      # nothing to note when nothing of murmurent's changed

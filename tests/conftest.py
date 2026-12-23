@@ -145,6 +145,27 @@ def _no_real_claude_code_version(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_claude_json(monkeypatch, tmp_path):
+    """Keep the member's own ``~/.claude.json`` out of the tests.
+
+    The installer writes the MCP servers to ``~/.claude.json`` unless told
+    another file, and the entries name the interpreter that is running. A test
+    that installs into a temporary settings file therefore re-pointed the real
+    ``~/.claude.json`` at whatever copy of the repository ran the suite. Here
+    that file is a temporary one, unless the test has moved the home folder
+    itself, in which case its own ``~/.claude.json`` is used as before."""
+    from murmurent.core import harness_claude_code as _cc
+
+    real_home = Path.home()
+
+    def _mcp_file() -> Path:
+        home = Path.home()
+        return tmp_path / "_claude.json" if home == real_home else home / ".claude.json"
+
+    monkeypatch.setattr(_cc, "default_mcp_path", _mcp_file)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_claude_code_folder(monkeypatch):
     """Setup, the install and the doctor ask where Claude Code keeps its
     settings: ``CLAUDE_CONFIG_DIR``, and the ``claude`` on the path. A test

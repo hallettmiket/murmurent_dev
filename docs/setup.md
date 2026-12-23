@@ -21,6 +21,23 @@ are. It also asks where you keep your git repositories on this computer, for
 example `~/repos`, `~/repo` or `~/repositories`. To see or change that folder
 later, run `murmurent config repos-root` (give a folder to change it).
 
+!!! note "Use Claude Code 2.1.349 or later"
+    Run `claude --version` to see yours and `claude update` to update it.
+    Two faults in earlier versions matter to Murmurent:
+
+    - Before 2.1.345, one broken link in `~/.claude/rules/` made Claude Code
+      ignore every rule in that folder, the data-storage rule included. A
+      link breaks when Murmurent retires or renames a rule; the install
+      removes such links, but only when you run it again.
+    - Before 2.1.349, an agent that read several web pages at the same time
+      could report a fact from one page as coming from another. The
+      bookworm, the clerk and the prospector all read pages this way, and a
+      wrong source is the mistake they exist to prevent.
+
+    `murmurent install` asks the `claude` on your path for its version and
+    says so in a line beginning `Note:` when it is older than 2.1.349. It
+    still installs.
+
 !!! note "On a Windows PC: install WSL first"
     Murmurent runs on Windows **through WSL** (Windows Subsystem for Linux,
     an Ubuntu that runs inside Windows), not on Windows itself. In an
