@@ -60,6 +60,10 @@ REMOTE_EXISTS: Callable[[str, str], bool] | None = None
 # ---------------------------------------------------------------------------
 
 
+#: Words of a command line that stand between its commands.
+_VIEW_OPERATORS = frozenset({";", "&&", "||", "|", "|&", "&", ";;", "(", ")"})
+
+
 def _strip_user(host: str) -> str:
     return host.split("@", 1)[-1].strip().lower()
 
@@ -149,7 +153,10 @@ def _copy_views(tokens: list[str], roots: dict[str, str]) -> list[tuple[str, str
                 view.append(rest)
             else:
                 view.append(tok)
-        out.append((host, roots[host], shlex.join(view)))
+        # An operator stays an operator: quoted, the guards would read it as
+        # a word of the command before it.
+        out.append((host, roots[host],
+                    " ".join(tok if tok in _VIEW_OPERATORS else shlex.quote(tok) for tok in view)))
     return out
 
 
@@ -223,5 +230,19 @@ def exists(path: str) -> bool:
     try:
         p = Path(path).expanduser()
         return p.is_file() or p.is_symlink()
+    except OSError:
+        return False
+
+
+def present(path: str) -> bool:
+    """Is there anything at ``path`` (a file, a folder or a link) where the
+    guard is currently judging? :func:`exists` asks about a file; this asks
+    about a folder too, for a command aimed at a folder that holds a governed
+    one. A host that does not answer counts as holding it."""
+    if _ACTIVE_HOST:
+        checker = REMOTE_EXISTS or _ssh_exists
+        return checker(_ACTIVE_HOST, path)
+    try:
+        return os.path.lexists(os.path.expanduser(path))
     except OSError:
         return False

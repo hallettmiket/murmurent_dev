@@ -22,6 +22,14 @@ Edit / NotebookEdit targeting immutable data, plus Bash commands containing
 redirects or destructive operations on those paths). Subtle attacks (a Python
 script that shells out to ``os.unlink``) are out of scope; this is a guardrail,
 not a security perimeter.
+
+A Bash command reaches immutable data in three ways, and all three are
+refused: it names a path under the immutable tree; ``xargs`` or ``parallel``
+runs a deleting or changing command on paths that a pipe hands it from there
+(``find <immutable> ... | xargs rm``); or it acts in depth (``rm -r``, ``mv``,
+``chmod -R``, a deleting ``find``) on a folder that holds the immutable tree,
+the data root or anything above it, or on a wildcard that expands to it
+(``<root>/*``). The last is refused only where the immutable folder exists.
 """
 
 from __future__ import annotations
@@ -40,7 +48,7 @@ DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 IMMUTABLE_SUBDIR = "immutable"
 LEGACY_IMMUTABLE_SUBDIR = "raw"
 DESTRUCTIVE_COMMANDS: frozenset[str] = frozenset(
-    {"rm", "mv", "tee", "dd", "chmod", "chown", "truncate", "shred", "unlink", "rmdir"}
+    {"rm", "mv", "tee", "dd", "chmod", "chown", "chgrp", "truncate", "shred", "unlink", "rmdir"}
 )
 COPY_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
 WRITE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "NotebookEdit"})
@@ -82,7 +90,9 @@ def _is_raw_path(candidate: str) -> bool:
     """Return True if ``candidate`` (lexically) lives under any raw prefix."""
     if not candidate:
         return False
-    expanded = str(Path(candidate).expanduser())
+    # os.path.expanduser leaves a "~name" it cannot resolve as it is;
+    # Path.expanduser raises on one, and a file pattern such as '~*' is one.
+    expanded = str(Path(os.path.expanduser(candidate)))
     for prefix in _raw_prefixes():
         if expanded == prefix or expanded.startswith(prefix + "/"):
             return True
@@ -107,36 +117,108 @@ def _bash_targets_raw(command: str) -> tuple[bool, str]:
         if _is_raw_path(target):
             return True, f"shell redirect into raw path: {target}"
 
-    segs = _shell.segments(command)
-    if segs is None:
-        # Unbalanced quotes etc. - fall back to a coarse substring check.
+    pipelines, complete = _shell.read(command)
+    if not complete:
+        # A quote that never closes: the whole text gets a coarse substring
+        # check, and the lines the parser could read are judged below.
         for prefix in raw_prefixes:
             if prefix in command:
                 return True, f"command references raw prefix: {prefix}"
-        return False, ""
 
     # Each simple command is judged on its own arguments, so `mv a b; ls <raw>`
-    # is not read as a move of the raw file.
-    for tokens in segs:
-        for arg in _shell.in_place_targets(tokens):
-            if _is_raw_path(arg):
-                return True, f"in-place edit of raw path: {arg}"
-        for arg in _shell.find_mutation_targets(tokens):
-            if _is_raw_path(arg):
-                return True, f"find that deletes or changes files under raw path: {arg}"
-        for i, tok in enumerate(tokens):
-            cmd_name = Path(tok).name
-            if cmd_name in DESTRUCTIVE_COMMANDS:
-                for arg in tokens[i + 1 :]:
-                    if _is_raw_path(arg):
-                        return True, f"{cmd_name} on raw path: {arg}"
-            elif cmd_name in COPY_COMMANDS:
-                # cp / rsync write to their last positional argument; skip flags.
-                args_only = [a for a in tokens[i + 1 :] if not a.startswith("-")]
-                if args_only and _is_raw_path(args_only[-1]):
-                    return True, f"{cmd_name} writes into raw path: {args_only[-1]}"
-
+    # is not read as a move of the raw file. A command that xargs runs is also
+    # judged on the paths the pipe hands it.
+    for pipeline in pipelines:
+        for tokens in pipeline:
+            reason = _segment_targets_raw(tokens)
+            if reason:
+                return True, reason
     return False, ""
+
+
+def _reaches_raw(candidate: str, deep: bool) -> str:
+    """The immutable folder that a change aimed at ``candidate`` reaches where
+    :func:`_is_raw_path` sees nothing, else ``""``.
+
+    Two cases. ``candidate`` carries a wildcard (or a ``..``) that brings it
+    into the folder: ``<root>/*``, ``<root>/imm*/x``. Or the command is
+    ``deep``, acting on its target and everything beneath it, and
+    ``candidate`` is a folder that holds the immutable one: the data root or
+    anything above it. Both are refused only where the immutable folder is
+    there to be harmed; a host that does not answer counts as holding it.
+    """
+    if not candidate:
+        return ""
+    from . import remote_paths
+    expanded = os.path.expanduser(candidate)
+    for prefix in _raw_prefixes():
+        how = _shell.reach(expanded, prefix)
+        if (how == "inside" or (how == "holds" and deep)) and remote_paths.present(prefix):
+            return prefix
+    return ""
+
+
+def _segment_targets_raw(tokens: list[str]) -> str:
+    """Why one simple command would change immutable data, or ``""``.
+
+    A command that xargs or parallel runs is judged on the words the pipe
+    hands it as well (see :func:`_shell.fed`).
+    """
+    judged: dict[tuple[str, bool], tuple[bool, str]] = {}
+
+    def why(arg: str, deep: bool, what: str) -> str:
+        # Each word is judged once: a command with thousands of words, many
+        # of them the names of commands, would otherwise take minutes.
+        if (arg, deep) not in judged:
+            raw = _is_raw_path(arg)
+            judged[arg, deep] = (raw, "" if raw else _reaches_raw(arg, deep))
+        raw, held = judged[arg, deep]
+        if raw:
+            return f"{what} raw path: {arg}"
+        if held:
+            return f"{what} {arg}, which reaches immutable data at {held}"
+        return ""
+
+    for arg in _shell.in_place_targets(tokens):
+        reason = why(arg, False, "in-place edit of")
+        if reason:
+            return reason
+    for arg in _shell.find_mutation_targets(tokens):
+        reason = why(arg, True, "find that deletes or changes files under")
+        if reason:
+            if _is_raw_path(arg):
+                return reason
+            if _shell.find_prune_is_void(tokens):
+                reason += ("; -prune does not protect a folder once -delete is used, because"
+                           " -delete handles a folder's contents before the folder itself")
+            return reason + "; start the find inside the folder you mean"
+    for i, tok in enumerate(tokens):
+        cmd_name = Path(tok).name
+        if cmd_name in DESTRUCTIVE_COMMANDS:
+            args = tokens[i + 1 :]
+            deep = _shell.deep_targets(cmd_name, args)
+            for arg in args:
+                reason = why(arg, arg in deep, f"{cmd_name} on")
+                if reason:
+                    return reason
+        elif cmd_name in COPY_COMMANDS:
+            # cp / rsync write to their last positional argument; skip flags.
+            for dest in _shell.copy_destinations(tokens[i + 1 :]):
+                if _is_raw_path(dest):
+                    return f"{cmd_name} writes into raw path: {dest}"
+    fed = _shell.fed(tokens, DESTRUCTIVE_COMMANDS)
+    if fed:
+        for word, deep in fed.targets:
+            reason = why(word, deep, f"{fed.label} (run on paths handed over a pipe) on")
+            if reason:
+                return reason
+    # A copy whose destination is each path a find found or a pipe handed
+    # over, or a new file next to it.
+    for word, deep in _shell.copied_onto(tokens, COPY_COMMANDS, beside=True):
+        reason = why(word, deep, "copy (onto paths that a find or a pipe supplies) on")
+        if reason:
+            return reason
+    return ""
 
 
 def evaluate(call: dict[str, Any]) -> dict[str, Any]:

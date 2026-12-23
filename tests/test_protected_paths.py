@@ -441,3 +441,320 @@ def test_in_place_and_find_mutations_denied(refined, cmd):
 def test_read_after_a_move_elsewhere_allowed(refined):
     c = f"mv /tmp/a /tmp/b && cat {refined['existing']}"
     assert pp.evaluate({"tool_name": "Bash", "tool_input": {"command": c}})["decision"] == "allow"
+
+
+# ---------------------------------------------------------------- paths over a pipe, folders that hold a protected one
+
+def _bash(command: str) -> dict:
+    return _run({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize("cmd", [
+    # a delete or a change that xargs or parallel runs on paths from a pipe
+    "find {d} -name '*.csv' | xargs rm",
+    "find {d} -name '*.csv' -print0 | xargs -0 rm -f",
+    "ls {d}/* | xargs -I{{}} rm {{}}",
+    "echo {f} | xargs rm -f",
+    "find {d} -type f | parallel rm",
+    "find {d} -type f | xargs -I{{}} mv {{}} /tmp/elsewhere/",
+    "find {d} -type f | xargs sed -i 's/1/2/'",
+    "find {d} -type f | xargs chmod u+w",
+    "find {root} -name '*.tmp' | xargs rm",
+    # a deleting find started at a folder that holds the protected one
+    "find {root} -path '*/refined' -prune -o -name '*.tmp' -delete",
+    "find {root} -name '*.tmp' -delete",
+    "find {up} -name '*.tmp' -exec rm {{}} +",
+    # a recursive delete, a move or a recursive change of such a folder
+    "rm -rf {root}",
+    "rm -r {up}",
+    "mv {root} /tmp/lab_old",
+    "mv -t /tmp/attic {root}",
+    "chmod -R g-w {root}",
+    # a wildcard that the shell expands to the protected folder or into it
+    "rm -rf {root}/*",
+    "rm -rf {root}/ref*",
+    "rm {root}/ref*/proj/exp/results.csv",
+    # a path that climbs back in
+    "rm {root}/elsewhere/../refined/proj/exp/results.csv",
+    # a command of several lines
+    "# tidy up\nrm {f}",
+    "rm -f \\\n  {f}",
+    "find {d} -type f |\n  xargs rm",
+    "find {d} -type f | # every file\n  xargs rm",
+    "echo a\\\\\nrm {f}",                       # the backslash is itself escaped: two commands
+    "# note \\\nrm {f}",                        # a comment does not continue on the next line
+    "rm /tmp/a#1.csv {f}",                      # a # inside a word starts no comment
+    # a group of commands in front of the pipe, or behind it
+    "( find {d} -type f ) | xargs rm",
+    "(find {d} -type f)|xargs rm",
+    "{{ find {d} -type f; }} | xargs rm",
+    "for n in a b; do find {d} -name $n; done | xargs rm",
+    "find {d} -type f | ( xargs rm )",
+    # find written the usual ways
+    "find {d} \\( -name '*.csv' -o -name '*.tmp' \\) -delete",
+    "find {root} \\( -name '*.tmp' \\) -delete",
+    "find {d} -exec ls {{}} \\; -delete",
+    "find -L {d} -delete",
+    "find -H {root} -name '*.tmp' -delete",
+    "find {d} -type f -exec sudo rm {{}} +",
+    # the command xargs runs acts in depth on a folder that holds the protected one
+    "echo {root} | xargs rm -rf",
+    "rm --recurs {root}",
+    # tee writes over the files it is handed
+    "find {d} -type f | xargs tee",
+])
+def test_piped_deletes_and_folders_that_hold_protected_denied(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"], up=refined["root"].parent)
+    out = _bash(c)
+    assert out["decision"] == "deny"
+    assert "protected" in out["reason"]
+
+
+@pytest.mark.parametrize("cmd", [
+    # reading and copying out through a pipe stays allowed
+    "find {d} -name '*.csv' | xargs -I{{}} cp {{}} /tmp/out/",
+    "find {d} -name '*.csv' | xargs wc -l",
+    "find {d} -name '*.csv' | xargs cat > /tmp/all.csv",
+    "find {root} -name '*.tmp'",
+    # a neighbouring folder is none of this guard's business
+    "find {root}/elsewhere -name '*.tmp' | xargs rm",
+    "find {root}/elsewhere -name '*.tmp' -delete",
+    "rm -rf {root}/elsewhere",
+    "rm -rf {root}/elsewhere/*",
+    # a command that touches only what it names
+    "mv /tmp/new.csv {root}/",
+    "rm {root}/loose.txt",
+    "rmdir {root}",
+    "chmod g-w {root}",
+    # new files and folders under the protected folder, as before
+    "find /tmp/new -name '*.csv' | xargs -I{{}} cp {{}} {d}/",
+    "mkdir -p {d}/figures",
+    # a pipe that ends in a command that only reads
+    "find {d} -name '*.py' | xargs grep -n chmod",
+    "find {d} \\( -name '*.csv' -o -name '*.tmp' \\) -print",
+    # a protected path that the feeding command only compares with
+    "find /tmp/q -newer {f} | xargs rm",
+    # a separator character is not the folder above everything
+    "ls /tmp/q | cut -d / -f 1 | xargs rm",
+    # without -r, rm cannot take a folder that holds the protected one
+    "echo {root} | xargs rm",
+    # the neighbouring folder, written the same ways
+    "find {root}/elsewhere -type f |\n  xargs rm",
+    "( find {root}/elsewhere -type f ) | xargs rm",
+    "find {root}/elsewhere \\( -name '*.tmp' -o -name '*.bak' \\) -delete",
+    # a tilde that names no user
+    "rm '~$budget.xlsx'",
+    "find . -name '~*' | xargs rm",
+    "ls | grep '~$' | xargs rm",
+])
+def test_piped_reads_and_neighbouring_folders_allowed(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"], up=refined["root"].parent)
+    assert _bash(c)["decision"] == "allow"
+
+
+def test_prune_refusal_says_why_prune_does_not_help(refined):
+    out = _bash(f"find {refined['root']} -path '*/refined' -prune -o -name '*.tmp' -delete")
+    assert out["decision"] == "deny"
+    assert "-prune does not protect" in out["reason"]
+    assert "start the find inside" in out["reason"]
+
+
+def test_a_folder_above_is_free_when_there_is_no_protected_folder(monkeypatch, tmp_path):
+    """An ancestor delete cannot harm a folder that is not there."""
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path / "lab"))
+    monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
+    monkeypatch.delenv("MURMURENT_NOTEBOOK_ROOT", raising=False)
+    (tmp_path / "lab" / "modifiable").mkdir(parents=True)
+    assert _bash(f"rm -rf {tmp_path}/lab")["decision"] == "allow"
+    assert _bash(f"find {tmp_path}/lab -name '*.tmp' -delete")["decision"] == "allow"
+    assert _bash(f"rm -rf {tmp_path}/lab/*")["decision"] == "allow"
+
+
+def test_a_folder_that_holds_the_notebook(notebook):
+    """The lab notebook is protected the same way: a recursive delete of the
+    vault, or a deleting find started above it, is refused."""
+    vault = notebook["vault"]
+    assert _bash(f"rm -rf {vault.parent}")["decision"] == "deny"
+    assert _bash(f"find {vault.parent} -name '*.md' -delete")["decision"] == "deny"
+    assert _bash(f"find {vault} -name '*.md' | xargs rm")["decision"] == "deny"
+    assert _bash(f"find {vault} -name '*.md' | xargs wc -w")["decision"] == "allow"
+    assert _bash(f"rm -rf {vault.parent.parent}/elsewhere")["decision"] == "allow"
+
+
+def test_protected_folders_are_looked_up_once_per_command(refined, monkeypatch):
+    """Finding the notebook folder reads the machine's settings. A command
+    with many paths pays for that once, and a command with none not at all."""
+    calls = []
+    real = pp._protected_prefixes
+    monkeypatch.setattr(pp, "_protected_prefixes", lambda: calls.append(1) or real())
+    assert _bash("rm /tmp/a /tmp/b /tmp/c /tmp/d /tmp/e")["decision"] == "allow"
+    assert len(calls) == 1
+    calls.clear()
+    assert _bash("ls -la /tmp && cat /tmp/a")["decision"] == "allow"
+    assert calls == []
+    calls.clear()
+    assert _bash(f"rm /tmp/a {refined['existing']}")["decision"] == "deny"
+    assert len(calls) == 1
+
+
+# ---------------------------------------------------------------- shapes an independent test of the guards found
+
+
+@pytest.mark.parametrize("cmd", [
+    # a copy that a find runs onto a file that is already there: it writes to the word before the \;
+    "find /tmp/zz -name results.csv -exec cp {{}} {f} \\;",
+    "find /tmp/zz -name results.csv -exec cp {{}} {d}/results.csv ';'",
+    "find /tmp/zz -name results.csv -exec mv {{}} {f} \\;",
+    # a delete, then a comment, then text with an apostrophe in it
+    "rm {f}  # superseded\ncat > /tmp/note.txt <<EOF\ndon't use the old file\nEOF",
+    "rm {f}  # superseded\necho \"it is gone",
+    "cat > /tmp/note.txt <<EOF\ndon't use the old file\nEOF\nrm {f}",
+    "echo \"it is gone\nrm {f}",
+    # a here-document that feeds a shell
+    "bash <<EOF\nrm -f {f}\nEOF",
+    # the paths are handed over as one quoted word, which xargs splits at the spaces
+    "echo \"/tmp/a.txt {f}\" | xargs rm",
+    # a change of group
+    "chgrp lab {f}",
+    "chgrp -R lab {root}",
+    # wildcards the shell knows and Python's file matching does not
+    "rm -rf {root}/[^m]*",
+    "rm -rf {root}/[[:alpha:]]*",
+    "rm -f {up}/**/results.csv",
+    # commands that print every file beneath a folder
+    "grep -rl 1 {root} | xargs rm",
+    "rg -l 1 {up} | xargs rm",
+    # a command given to parallel, or to a shell, as one quoted string
+    "find {d} -type f | parallel 'echo {{}}; rm {{}}'",
+    "find {d} -type f | xargs -I{{}} sh -c 'rm \"$1\"' _ {{}}",
+    # perl in place, with a record separator among its options
+    "perl -0pi -e 's/1/2/' {f}",
+    # the deleting command behind a wrapper that has options of its own
+    "find {d} -type f -exec sudo -u me rm {{}} +",
+    "find {d} -type f | xargs sudo -u me nice -n 19 rm",
+    # a double dash before the folders a find searches
+    "find -- {d} -type f -delete",
+])
+def test_more_ways_to_reach_a_protected_file_denied(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"], up=refined["root"].parent)
+    assert _bash(c)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    # a find that moves or copies new files in: the \; ends the command it runs
+    "find /tmp/zz -name '*.csv' -exec mv {{}} {d}/ \\;",
+    "find /tmp/zz -name '*.csv' -exec cp {{}} {d}/ \\;",
+    "find /tmp/zz -name '*.csv' -exec cp -n {{}} {d}/new.csv \\; -print",
+    # text with an apostrophe in it, beside commands that harm nothing
+    "ls {d}\ncat > /tmp/note.txt <<EOF\ndon't worry\nEOF",
+    "rm /tmp/old.csv  # old\ncat > /tmp/note.txt <<EOF\ndon't use the old file\nEOF",
+    "cat <<EOF\nall of {d} was read\nEOF",
+    # commands that only read, behind the same wrappers and inside the same quotes
+    "find {d} -type f -exec sudo -u me cat {{}} +",
+    "find {d} -type f | parallel 'echo {{}}; wc -l {{}}'",
+    "find {d} -type f | xargs sudo -u me grep -n rm",
+    "grep -rl 1 {d} | xargs wc -l",
+    "perl -0ne 'print' {f}",
+    # the same shapes aimed at a neighbouring folder
+    "rm -rf {root}/[^r]*",
+    "chgrp -R lab {root}/elsewhere",
+    "find -- {root}/elsewhere -type f -delete",
+    "grep -rl 1 {root}/elsewhere | xargs rm",
+])
+def test_the_same_shapes_that_stay_allowed(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"], up=refined["root"].parent)
+    assert _bash(c)["decision"] == "allow"
+
+
+@pytest.mark.parametrize("cmd", [
+    "for a in 1; do for b in 1; do find {d} -type f; done; done | xargs rm",
+    "if false; then :; else if true; then find {d} -type f; fi; fi | xargs rm",
+    "find {d} -type f | xargs -I % rm %",
+    "find {d} -type f | xargs -I{{}} truncate -s 0 {{}}",
+    "find {d} -type f | parallel 'gzip {{}} && rm {{}}'",
+    "cat /tmp/names.txt | xargs -I{{}} rm -rf {root}/{{}}",
+])
+def test_nested_groups_and_replacement_texts_denied(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    "cut -f1 {f} | xargs -I{{}} rm -rf /tmp/work/{{}}",
+    "ls {d} | xargs -I{{}} rm -f /tmp/scratch/{{}}",
+    "find {d} -type f | xargs -I{{}} sed -i 's/a/b/' /tmp/copy.yml",
+    "perl -MList::Util=sum -lane 'print' {f}",
+    "perl -Ilib -ne 'print' {f}",
+    "for a in 1; do for b in 1; do find {d} -type f; done; done | xargs wc -l",
+])
+def test_nested_groups_and_replacement_texts_that_stay_allowed(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == "allow"
+
+
+@pytest.mark.parametrize("cmd", [
+    "find /tmp/zz -exec ls {{}} \\; -exec find {d} -delete \\;",
+    "find /tmp/zz -maxdepth 0 -exec find {d} -type f -delete \\;",
+    "find {d} -exec echo {{}} \\; -delete",
+    "bash <<'EOF'\nrm -f {f} && echo \"done\nnow\"\nEOF",
+    "x=$((1<<2))\nrm -f {f} && git commit -m \"one\ntwo\"",
+    "(( m = 1 << 3 ))\nrm {f}; echo \"done\nnow\"",
+    "let n=1<<3\n(( n = 1<<3 ))\nmv {f} /tmp/zz/ && git commit -am 'a\n\nb'",
+    "rm {f}; find /tmp/zz -name '*.log' | xargs gzip\u00a0-9",
+])
+def test_shapes_from_the_security_review_denied(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    "ls /tmp/zz | xargs gzip\u00a0-9",
+    "find /tmp/zz -exec find {d} -type f \\;",
+    "x=$((1<<2))\ncat {f}",
+])
+def test_shapes_from_the_security_review_that_stay_allowed(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == "allow"
+
+
+@pytest.mark.parametrize("cmd", [
+    "ruby -Wpi -e 'x' {f}",
+    "ruby -Kupi -e 'x' {f}",
+    "find {d} -type f | xargs -I{{}} -n 2 rm",
+    "find {d} -type f | xargs -I{{}} -L 2 rm",
+])
+def test_ruby_options_and_a_cancelled_replacement_denied(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("cmd", [
+    "find {d} -type d -execdir find . -name '*.csv' -delete \\;",
+    "find {d} -type d -execdir find -name '*.csv' -delete \\;",
+    "find {d} -type d -exec find {{}}/sub -delete \\;",
+    "find {d} -type d -exec find . -name x -exec rm {{}} \\; \\;",
+])
+def test_an_inner_find_with_no_folder_of_its_own_denied(refined, cmd):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("cmd, decision", [
+    ("find {d} -type f -exec cp /tmp/a {{}} \\;", "deny"),
+    ("find {d} -type f | xargs -I{{}} cp /tmp/a {{}}", "deny"),
+    ("echo {f} | xargs -I % install /tmp/a %", "deny"),
+    ("find {root} -type f -exec cp /dev/null {{}} \\;", "deny"),
+    # a new file next to each, and a copy out
+    ("find {d} -name '*.csv' -exec cp {{}} {{}}.bak \\;", "allow"),
+    ("find {d} -name '*.csv' -exec cp {{}} /tmp/out/ \\;", "allow"),
+    ("find {d} -name '*.csv' -exec cp -t /tmp/out {{}} +", "allow"),
+    ("find {d} -name '*.csv' | xargs -I{{}} cp {{}} /tmp/out/", "allow"),
+])
+def test_a_copy_onto_what_a_find_or_a_pipe_supplies(refined, cmd, decision):
+    c = cmd.format(d=refined["refined"], f=refined["existing"], root=refined["root"])
+    assert _bash(c)["decision"] == decision
+
+
+def test_a_copy_onto_supplied_paths_then_a_redirect_denied(refined):
+    cmd = "find {d} -type f | xargs -I{{}} cp /dev/null {{}} 2>/dev/null"
+    assert _bash(cmd.format(d=refined["refined"]))["decision"] == "deny"

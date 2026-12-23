@@ -69,7 +69,13 @@ guards that protect Claude Code (`raw_guard`, `protected_paths`,
 `data_root_guard`, `phi_check`) whether the call may run, and stops it if not.
 It asks with the full shell line and the full path, with relative paths and
 `cd` resolved first, so `rm out.csv` typed inside `append_only/` is judged as
-the file it would delete. A call that Claude Code would put to the member as a
+the file it would delete. The folder the command runs in counts where the line
+names none: a `find` with no folder searches that folder, and a bare file name
+that reaches `xargs` or `parallel`, through a pipe or from a file of names
+(`ls | xargs rm`), is looked for there, so such a line typed inside a governed
+folder is judged as acting in it. A pipe that hands over only paths written in
+full
+(`find /tmp/old -type f | xargs rm`) is judged by those paths alone. A call that Claude Code would put to the member as a
 question is refused under OpenCode, which has no such prompt; the refusal says
 to do it by hand. If the guard itself cannot run, a write or shell call is
 refused rather than let through. The plugin carries this computer's Python and
