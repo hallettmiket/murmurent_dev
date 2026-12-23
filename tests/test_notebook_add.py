@@ -270,19 +270,19 @@ def test_host_without_a_data_root_is_a_clear_error(world, monkeypatch):
         cap.destination("p_far", "lab-server", DATE)
 
 
-@pytest.mark.skipif(not (cap.shutil.which("sips") or _has_pil()), reason="no image tool here")
-def test_real_thumbnail_is_smaller(tmp_path):
-    png = _fake_png(tmp_path / "big.png")
-    out = tmp_path / "t.jpg"
-    assert cap.make_thumbnail(png, out) and out.is_file()
-
-
 def _has_pil() -> bool:
     try:
         import PIL  # noqa: F401
         return True
     except ImportError:
         return False
+
+
+@pytest.mark.skipif(not (cap.shutil.which("sips") or _has_pil()), reason="no image tool here")
+def test_real_thumbnail_is_smaller(tmp_path):
+    png = _fake_png(tmp_path / "big.png")
+    out = tmp_path / "t.jpg"
+    assert cap.make_thumbnail(png, out) and out.is_file()
 
 
 def test_infer_kind():
