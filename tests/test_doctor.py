@@ -16,6 +16,7 @@ import pytest
 from click.testing import CliRunner
 
 from murmurent.cli import cli
+from murmurent.core import harness_claude_code as _cc
 from murmurent.commands import doctor_cmd, setup_cmd
 
 
@@ -75,8 +76,22 @@ def _write_settings(cc: Path, interpreter: str = sys.executable) -> None:
             ],
         },
         "mcpServers": {"murmurent-oracle": {"command": "x"}},
+        "permissions": _cc.permission_rules(),
     }
     (cc / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+
+
+def test_missing_permission_rules_warn_and_name_the_fix(commons, cc_dir):
+    _healthy(commons, cc_dir)
+    path = cc_dir / "settings.json"
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    del settings["permissions"]
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    result = CliRunner().invoke(cli, ["doctor"])
+    assert result.exit_code == 0, result.output            # a warning, not a failure
+    assert "permission rules" in result.output
+    assert "murmurent install --hooks" in result.output
+    assert "All checks passed." not in result.output
 
 
 def _healthy(commons: Path, cc: Path) -> None:

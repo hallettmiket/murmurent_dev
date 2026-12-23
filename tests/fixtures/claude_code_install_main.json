@@ -258,6 +258,28 @@
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
         "env": {}
       }
+    },
+    "permissions": {
+      "deny": [
+        "Read(~/.config/murmurent/slack-token*)",
+        "Read(~/.config/murmurent/groups/*/slack-token*)",
+        "Read(~/.murmurent/keyring/identity.age.key)",
+        "Read(~/.murmurent/keyring/identity.age.key.bak)",
+        "Read(~/.murmurent/keys/id_ed25519)",
+        "Read(~/.murmurent/keys/id_ed25519.bak)",
+        "Read(~/.murmurent/keys/centre_root_ed25519)",
+        "Read(~/.murmurent/keys/centre_root_ed25519.bak)",
+        "Read(~/.murmurent/age/mayor.key)",
+        "Read(~/.murmurent/age/mayor.key.bak)",
+        "Read(~/.murmurent/cores/*/google_calendar.json)",
+        "Read(~/.murmurent/cores/*/google_oauth_client.json)",
+        "Read(~/.murmurent/dashboard_secret)",
+        "Read(~/.murmurent/runs/*.env.json)",
+        "Read(~/.murmurent_backups/reset_*.tgz)"
+      ],
+      "ask": [
+        "mcp__murmurent-oracle__oracle_publish_draft"
+      ]
     }
   }
 }

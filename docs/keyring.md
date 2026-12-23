@@ -135,6 +135,17 @@ Every mutating command pulls first (warning if it can't fast-forward) and takes
   adds its key; grants are role-gated and audit-logged.
 - **Safe writes.** Secrets land atomically at mode 0600 (temp + `fchmod` +
   rename) — no world-readable or partial-write window.
+- **A rule against agents' file tools.** `murmurent install --hooks` writes
+  rules into Claude Code's settings for this machine's keyring key
+  (`~/.murmurent/keyring/identity.age.key`), for the keys and Slack tokens the
+  keyring unpacks, and for the `.bak` copy it keeps of each. Claude Code's
+  file tools, and a plain `cat` in a shell command, are then refused those
+  files in every permission mode. This is a guardrail and not a perimeter: a
+  program an agent runs can still open them unless the sandbox is on, and the
+  rules exist on Claude Code only. A secret you unpack somewhere else
+  (`--target`) is not covered: add a `Read(<path>)` line to
+  `permissions.deny` yourself. The detail is in [`setup.md`](setup.md);
+  `murmurent doctor` says when the rules are missing.
 
 !!! danger "The one rule you cannot bend"
     **git history is permanent.** A box committed today stays decryptable forever

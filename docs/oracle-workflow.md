@@ -156,6 +156,10 @@ The `murmurent-oracle` MCP server (registered by `murmurent install
 - `oracle_list(kind)`
 - `oracle_publish_draft(slug, push=False)`
 
+With `push=True` the draft leaves your machine for GitHub, so Claude Code asks
+you first: `murmurent install --hooks` writes that rule. On a Claude Code older
+than 2.1.352 it asks on every publish.
+
 Every `oracle_search` / `oracle_get` / `oracle_list` call on the personal
 tier first attempts a best-effort `git pull --ff-only` of your vault (once
 per process), so recall always reflects your latest synced notes, even
