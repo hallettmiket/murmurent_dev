@@ -132,3 +132,13 @@ def _isolate_systemd_units(monkeypatch, tmp_path):
     test that did not set it wrote pytest temp paths into the lab server's live
     space-scan unit, and the scan of 2026-10-25 ran against an empty data root."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "_xdg_config"))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_code_version(monkeypatch):
+    """The installer asks the ``claude`` on the path for its version, to choose
+    the form of one permission rule. A test must not depend on what is
+    installed on the machine it runs on, so here the version is unknown. A
+    test that needs one sets ``claude_code_version`` again."""
+    from murmurent.core import harness_claude_code as _cc
+    monkeypatch.setattr(_cc, "claude_code_version", lambda: None)

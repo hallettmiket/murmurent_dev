@@ -69,6 +69,48 @@ Each step, in order:
    `~/.claude/settings.json`. The command is idempotent and preserves
    existing entries.
 
+   It also writes two kinds of **permission rule**, a line in Claude Code's
+   settings that refuses a step or asks you first:
+
+   - **Claude Code's file tools are refused murmurent's secrets.** One
+     `Read(...)` rule under `permissions.deny` for each place murmurent keeps
+     one: the Slack tokens in `~/.config/murmurent/`; under `~/.murmurent/`
+     the keyring's key, your signing key, the centre's root key, the key that
+     opens join requests (each with the `.bak` copy the keyring keeps), each
+     core's calendar credentials, the dashboard's secret and the saved
+     environment of a job; and the backups a reset leaves in
+     `~/.murmurent_backups/`. The rules hold in every permission mode and for
+     subagents. What they do not stop is below.
+   - **You are asked before a draft is pushed to GitHub.** One rule under
+     `permissions.ask` on the memory server's publish tool
+     (`oracle_publish_draft`), which applies only when it is told to push.
+     On a Claude Code older than 2.1.352, or when its version cannot be
+     read, the rule covers every use of that tool, because older versions
+     cannot read the narrower form. In a run with no person to answer, such
+     as a scheduled one, the step is refused. The form is chosen from the
+     `claude` on your path when the install runs: run the install again after
+     you upgrade or downgrade Claude Code, and if you also use an older
+     Claude Code somewhere else on the machine (an editor extension, say),
+     that one ignores the narrower rule.
+
+   Rules you wrote yourself are never changed. Murmurent notes which rules it
+   added in `~/.murmurent/permission_rules_state.json`, and takes out only
+   those. If it cannot keep that note, the rules are still written, the
+   install says so in a line beginning `Note:`, and murmurent leaves them in
+   place from then on. If `permissions` in your settings file is not shaped
+   as Claude Code writes it (a table whose `deny` and `ask` are lists of
+   text), murmurent changes nothing in it and says so the same way; correct
+   it by hand and run the install again. `murmurent doctor` reports that
+   case too.
+
+   **What the read rules do not do.** They stop Claude Code's own file tools
+   and the plain reads it recognises in a shell command, such as `cat`. A
+   program an agent runs can still open the file, unless you use Claude
+   Code's sandbox, where the rules hold for every program. That includes
+   murmurent's own commands: inside the sandbox `murmurent project note`
+   cannot read the Slack token, and has to be run outside it. Treat the
+   rules as protection against an agent's mistake, as with the data guards.
+
 ### Verify the installation
 
 ```bash

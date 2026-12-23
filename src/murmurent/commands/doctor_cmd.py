@@ -299,6 +299,37 @@ def check_hooks() -> Check:
     return Check("hooks", OK, f"{len(interpreters)} interpreter, {n_mcp} murmurent MCP servers registered")
 
 
+def check_permission_rules() -> Check:
+    """Are the permission rules of ``murmurent install --hooks`` in place:
+    Claude Code's file tools are refused murmurent's secrets, and a person is
+    asked before a draft is pushed to GitHub. A warning, not a failure: the
+    data guards do not depend on them. It says the rules are written, not
+    that the secrets are safe: a program an agent runs can still open them
+    unless the sandbox is on."""
+    from ..core import harness_claude_code as _cc
+
+    settings_path = _cc_dir() / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):       # unreadable, not text, or not JSON
+        return Check("permission rules", WARN, f"{settings_path} could not be read",
+                     "run: murmurent install --hooks")
+    if isinstance(settings, dict) and not _cc.permissions_readable(settings):
+        return Check("permission rules", WARN,
+                     f"\"permissions\" in {settings_path} is not shaped as Claude Code writes it, so murmurent "
+                     "leaves it alone and its rules are not there",
+                     "make \"permissions\" a table whose \"deny\" and \"ask\" are lists of text, "
+                     "then run: murmurent install --hooks")
+    missing = _cc.missing_permission_rules(settings if isinstance(settings, dict) else {})
+    if missing:
+        return Check("permission rules", WARN,
+                     f"{len(missing)} missing from {settings_path}: Claude Code's file tools could read a "
+                     "murmurent secret, or a draft could be pushed without asking",
+                     "run: murmurent install --hooks")
+    return Check("permission rules", OK,
+                 "written: Claude Code's file tools are refused murmurent's secrets; a push of a draft asks first")
+
+
 def _project_settings_with_agent_hook(start: Path | None = None) -> str:
     """A project-level ``.claude/settings.json`` (here or in a parent folder) that still
     registers the agent-event hook, which the user-level settings also register."""
@@ -417,6 +448,7 @@ def check_harnesses() -> list[Check]:
         if name == "claude_code":
             out.extend(check_links())
             out.append(check_hooks())
+            out.append(check_permission_rules())
             continue
         state = _hp.profiles()[name].installed(Path.home())
         if state.yes:

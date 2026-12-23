@@ -9,12 +9,18 @@ Author:  Mike Hallett (with Claude Code)
 Date:    2026-05-07 (the registrations); 2026-11-16 (the profile)
 Input:   An existing ``settings.json`` and ``~/.claude.json``, or none.
 Output:  The two files with murmurent's entries merged in; whether anything changed.
+         Since 2026-12-23 also permission rules in ``settings.json``: Claude
+         Code's file tools are refused murmurent's own secrets, and a person is
+         asked before the memory server pushes a draft off the machine (see
+         ``permission_rules``).
 """
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -234,6 +240,17 @@ DEFAULT_ENV: dict[str, str] = {
 #: The hook whose presence says the commons are installed (the first guard).
 INSTALLED_MARKER = "murmurent-raw-guard"
 
+#: The memory server's tool that can push a member's draft to GitHub.
+PUBLISH_TOOL = "mcp__murmurent-oracle__oracle_publish_draft"
+#: The same tool, only when it is asked to push. Claude Code reads a rule on
+#: one parameter of a server's tool from this version on.
+PUBLISH_PUSH_RULE = f"{PUBLISH_TOOL}(push:true)"
+PARAMETER_RULES_FROM = (2, 1, 352)
+#: Where murmurent remembers which permission rules it added, per settings
+#: file, so that it never takes out a rule a member wrote. Under the
+#: murmurent folder of this machine.
+RULES_STATE_FILE = "permission_rules_state.json"
+
 
 def _expand_placeholders(text: str) -> str:
     """Replace ``<MURMURENT_COMMONS>`` with this machine's commons root.
@@ -407,14 +424,221 @@ def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
     return changed
 
 
+def _rule_path(folder: Path) -> str:
+    """``folder`` as a permission rule names it: ``~/...`` under the home
+    folder, else ``//...`` from the top of the disk. In a rule a single
+    leading ``/`` does not mean that; it means the folder of the settings
+    file. A character that a rule reads as a wildcard is escaped, so a folder
+    whose own name holds a ``*`` or a ``[`` is named and nothing else is.
+
+    A relative folder is taken against the folder this runs in, as the rest
+    of murmurent takes a relative ``MURMURENT_HOME``. A ``~`` is not expanded,
+    because murmurent does not expand one in that setting either: the rule
+    has to name the folder the secret is really kept in."""
+    import os
+
+    full = Path(os.path.abspath(str(folder)))
+    home = Path(os.path.abspath(str(Path.home())))
+    try:
+        parts, lead = full.relative_to(home).parts, "~"
+    except ValueError:
+        parts, lead = full.parts[1:], "/"
+    return "/".join([lead, *(re.sub(r"([\\*?\[\]])", r"\\\1", part) for part in parts)])
+
+
+def _runs_folder() -> Path:
+    """The folder ``run_cards.runs_dir`` keeps job cards in, worked out as it
+    does but without creating it."""
+    import os
+
+    from . import run_cards
+
+    home = Path(os.environ.get("MURMURENT_HOME") or (Path.home() / ".murmurent")).expanduser()
+    return home.resolve() / run_cards.RUNS_SUBDIR
+
+
+def _secret_places() -> list[tuple[Path, str]]:
+    """Each place murmurent keeps a secret on this machine, as a folder and
+    the pattern of the file under it. A ``*`` in a pattern is a wildcard.
+
+    The keyring keeps the last value of whatever it unpacks beside it as
+    ``<file>.bak``, so each key is listed with that copy. The public half of
+    a key (``.pub``) is never listed."""
+    from . import age_crypto, centre_root, idkeys, keyring, run_cards
+    from .project_unit import murmurent_home
+
+    home = Path.home()
+    config = home / ".config" / "murmurent"
+    places: list[tuple[Path, str]] = [
+        (config, "slack-token*"),                   # the token, and its .bak
+        (config, "groups/*/slack-token*"),          # each group's own
+    ]
+    for key in (keyring.identity_path(),            # this machine's key to the keyring
+                idkeys.private_key_path(),          # the member's signing key
+                centre_root.root_key_path(),        # the centre's root key, on the mayor's machine
+                age_crypto.default_key_path()):     # the key that opens join requests
+        places += [(key.parent, key.name), (key.parent, key.name + ".bak")]
+    cores = murmurent_home() / "cores"
+    places += [
+        (cores, "*/google_calendar.json"),
+        (cores, "*/google_oauth_client.json"),
+        (home / ".murmurent", "dashboard_secret"),                      # signs the dashboard's sessions
+        (murmurent_home() / "runs", f"*{run_cards.ENV_SUFFIX}"),         # a job's saved environment
+        # ... and where the job code itself puts it, which reads the setting
+        # its own way (a ~ expanded, links followed). Usually the same folder.
+        (_runs_folder(), f"*{run_cards.ENV_SUFFIX}"),
+        (home / ".murmurent_backups", "reset_*.tgz"),                   # a reset's copy of the whole folder
+    ]
+    return places
+
+
+def secret_read_rules() -> list[str]:
+    """One ``Read(...)`` rule for each place murmurent keeps a secret on this
+    machine: the Slack tokens, the private keys, the calendar credentials,
+    the dashboard's secret, saved job environments, the backups of a reset.
+
+    A rule in ``permissions.deny`` holds in every permission mode and for
+    subagents. It stops Claude Code's own file tools and the plain reads it
+    recognises in a shell command (``cat``, ``head``). With the sandbox on it
+    stops every program. Without the sandbox, a program an agent runs can
+    still open the file, so this is a guardrail and not a perimeter."""
+    rules: list[str] = []
+    for folder, pattern in _secret_places():
+        rule = f"Read({_rule_path(folder)}/{pattern})"
+        if rule not in rules:
+            rules.append(rule)
+    return rules
+
+
+def _murmurents_shape(rule: str) -> bool:
+    """Is ``rule`` one murmurent could have written: the rule on the publish
+    tool in either form, or a ``Read`` rule that ends as one of the secret
+    places does, the name of its folder included (``keys/id_ed25519``, not
+    any ``id_ed25519``), whatever comes before that (the murmurent folder may
+    have moved since). Only such a rule is ever taken out again, whatever the
+    note of murmurent's rules says."""
+    if rule in (PUBLISH_TOOL, PUBLISH_PUSH_RULE):
+        return True
+    return rule.startswith("Read(") and any(
+        rule.endswith(f"/{folder.name}/{pattern})") for folder, pattern in _secret_places())
+
+
+def claude_code_version() -> tuple[int, ...] | None:
+    """The version of the ``claude`` on this machine's path, or None when
+    there is none or it does not say."""
+    exe = shutil.which("claude")
+    if not exe:
+        return None
+    try:
+        done = subprocess.run([exe, "--version"], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None         # a claude that cannot start may name another program's version
+    found = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", done.stdout.decode("utf-8", "replace"))
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+def permission_rules(version: tuple[int, ...] | None = None) -> dict[str, list[str]]:
+    """The permission rules murmurent writes, by list: ``deny`` and ``ask``.
+
+    ``ask`` holds one rule, on the memory server's publish tool. Where Claude
+    Code is new enough to read a rule on one parameter, a person is asked only
+    when a draft is to be pushed to GitHub. Where it is older, or its version
+    is not known, the rule is on the whole tool, a form every version reads:
+    a rule an old version cannot read is not worth the risk to the rest of
+    the file, which holds the data guards."""
+    narrow = version is not None and version >= PARAMETER_RULES_FROM
+    return {"deny": secret_read_rules(), "ask": [PUBLISH_PUSH_RULE if narrow else PUBLISH_TOOL]}
+
+
+def _rules_state_path() -> Path:
+    from .project_unit import murmurent_home
+    return murmurent_home() / RULES_STATE_FILE
+
+
+def _read_rules_state(path: Path) -> dict[str, dict[str, list[str]]]:
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def permissions_readable(settings: dict[str, Any]) -> bool:
+    """Is ``settings.permissions`` shaped as Claude Code writes it: absent, or
+    a table whose ``deny`` and ``ask`` are lists of text. Murmurent changes no
+    other shape, and neither the install nor the doctor can mend one."""
+    perms = settings.get("permissions", {})
+    if not isinstance(perms, dict):
+        return False
+    return all(isinstance(perms.get(kind, []), list) and all(isinstance(rule, str) for rule in perms.get(kind, []))
+               for kind in ("deny", "ask"))
+
+
+def _ensure_permissions(settings: dict[str, Any], wanted: dict[str, list[str]],
+                        ours: dict[str, list[str]]) -> tuple[bool, dict[str, list[str]]]:
+    """Put the rules in ``wanted`` into ``settings.permissions``.
+
+    ``ours`` is what murmurent added to this file before. A rule in it that is
+    no longer wanted is taken out; every other rule in the file is a member's
+    and stays where it is. Returns whether the settings changed, and the rules
+    that are murmurent's now: those it added, not those a member already had.
+    A ``permissions`` entry that is not shaped as Claude Code writes it (not a
+    table, a list that is no list, a rule that is no text) is left alone.
+
+    The note in ``ours`` is not trusted further than it has to be: a rule is
+    taken out only when it also has the shape of a rule murmurent writes, so
+    a damaged note cannot cost a member a rule of their own."""
+    if not permissions_readable(settings):
+        return False, ours
+    perms = settings.get("permissions", {})
+    changed = False
+    now: dict[str, list[str]] = {}
+    for kind, rules in wanted.items():
+        have = list(perms.get(kind, []))
+        before = {rule for rule in ours.get(kind, []) if _murmurents_shape(rule)}
+        kept = [rule for rule in have if rule not in before or rule in rules]
+        new = kept + [rule for rule in rules if rule not in kept]
+        now[kind] = [rule for rule in rules if rule in before or rule not in have]
+        if new != have:
+            changed = True
+            if new:
+                perms[kind] = new
+            else:
+                perms.pop(kind, None)
+    if changed:
+        settings["permissions"] = perms
+    return changed, now
+
+
+def missing_permission_rules(settings: dict[str, Any]) -> list[str]:
+    """The rules of :func:`permission_rules` that ``settings`` lacks. Either
+    form of the rule on the publish tool counts as present."""
+    perms = settings.get("permissions")
+    perms = perms if isinstance(perms, dict) else {}
+    deny, ask = ([rule for rule in listed if isinstance(rule, str)] if isinstance(listed, list) else []
+                 for listed in (perms.get("deny"), perms.get("ask")))
+    missing = [rule for rule in secret_read_rules() if rule not in deny]
+    if not {PUBLISH_TOOL, PUBLISH_PUSH_RULE} & set(ask + deny):
+        missing.append(PUBLISH_PUSH_RULE)
+    return missing
+
+
 class SettingsUnreadable(Exception):
     """An existing settings file that is not JSON; the caller says what to do."""
 
 
 def install(settings_path: Path | None = None, *, backup: bool = True,
-            mcp_path: Path | None = None) -> tuple[Path, bool]:
-    """Merge murmurent's hooks, environment and MCP servers into Claude Code's
-    files. Returns the settings path and whether anything changed."""
+            mcp_path: Path | None = None, rules_state: Path | None = None,
+            notes: list[str] | None = None) -> tuple[Path, bool]:
+    """Merge murmurent's hooks, environment, permission rules and MCP servers
+    into Claude Code's files. Returns the settings path and whether anything
+    changed. Something the member should be told (the rules could not be
+    written, the note of them could not be kept) is added to ``notes``."""
+    import os
+
+    notes = notes if notes is not None else []
     target = settings_path or DEFAULT_SETTINGS_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     settings: dict[str, Any] = {}
@@ -435,6 +659,22 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
         changed = True
     if _ensure_mcp(settings):
         changed = True
+    # Permission rules, and the note of which of them are murmurent's.
+    state_path = rules_state or _rules_state_path()
+    state = _read_rules_state(state_path)
+    # The note is kept under the file's full path, so that the same short
+    # name typed in two folders is two files, and one file is one entry.
+    key = os.path.realpath(target)
+    before = state.get(key)
+    before = {kind: [r for r in rules if isinstance(r, str)]
+              for kind, rules in before.items() if isinstance(rules, list)} if isinstance(before, dict) else {}
+    rules_changed, ours = _ensure_permissions(settings, permission_rules(claude_code_version()), before)
+    if rules_changed:
+        changed = True
+    if not permissions_readable(settings):
+        notes.append(f"The permission rules were not written: \"permissions\" in {target} is not shaped as "
+                     "Claude Code writes it (a table whose \"deny\" and \"ask\" are lists of text). "
+                     "Correct it by hand, then run this again.")
     # ALSO write MCP entries to ~/.claude.json — that's where Claude Code
     # actually reads from. (~/.claude/settings.json's mcpServers block
     # is a legacy murmurent convention that CC ignores at runtime.)
@@ -442,6 +682,18 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
         changed = True
 
     target.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    if ours != before:      # nothing to note when nothing of murmurent's changed
+        state[key] = ours
+        try:
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:
+            # The settings are written and the rules are in force. Without the
+            # note murmurent will treat them as the member's and never take
+            # them out, which is the safe way to be wrong.
+            notes.append(f"The rules are written, but murmurent could not note which ones it added "
+                         f"({state_path}: {exc.strerror or exc}). It will leave them in place from now on; "
+                         "to let it manage them again, make that file writable and run this again.")
     return target, changed
 
 

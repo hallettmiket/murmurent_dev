@@ -75,6 +75,13 @@ to do it by hand. If the guard itself cannot run, a write or shell call is
 refused rather than let through. The plugin carries this computer's Python and
 data root, so run the install again if either changes.
 
+**Not carried over: the permission rules.** On Claude Code the install also
+writes rules that refuse Claude Code's file tools murmurent's secrets (the
+Slack tokens, the keys) and that ask before a draft is pushed to GitHub (see
+[`setup.md`](setup.md)). Those are settings of Claude Code. Nothing equivalent
+is written for OpenCode or Antigravity yet, so there an agent's file tools can
+read those files.
+
 **What was checked** (OpenCode 2.5.1, Inkling 2 Mini on a laptop, 16 December
 2026, against a scratch data root): an edit and a shell write into
 `immutable/` were refused, a `cd` then `rm` in `append_only/` was refused, and
