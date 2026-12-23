@@ -63,6 +63,10 @@ def cc_dir(tmp_path, monkeypatch) -> Path:
     cc = tmp_path / "claude"
     cc.mkdir()
     monkeypatch.setenv("MURMURENT_CC_DIR", str(cc))
+    # A healthy install is one in the folder Claude Code reads. Without this
+    # the doctor would rightly warn that the folder named above is not it.
+    from murmurent.core import harness_claude_code as _cc
+    monkeypatch.setattr(_cc, "claude_code_folder", lambda: str(cc))
     return cc
 
 

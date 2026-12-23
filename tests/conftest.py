@@ -142,3 +142,21 @@ def _no_real_claude_code_version(monkeypatch):
     test that needs one sets ``claude_code_version`` again."""
     from murmurent.core import harness_claude_code as _cc
     monkeypatch.setattr(_cc, "claude_code_version", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_code_folder(monkeypatch):
+    """Setup, the install and the doctor ask where Claude Code keeps its
+    settings: ``CLAUDE_CONFIG_DIR``, and the ``claude`` on the path. A test
+    must not follow either to a real folder on the machine it runs on, so
+    here the variable is unset and Claude Code is never asked. A test that
+    needs one sets it again.
+
+    They also say when that folder can be written by others. Whether a
+    temporary folder can depends on the machine's umask and on its disk (some
+    shared disks keep every folder writable by its group), so that finding
+    is silenced here; the tests about it put the real check back."""
+    from murmurent.core import harness_claude_code as _cc
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(_cc, "claude_code_folder", lambda: None)
+    monkeypatch.setattr(_cc, "_folder_risk", lambda folder, *, moved: "")

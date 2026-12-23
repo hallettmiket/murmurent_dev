@@ -13,21 +13,41 @@ Output:  The two files with murmurent's entries merged in; whether anything chan
          Code's file tools are refused murmurent's own secrets, and a person is
          asked before the memory server pushes a draft off the machine (see
          ``permission_rules``).
+         Also since then, all of it goes into the folder Claude Code really
+         reads, which is not ``~/.claude`` when ``CLAUDE_CONFIG_DIR`` says
+         otherwise (see ``config_folder``).
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .harness_policy import Event, Harness, InstallPaths, Installed, Profile, ToolEvent, TranscriptStore
 
+# Where Claude Code keeps its settings unless told otherwise. Kept for code
+# that imports the name; to find the file in use, call
+# ``default_settings_path()``, which follows ``CLAUDE_CONFIG_DIR``.
 DEFAULT_SETTINGS_PATH = Path("~/.claude/settings.json").expanduser()
+
+# The variable that moves Claude Code to another settings folder. When it is
+# set, in the shell or in the ``env`` block of a settings file, Claude Code
+# reads nothing under ``~/.claude``: no rules, agents, skills, hooks or
+# permission rules (tried on 2.1.357, 23 December 2026). Murmurent therefore
+# installs into the folder Claude Code reads, or its guards are not in force.
+CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+# Tests, and an install redirected by hand, name the folder with this instead.
+CONFIG_DIR_OVERRIDE = "MURMURENT_CC_DIR"
+# ``claude auth status`` is asked for the folder only where Claude Code is
+# known to be at least this version. An older one may not have the command,
+# and could take the two words for a prompt.
+ASK_FOLDER_FROM = (2, 1, 347)
 
 # The hook point for a shell command that a skill or a slash command runs as
 # it loads (``!`command``` in the skill's file). ``PreToolUse`` does not fire
@@ -764,6 +784,302 @@ def claude_code_version() -> tuple[int, ...] | None:
     return tuple(int(part) for part in found.groups()) if found else None
 
 
+class ConfigFolder(NamedTuple):
+    """The folder Claude Code reads its settings from, and how murmurent
+    learnt it: ``override`` (``MURMURENT_CC_DIR``), ``claude`` (Claude Code
+    said so), ``variable`` (``CLAUDE_CONFIG_DIR`` in this environment),
+    ``settings_file`` (the same variable, read out of ``~/.claude/settings.json``
+    because Claude Code could not be asked) or ``default``.
+
+    ``problem`` is something the member should be told about the folder.
+    ``refused`` is set when there is no one folder to write to: nothing is
+    then installed, and ``path`` is ``~/.claude`` only so that a caller that
+    reads has somewhere to look."""
+
+    path: Path
+    source: str
+    problem: str = ""
+    refused: str = ""
+
+    @property
+    def moved(self) -> bool:
+        """Is this some folder other than ``~/.claude``? A link to it is not."""
+        return not _same_folder(self.path, Path.home() / ".claude")
+
+    @property
+    def confirmed(self) -> bool:
+        """Did Claude Code itself name the folder?"""
+        return self.source == "claude"
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    import os
+
+    try:
+        return os.path.realpath(str(a)) == os.path.realpath(str(b))
+    except (OSError, ValueError):
+        return str(a) == str(b)
+
+
+def claude_code_folder() -> str | None:
+    """The settings folder the ``claude`` on this machine's path says it
+    uses, exactly as it says it, or None when it cannot be asked.
+
+    Claude Code is asked because it alone knows: the variable can be set in a
+    settings file's ``env`` block, where this process never sees it.
+    ``claude auth status`` answers without a login. Its answer also holds the
+    account's details; only the one field is read, and nothing of it is kept
+    or printed. It is asked from the home folder, so that the answer never
+    depends on the folder this runs in, and once for each setting the answer
+    could depend on: the doctor needs the folder for several of its lines."""
+    import os
+
+    exe = shutil.which("claude")
+    if not exe:
+        return None
+    home = str(Path.home())
+    key = (exe, os.environ.get(CONFIG_DIR_VARIABLE, ""), home)
+    if key not in _ASKED:
+        _ASKED[key] = _ask(exe, home)
+    return _ASKED[key]
+
+
+_ASKED: dict[tuple[str, ...], str | None] = {}
+
+
+def _ask(exe: str, home: str) -> str | None:
+    import os
+
+    version = claude_code_version()
+    if version is None or version < ASK_FOLDER_FROM:
+        return None
+    said: Any = None
+    # Asked, Claude Code makes its folder if it is not there. Whatever it
+    # makes for this question is made for the member alone, whatever the
+    # umask: the folder will hold commands that run as them.
+    private = {"umask": 0o077} if hasattr(os, "getuid") else {}
+    try:
+        done = subprocess.run([exe, "auth", "status"], capture_output=True, timeout=20,
+                              stdin=subprocess.DEVNULL, cwd=home if os.path.isdir(home) else "/", **private)
+        said = json.loads(done.stdout.decode("utf-8", "replace"))
+    except (OSError, subprocess.SubprocessError, ValueError, RecursionError):
+        pass
+    folder = said.get("configDirectory") if isinstance(said, dict) else None
+    if not isinstance(folder, str) or not folder.strip() or "\0" in folder:
+        return None
+    return folder
+
+
+def _variable_in_settings_file() -> str:
+    """``CLAUDE_CONFIG_DIR`` as the ``env`` block of ``~/.claude/settings.json``
+    sets it, or ``""``. Claude Code obeys that entry, so it is read here when
+    Claude Code itself cannot be asked. Reads any content without raising."""
+    try:
+        settings = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        value = settings["env"][CONFIG_DIR_VARIABLE]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return ""
+    return value if isinstance(value, str) and "\0" not in value else ""
+
+
+def _found_folder() -> ConfigFolder:
+    """The folder Claude Code reads, leaving the override aside."""
+    import os
+
+    variable = os.environ.get(CONFIG_DIR_VARIABLE, "")
+    said = claude_code_folder()
+    if said:
+        raw, source = said, "claude"
+    elif variable.strip():
+        raw, source = variable, "variable"
+    else:
+        raw, source = _variable_in_settings_file(), "settings_file"
+    default = Path.home() / ".claude"
+    if not raw.strip():
+        return ConfigFolder(default, "default", _folder_risk(default, moved=False))
+    if not os.path.isabs(raw):
+        return ConfigFolder(default, source, refused=(
+            f"{CONFIG_DIR_VARIABLE} is \"{raw}\", which is not a full path. Claude Code takes it as it stands "
+            "(a ~ is not expanded), so it reads a different folder from each folder it is started in, and "
+            f"there is no one folder to install into. Set {CONFIG_DIR_VARIABLE} to a full path."))
+    folder = ConfigFolder(Path(raw), source)
+    return folder._replace(problem=_folder_risk(folder.path, moved=folder.moved))
+
+
+def _group_is_the_members_own(gid: int) -> bool:
+    """Is ``gid`` the member's private group: their own first group, named
+    after them, with nobody else listed in it? Many machines give each
+    account such a group and make new folders writable by it, which opens
+    them to nobody. Anything that cannot be read counts as no."""
+    import os
+
+    try:
+        import grp
+        import pwd
+
+        me = pwd.getpwuid(os.getuid())
+        group = grp.getgrgid(gid)
+    except (ImportError, KeyError, OSError, ValueError, OverflowError):
+        return False
+    return gid == me.pw_gid and group.gr_name == me.pw_name and all(m == me.pw_name for m in group.gr_mem)
+
+
+def _folder_risk(folder: Path, *, moved: bool) -> str:
+    """What is unsafe about who may write to ``folder`` or its settings file,
+    or ``""``. The settings file holds commands that run as the member, so
+    whoever can write it can run a command as them. A folder anyone can write
+    to, or that belongs to another account, is always said. A folder its
+    group can write to is said only for a folder that was moved, and only
+    when that group is not the member's own private one: the default folder
+    is group-writable on many machines, and a moved one is often under a
+    shared area."""
+    import os
+
+    if not hasattr(os, "getuid"):
+        return ""               # Windows keeps permissions another way
+    said: list[str] = []
+    open_to: list[str] = []
+    foreign = False
+    enter = 0o011               # who may enter the folder, and so reach the file in it
+    for place in (folder, folder / "settings.json"):
+        try:
+            found = os.stat(place)
+        except (OSError, ValueError):
+            continue
+        if place == folder:
+            enter = found.st_mode
+        elif os.path.islink(place):
+            # A link: the file is reached through the folder it is really in.
+            try:
+                enter = os.stat(os.path.dirname(os.path.realpath(place))).st_mode
+            except (OSError, ValueError):
+                enter = 0o011
+        if found.st_uid != os.getuid():
+            said.append(f"{place} belongs to another account")
+            foreign = True
+        elif found.st_mode & 0o002 and enter & 0o001:
+            said.append(f"anyone on this computer can write to {place}")
+            open_to.append(str(place))
+        elif moved and found.st_mode & 0o020 and enter & 0o010 and not _group_is_the_members_own(found.st_gid):
+            said.append(f"its group can write to {place}")
+            open_to.append(str(place))
+    if not said:
+        return ""
+    # A folder that is someone else's cannot be made safe by its permissions,
+    # and no command is offered for it: the cure is a folder of one's own.
+    # Some shared disks keep a folder writable by its group whatever is asked
+    # of them (the command succeeds and changes nothing), so the cure names
+    # the other way out as well.
+    cure = (f"Use a folder that is yours alone: point {CONFIG_DIR_VARIABLE} at one, or unset it."
+            if foreign else "Take that away with: chmod go-w " + " ".join(shlex.quote(p) for p in open_to)
+            + f" (if that changes nothing, the disk does not allow it: point {CONFIG_DIR_VARIABLE} at a folder "
+              "on a disk that does, such as one under your home folder)")
+    return "Claude Code's settings hold commands that run as you, and " + "; ".join(said) + ". " + cure
+
+
+def config_folder() -> ConfigFolder:
+    """The folder Claude Code reads on this machine: where the rules, agents,
+    skills, hooks and permission rules have to be for a session to have them.
+
+    In order: the folder Claude Code itself reports; ``CLAUDE_CONFIG_DIR``
+    from this environment, where Claude Code could not be asked; the same
+    variable as ``~/.claude/settings.json`` sets it; else ``~/.claude``. A
+    test, or a member who means it, names a folder with ``MURMURENT_CC_DIR``
+    instead, and ``problem`` then says when that is not the folder Claude
+    Code reads.
+
+    Never raises, and never depends on the folder this runs in."""
+    import os
+
+    found = _found_folder()
+    override = os.environ.get(CONFIG_DIR_OVERRIDE)
+    if not override:
+        return found
+    try:
+        path = Path(override).expanduser()
+    except (RuntimeError, ValueError):          # a ~ with no home to stand for
+        path = Path(override)
+    if not path.is_absolute():
+        return ConfigFolder(found.path, "override", refused=(
+            f"{CONFIG_DIR_OVERRIDE} is \"{override}\", which is not a full path, so the folder it names "
+            f"depends on the folder this runs in. Set it to a full path, or unset it."))
+    said = [_folder_risk(path, moved=not _same_folder(path, Path.home() / ".claude"))]
+    if not found.refused and not _same_folder(path, found.path):
+        said.insert(0, f"{CONFIG_DIR_OVERRIDE} is set, so murmurent works in {path}, and Claude Code reads "
+                       f"{found.path}. Murmurent's rules and guards are in force only in the folder Claude "
+                       f"Code reads. Unset {CONFIG_DIR_OVERRIDE} unless you mean this.")
+    return ConfigFolder(path, "override", " ".join(text for text in said if text))
+
+
+def config_dir() -> Path:
+    """``config_folder().path``, for a caller that only needs the folder."""
+    return config_folder().path
+
+
+def default_settings_path() -> Path:
+    """The ``settings.json`` Claude Code reads on this machine."""
+    return config_dir() / "settings.json"
+
+
+def connector_file(folder: ConfigFolder) -> Path:
+    """The file Claude Code keeps a member's own MCP servers in. It is
+    ``~/.claude.json`` beside the default folder, and ``.claude.json`` inside
+    the folder once the variable names one, also when the variable names
+    ``~/.claude`` itself (tried on 2.1.357)."""
+    import os
+
+    if folder.source in ("override", "default") or folder.refused:
+        return Path.home() / ".claude.json"
+    named = os.environ.get(CONFIG_DIR_VARIABLE, "").strip() or _variable_in_settings_file().strip()
+    return folder.path / ".claude.json" if folder.moved or named else Path.home() / ".claude.json"
+
+
+def folder_note(folder: ConfigFolder) -> str:
+    """What to tell the member about the folder, or ``""`` when Claude Code
+    reads ``~/.claude`` and there is nothing to tell."""
+    said: list[str] = []
+    if folder.moved and folder.source != "override" and not folder.refused:
+        how = {"claude": f"Claude Code says so: {CONFIG_DIR_VARIABLE} is set, in this shell or in one of its "
+                         "settings files",
+               "variable": f"{CONFIG_DIR_VARIABLE} is set; Claude Code could not be asked, so this is assumed",
+               "settings_file": f"{CONFIG_DIR_VARIABLE} is set in ~/.claude/settings.json; Claude Code could "
+                                "not be asked, so this is assumed"}[folder.source]
+        said.append(f"Claude Code on this computer reads {folder.path}, not ~/.claude ({how}). Murmurent "
+                    "works in that folder. Anything in ~/.claude is left as it is; Claude Code does not read it.")
+    said += [text for text in (folder.problem, folder.refused) if text]
+    return " ".join(said)
+
+
+def make_private(folder: Path) -> None:
+    """Create ``folder`` if it is not there, for its owner alone. Claude
+    Code's settings hold commands that run as the member, so a folder
+    murmurent makes for them is not left open to a group by the umask. A
+    folder that already exists is not changed. Folders that have to be made
+    on the way are made the same: whoever can write to a parent can move
+    the folder aside and put another in its place."""
+    missing: list[Path] = []
+    here = folder
+    while not here.exists() and here != here.parent:
+        missing.append(here)
+        here = here.parent
+    for one in reversed(missing):
+        one.mkdir(mode=0o700, exist_ok=True)
+        try:
+            one.chmod(0o700)        # mkdir's mode is cut by the umask, never widened; this is for a setgid parent
+        except OSError:
+            pass
+
+
+def installed_in(folder: Path) -> bool:
+    """Does ``folder`` hold murmurent's hooks and its rules? Reads any
+    content without raising."""
+    try:
+        text = (folder / "settings.json").read_text(encoding="utf-8", errors="replace")
+        return f'"{INSTALLED_MARKER}"' in text and (folder / "rules").is_dir()
+    except (OSError, ValueError):
+        return False
+
+
 def permission_rules(version: tuple[int, ...] | None = None) -> dict[str, list[str]]:
     """The permission rules murmurent writes, by list: ``deny`` and ``ask``.
 
@@ -864,7 +1180,19 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     import os
 
     notes = notes if notes is not None else []
-    target = settings_path or DEFAULT_SETTINGS_PATH
+    if settings_path is None:
+        # No file was named: write where Claude Code reads, and its file of
+        # MCP servers with it.
+        folder = config_folder()
+        if folder.refused:
+            raise SettingsUnreadable(f"nothing was installed: {folder.refused}")
+        make_private(folder.path)
+        settings_path = folder.path / "settings.json"
+        mcp_path = mcp_path or connector_file(folder)
+        moved = folder_note(folder)
+        if moved:
+            notes.append(moved)
+    target = settings_path
     target.parent.mkdir(parents=True, exist_ok=True)
     settings: dict[str, Any] = {}
     if target.is_file():
@@ -953,11 +1281,21 @@ class ClaudeCodeProfile(Profile):
         headless="claude -p",
     )
 
+    @staticmethod
+    def _folders(home: Path) -> tuple[Path, Path]:
+        """Claude Code's folder and its file of MCP servers, for ``home``.
+        For this machine's own home that is the folder Claude Code reads
+        (``config_folder``); for any other home, a test's say, the default."""
+        if _same_folder(home, Path.home()):
+            folder = config_folder()
+            return folder.path, connector_file(folder)
+        return home / ".claude", home / ".claude.json"
+
     def install_paths(self, home: Path) -> InstallPaths:
-        claude = home / ".claude"
+        claude, mcp = self._folders(home)
         return InstallPaths(
             settings=claude / "settings.json",
-            mcp=home / ".claude.json",
+            mcp=mcp,
             rules=claude / "rules",
             skills=claude / "skills",
             agents=claude / "agents",
@@ -965,7 +1303,7 @@ class ClaudeCodeProfile(Profile):
         )
 
     def present(self, home: Path) -> bool:
-        return shutil.which("claude") is not None or (home / ".claude").is_dir()
+        return shutil.which("claude") is not None or self._folders(home)[0].is_dir()
 
     def installed(self, home: Path) -> Installed:
         paths = self.install_paths(home)
@@ -1002,7 +1340,7 @@ class ClaudeCodeProfile(Profile):
         return cmd
 
     def transcript_stores(self, home: Path) -> list[TranscriptStore]:
-        return [TranscriptStore(harness=self.facts.name, root=home / ".claude" / "projects",
+        return [TranscriptStore(harness=self.facts.name, root=self._folders(home)[0] / "projects",
                                 pattern="*/*.jsonl")]
 
     # --- the session record (phase 4) ------------------------------------------
