@@ -559,6 +559,7 @@ Guide: [The Oracle](oracle-workflow.md).
 |---|---|
 | `murmurent oracle path` | Print where your personal Oracle is on this machine |
 | `murmurent oracle doctor` | Check that murmurent can read your Obsidian vault; names the macOS Full Disk Access problem on an iCloud vault |
+| `murmurent oracle review [--tier personal\|lab\|both] [--older-than DAYS] [--out FILE]` | List entries worth a second look: schema problems, likely duplicates, links that point at nothing, old entries nobody has revisited. Reads only; each finding is a proposal |
 | `murmurent oracle vault-drafts` | List the drafts in your vault that are waiting to be published |
 | `murmurent oracle publish <slug> [--push] [--dry-run]` | Publish a vault draft to the Lab Oracle. Refuses `restricted` and `protected` entries |
 | `murmurent oracle drafts` | List Lab Oracle entries awaiting approval |

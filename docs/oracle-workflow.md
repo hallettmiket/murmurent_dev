@@ -22,7 +22,8 @@ project B's lab record when both touch the same lab).
 
 Both tiers use [`rules/oracle_schema.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/oracle_schema.md).
 Required frontmatter: `title`, `date`, `project`, `sensitivity`,
-`tags`, `sources`. Optional: `related` (Obsidian wikilinks), `source_sea`, `source_exp`, `url`.
+`tags`, `sources`. Optional: `related` (Obsidian wikilinks), `source_sea`, `source_exp`, `url`,
+`reviewed`, `superseded_by`.
 
 ## Personal Oracle
 
@@ -65,6 +66,58 @@ murmurent oracle publish 2026-05-16_chrm_p14 --push # commit + push in one shot
 existing lab entry. See [obsidian-usage.md §2.4](obsidian-usage.md)
 for the full mechanics (identity checks, and what happens to the draft
 afterward).
+
+## Reviewing what the Oracle holds
+
+An entry is written once and then trusted every time it is recalled. If it
+was wrong, or has stopped being true, it is acted on again and again until
+someone looks. `murmurent oracle review` lists the entries worth a second
+look. It reads the entries and changes none of them: each line of its report
+is a proposal that you accept or not.
+
+```bash
+murmurent oracle review                 # your personal Oracle
+murmurent oracle review --tier lab      # the Lab Oracle
+murmurent oracle review --tier both
+```
+
+It reports four things.
+
+| Finding | What it means | What you might do |
+|---|---|---|
+| An entry does not follow the schema | A required field is missing or malformed, or the file has no frontmatter. A search does not return an entry with no frontmatter. | Fill in the fields. |
+| A link points at nothing | A `related:` or `superseded_by:` link, or a line of `MEMORY.md`, names a note that does not exist. | Point it at the right entry, or remove it. |
+| Likely duplicates | Two entries of one tier have the same title, nearly the same text, or the same project and tags with most of a title in common. | Read both. Keep one and set `superseded_by` on the other, or link them with `related`. |
+| An old entry nobody has revisited | Its `date` is more than 365 days ago (`--older-than <days>` changes this), and it has no later `reviewed:` date and no later dated heading in its body. | Check it is still true, then set `reviewed:`, add a dated section, or set `superseded_by:`. |
+
+The review cannot tell whether an entry is true. It finds the entries nobody
+has looked at for a long time, and the checking is yours.
+
+**Acting on a proposal.** In your personal vault, edit the entry yourself or
+ask the Oracle agent to. In the Lab Oracle no agent writes: a person edits the
+entry in the lab records repository and commits the change, and an entry that
+replaces an old one arrives through `murmurent oracle publish` as always.
+
+**What the report shows.** File names and the kind of problem, never the text
+or the title of an entry. The report is printed in the terminal. `--out
+<file>` also writes it to a new file, which may not be inside an Oracle
+folder. If that file is outside your personal vault, findings on entries that
+are `restricted` or `protected`, or whose sensitivity cannot be read, are
+counted and left out, because those entries never leave the vault.
+
+**What it does not do.** It does not check that a `url:` still opens or that
+a `sources:` handle is still a member, since both need a network or the
+member list. It does not compare an entry with the notebook or the session
+record it came from. It compares duplicates inside one tier only, because a
+published entry is expected to exist in both. It runs when you ask, not on a
+timer.
+
+The idea comes from Anthropic's article
+[The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory)
+(6 November 2026, read 23 December 2026), which describes a review pass over
+an agent's notes that corrected a wrong note, merged duplicates and repaired
+links. That pass is run by a model and rewrites the notes. This command is
+much smaller: fixed rules, no model, and it only proposes.
 
 ## Cataloguing an explainer
 

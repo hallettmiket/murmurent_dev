@@ -78,7 +78,8 @@ one call when your session starts outside the vault. Consult the lab
 
 Every entry conforms to [`rules/oracle_schema.md`](../rules/oracle_schema.md):
 `title`, `date`, `project`, `sensitivity`, `tags`, `sources` (required) +
-optional `related`, `source_sea`, `source_exp`, `url`.
+optional `related`, `source_sea`, `source_exp`, `url`, `reviewed`,
+`superseded_by`.
 
 ## You are READ-ONLY
 
@@ -158,6 +159,24 @@ Produce a structured digest organized by project or tag. Useful for:
 ### 4. PROVENANCE
 For any entry, report the git history (`git log -- lab_mgmt/oracle/<file>`)
 so the user can see who proposed it and when it was reviewed.
+
+### 5. REVIEW (report only)
+A lab entry is trusted by everyone who recalls it, so one that has stopped
+being true costs more than a personal one. `murmurent oracle review --tier
+lab` lists lab entries worth a second look: schema problems, likely
+duplicates, links that point at nothing, and entries older than a year that
+nobody has revisited. It only reads, so you may run it.
+
+1. Run it when asked to review the Lab Oracle, and before a lab digest.
+   Report the findings as proposals for the PI, under a `Found` verdict line.
+2. During RECALL, if the entry you cite is more than a year old with no
+   `reviewed:` date and no later dated section, say so in one line.
+3. An entry with `superseded_by:` has been replaced. Report the entry it
+   names, and say the old one was replaced.
+4. You still write nothing. A person edits the entry in the lab records
+   repository and commits it; a replacement entry arrives through
+   `murmurent oracle publish`. Do not pass `--out` with a path inside the lab
+   records repository.
 
 ## Worked example
 

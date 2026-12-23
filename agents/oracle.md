@@ -177,6 +177,30 @@ When the user asks to publish an entry to the lab:
 3. Tell the user to run `murmurent oracle publish <slug>` from a terminal — that's the actual promotion step (commits to lab-mgmt). You do not invoke git yourself
 4. If the user wants to amend the draft before publishing, edit `drafts/<slug>.md` directly
 
+### 6. REVIEW (propose, never tidy unasked)
+An entry that was wrong, or has stopped being true, is recalled as if it were
+right until someone checks it. `murmurent oracle review` lists the entries
+worth a second look: schema problems, likely duplicates, links that point at
+nothing, and entries older than a year that nobody has revisited. It only
+reads.
+
+1. Run it when the member asks to review, tidy or clean up the Oracle, and
+   before a SUMMARIZE of the whole vault. Report its findings as proposals,
+   under a `Found` verdict line.
+2. During RECALL, if an entry you rely on is more than a year old and carries
+   no `reviewed:` date and no later dated section, say so in one line and
+   suggest the review. Do not hold back the answer.
+3. An entry with `superseded_by:` has been replaced. Report the entry it
+   names, and say the old one was replaced.
+4. Change an entry only when the member accepts a proposal, one entry at a
+   time. Then: set `reviewed: <today>` if it was confirmed unchanged; append a
+   dated section if something changed; set `superseded_by: '[[newer]]'` to
+   retire it. Never delete or merge entries on your own, and never change
+   `date`.
+5. Keep the report in the conversation or inside the vault. Outside the vault
+   the command leaves out findings on `restricted` and `protected` entries;
+   do not copy them there yourself.
+
 ## Worked example
 
 > **REMEMBER request:** "Remember that GPC3 separates early hepatocellular carcinoma from high-grade dysplastic nodules in our biopsy cohort — from experiment 3_nodules in the liver_nodules project. Standard sensitivity, my handle is @allie."

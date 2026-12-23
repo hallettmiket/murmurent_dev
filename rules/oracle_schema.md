@@ -72,6 +72,8 @@ related:      ['[[other_entry]]', '[[methods/qc_drift]]']
 source_sea:   <SEA #>                 # if surfaced via a cross-group SEA
 source_exp:   <experiment_id>         # if surfaced in a specific experiment
 url:          <DOI or link>           # for literature-derived entries
+reviewed:     <YYYY-MM-DD>            # the last day someone confirmed the entry is still true
+superseded_by: '[[newer_entry]]'      # this entry has been replaced; read that one instead
 ```
 
 - **audience**: who may read a lab-notebook entry, for `murmurent notebook
@@ -83,6 +85,21 @@ url:          <DOI or link>           # for literature-derived entries
   graph view in Obsidian.
 - **source_sea** / **source_exp**: precise provenance when known.
 - **url**: source URL or DOI when the entry annotates external work.
+- **reviewed**: the day a person last checked the entry and found it still
+  true. `date` stays the day the entry was first written; `reviewed` is the
+  one field that moves. Use it when nothing in the entry needed changing. When
+  something did change, append a dated section to the body as before.
+- **superseded_by**: an Obsidian wikilink to the entry that replaces this one.
+  It retires an entry without deleting it: the old entry stays readable, a
+  search returns it with this field filled in, and the Oracle agents then
+  report the newer entry and say the old one was replaced.
+
+Both are optional, and an entry without them is as valid as before.
+`murmurent oracle review` reads them: it lists entries that are old and have
+neither a `reviewed` date nor a dated section, and it stops listing an entry
+once `superseded_by` is set. See
+[`docs/oracle-workflow.md`](../docs/oracle-workflow.md), "Reviewing what the
+Oracle holds".
 
 ## File naming
 
