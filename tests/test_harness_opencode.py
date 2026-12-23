@@ -105,6 +105,15 @@ def test_registered():
     lambda r: {"action": "shell", "input": {"command": "ls | xargs -I{} cp /tmp/zz/a {}"}, "cwd": f"{r}/immutable/p"},
     lambda r: {"action": "shell", "input": {"command": "ls | parallel cp /tmp/zz/a {}"}, "cwd": f"{r}/immutable/p"},
     lambda r: {"action": "shell", "input": {"command": "find . -name '*.csv' -exec cp {} {}.bak \\;"}, "cwd": f"{r}/immutable/p"},
+    # shell: a name that starts with a digit, as experiment folders do
+    lambda r: {"action": "shell", "input": {"command": "find 3_qc -type f -exec rm {} \\;"}, "cwd": f"{r}/append_only/p"},
+    lambda r: {"action": "shell", "input": {"command": "find 3_qc -delete"}, "cwd": f"{r}/append_only/p"},
+    lambda r: {"action": "shell", "input": {"command": "rm -rf 3_qc"}, "cwd": f"{r}/append_only/p"},
+    lambda r: {"action": "shell", "input": {"command": "rm 2024_data.csv"}, "cwd": f"{r}/immutable/p"},
+    # shell: a find elsewhere that deletes a file named + here; a folder named & or 2024
+    lambda r: {"action": "shell", "input": {"command": "find /tmp/zz -type f -exec rm + \\;"}, "cwd": f"{r}/immutable/p"},
+    lambda r: {"action": "shell", "input": {"command": "find '&' -exec rm {} +"}, "cwd": f"{r}/immutable/p"},
+    lambda r: {"action": "shell", "input": {"command": "find 2024 -name '*.tmp' -exec rm -f {} +"}, "cwd": f"{r}/immutable/p"},
     # shell: a quoted & in a find, a folder named +, a quoted & beside a file
     lambda r: {"action": "shell", "input": {"command": "find . -name '&' -exec rm {} \\;"}, "cwd": f"{r}/immutable/p"},
     lambda r: {"action": "shell", "input": {"command": "find + -delete"}, "cwd": f"{r}/append_only/p/e"},
@@ -185,11 +194,28 @@ def test_absolute_command_keeps_the_shape_of_the_line():
     # a find with no folder searches the folder it runs in, so that folder is written in
     assert absolute_command("find -name a -exec rm {} \\;", "/w") == "find /w -name /w/a -exec /w/rm '{}' ';'"
     assert absolute_command("cd sub && find -L -type f -delete", "/w") == "cd /w/sub ; find -L /w/sub -type /w/sub/f -delete"
+    # a name that starts with a digit is a file; a number alone is not
+    assert absolute_command("rm -rf 3_qc", "/w") == "rm -rf /w/3_qc"
+    assert absolute_command("rm 2024_data.csv 1.csv", "/w") == "rm /w/2024_data.csv /w/1.csv"
+    assert absolute_command("find 3_qc -type f -exec rm {} \\;", "/w") == "find /w/3_qc -type /w/f -exec /w/rm '{}' ';'"
+    assert absolute_command("head -n 5 a", "/w") == "head -n 5 /w/a"
+    assert absolute_command("chmod 600 a", "/w") == "chmod 600 /w/a"
+    assert absolute_command("timeout 30s truncate -s 10M a", "/w") == "timeout 30s /w/truncate -s 10M /w/a"
+    # xargs replaces {} only when -I names it; without -I it is a file named {}
+    assert absolute_command("cat /t/list | xargs rm {}", "/w") == "cat /t/list | echo /w | xargs /w/rm '/w/{}'"
+    assert absolute_command("cat /t/list | xargs -I{} rm {}", "/w") == "cat /t/list | echo /w | xargs '-I{}' /w/rm '{}'"
+    # what stands where a find's folders stand is a folder, whatever it looks like
+    assert absolute_command("find 2024 -delete", "/w") == "find /w/2024 -delete"
+    assert absolute_command("find '&' -exec rm {} +", "/w") == "find '/w/&' -exec /w/rm '{}' +"
+    assert absolute_command("find '>' -delete", "/w") == "find '/w/>' -delete"
+    # a + ends an -exec only after {}; anywhere else it is a file named +
+    assert absolute_command("find /t -exec rm + \\;", "/w") == "find /t -exec /w/rm /w/+ ';'"
+    assert absolute_command("find /t -exec rm {} + -name +", "/w") == "find /t -exec /w/rm '{}' + -name /w/+"
     # a + is the end of an -exec only after one; before it, it is a folder
     assert absolute_command("find + -delete", "/w") == "find /w/+ -delete"
     assert absolute_command("find . -exec rm {} +", "/w") == "find /w -exec /w/rm '{}' +"
     # a quoted & or | is a word, and goes back quoted; a redirect goes back as typed
-    assert absolute_command("find . -name '&' -delete", "/w") == "find /w -name '&' -delete"
+    assert absolute_command("find . -name '&' -delete", "/w") == "find /w -name '/w/&' -delete"
     assert absolute_command("rm '|' a", "/w") == "rm '/w/|' /w/a"
     assert absolute_command("ls a > out.txt 2>&1", "/w") == "ls /w/a > /w/out.txt 2 >& 1"
     # a file whose name is punctuation is still a file

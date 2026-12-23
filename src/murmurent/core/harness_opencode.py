@@ -35,6 +35,7 @@ from __future__ import annotations
 import json
 import os
 import posixpath
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -65,9 +66,16 @@ STATUS_KIND: dict[str, str] = {"added": "write", "modified": "edit", "deleted": 
 
 
 #: Words of a ``find`` that are syntax, not files: a ``(`` or ``!`` among its
-#: tests, and after an ``-exec`` the ``;`` or ``+`` that ends it.
+#: tests. The ``;`` or ``+`` that ends an ``-exec`` is recognised where it stands.
 _FIND_TESTS = frozenset({"!", "(", ")"})
-_FIND_ENDS = frozenset({";", "+"})
+#: A redirect as the shared reading hands it over, a word of its own (``>``,
+#: ``>>``, ``>&``, ``&>``, ``<``).
+_REDIRECT = re.compile(r"[<>&|]*[<>][<>&|]*")
+#: A number, with or without a unit: a count, a mode, a size, a time, or the
+#: number of a stream beside a redirect (``5``, ``600``, ``0.5``, ``30s``,
+#: ``10M``). Never taken for a file. A name that only starts with a digit
+#: (``3_qc``, ``2024_data.csv``) is a file like any other.
+_AMOUNT = re.compile(r"\d+(\.\d+)?[A-Za-z%]{0,2}")
 
 
 #: Commands in a pipe that hand on the lines they are given, unchanged.
@@ -176,20 +184,25 @@ def absolute_command(line: str, cwd: str) -> str:
         in_find = any(os.path.basename(word) == "find" for word in seg)
         feeds = any(os.path.basename(word) in _shell.FEEDERS for word in seg)
         mark = _shell.replacement_text(seg)
-        words = [seg[0]]
-        runs = False        # has this find reached an -exec yet?
-        for tok in seg[1:]:
-            bare = tok.lstrip("<>0123456789&")
-            if (tok.startswith("-") or not bare or "=" in tok or bare.startswith("/")
-                    or bare.startswith("$") or "://" in bare
-                    or ((in_find or feeds) and bare.startswith("{}"))
-                    or (in_find and (bare in _FIND_TESTS or (runs and bare in _FIND_ENDS)))
-                    or (mark is not None and mark.match(bare))):
-                words.append(tok)
-            else:
-                words.append(tok[: len(tok) - len(bare)] + _resolve(bare, cur))
-            runs = runs or tok in _shell.FIND_EXEC
         folders = _shell.find_folders(seg)
+        # Where the folders of a find stand. Whatever is written there is a
+        # folder, whether it looks like a number, a + or an operator in quotes.
+        roots = range(folders[0], folders[0] + len(folders[1])) if folders is not None else range(0)
+        words = [seg[0]]
+        runs = False        # inside an -exec of this find, before the word that ends it
+        for i, tok in enumerate(seg[1:], 1):
+            marked = mark is not None and bool(mark.match(tok))
+            # A ; ends an -exec, and so does a + that follows {}.
+            ends = runs and (tok == ";" or (tok == "+" and seg[i - 1] == "{}"))
+            if i in roots:
+                keep = marked or tok.startswith(("/", "$"))
+            else:
+                keep = (ends or marked or not tok or tok.startswith(("-", "/", "$")) or "=" in tok
+                        or "://" in tok or bool(_REDIRECT.fullmatch(tok)) or bool(_AMOUNT.fullmatch(tok))
+                        or (in_find and tok.startswith("{}"))
+                        or (in_find and tok in _FIND_TESTS))
+            words.append(tok if keep else _resolve(tok, cur))
+            runs = (runs or tok in _shell.FIND_EXEC) and not ends
         if folders is not None and not folders[1] and cur:
             # A find with no folder searches the folder it runs in.
             words.insert(folders[0], cur)
