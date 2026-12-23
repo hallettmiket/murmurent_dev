@@ -51,8 +51,8 @@ def guard_installed(settings_path: Path | None = None) -> bool:
     keeps a profile's approval a person's act (``hooks/watch_approval_guard``).
     False when the settings cannot be read."""
     if settings_path is None:
-        from ..commands.install_cmd import DEFAULT_SETTINGS_PATH
-        settings_path = DEFAULT_SETTINGS_PATH
+        from .harness_claude_code import default_settings_path
+        settings_path = default_settings_path()      # the folder Claude Code reads
     try:
         return "murmurent.hooks.watch_approval_guard" in Path(settings_path).read_text(
             encoding="utf-8")

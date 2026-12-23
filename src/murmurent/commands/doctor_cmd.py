@@ -80,8 +80,48 @@ class Check:
 
 
 def _cc_dir() -> Path:
-    override = os.environ.get("MURMURENT_CC_DIR")
-    return Path(override).expanduser() if override else Path.home() / ".claude"
+    """The folder Claude Code reads on this machine, which every check below
+    looks in: ``~/.claude`` unless ``CLAUDE_CONFIG_DIR`` says otherwise."""
+    from ..core import harness_claude_code as _cc
+
+    return _cc.config_dir()
+
+
+def check_settings_folder() -> Check:
+    """Is murmurent installed in the folder Claude Code reads?
+
+    ``CLAUDE_CONFIG_DIR`` moves Claude Code to another settings folder, and it
+    then reads nothing under ``~/.claude``: a member whose murmurent is only
+    there works with no rules, no agents and no data guards, and nothing in
+    a session says so. Not a failure of the doctor's run: a warning."""
+    from ..core import harness_claude_code as _cc
+
+    name = "settings folder"
+    folder = _cc.config_folder()
+    fix = "run: murmurent install"
+    if folder.refused:
+        which = _cc.CONFIG_DIR_OVERRIDE if folder.source == "override" else _cc.CONFIG_DIR_VARIABLE
+        return Check(name, WARN, f"{folder.refused} The other lines here describe {folder.path}, which may "
+                                 "not be the folder Claude Code reads",
+                     f"set {which} to a full path, then {fix}")
+    if folder.source == "override":
+        if folder.problem:
+            return Check(name, WARN, folder.problem,
+                         f"unset {_cc.CONFIG_DIR_OVERRIDE}, then {fix}" if "is set, so" in folder.problem else "")
+        return Check(name, OK, f"murmurent works in {folder.path} ({_cc.CONFIG_DIR_OVERRIDE}), which Claude Code reads")
+    reads = (f"Claude Code reads {folder.path}" if folder.confirmed
+             else f"Claude Code is taken to read {folder.path} (assumed: Claude Code could not be asked)")
+    if folder.moved and not _cc.installed_in(folder.path):
+        where = ("murmurent is installed only in ~/.claude, which Claude Code does not read"
+                 if _cc.installed_in(Path.home() / ".claude") else "murmurent is not installed there")
+        also = f". {folder.problem}" if folder.problem else ""
+        return Check(name, WARN, f"{reads}, not ~/.claude, and {where}: its rules, agents and data guards "
+                                 f"are not in force{also}", fix)
+    if folder.problem:
+        return Check(name, WARN, f"{reads}. {folder.problem}")       # the text carries its own cure
+    if folder.moved:
+        return Check(name, OK, f"{reads}, not ~/.claude, and murmurent is installed there")
+    return Check(name, OK, reads)
 
 
 def _clone_hint(root: Path) -> str:
@@ -489,6 +529,7 @@ def check_harnesses() -> list[Check]:
         if name == "claude_code":
             out.extend(check_links())
             out.append(check_hooks())
+            out.append(check_settings_folder())
             out.append(check_permission_rules())
             out.append(check_skill_command_guards())
             continue

@@ -355,7 +355,9 @@ def _collect_suspicious_matches(project_root: Path,
 
 def _collect_cc_settings(project_root: Path) -> tuple[dict | None, dict | None]:
     """Read global + per-project Claude Code settings; return parsed JSON."""
-    global_path = Path.home() / ".claude" / "settings.json"
+    from .harness_claude_code import default_settings_path
+
+    global_path = default_settings_path()        # the folder Claude Code reads
     project_path = project_root / ".claude" / "settings.json"
 
     def _load(p: Path) -> dict | None:
