@@ -71,7 +71,9 @@ Auto-loaded into every CC session via `~/.claude/rules/`:
   [`data_root_guard`](src/murmurent/hooks/data_root_guard.py) hook for the
   rest of the root: `modifiable/` is free, `mothballed/` takes new files only,
   and elsewhere a new file is written freely, an overwrite is refused and a
-  delete asks the member first. This is a guardrail, not a security perimeter: the
+  delete asks the member first. **A refusal is final:** an agent a hook refuses
+  stops and tells the member, and does not make the same change another way.
+  This is a guardrail, not a security perimeter: the
   hooks are per-user and inert in a plain shell, in a script run outside a
   session, and for any member who has not installed them. The trees themselves
   are group-writable on disk.
