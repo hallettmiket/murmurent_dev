@@ -8,8 +8,9 @@ Purpose: ``murmurent install --hooks``: merge murmurent's hooks and MCP servers
 Author: Mike Hallett (with Claude Code)
 Date: 2026-05-07
 Input: CLI flags from :mod:`murmurent.cli`.
-Output: Updated ``~/.claude/settings.json`` and ``~/.claude.json``; returns the
-        settings path that was edited.
+Output: Updated ``~/.claude/settings.json`` and ``~/.claude.json``, and the same
+        two files in the folder ``CLAUDE_CONFIG_DIR`` names when it is set;
+        returns the first settings path that was edited.
 """
 
 from __future__ import annotations
@@ -43,15 +44,34 @@ def cmd_install(
     """Install hooks + MCP servers into the CC settings file."""
     if not hooks:
         raise click.ClickException("phase 4 supports --hooks only (full install lands in phase 5).")
-    notes: list[str] = []
-    try:
-        target, changed = _cc.install(settings_path, backup=backup, notes=notes)
-    except _cc.SettingsUnreadable as exc:
-        raise click.ClickException(str(exc))
-    if changed:
-        click.echo(f"Installed murmurent hooks + MCP into {target}")
+    # With no file named, the hooks go into every settings file Claude Code
+    # may read: the one in ~/.claude, and the one in the folder
+    # CLAUDE_CONFIG_DIR names when it is set. A session started with that
+    # variable reads only the second, so writing the first alone would leave
+    # it without the data guards and say nothing.
+    if settings_path is not None:
+        targets: list[tuple[Path, Path | None]] = [(settings_path, None)]
     else:
-        click.echo(f"{target}: no changes (already installed).")
-    for note in notes:
+        try:
+            targets = list(_cc.settings_targets())
+        except _cc.ConfigDirUnusable as exc:
+            raise click.ClickException(str(exc))
+        if len(targets) > 1:
+            click.echo(f"{_cc.CONFIG_DIR_VAR} is set: Claude Code reads its settings from "
+                       f"{targets[1][0].parent} when it is, so the hooks and MCP servers go there too.")
+    notes: list[str] = []
+    first: Path | None = None
+    for wanted, mcp_path in targets:
+        try:
+            target, changed = _cc.install(wanted, backup=backup, mcp_path=mcp_path, notes=notes)
+        except _cc.SettingsUnreadable as exc:
+            raise click.ClickException(str(exc))
+        if changed:
+            click.echo(f"Installed murmurent hooks + MCP into {target}")
+        else:
+            click.echo(f"{target}: no changes (already installed).")
+        first = first or target
+    for note in dict.fromkeys(notes):      # the same note for both files is said once
         click.echo(f"Note: {note}")
-    return target
+    assert first is not None
+    return first

@@ -21,6 +21,23 @@ are. It also asks where you keep your git repositories on this computer, for
 example `~/repos`, `~/repo` or `~/repositories`. To see or change that folder
 later, run `murmurent config repos-root` (give a folder to change it).
 
+!!! note "Use Claude Code 2.1.349 or later"
+    Run `claude --version` to see yours and `claude update` to update it.
+    Two faults in earlier versions matter to Murmurent:
+
+    - Before 2.1.345, one broken link in `~/.claude/rules/` made Claude Code
+      ignore every rule in that folder, the data-storage rule included. A
+      link breaks when Murmurent retires or renames a rule; the install
+      removes such links, but only when you run it again.
+    - Before 2.1.349, an agent that read several web pages at the same time
+      could report a fact from one page as coming from another. The
+      bookworm, the clerk and the prospector all read pages this way, and a
+      wrong source is the mistake they exist to prevent.
+
+    `murmurent install` asks the `claude` on your path for its version and
+    says so in a line beginning `Note:` when it is older than 2.1.349. It
+    still installs.
+
 !!! note "On a Windows PC: install WSL first"
     Murmurent runs on Windows **through WSL** (Windows Subsystem for Linux,
     an Ubuntu that runs inside Windows), not on Windows itself. In an
@@ -147,6 +164,59 @@ grep murmurent-oracle ~/.claude/settings.json   # MCP server registered
 murmurent --version
 ```
 
+### If you set `CLAUDE_CONFIG_DIR`
+
+`CLAUDE_CONFIG_DIR` is a setting of Claude Code that makes it keep its files
+in a folder other than `~/.claude`. People use it to keep two accounts apart,
+and some institutional and cluster setups set it for you. Run
+`echo $CLAUDE_CONFIG_DIR` to see whether it is set in your terminal.
+
+**When it is set, Murmurent installs into that folder as well as into
+`~/.claude`.** `murmurent install`, `murmurent setup`,
+`murmurent install --hooks` and `scripts/setup.sh` each link the agents, the
+rules, the skills, the output style and `CLAUDE.md` into both folders, and
+write the hooks and MCP servers into the `settings.json` and `.claude.json`
+of both. Each says so in a line that begins `CLAUDE_CONFIG_DIR is set`. Both
+folders are kept because the setting is often on for one account or one
+terminal only, and you may still start Claude Code without it.
+
+This matters since Claude Code 2.1.347 (14 December 2026). From that
+version, a session started with the setting loads no rule and no `CLAUDE.md`
+from `~/.claude`. Before this change Murmurent linked into `~/.claude` only,
+so such a session ran without the data-storage rule, and nothing said so.
+
+What you need to do:
+
+- **Run the install with the setting in place.** If you set
+  `CLAUDE_CONFIG_DIR` after installing Murmurent, or change the folder it
+  names, run `murmurent install` again. `murmurent doctor` has a
+  `config folder` line that fails when the folder lacks the rules or the
+  hooks.
+- **Give a full path**, one that starts with `/`. Claude Code does not expand
+  `~` in this setting, and reads a relative path against whatever folder it
+  was started in, so there is no single folder to install into. In that case
+  the install stops before changing anything and says what to change. It
+  stops the same way when the folder is your home folder or another folder
+  that holds `~/.claude`.
+- **Set it in your shell, or in the `env` table of
+  `~/.claude/settings.json`.** Murmurent reads both. It does not read a
+  settings file that your organization manages; if yours sets the folder
+  there, also set it in the shell you run the install from.
+
+Files of your own in that folder are kept, as in `~/.claude`: a `CLAUDE.md`
+or a rule you wrote there is never replaced.
+
+What was and was not checked. The Claude Code documentation, read on
+23 December 2026, says of this setting that "all settings, session history,
+and plugins are stored under this path", and that the `.claude.json` file,
+which holds the MCP servers, moves there too. It does not say in so many
+words that hooks registered in `~/.claude/settings.json` stop running. Hooks
+are part of the settings, so Murmurent treats them as moved and writes them
+to both files. This has not been tried in a live session. Three things still
+live in `~/.claude` only: agents from your personal vault and your own copies
+of commons agents (`murmurent agent relink`), each agent's working memory,
+and your preference profile.
+
 ### Choosing the model and the advisor
 
 Two settings decide which model does the work, both per machine, both saved
@@ -210,6 +280,9 @@ creates or modifies locally:
   also turns off Claude Code's feedback survey
   (`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`), which interrupts sessions to ask
   for a rating; a value you set yourself is kept.
+- When `CLAUDE_CONFIG_DIR` is set: the same links and the same two settings
+  files in the folder it names. See
+  [If you set `CLAUDE_CONFIG_DIR`](#if-you-set-claude_config_dir).
 - The **Murmurent Dashboard** icon: in `~/Applications` on a Mac, in the
   applications menu on Linux (see [the dashboard page](dashboard.md#the-dashboard-icon)).
 - `~/.claude/agent-memory/`: per-agent working memory.

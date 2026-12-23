@@ -609,6 +609,16 @@ def _ensure_mcp(settings: dict[str, Any]) -> bool:
     return changed
 
 
+class McpFileUnreadable(Exception):
+    """``.claude.json`` exists and cannot be read as Claude Code writes it.
+    The file also holds the member's login and project history, so it is
+    left exactly as it is; it used to be replaced by an empty one."""
+
+    def __init__(self, path: Path, why: str) -> None:
+        super().__init__(f"{path}: {why}")
+        self.path = path
+
+
 def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
     """Write MCP entries to ``~/.claude.json`` so Claude Code actually
     picks them up. Without this, ``claude mcp list`` doesn't see our
@@ -617,13 +627,15 @@ def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
     Idempotent. Preserves any entries the user added by hand (e.g.
     slack). Writes at user scope (top-level ``mcpServers`` key).
     """
-    target = target or (Path.home() / ".claude.json")
-    data: dict[str, Any] = {}
+    target = target or default_mcp_path()
+    data: Any = {}
     if target.is_file():
         try:
             data = json.loads(target.read_text(encoding="utf-8") or "{}")
-        except json.JSONDecodeError:
-            data = {}
+        except (OSError, ValueError) as exc:
+            raise McpFileUnreadable(target, str(exc)) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
+        raise McpFileUnreadable(target, "it is not shaped as Claude Code writes it")
     servers = data.setdefault("mcpServers", {})
     changed = False
     for name, spec in MCP_REGISTRATIONS.items():
@@ -631,7 +643,12 @@ def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
             servers[name] = spec
             changed = True
     if changed:
-        target.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        # Written beside the file and moved into place, so that a stop half
+        # way never leaves a cut-off file: it also holds the member's login.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        beside = target.with_name(target.name + ".murmurent_tmp")
+        beside.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        beside.replace(target)
     return changed
 
 
@@ -748,6 +765,114 @@ def claude_code_version() -> tuple[int, ...] | None:
         return None         # a claude that cannot start may name another program's version
     found = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", done.stdout.decode("utf-8", "replace"))
     return tuple(int(part) for part in found.groups()) if found else None
+
+
+#: The variable that points Claude Code at another settings folder.
+CONFIG_DIR_VAR = "CLAUDE_CONFIG_DIR"
+
+#: From this version a subagent no longer mixes up facts between web pages it
+#: fetched at the same time, the mistake the bookworm, the clerk and the
+#: prospector exist to prevent. ``docs/setup.md`` asks for it or later.
+WEB_PAGES_KEPT_APART_FROM = (2, 1, 349)
+
+
+class ConfigDirUnusable(Exception):
+    """``CLAUDE_CONFIG_DIR`` names a folder murmurent cannot find; the message
+    says what to change."""
+
+
+def config_dir_override(home: Path | None = None) -> Path | None:
+    """The folder ``CLAUDE_CONFIG_DIR`` points Claude Code at, or None when the
+    variable is not set or names ``~/.claude`` itself.
+
+    From Claude Code 2.1.347, a session started with the variable set no longer
+    loads the instructions in ``~/.claude``, and its documentation says the
+    settings, and so the hooks, are kept in that folder too. Whatever murmurent
+    puts in ``~/.claude`` therefore has to go into this folder as well.
+
+    The variable is read from the environment and then from the ``env`` table
+    of ``~/.claude/settings.json``, the two places a member can set it. A
+    settings file an organisation manages is not read.
+
+    Raises :class:`ConfigDirUnusable` when the value is not a full path:
+    Claude Code does not expand ``~`` in it, and reads a relative path against
+    whatever folder it was started in, so there is no one folder to link into.
+    """
+    import os
+
+    home = home or Path.home()
+    value = os.environ.get(CONFIG_DIR_VAR, "").strip()
+    where = "your environment"
+    if not value:
+        settings_file = home / ".claude" / "settings.json"
+        try:
+            env = json.loads(settings_file.read_text(encoding="utf-8") or "{}").get("env")
+        except (OSError, ValueError, AttributeError):
+            env = None
+        found = env.get(CONFIG_DIR_VAR) if isinstance(env, dict) else None
+        value = found.strip() if isinstance(found, str) else ""
+        where = f"the \"env\" table of {settings_file}"
+    if not value:
+        return None
+    folder = Path(value)
+    if not folder.is_absolute():
+        raise ConfigDirUnusable(
+            f"{CONFIG_DIR_VAR} is set to {value!r} in {where}, which is not a full path. Claude Code "
+            "does not expand \"~\" in it and reads a relative path against the folder it was started in, "
+            "so murmurent cannot tell which folder to put its rules and hooks in. Set it to a full path "
+            "(one that starts with \"/\"), then run this again.")
+    real, usual = os.path.realpath(folder), os.path.realpath(home / ".claude")
+    if real == usual:
+        return None
+    if usual.startswith(real.rstrip(os.sep) + os.sep):
+        # The top of the disk, the home folder, or another folder ~/.claude
+        # sits inside: rules/, agents/ and settings.json would land among the
+        # member's own files.
+        raise ConfigDirUnusable(
+            f"{CONFIG_DIR_VAR} is set to {value!r} in {where}, a folder that holds {home / '.claude'} itself. "
+            "Murmurent does not put its rules and hooks straight into such a folder. Point the setting at a "
+            "folder of its own, then run this again.")
+    return folder
+
+
+def claude_folders(home: Path | None = None) -> list[Path]:
+    """Every folder Claude Code may read a member's own files from:
+    ``~/.claude`` always, then the folder ``CLAUDE_CONFIG_DIR`` names when it
+    is set. Both are kept wired, because the variable is often set for one
+    account or one terminal only and the member still works without it."""
+    home = home or Path.home()
+    extra = config_dir_override(home)
+    return [home / ".claude"] + ([extra] if extra else [])
+
+
+def default_mcp_path() -> Path:
+    """``~/.claude.json``, where Claude Code reads a member's MCP servers when
+    ``CLAUDE_CONFIG_DIR`` is not set."""
+    return Path.home() / ".claude.json"
+
+
+def settings_targets(home: Path | None = None) -> list[tuple[Path, Path]]:
+    """The files the hooks and the MCP servers are written to, as pairs of
+    (settings file, MCP file): ``~/.claude/settings.json`` with
+    ``~/.claude.json``, then, when ``CLAUDE_CONFIG_DIR`` is set, the
+    ``settings.json`` and ``.claude.json`` inside that folder."""
+    home = home or Path.home()
+    extra = config_dir_override(home)
+    pairs = [(home / ".claude" / "settings.json", default_mcp_path())]
+    if extra:
+        pairs.append((extra / "settings.json", extra / ".claude.json"))
+    return pairs
+
+
+def _old_version_note(version: tuple[int, ...] | None) -> str:
+    """What to tell a member whose Claude Code is older than the version
+    ``docs/setup.md`` asks for; empty when it is new enough or not known."""
+    if version is None or version >= WEB_PAGES_KEPT_APART_FROM:
+        return ""
+    least = ".".join(map(str, WEB_PAGES_KEPT_APART_FROM))
+    return (f"Claude Code {'.'.join(map(str, version))} is older than {least}. Before {least} an agent that "
+            "read several web pages at once could report a fact from one page as coming from another, "
+            "so a citation or a deadline could carry the wrong source. Update Claude Code (claude update).")
 
 
 def permission_rules(version: tuple[int, ...] | None = None) -> dict[str, list[str]]:
@@ -880,6 +1005,9 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     said = _skill_guards_note(version, removed, settings)
     if said:
         notes.append(said)
+    said = _old_version_note(version)
+    if said and said not in notes:
+        notes.append(said)
     if _ensure_env(settings):
         changed = True
     if _ensure_mcp(settings):
@@ -903,8 +1031,13 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     # ALSO write MCP entries to ~/.claude.json — that's where Claude Code
     # actually reads from. (~/.claude/settings.json's mcpServers block
     # is a legacy murmurent convention that CC ignores at runtime.)
-    if _ensure_mcp_claude_json(mcp_path):
-        changed = True
+    try:
+        if _ensure_mcp_claude_json(mcp_path):
+            changed = True
+    except McpFileUnreadable as exc:
+        notes.append(f"The MCP servers were not written: {exc.path} could not be read ({exc}). Murmurent "
+                     "left the file as it is, because it also holds your Claude Code login. Start Claude "
+                     "Code once so that it repairs the file, then run this again.")
 
     target.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     if ours != before:      # nothing to note when nothing of murmurent's changed

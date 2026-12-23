@@ -22,6 +22,9 @@
 #   - ~/.claude/CLAUDE.md               → <repo>/CLAUDE.md          (if absent)
 #   - ~/.agents/skills/<skill>          → <repo>/skills/<skill>     (Antigravity only)
 #   - ~/.claude/settings.json           ← murmurent hooks + MCP merged in
+#   - when CLAUDE_CONFIG_DIR is set: the same links and the same settings in
+#     that folder too, because a Claude Code session started with the variable
+#     reads that folder and not ~/.claude (Claude Code 2.1.347 and later).
 
 set -euo pipefail
 
@@ -51,9 +54,67 @@ if [[ ! -d "$AGENTS_SRC" ]]; then
   exit 1
 fi
 
+# ── A second Claude Code folder: CLAUDE_CONFIG_DIR ───────────────────────────
+# From Claude Code 2.1.347, a session started with CLAUDE_CONFIG_DIR set loads
+# no rule from ~/.claude, and keeps its settings (so its hooks) in the folder
+# the variable names. Links in ~/.claude alone would leave such a session
+# without the data-storage rule and say nothing. So when the variable is set,
+# everything below is done for that folder as well. ~/.claude is still wired:
+# the variable is often set for one account or one terminal only.
+# A member can set it in the shell or in the "env" table of
+# ~/.claude/settings.json; both are read here.
+CC_LABEL="~/.claude"
+EXTRA_CC_DIR=""
+config_dir="${CLAUDE_CONFIG_DIR:-}"
+config_dir_from="your environment"
+if [[ -z "$config_dir" && -f "$CC_DIR/settings.json" ]] && command -v python3 >/dev/null 2>&1; then
+  config_dir="$(python3 - "$CC_DIR/settings.json" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    env = json.load(open(sys.argv[1], encoding="utf-8")).get("env")
+    value = env.get("CLAUDE_CONFIG_DIR") if isinstance(env, dict) else None
+    print(value.strip() if isinstance(value, str) else "")
+except (OSError, ValueError, AttributeError):
+    print("")
+PY
+)"
+  config_dir_from="the \"env\" table of $CC_DIR/settings.json"
+fi
+if [[ -n "$config_dir" ]]; then
+  case "$config_dir" in
+    /*) ;;
+    *)
+      fail "CLAUDE_CONFIG_DIR is set to '$config_dir' in $config_dir_from, which is not a full path."
+      fail "Claude Code does not expand \"~\" in it and reads a relative path against the folder it was"
+      fail "started in, so there is no one folder to put the rules and hooks in."
+      fail "Set it to a full path (one that starts with \"/\"), then run this again."
+      exit 1
+      ;;
+  esac
+  mkdir -p "$CC_DIR" "$config_dir"
+  config_real="$(cd "$config_dir" && pwd -P)"
+  cc_real="$(cd "$CC_DIR" && pwd -P)"
+  config_prefix="${config_real%/}/"
+  case "$cc_real" in
+    "$config_real") ;;                      # ~/.claude itself: nothing more to do
+    "$config_prefix"*)
+      # The top of the disk, the home folder, or another folder ~/.claude sits
+      # inside: rules/, agents/ and settings.json would land among your own files.
+      fail "CLAUDE_CONFIG_DIR is set to '$config_dir' in $config_dir_from, a folder that holds ~/.claude itself."
+      fail "Murmurent does not put its rules and hooks straight into such a folder."
+      fail "Point the setting at a folder of its own, then run this again."
+      exit 1
+      ;;
+    *) EXTRA_CC_DIR="${config_dir%/}" ;;
+  esac
+fi
+
+# Steps 1 to 3 (agents, rules, CLAUDE.md) for the folder in $CC_DIR, which the
+# messages call $CC_LABEL. Run for ~/.claude here and for $EXTRA_CC_DIR later.
+wire_agents_rules_and_claude_md() {
 mkdir -p "$CC_DIR/agents"
 
-echo "[1/5] Wiring ~/.claude/agents/ → $AGENTS_SRC/"
+echo "[1/5] Wiring $CC_LABEL/agents/ → $AGENTS_SRC/"
 swept_legacy=0
 created=0
 preserved=0
@@ -105,7 +166,7 @@ done
 echo "  -- migrated $swept_legacy generic_cc symlinks, created $created new, preserved $preserved user files."
 
 echo
-echo "[2/5] Wiring ~/.claude/rules/ → $RULES_SRC/"
+echo "[2/5] Wiring $CC_LABEL/rules/ → $RULES_SRC/"
 # Same idempotent pattern as agents: replace existing murmurent symlinks,
 # preserve user-authored .md files, create missing ones. Skips the step
 # entirely when murmurent has no rules/ dir yet (back-compat with older
@@ -157,21 +218,25 @@ else
 fi
 
 echo
-echo "[3/5] Wiring ~/.claude/CLAUDE.md → $CLAUDE_MD_SRC"
+echo "[3/5] Wiring $CC_LABEL/CLAUDE.md → $CLAUDE_MD_SRC"
 if [[ ! -e "$CLAUDE_MD_SRC" ]]; then
   warn "$CLAUDE_MD_SRC is missing — skipping global CLAUDE.md link"
 elif [[ -L "$CC_DIR/CLAUDE.md" ]]; then
   ln -sfn "$CLAUDE_MD_SRC" "$CC_DIR/CLAUDE.md"
-  ok "re-pointed ~/.claude/CLAUDE.md → murmurent CLAUDE.md"
+  ok "re-pointed $CC_LABEL/CLAUDE.md → murmurent CLAUDE.md"
 elif [[ -f "$CC_DIR/CLAUDE.md" ]]; then
-  warn "~/.claude/CLAUDE.md is a regular file — preserved. Delete or rename it if you want murmurent's version."
+  warn "$CC_LABEL/CLAUDE.md is a regular file — preserved. Delete or rename it if you want murmurent's version."
 else
   ln -sfn "$CLAUDE_MD_SRC" "$CC_DIR/CLAUDE.md"
-  ok "created ~/.claude/CLAUDE.md → murmurent CLAUDE.md"
+  ok "created $CC_LABEL/CLAUDE.md → murmurent CLAUDE.md"
 fi
+}
+wire_agents_rules_and_claude_md
 
 echo
 echo "[4/5] Installing murmurent hooks + MCP into ~/.claude/settings.json"
+# `murmurent install --hooks` reads CLAUDE_CONFIG_DIR itself and, when it is
+# set, writes the settings.json in that folder as well.
 # Prefer the user's murmurent binary if on PATH; fall back to module
 # invocation through the repo's venv. The --hooks flag is the only
 # phase implemented so far.
@@ -187,8 +252,21 @@ else
   fi
 fi
 
+# The murmurent that ran may be an older one, from before it knew about
+# CLAUDE_CONFIG_DIR. It would have written ~/.claude/settings.json only, and a
+# session started with the variable would have no data guards. Look, and stop
+# if they are not there.
+if [[ -n "$EXTRA_CC_DIR" ]] && ! grep -q "murmurent.hooks" "$EXTRA_CC_DIR/settings.json" 2>/dev/null; then
+  fail "the hooks are not in $EXTRA_CC_DIR/settings.json"
+  fail "the murmurent on your path is older than this copy of the repository. Reinstall it with"
+  fail "\`uv tool install --python 3.12 --reinstall -e $REPO_DIR\`, then run this again."
+  exit 3
+fi
+
+# Step 5 (skills) for the folder in $CC_DIR.
+wire_skills() {
 echo
-echo "[5/5] Wiring ~/.claude/skills/ → $SKILLS_SRC/"
+echo "[5/5] Wiring $CC_LABEL/skills/ → $SKILLS_SRC/"
 # Skills are directories (each contains SKILL.md), so we symlink the
 # DIRECTORY itself rather than per-file. Same idempotent pattern as
 # agents/rules: replace existing murmurent symlinks, preserve
@@ -219,6 +297,8 @@ if [[ -d "$SKILLS_SRC" ]]; then
 else
   warn "no skills/ dir in murmurent — skipping"
 fi
+}
+wire_skills
 
 # Antigravity (2.36.0 and later) also finds skills in ~/.agents/skills. Linking
 # murmurent's there lets a member on Antigravity use the same commands, such as
@@ -244,8 +324,10 @@ if [[ -d "$SKILLS_SRC" && ( -d "$HOME/.gemini" || -d "$AGENTS_SKILLS" ) ]]; then
   done
 fi
 
+# The output styles for the folder in $CC_DIR.
+wire_output_styles() {
 echo
-echo "Wiring ~/.claude/output-styles/ → $STYLES_SRC/"
+echo "Wiring $CC_LABEL/output-styles/ → $STYLES_SRC/"
 # Output styles change how Claude Code WRITES, as distinct from what it knows.
 # murmurent ships one, "Plain English", because every document this project
 # produces is read by researchers rather than by software engineers, and the
@@ -276,6 +358,25 @@ if [[ -d "$STYLES_SRC" ]]; then
 else
   warn "no output_styles/ dir in murmurent — skipping"
 fi
+}
+wire_output_styles
+
+# ── The same links in the CLAUDE_CONFIG_DIR folder ────────────────────────────
+if [[ -n "$EXTRA_CC_DIR" ]]; then
+  echo
+  echo "CLAUDE_CONFIG_DIR is set ($config_dir_from). A Claude Code session started with it reads"
+  echo "its rules, agents and skills from $EXTRA_CC_DIR and not from ~/.claude,"
+  echo "so the same links are made there:"
+  echo
+  MAIN_CC_DIR="$CC_DIR"
+  CC_DIR="$EXTRA_CC_DIR"
+  CC_LABEL="$EXTRA_CC_DIR"
+  wire_agents_rules_and_claude_md
+  wire_skills
+  wire_output_styles
+  CC_DIR="$MAIN_CC_DIR"
+  CC_LABEL="~/.claude"
+fi
 
 # ── Dangling commons links ────────────────────────────────────────────────────
 # An agent retired from the commons, or a rule renamed, leaves a symlink in
@@ -285,7 +386,11 @@ fi
 echo
 echo "Dangling commons links:"
 pruned=0
-for dir in "$CC_DIR/agents" "$CC_DIR/rules" "$CC_DIR/skills" "$CC_DIR/output-styles" "$HOME/.agents/skills"; do
+dangling_dirs=("$CC_DIR/agents" "$CC_DIR/rules" "$CC_DIR/skills" "$CC_DIR/output-styles" "$HOME/.agents/skills")
+if [[ -n "$EXTRA_CC_DIR" ]]; then
+  dangling_dirs+=("$EXTRA_CC_DIR/agents" "$EXTRA_CC_DIR/rules" "$EXTRA_CC_DIR/skills" "$EXTRA_CC_DIR/output-styles")
+fi
+for dir in "${dangling_dirs[@]}"; do
   [[ -d "$dir" ]] || continue
   sub="${dir#$HOME/}"
   for dest in "$dir"/*; do
@@ -348,3 +453,7 @@ echo "  ls -la ~/.claude/agents/   # should show symlinks into $AGENTS_SRC"
 echo "  ls -la ~/.claude/skills/   # should show symlinks into $SKILLS_SRC
   ls -la ~/.claude/output-styles/   # should show symlinks into $STYLES_SRC"
 echo "  grep -c murmurent.hooks ~/.claude/settings.json   # should be > 0"
+if [[ -n "$EXTRA_CC_DIR" ]]; then
+  echo "  ls -la $EXTRA_CC_DIR/rules/   # the same links, for sessions started with CLAUDE_CONFIG_DIR"
+  echo "  grep -c murmurent.hooks $EXTRA_CC_DIR/settings.json   # should be > 0"
+fi

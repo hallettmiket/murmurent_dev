@@ -1,6 +1,7 @@
 """
 Purpose: wire the murmurent commons into ~/.claude/ (agents, rules, skills,
-         output styles, CLAUDE.md) from a clone OR from the installed package.
+         output styles, CLAUDE.md) from a clone OR from the installed package,
+         and into the folder CLAUDE_CONFIG_DIR names when that is set.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-09-01
 Input: the commons (see core.commons.commons_root)
@@ -36,6 +37,25 @@ def _cc_dir() -> Path:
 
     override = os.environ.get("MURMURENT_CC_DIR")
     return Path(override).expanduser() if override else Path.home() / ".claude"
+
+
+def _cc_dirs() -> list[Path]:
+    """Every folder the commons is wired into: ``~/.claude``, and the folder
+    ``CLAUDE_CONFIG_DIR`` names when it is set.
+
+    From Claude Code 2.1.347 a session started with that variable loads no
+    rule from ``~/.claude``, so links there alone would leave it without the
+    data-storage rule and say nothing. ``MURMURENT_CC_DIR`` (a test, or an
+    install redirected elsewhere) names the one folder to use and nothing else.
+    Raises ``ConfigDirUnusable`` when the variable is not a full path.
+    """
+    import os
+
+    if os.environ.get("MURMURENT_CC_DIR"):
+        return [_cc_dir()]
+    from ..core.harness_claude_code import claude_folders
+
+    return claude_folders()
 
 
 def _agents_dir() -> Path | None:
@@ -155,65 +175,28 @@ def _prune_dangling(dest_dir: Path, root: Path, kind: str) -> int:
     return removed
 
 
-def cmd_setup(*, force: bool = False, show_next_step: bool = True) -> int:
-    """Wire agents, rules, skills and CLAUDE.md into ~/.claude/.
-
-    ``show_next_step`` is False when called from ``murmurent install``, which
-    registers the hooks itself a moment later. Telling someone to run a command
-    that has already run is how a working install gets reported as broken.
-    """
-    root = commons_root()
-    source = commons_source()
-    cc = _cc_dir()
-
-    click.echo(f"Wiring the murmurent commons from the {source}:")
-    click.echo(f"  {root}")
-    click.echo(f"into {cc}\n")
-
-    if not (root / "agents").is_dir():
-        click.echo(
-            "  x no commons found.\n"
-            "    Either reinstall the package, or set MURMURENT_REPO_ROOT to your "
-            "murmurent clone.",
-            err=True,
-        )
-        return 1
-
-    refusal = _symlink_refusal(cc)
-    if refusal:
-        click.echo(f"  x {refusal}", err=True)
-        return 1
-
-    totals = [0, 0, 0]
+def _wire(root: Path, cc: Path, totals: list[int]) -> int:
+    """Link the commons under ``root`` into the Claude Code folder ``cc``,
+    adding to ``totals`` (created, re-pointed, preserved). Returns the number
+    of dangling links removed."""
     for sub, pattern, kind in (
         ("agents", "*.md", "agents"),
         ("rules", "*.md", "rules"),
+        # Output styles. The source folder is output_styles/ and Claude Code
+        # reads output-styles/ (hyphen): the names differ on purpose. Linking
+        # them is what makes the style selectable in /config (#159).
+        ("output_styles", "*.md", "output-styles"),
+        # Deployment-specific rules, when the commons came from a clone that
+        # has them. A package install has no rules/local by construction.
+        ("rules/local", "*.md", "rules"),
     ):
-        c, r, p = _link_dir(root / sub, cc / sub, pattern, kind)
-        totals = [totals[0] + c, totals[1] + r, totals[2] + p]
-
-    # Output styles. The source folder is output_styles/ and Claude Code reads
-    # ~/.claude/output-styles/ (hyphen): the names differ on purpose. Linking
-    # them is what makes the style selectable in /config (#159).
-    c, r, p = _link_dir(root / "output_styles", cc / "output-styles", "*.md", "output-styles")
-    totals = [totals[0] + c, totals[1] + r, totals[2] + p]
-
-    # Deployment-specific rules, when the commons came from a clone that has
-    # them. A package install has no rules/local by construction.
-    c, r, p = _link_dir(root / "rules" / "local", cc / "rules", "*.md", "rules")
-    totals = [totals[0] + c, totals[1] + r, totals[2] + p]
+        counts = _link_dir(root / sub, cc / kind, pattern, kind)
+        for i, n in enumerate(counts):
+            totals[i] += n
 
     # Skills are directories, not files.
-    skills_src = root / "skills"
-    agents_home = _agents_dir()
-    if skills_src.is_dir():
-        _link_skills(skills_src, cc / "skills", "skills", totals)
-        # Antigravity (2.36.0 and later) also finds skills in ~/.agents/skills.
-        # Linking them there lets a member on Antigravity use the same commands,
-        # such as /murmurent-push, instead of the system's own. Only when
-        # Antigravity is on this machine; see docs/harnesses.md.
-        if agents_home is not None and _antigravity_present(agents_home):
-            _link_skills(skills_src, agents_home / "skills", "~/.agents/skills", totals)
+    if (root / "skills").is_dir():
+        _link_skills(root / "skills", cc / "skills", "skills", totals)
 
     # CLAUDE.md sits beside the commons in a clone, and one level up from the
     # packaged commons dir; ship it from wherever it actually is.
@@ -229,11 +212,68 @@ def cmd_setup(*, force: bool = False, show_next_step: bool = True) -> int:
                 click.echo("  ! preserved your own CLAUDE.md (not a symlink)")
             break
 
-    pruned = sum(
+    return sum(
         _prune_dangling(cc / sub, root, sub)
         for sub in ("agents", "rules", "skills", "output-styles")
     )
+
+
+def cmd_setup(*, force: bool = False, show_next_step: bool = True) -> int:
+    """Wire agents, rules, skills and CLAUDE.md into ~/.claude/, and into the
+    folder ``CLAUDE_CONFIG_DIR`` names when that variable is set.
+
+    ``show_next_step`` is False when called from ``murmurent install``, which
+    registers the hooks itself a moment later. Telling someone to run a command
+    that has already run is how a working install gets reported as broken.
+    """
+    from ..core.harness_claude_code import CONFIG_DIR_VAR, ConfigDirUnusable
+
+    root = commons_root()
+    source = commons_source()
+    try:
+        folders = _cc_dirs()
+    except ConfigDirUnusable as exc:
+        click.echo(f"  x {exc}", err=True)
+        return 1
+    cc = folders[0]
+
+    click.echo(f"Wiring the murmurent commons from the {source}:")
+    click.echo(f"  {root}")
+    click.echo(f"into {cc}\n")
+
+    if not (root / "agents").is_dir():
+        click.echo(
+            "  x no commons found.\n"
+            "    Either reinstall the package, or set MURMURENT_REPO_ROOT to your "
+            "murmurent clone.",
+            err=True,
+        )
+        return 1
+
+    totals = [0, 0, 0]
+    pruned = 0
+    for i, folder in enumerate(folders):
+        if i:
+            click.echo(
+                f"\n{CONFIG_DIR_VAR} is set. A Claude Code session started with it reads its rules, "
+                f"agents and skills from that folder and not from {cc}, so the commons is wired into\n"
+                f"  {folder}\ntoo:\n"
+            )
+        refusal = _symlink_refusal(folder)
+        if refusal:
+            click.echo(f"  x {refusal}", err=True)
+            return 1
+        pruned += _wire(root, folder, totals)
+
+    # Antigravity (2.36.0 and later) also finds skills in ~/.agents/skills.
+    # Linking them there lets a member on Antigravity use the same commands,
+    # such as /murmurent-push, instead of the system's own. Only when
+    # Antigravity is on this machine; see docs/harnesses.md.
+    skills_src = root / "skills"
+    agents_home = _agents_dir()
     if agents_home is not None:
+        if skills_src.is_dir() and _antigravity_present(agents_home):
+            _link_skills(skills_src, agents_home / "skills", "~/.agents/skills", totals)
         pruned += _prune_dangling(agents_home / "skills", root, "~/.agents/skills")
 
     created, repointed, preserved = totals

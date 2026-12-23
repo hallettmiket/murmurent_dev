@@ -246,6 +246,59 @@ def check_links() -> list[Check]:
     return out
 
 
+def check_config_dir() -> Check | None:
+    """When ``CLAUDE_CONFIG_DIR`` is set, is murmurent in that folder too?
+
+    From Claude Code 2.1.347 a session started with the variable loads no rule
+    from ``~/.claude``, and reads its settings, and so its hooks, from the
+    folder the variable names. A member who set it after installing has
+    sessions with no data-storage rule and no data guards, and nothing in the
+    session says so. None when the variable is not set, or when
+    ``MURMURENT_CC_DIR`` names the one folder to look at.
+    """
+    from ..core import harness_claude_code as _cc
+
+    name = "config folder"
+    if os.environ.get("MURMURENT_CC_DIR"):
+        return None
+    try:
+        folder = _cc.config_dir_override()
+    except _cc.ConfigDirUnusable as exc:
+        return Check(name, FAIL, str(exc))
+    if folder is None:
+        return None
+    root = commons_root()
+    lacking: list[str] = []
+    for sub in ("rules", "agents", "skills"):
+        if (root / sub).is_dir() and _links(folder / sub, root)[0] == 0:
+            lacking.append(f"no murmurent {sub}")
+    # One link is not enough for the rule that protects the data: name it.
+    rule = "data-storage.md"
+    if (root / "rules" / rule).is_file() and not (folder / "rules" / rule).is_file() \
+            and "no murmurent rules" not in lacking:
+        lacking.append(f"no rules/{rule}")
+    try:
+        settings = json.loads((folder / "settings.json").read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):
+        settings = {}
+    try:
+        names = {h.get("name") for entries in (settings.get("hooks") or {}).values()
+                 for entry in entries or [] for h in entry.get("hooks") or []}
+    except AttributeError:          # not shaped as Claude Code writes it
+        names = set()
+    if _cc.INSTALLED_MARKER not in names:
+        lacking.append("no murmurent hooks in its settings.json")
+    if lacking:
+        return Check(
+            name, FAIL,
+            f"{_cc.CONFIG_DIR_VAR} points Claude Code at {folder}, which has {', '.join(lacking)}; "
+            "a session started with it runs without the data-storage rule or the data guards",
+            "run: murmurent install",
+        )
+    return Check(name, OK, f"{_cc.CONFIG_DIR_VAR} points Claude Code at {folder}; "
+                           "the commons and the hooks are there too")
+
+
 def _hook_interpreters(settings: dict) -> set[str]:
     found: set[str] = set()
     for groups in (settings.get("hooks") or {}).values():
@@ -491,6 +544,9 @@ def check_harnesses() -> list[Check]:
             out.append(check_hooks())
             out.append(check_permission_rules())
             out.append(check_skill_command_guards())
+            config_dir = check_config_dir()
+            if config_dir is not None:
+                out.append(config_dir)
             continue
         state = _hp.profiles()[name].installed(Path.home())
         if state.yes:
