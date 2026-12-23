@@ -203,6 +203,20 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         "label": "murmurent-phi-post",
     },
     {
+        # In a protected project, refuses a prompt with an attached document,
+        # or an attached image that holds a patient identifier or cannot be
+        # read (Claude Code 2.1.348 or later lists a prompt's attachments;
+        # lookout discussion #426, item 9). An older Claude Code sends no
+        # list and the hook does nothing. Like the other two patient-data
+        # entries it stays on the default for a failed hook: a hook that
+        # cannot start would otherwise stop every prompt in every project.
+        "event": "UserPromptSubmit",
+        "matcher": ".*",
+        "module": "murmurent.hooks.phi_check",
+        "env": {"MURMURENT_PHI_HOOK_MODE": "prompt"},
+        "label": "murmurent-phi-prompt",
+    },
+    {
         "event": "UserPromptSubmit",
         "matcher": ".*",
         "module": "murmurent.hooks.context_inject",

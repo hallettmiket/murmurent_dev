@@ -115,6 +115,36 @@ The three hooks together make the tree read as its names say: nothing in
 overwrites never, deletes only with a person's say-so. With no data root set
 in the environment the third hook guards nothing rather than guessing.
 
+**When a hook refuses, stop.** A refusal is final. What a hook refuses is the
+*change* (that delete, that overwrite), not the wording of one command. So do
+not make the same change another way: not with a different command, a script
+(``python -c``, ``perl -e``, an R one-liner, a file you write and then run),
+another tool, a subagent, a scheduled job, or a job sent to another machine.
+Nor switch off, edit or uninstall a hook, or change the data root setting,
+to get the change through. The same holds when a hook asks the member and
+the member says no, and when a hook could not run at all: that is a refusal
+too. What to do instead depends on which of three cases you are in:
+
+1. **You wanted that change.** Stop. Tell the member what was refused and
+   why, in the hook's own words, and leave the decision to them. A person
+   can run the command by hand; an agent does not do it for them.
+2. **The need can be met by a change the rules allow.** Do that: a new
+   version beside the old file (``file_2.csv``, see "Versioning"), or output
+   sent to ``modifiable/``. That is a different change, not a way around
+   the refusal.
+3. **The command was never going to change governed data.** The hooks read
+   text, so one can refuse a command that only mentions a governed path.
+   Then write the command so that it is plainly harmless. The new command
+   must not hide the path from the hook (in a variable, a script, an encoded
+   string, or a bare name after a ``cd``), and must be unable to change any
+   governed file. Say what was refused and what you ran instead. If you are
+   not sure you are in this case, you are in the first.
+
+This rule carries weight the hooks cannot. They read the text of a command
+and do not run it, so a delete written inside a script goes past all three
+(see "What the hooks do and do not do"). Between a refused delete and the
+same delete done from Python stands only an agent that stops when told no.
+
 **A command a skill runs as it loads.** A skill, or a slash command, can
 carry a shell command that runs the moment it loads, written ``!`command```
 in the skill's file. Claude Code does not show such a command to the hooks
@@ -190,8 +220,24 @@ beyond every hook; only file permissions on the server reach it.
 ``raw_guard.py`` says it of itself: *"The hook is permissive by design: it
 only refuses obvious mutations … Subtle attacks (a Python script that shells
 out to ``os.unlink``) are out of scope; this is a guardrail, not a security
-perimeter."* Three consequences worth knowing before you treat the trees as
-protected:
+perimeter."* That is why a refusal is final (see "When a hook refuses,
+stop" above): the detour is open, and the rule is what keeps an agent off
+it. As checked on 23 December 2026, all three hooks let through a delete or
+an overwrite of a governed file made in any of these ways, and the list is
+not complete:
+
+- **a program in another language**: a one-line Python, Perl, R, Ruby or
+  Node program, or a Python program handed over as a here-document;
+- **a shell inside the command**: ``bash -c '...'``;
+- **a path the text does not spell out**: one written with a variable, or a
+  bare name after a ``cd``;
+- **a tool that writes the file an option names**: ``dd of=<file>``,
+  ``sort -o``, ``curl -o``, ``wget -O``, ``tar`` or ``unzip`` unpacking
+  into the folder, ``ln -sf``;
+- **git run inside a governed folder**: ``git clean``, ``git checkout -f``,
+  ``git reset --hard``.
+
+Consequences worth knowing before you treat the trees as protected:
 
 1. **There is no filesystem-level protection.** Both governed trees are
    group-writable (``drwxrws---``) to the owning group. Nothing at the OS
