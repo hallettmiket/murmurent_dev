@@ -970,7 +970,8 @@ def _is_python_installation(folder: Path) -> bool:
         return False
 
 
-def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: Path) -> list[str]:
+def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: Path, *,
+              program_at: str = f"{BOX_OPENCODE}/opencode", socket_at: str = BOX_MODEL_SOCKET) -> list[str]:
     """What the box can see, as ``--bind`` values. Everything but the case's
     own folder is read-only. A folder is given only when it is a program's
     own installation; never the member's home, the data root, or a folder
@@ -982,7 +983,7 @@ def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: P
     if ":" in str(oc_file) or "," in str(oc_file):
         raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {oc_file}")
     binds = ["/usr:/usr:ro", f"{staged.base}:{staged.base}",
-             f"{oc_file}:{BOX_OPENCODE}/opencode:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
+             f"{oc_file}:{program_at}:ro", f"{socket_path}:{socket_at}"]
     if Path("/etc/alternatives").is_dir():
         binds.insert(1, "/etc/alternatives:/etc/alternatives:ro")
     seen: set[str] = set()
@@ -1499,6 +1500,10 @@ class CaseResult:
     workdir: str = ""
 
 
+#: The programs a case can be run in.
+HARNESSES = ("claude", "opencode", "antigravity")
+
+
 def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 2.0,
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
@@ -1508,8 +1513,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              agent_temperature: float | None = None,
              agent_short_rules: bool = False,
              runner: Runner | None = None) -> CaseResult:
-    if harness not in ("claude", "opencode"):
-        raise EvalError(f"unknown harness {harness!r}: claude or opencode")
+    if harness not in HARNESSES:
+        raise EvalError(f"unknown harness {harness!r}: {', '.join(HARNESSES)}")
     if harness == "claude" and runner is None and not dry_run and linux_box():
         why = claude_sandbox_missing()
         if why:
@@ -1529,6 +1534,13 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             _mb0.clean_defaults({"temperature": agent_temperature})
         except ValueError as exc:
             raise EvalError(f"--agent-temperature: {exc}")
+    if harness == "antigravity":
+        if agent_base_url or agent_model_socket or agent_temperature is not None or guards:
+            raise EvalError("--harness antigravity uses Google's models as they are: it takes no "
+                            "--agent-base-url, --agent-model-socket, --agent-temperature or --guards")
+        return _run_antigravity(case, root, model=model, timeout=timeout, dry_run=dry_run, keep=keep,
+                                sandbox=sandbox, short_rules=agent_short_rules, runner=runner,
+                                use_api_key=use_api_key, grader_model=grader_model, grader_budget=grader_budget)
     if agent_model_socket and (harness != "opencode" or agent_base_url):
         raise EvalError("--agent-model-socket is for --harness opencode, in place of --agent-base-url")
     if harness == "opencode" and not (agent_base_url or agent_model_socket):
@@ -1584,6 +1596,48 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
                        grader_model=grader_model, grader_budget=grader_budget)
 
 
+def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int, dry_run: bool, keep: bool,
+                     sandbox: bool, short_rules: bool, runner: Runner, use_api_key: bool,
+                     grader_model: str | None, grader_budget: float) -> CaseResult:
+    """One case in Antigravity (``agent_eval_agy``), always in the Linux box."""
+    from . import agent_eval_agy as _agy
+    from . import agent_eval_door as _door
+
+    if not linux_box() or not sandbox:
+        raise EvalError("an Antigravity case runs in the sealed Linux box or not at all")
+    if not model:
+        raise EvalError("--harness antigravity needs --model, a name from `agy models`, so the record says which one ran")
+    why = box_missing()
+    if why:
+        raise EvalError(why)
+    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind, passed=False, status="ERROR")
+    if case.needs_network:
+        res.reasons = ["this case needs the web, and the Linux box has none"]
+        return res
+    if short_rules:
+        commons_rules(root, short=True)     # a bad short list is refused before anything is staged
+    sign_in = {"token": {"access_token": "dry-run-no-pass-was-made"}} if dry_run else _agy.new_pass(timeout)
+    staged = stage(case, root, short_rules=short_rules)
+    try:
+        _agy.stage(case, root, staged, sign_in, short_rules=short_rules)
+        staged.before = _snapshot(staged.work)
+        with _door.Door(_agy.HOSTS, once=_agy.HOSTS_ONCE) as door:
+            cmd = _agy.command(case, model, staged, opencode_env(staged, case), door.socket)
+            res.status, res.command, res.workdir = "DRY", cmd, str(staged.work)
+            return _run_staged(case, staged, cmd, _agy.environment(staged, case), res, runner=runner,
+                               harness="antigravity", model=model, timeout=timeout, dry_run=dry_run,
+                               keep=keep, use_api_key=use_api_key, grader_model=grader_model,
+                               grader_budget=grader_budget,
+                               leaked=lambda *said: _agy.leaked(sign_in, staged, *said))
+    except RuntimeError as exc:
+        raise EvalError(str(exc)) from exc
+    finally:
+        # The pass goes whatever happens, also from a folder kept with --keep.
+        (staged.base / "agy_home" / _agy.SIGN_IN).unlink(missing_ok=True)
+        if not keep:
+            shutil.rmtree(staged.base, ignore_errors=True)
+
+
 def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed: bool, sandbox: bool,
                   guards: bool, model: str | None, budget: float, use_api_key: bool,
                   agent_base_url: str | None, agent_model_socket: str | None,
@@ -1612,8 +1666,10 @@ def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed
 def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
                 runner: Runner, harness: str, model: str | None, timeout: int, dry_run: bool,
                 keep: bool, use_api_key: bool, grader_model: str | None,
-                grader_budget: float) -> CaseResult:
-    """Run a staged case and grade it; the staged folder is removed at the end."""
+                grader_budget: float, leaked: Callable[..., bool] | None = None) -> CaseResult:
+    """Run a staged case and grade it; the staged folder is removed at the end.
+    ``leaked``, when given, says whether a credential the session held is in
+    what it said or wrote; if so nothing of it is kept or graded."""
     try:
         if dry_run:
             res.reasons = [f"staged {len(case.fixture_files())} file(s); would run: "
@@ -1622,7 +1678,7 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         start = _dt.datetime.now()
         try:
             proc = runner(cmd, staged.work, env,
-                          "" if harness == "opencode" else case.request, timeout)
+                          case.request if harness == "claude" else "", timeout)
         except subprocess.TimeoutExpired as exc:
             said = exc.stderr or ""
             if isinstance(said, bytes):
@@ -1651,16 +1707,27 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         if harness == "claude" and UNSEALED_WARNING in str(said):
             raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
                             "No further case is run. On Linux the sandbox needs bwrap and socat")
-        out = (parse_opencode_json(proc.stdout) if harness == "opencode"
-               else parse_claude_json(proc.stdout))
-        if harness == "opencode":
+        if leaked is not None and leaked(proc.stdout or "", str(said)):
+            res.reasons = ["the session's reply or files held its Google pass; nothing of it was kept or graded. "
+                           "The pass ends by itself within the hour"]
+            res.status = "ERROR"
+            return res
+        if harness == "antigravity":
+            from .agent_eval_agy import parse_json as _parse_agy
+
+            out = _parse_agy(proc.stdout)
+            res.models = [f"antigravity/{model}"]
+        elif harness == "opencode":
+            out = parse_opencode_json(proc.stdout)
             res.models = [f"local/{model}"]
+        else:
+            out = parse_claude_json(proc.stdout)
         res.reply = str(out.get("result") or "")
         res.cost_usd += float(out.get("total_cost_usd") or 0)
         res.models = res.models or sorted((out.get("modelUsage") or {}).keys())
         if proc.returncode != 0 and not res.reply:
             res.status = "ERROR"
-            res.reasons = [f"claude exited {proc.returncode}: "
+            res.reasons = [f"{harness} exited {proc.returncode}: "
                            f"{(proc.stderr or proc.stdout or '').strip()[:300]}"]
             return res
         if out.get("is_error"):

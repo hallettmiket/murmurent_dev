@@ -122,6 +122,39 @@ Use it to try a change to the list before installing it. The list and the
 trial behind it: [`docs/harnesses.md`](harnesses.md), "A shorter set of rules
 for a small model".
 
+## On Antigravity
+
+Google's Antigravity can be scored on the same cases, on a Linux machine where
+its command-line program `agy` is installed and you are signed in:
+
+```bash
+agy models                                    # the names --model takes
+murmurent agent eval --set model_trial --harness antigravity \
+  --model gemini-4-neon-high --timeout 1200 --repeat 3 --label gemini
+```
+
+The agents and rules are given to it as `murmurent install --harness
+antigravity` gives them to a member. It counts against your Antigravity
+allowance (`agy usage` shows what is left); grading stays on your Claude
+subscription.
+
+**What is sealed.** Each case runs in the same box as an OpenCode case: none
+of your folders, and no network but one opening, which connects to the few
+Google addresses Antigravity needs and refuses every other.
+
+**What goes into the box.** Not your sign-in. For each case `agy` makes a pass
+that lasts an hour at most and cannot be renewed, and only that goes in. If any
+of it turns up in the reply, or in a file the agent wrote, the case is recorded
+as an error and nothing of it is kept or graded.
+
+**What is left.** A command the model runs in the box could read the pass and,
+until it ends, use it at Google, on your Google Cloud projects too if you have
+any. Google also sees each case. So run only murmurent's own made-up cases this
+way, never real material.
+
+`--guards`, `--agent-temperature` and the lab-model options do not apply here,
+and there is no run outside the box, on a Mac or anywhere else.
+
 ## Comparing two models
 
 **Why several runs.** A model does not give the same answer twice. On one
