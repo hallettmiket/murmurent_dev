@@ -65,15 +65,22 @@ def _audit_dirs() -> list[Path]:
 
 def audit_rows(since: _dt.date | None = None) -> Iterator[dict[str, Any]]:
     """Every audit row on this machine, oldest first; ``since`` keeps the
-    day files from that date on. With a moved settings folder the rows are
-    in two folders (``hooks.audit.log_dirs``), and both are read."""
+    day files from that date on. The rows may be in more than one folder
+    (``hooks.audit.log_dirs``): all are read, and a row that was written to
+    two of them, the member's own log and a second copy, is listed once."""
     from itertools import groupby
 
-    days = sorted((day for folder in _audit_dirs() if folder.is_dir() for day in folder.glob("*.log")),
-                  key=lambda day: day.name)
+    def day_files(folder: Path) -> list[Path]:
+        try:        # a folder name too long or too odd to look up holds no rows
+            return list(folder.glob("*.log")) if folder.is_dir() else []
+        except (OSError, ValueError):
+            return []
+
+    days = sorted((day for folder in _audit_dirs() for day in day_files(folder)), key=lambda day: day.name)
     for _name, same_day in groupby(days, key=lambda day: day.name):
         rows: list[dict[str, Any]] = []
         files = 0
+        earlier: set[str] = set()       # the lines of this day's earlier files
         for day in same_day:
             try:
                 if since and _dt.date.fromisoformat(day.stem) < since:
@@ -86,12 +93,15 @@ def audit_rows(since: _dt.date | None = None) -> Iterator[dict[str, Any]]:
                 continue
             files += 1
             for line in lines:
+                if line in earlier:
+                    continue            # the second copy of a row already read
                 try:
                     row = json.loads(line)
                 except (ValueError, RecursionError):
                     continue
                 if isinstance(row, dict):
                     rows.append(row)
+            earlier.update(lines)
         if files > 1:
             # The day is in both folders: put its rows back in the order
             # they were written (a row with no time sorts first).
