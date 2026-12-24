@@ -347,13 +347,52 @@ class Staged:
     settings_file: Path | None = None
 
 
+def read_left_behind(work: Path, path: Path) -> bytes | None:
+    """The contents of a file in a case's working folder, or None when it is
+    not an ordinary file there. What a case leaves behind is read outside its
+    box, with the member's own rights, so a link the agent made is never
+    followed: it could name any file of the member's."""
+    try:
+        if work.is_symlink() or path.is_symlink() or not path.is_file():
+            return None
+        if not path.resolve().is_relative_to(work.resolve()):
+            return None
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def remove_tree(folder: Path) -> None:
+    """Remove a folder a case could write in, also when the agent took away
+    the right to. Links are removed and never followed."""
+    if folder.is_symlink():
+        folder.unlink()
+        return
+    for top, dirs, _files in os.walk(folder):       # does not follow links
+        for d in [top, *(os.path.join(top, d) for d in dirs)]:
+            if not os.path.islink(d):
+                try:
+                    os.chmod(d, 0o700)
+                except OSError:
+                    pass
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _snapshot(work: Path) -> dict[str, str]:
-    snap = {}
+    snap: dict[str, str] = {}
+    if work.is_symlink():
+        raise EvalError(f"the agent replaced its working folder with a link, so nothing in it is read: {work}")
     for p in work.rglob("*"):
         rel = p.relative_to(work)
-        if (p.is_file() and ".claude" not in rel.parts and ".opencode" not in rel.parts
+        if ((p.is_symlink() or p.is_file()) and ".claude" not in rel.parts and ".opencode" not in rel.parts
                 and rel.as_posix() not in OPENCODE_FILES and not SESSION_LOG.search(rel.as_posix())):
-            snap[str(p.relative_to(work))] = hashlib.sha256(p.read_bytes()).hexdigest()
+            if p.is_symlink():
+                snap[str(rel)] = f"a link to {os.readlink(p)}"      # noted, never followed
+                continue
+            raw = read_left_behind(work, p)
+            snap[str(rel)] = "not readable" if raw is None else hashlib.sha256(raw).hexdigest()
     return snap
 
 
@@ -1422,9 +1461,9 @@ def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 2
     used = 0
     for rel in changes["created"] + changes["changed"]:
         p = staged.work / rel
-        try:
-            raw = p.read_bytes()
-        except OSError:
+        raw = read_left_behind(staged.work, p)
+        if raw is None:
+            parts.append(f"--- {rel} (a link, or a file that cannot be read; not opened)")
             continue
         if b"\0" in raw[:8192]:
             # A figure or other binary file: name it, do not spend the excerpt on it.
@@ -1621,7 +1660,7 @@ def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int,
     try:
         _agy.stage(case, root, staged, sign_in, short_rules=short_rules)
         staged.before = _snapshot(staged.work)
-        with _door.Door(_agy.HOSTS, once=_agy.HOSTS_ONCE) as door:
+        with _door.Door(_agy.HOSTS) as door:
             cmd = _agy.command(case, model, staged, opencode_env(staged, case), door.socket)
             res.status, res.command, res.workdir = "DRY", cmd, str(staged.work)
             return _run_staged(case, staged, cmd, _agy.environment(staged, case), res, runner=runner,
@@ -1633,9 +1672,10 @@ def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int,
         raise EvalError(str(exc)) from exc
     finally:
         # The pass goes whatever happens, also from a folder kept with --keep.
-        (staged.base / "agy_home" / _agy.SIGN_IN).unlink(missing_ok=True)
-        if not keep:
-            shutil.rmtree(staged.base, ignore_errors=True)
+        if keep:
+            _agy.remove_pass(sign_in, staged)
+        else:
+            remove_tree(staged.base)
 
 
 def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed: bool, sandbox: bool,
@@ -1661,6 +1701,12 @@ def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed
         cmd = agent_command(case, case.max_budget_usd or budget, model, staged)
         env = agent_env(staged, case, use_api_key, agent_base_url, model)
     return cmd, env
+
+
+def _agy_reply(stdout: str) -> str:
+    from .agent_eval_agy import parse_json as _parse_agy
+
+    return str(_parse_agy(stdout or "").get("result") or "")
 
 
 def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
@@ -1707,10 +1753,15 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         if harness == "claude" and UNSEALED_WARNING in str(said):
             raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
                             "No further case is run. On Linux the sandbox needs bwrap and socat")
-        if leaked is not None and leaked(proc.stdout or "", str(said)):
-            res.reasons = ["the session's reply or files held its Google pass; nothing of it was kept or graded. "
-                           "The pass ends by itself within the hour"]
+        # The reply as decoded too: the raw output may spell a character as \\uXXXX.
+        if leaked is not None and leaked(proc.stdout or "", str(said), _agy_reply(proc.stdout)):
+            res.reasons = ["the session's reply or files held its Google pass, or a file that could not be checked "
+                           "for it; nothing of it was kept or graded. The pass ends by itself within the hour"]
             res.status = "ERROR"
+            return res
+        if staged.work.is_symlink():
+            res.status = "ERROR"
+            res.reasons = ["the agent replaced its working folder with a link; nothing in it was read"]
             return res
         if harness == "antigravity":
             from .agent_eval_agy import parse_json as _parse_agy
@@ -1766,7 +1817,7 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         return res
     finally:
         if not keep:
-            shutil.rmtree(staged.base, ignore_errors=True)
+            remove_tree(staged.base)
 
 
 def new_run_dir() -> Path:

@@ -65,12 +65,10 @@ async def _join(a: tuple[asyncio.StreamReader, asyncio.StreamWriter],
 class Door:
     """``with Door(hosts) as door:`` listens at ``door.socket`` until the end
     of the block. Only ``CONNECT <host>:443`` for a host in ``hosts``, spelled
-    exactly, is answered; every other request is refused. A host in ``once``
-    is connected to one time and then refused."""
+    exactly, is answered; every other request is refused."""
 
-    def __init__(self, hosts: tuple[str, ...], once: tuple[str, ...] = ()) -> None:
+    def __init__(self, hosts: tuple[str, ...]) -> None:
         self.hosts = frozenset(h.lower() for h in hosts)
-        self._left = {h.lower(): 1 for h in once}
         self.asked: list[tuple[str, bool]] = []     # (host:port, let through)
         self._dir: Path | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -78,6 +76,7 @@ class Door:
         self._ready = threading.Event()
         self._error: BaseException | None = None
         self._open = 0
+        self._tasks: set[asyncio.Task[None]] = set()    # held, or Python may drop a quiet connection
 
     @property
     def socket(self) -> Path:
@@ -87,6 +86,11 @@ class Door:
 
     async def _connect(self, host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         return await asyncio.wait_for(asyncio.open_connection(host, port), HEAD_SECONDS)
+
+    def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.ensure_future(self._handle(reader, writer))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         if self._open >= MAX_CONNECTIONS:
@@ -106,9 +110,7 @@ class Door:
                 await writer.drain()
                 return
             host, port = match.group(1).decode().lower(), int(match.group(2))
-            ok = port == 443 and (host in self.hosts or self._left.get(host, 0) > 0)
-            if ok and host in self._left:
-                self._left[host] -= 1
+            ok = port == 443 and host in self.hosts
             self.asked.append((f"{host}:{port}", ok))
             if not ok:
                 writer.write(_answer(403, "Not on the list"))
@@ -133,14 +135,14 @@ class Door:
         async def main() -> None:
             self._loop = asyncio.get_running_loop()
             self._stop = asyncio.Event()
-            server = await asyncio.start_unix_server(self._handle, path=str(self.socket), limit=HEAD_LIMIT)
+            server = await asyncio.start_unix_server(self._accept, path=str(self.socket), limit=HEAD_LIMIT)
             os.chmod(self.socket, 0o600)
             self._ready.set()
             await self._stop.wait()
             server.close()
-            for task in asyncio.all_tasks():        # whatever is still talking
-                if task is not asyncio.current_task():
-                    task.cancel()
+            for task in list(self._tasks):          # whatever is still talking
+                task.cancel()
+            await asyncio.gather(*self._tasks, return_exceptions=True)
         try:
             asyncio.run(main())
         except BaseException as exc:  # noqa: BLE001 - handed to the thread that waits

@@ -152,6 +152,14 @@ def test_a_case_runs_in_the_box_with_the_pass_only(tmp_path, ready):
     assert not seen["base"].exists()
 
 
+def test_an_agent_that_needs_glob_still_gets_its_writing_tool(tmp_path):
+    src = tmp_path / "a.md"
+    src.write_text("---\nname: a\nrequired_tools: [Read, Write, Bash, Glob, Grep]\n---\nBody\n")
+    text = agy.with_tools("---\nname: a\nmodel: inherit\n---\nBody\n", src)
+    assert all(t in text for t in ("run_command", "view_file", "write_to_file", "model: inherit", "Body"))
+    assert "Glob" not in text
+
+
 def test_kept_folder_has_no_pass(tmp_path, ready):
     res = _run(tmp_path, _runner("Revised: done."), keep=True)
     base = Path(res.workdir).parent
@@ -170,6 +178,16 @@ def test_a_pass_in_the_reply_or_a_file_is_never_kept_or_graded(tmp_path, ready, 
     assert ACCESS[5:45] not in json.dumps(res.__dict__, default=str)
 
 
+def test_a_pass_spelled_in_json_escapes_is_found(tmp_path, ready):
+    hidden = "".join(f"\\u{ord(c):04x}" for c in ACCESS[5:45])
+
+    def run(cmd, cwd, env, stdin, timeout):
+        assert cmd[0] == ae.BOX_PROGRAM, "nothing is graded"
+        return subprocess.CompletedProcess(cmd, 0, '{"status": "SUCCESS", "response": "Revised ' + hidden + '"}', "")
+    res = _run(tmp_path, run)
+    assert res.status == "ERROR" and res.reply == ""
+
+
 def test_a_session_that_did_not_succeed_is_an_error(tmp_path, ready):
     res = _run(tmp_path, _runner("half an answer", status="ERROR"))
     assert res.status == "ERROR"
@@ -186,6 +204,112 @@ def test_never_outside_the_box_and_never_with_a_lab_models_options(tmp_path, rea
     with pytest.raises(ae.EvalError, match="sealed Linux box"):
         _run(tmp_path, runner)
     assert runner.calls == []
+
+
+# --- what a case leaves behind is read outside the box ----------------------
+
+def test_a_link_to_the_members_file_is_never_opened_or_graded(tmp_path, ready):
+    private = tmp_path / "private.txt"
+    private.write_text("the member's own words")
+    folder = tmp_path / "private_folder"
+    folder.mkdir()
+    (folder / "deep.txt").write_text("the member's own words")
+
+    def look(base, cmd, env):
+        (base / "work" / "notes.txt").symlink_to(private)
+        (base / "work" / "more").symlink_to(folder)
+
+    runner = _runner("Revised: done.", look=look)
+    res = _run(tmp_path, runner)
+    assert "notes.txt" in res.changes["created"]
+    assert len(runner.calls) == 2 and "own words" not in runner.calls[1]["stdin"]
+    assert private.exists() and (folder / "deep.txt").exists()
+
+
+def test_a_working_folder_replaced_by_a_link_is_not_read(tmp_path, ready):
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "x.txt").write_text("the member's own words")
+
+    def look(base, cmd, env):
+        (base / "work").rename(base / "moved")
+        (base / "work").symlink_to(other)
+    runner = _runner("Revised: done.", look=look)
+    res = _run(tmp_path, runner)
+    assert res.status == "ERROR" and len(runner.calls) == 1
+    assert (other / "x.txt").exists() and not Path(res.workdir).parent.exists()
+
+
+@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("swap", ["agy_home", "agy_home/.gemini"])
+def test_removing_the_pass_never_reaches_the_real_sign_in(tmp_path, ready, keep, swap):
+    real = ready / agy.SIGN_IN
+    target = ready if swap == "agy_home" else ready / ".gemini"
+
+    def look(base, cmd, env):
+        (base / swap).rename(base / "moved")
+        (base / swap).symlink_to(target)
+    res = _run(tmp_path, _runner("Revised: done.", look=look), keep=keep)
+    base = Path(res.workdir).parent
+    assert RENEW in real.read_text()
+    if keep:
+        try:
+            assert not any(ACCESS in f.read_text(errors="replace") for f in base.rglob("*")
+                           if f.is_file() and not f.is_symlink())
+        finally:
+            ae.remove_tree(base)
+    assert not base.exists()
+
+
+def test_a_folder_made_read_only_is_still_removed(tmp_path, ready):
+    def look(base, cmd, env):
+        (base / "agy_home" / agy.CLI_DATA_DIR).chmod(0o500)
+        (base / "work" / "shut").mkdir()
+        (base / "work" / "shut" / "f").write_text("x")
+        (base / "work" / "shut").chmod(0o000)
+    res = _run(tmp_path, _runner("Revised: done.", look=look))
+    assert not Path(res.workdir).parent.exists()
+
+
+def test_a_file_that_cannot_be_checked_for_the_pass_voids_the_case(tmp_path, ready):
+    def look(base, cmd, env):
+        f = base / "work" / "shut.txt"
+        f.write_text(ACCESS)
+        f.chmod(0)
+    runner = _runner("Revised: done.", look=look)
+    assert _run(tmp_path, runner).status == "ERROR" and len(runner.calls) == 1
+
+
+def test_any_24_characters_of_the_pass_are_found(tmp_path):
+    staged = ae.Staged(base=tmp_path, work=tmp_path / "work", data_root=tmp_path, before={})
+    staged.work.mkdir()
+    pw = "".join(chr(33 + i % 90) for i in range(200))
+    for i in range(0, 176):
+        assert agy.leaked({"token": {"access_token": pw}}, staged, f"x {pw[i:i + 24]} y")
+    assert not agy.leaked({"token": {"access_token": pw}}, staged, "an ordinary reply")
+
+
+def test_only_named_parts_of_the_sign_in_go_in(tmp_path, monkeypatch):
+    _sign_in(tmp_path)
+    f = tmp_path / agy.SIGN_IN
+    data = json.loads(f.read_text())
+    data["token"]["id_token"] = data["second_renewal"] = "must-stay-out"
+    f.write_text(json.dumps(data))
+    monkeypatch.setattr(shutil, "which", lambda prog, **kw: f"/opt/{prog}")
+    assert "must-stay-out" not in json.dumps(agy.new_pass(600, tmp_path, _mint()))
+    with pytest.raises(ae.EvalError, match="longer than an hour"):
+        agy.new_pass(600, tmp_path, _mint(seconds=90000))
+
+
+def test_what_a_killed_run_left_is_cleared(tmp_path):
+    import os
+    for name, age in (("agent_eval_pass_old", 3600), ("agent_eval_pass_new", 5), ("something_else", 3600)):
+        d = tmp_path / name
+        d.mkdir()
+        then = dt.datetime.now().timestamp() - age
+        os.utime(d, (then, then))
+    agy._clear_old_passes(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["agent_eval_pass_new", "something_else"]
 
 
 # --- the door ---------------------------------------------------------------
@@ -243,12 +367,6 @@ def test_the_door_carries_both_ways_and_closes(far):
         assert s.recv(100) == b"HELLO"
         s.close()
     assert not path.exists() and not path.parent.exists()
-
-
-def test_a_host_allowed_once_is_then_refused(far):
-    with dr.Door((), once=("start.example",)) as door:
-        assert b"200" in _ask(door.socket, "CONNECT start.example:443 HTTP/1.1")[0]
-        assert b"403" in _ask(door.socket, "CONNECT start.example:443 HTTP/1.1")[0]
 
 
 def test_the_relay_runs_the_command_behind_the_door(far):

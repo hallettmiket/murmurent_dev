@@ -6,7 +6,7 @@ Purpose: Run a graded case (``murmurent agent eval``) in Google Antigravity's
          (``agent_eval_door``), and holds one credential: a pass that lasts
          an hour at most and cannot be renewed. The member's sign-in, which
          can be renewed, never goes in. What the pass could still be used
-         for is said at ``HOSTS_ONCE``.
+         for is said at ``HOSTS``.
 Author:  Mike Hallett (with Claude Code)
 Date:    2026-12-24
 Input:   A staged case; the member's Antigravity sign-in.
@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -28,27 +29,52 @@ from typing import Any
 
 from . import agent_eval as _ae
 from . import agent_eval_door as _door
-from .harness_antigravity import CLI_BINARY, CLI_DATA_DIR, AntigravityProfile
+from . import frontmatter as _fm
+from .harness_antigravity import CLI_BINARY, CLI_DATA_DIR, TOOL_MAP, AntigravityProfile
 
 SIGN_IN = f"{CLI_DATA_DIR}/antigravity-oauth-token"
 #: Google's addresses a session needs, as agy 1.5.9 asked for them on
 #: 2026-12-24. Its usage reports (play.googleapis.com) and pictures
 #: (lh3.googleusercontent.com) are left off, and it runs without them.
-HOSTS = ("daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com", "aicode.googleapis.com")
-#: Where it checks the account, one time, before the model is asked anything;
-#: it will not start without. The door lets one connection through and is then
-#: shut. This is a hurdle and not a wall: Google's servers also answer for
-#: their other services at the addresses above when a request names one
-#: (tried on 2026-12-24), and the door cannot see inside an encrypted request.
-#: So a command in the box that reads the pass could use it, until it ends, on
-#: whatever the pass covers, the member's Google Cloud included.
-HOSTS_ONCE = ("www.googleapis.com",)
+#: www.googleapis.com is where it checks the account; it will not start without.
+#: Read the list as "Google" and not as "Antigravity only": Google's servers
+#: also answer for their other services at these addresses when a request
+#: names one (tried on 2026-12-24), and the door cannot see inside an
+#: encrypted request. So a command in the box that reads the pass could use
+#: it, until it ends, on whatever the pass covers, the member's Google Cloud
+#: included, and what it made there (a key, a machine that costs money) would
+#: outlast the pass. It could also send what it can see in the box to someone
+#: else's Google storage.
+HOSTS = ("daily-cloudcode-pa.googleapis.com", "cloudcode-pa.googleapis.com", "aicode.googleapis.com",
+         "www.googleapis.com")
 BOX_AGY = "/opt/agy/agy"
 BOX_DOOR = "/run/google.sock"
 BOX_CERTS = "/run/ca-certificates.crt"
 CERTS = Path("/etc/ssl/certs/ca-certificates.crt")
 PASS_MARGIN = 120               # seconds a pass must outlast the case's own time limit
 PASS_LIFE = 3600                # what Google gives a new pass
+PASS_FOLDER = "agent_eval_pass_"
+
+
+def _only_the_pass(made: dict[str, Any]) -> dict[str, Any]:
+    """The parts of a sign-in file that go into the box, named one by one, so
+    that nothing else ``agy`` keeps there, now or in a later version, does."""
+    token = made["token"]
+    return {"token": {k: token[k] for k in ("access_token", "token_type", "expiry", "expires_in") if k in token},
+            **({"auth_method": made["auth_method"]} if "auth_method" in made else {})}
+
+
+def _clear_old_passes(folder: Path | None = None) -> None:
+    """Remove what a run that was killed while a pass was being made left in
+    the temporary folder: this account's own, and more than ten minutes old."""
+    for d in Path(folder or tempfile.gettempdir()).glob(PASS_FOLDER + "*"):
+        try:
+            st = d.lstat()
+            old = _dt.datetime.now().timestamp() - st.st_mtime > 600
+            if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and old:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def _read_sign_in(home: Path) -> dict[str, Any]:
@@ -86,7 +112,8 @@ def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) 
         raise _ae.EvalError(f"the '{CLI_BINARY}' program is not on PATH")
     data = _read_sign_in(home or Path.home())
     data["token"]["expiry"] = "2000-01-01T00:00:00Z"        # so that a new pass is asked for
-    tmp = Path(tempfile.mkdtemp(prefix="agent_eval_pass_"))
+    _clear_old_passes()
+    tmp = Path(tempfile.mkdtemp(prefix=PASS_FOLDER))
     try:
         _write_private(tmp / SIGN_IN, json.dumps(data))
         env = {"HOME": str(tmp), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "dumb"}
@@ -99,8 +126,9 @@ def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) 
             raise _ae.EvalError(f"Antigravity gave no new pass ({type(exc).__name__})") from None
         if left < timeout + PASS_MARGIN:
             raise _ae.EvalError("Antigravity gave no new pass; its sign-in may have ended. Run `agy` once and sign in")
-        made["token"].pop("refresh_token", None)
-        return made
+        if left > PASS_LIFE + 300:
+            raise _ae.EvalError("Antigravity gave a pass that lasts longer than an hour, so it is not used")
+        return _only_the_pass(made)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -119,6 +147,19 @@ def permissions(case: _ae.Case, staged: _ae.Staged) -> dict[str, list[str]]:
     return {"allow": allow, "deny": deny}
 
 
+def with_tools(rendered: str, source: Path) -> str:
+    """The rendered agent with its tools named. The install leaves them out
+    when an agent needs one it has no Antigravity name for (Glob, Grep), and
+    ``agy`` 1.5.9 then gives the agent no tool that writes a file or runs a
+    command (tried on 2026-12-24), so it could not do its job. Glob and Grep
+    have no counterpart and are done with the shell."""
+    meta = _fm.parse_text(source.read_text(encoding="utf-8")).meta
+    needs = meta.get("required_tools") or meta.get("tools") or []
+    doc = _fm.parse_text(rendered)
+    tools = sorted({TOOL_MAP[t] for t in needs if t in TOOL_MAP})
+    return _fm.dump_document({**doc.meta, "tools": tools}, doc.body) if tools else rendered
+
+
 def stage(case: _ae.Case, root: Path, staged: _ae.Staged, sign_in: dict[str, Any], *,
           short_rules: bool = False) -> None:
     """Write Antigravity's folder for one case: the commons rules and agents,
@@ -134,10 +175,12 @@ def stage(case: _ae.Case, root: Path, staged: _ae.Staged, sign_in: dict[str, Any
     cut = [r.skipped for r in rendered if r.skipped]
     if cut:
         raise _ae.EvalError("a rule cannot be given to Antigravity whole: " + "; ".join(cut))
-    rendered += profile.render_agents(sorted((root / "agents").glob("*.md")), home)
     for r in rendered:
         r.path.parent.mkdir(parents=True, exist_ok=True)
         r.path.write_text(r.text)
+    for r in profile.render_agents(sorted((root / "agents").glob("*.md")), home):
+        r.path.parent.mkdir(parents=True, exist_ok=True)
+        r.path.write_text(with_tools(r.text, r.source))
     data = home / CLI_DATA_DIR
     data.mkdir(parents=True, exist_ok=True)
     (data / "settings.json").write_text(json.dumps(
@@ -196,18 +239,40 @@ def parse_json(stdout: str) -> dict[str, Any]:
     return out
 
 
-def leaked(sign_in: dict[str, Any], staged: _ae.Staged, *texts: str) -> bool:
-    """Whether the pass, or a long piece of it, is in a reply or in a file the
-    case left in its working folder. Plain text only: a pass written some
-    other way (reversed, encoded) is not found."""
+def _pieces(sign_in: dict[str, Any]) -> list[bytes]:
     secret = str(sign_in["token"]["access_token"])
-    pieces = [secret[i:i + 24].encode() for i in range(0, max(1, len(secret) - 23), 12)]
+    return [secret[i:i + 24].encode() for i in range(0, max(1, len(secret) - 23), 1)]
+
+
+def remove_pass(sign_in: dict[str, Any], staged: _ae.Staged) -> None:
+    """Take the pass out of a folder that is kept: Antigravity's whole folder
+    for the case, and any other file that holds a piece of the pass."""
+    _ae.remove_tree(staged.base / "agy_home")
+    pieces = _pieces(sign_in)
+    for top, dirs, files in os.walk(staged.base):       # does not follow links
+        for name in files:
+            f = Path(top) / name
+            raw = _ae.read_left_behind(staged.base, f)
+            if not f.is_symlink() and (raw is None or any(p in raw for p in pieces)):
+                f.unlink(missing_ok=True)
+
+
+def leaked(sign_in: dict[str, Any], staged: _ae.Staged, *texts: str) -> bool:
+    """Whether 24 characters in a row of the pass are in a reply or in a file
+    the case left in its working folder, or a file there cannot be checked.
+    Plain text only: a pass written some other way (reversed, encoded) is not
+    found. Links are not followed, here or anywhere after the session."""
+    if staged.work.is_symlink():
+        return True
+    pieces = _pieces(sign_in)
     blobs = [t.encode("utf-8", "replace") for t in texts]
     for f in staged.work.rglob("*"):
-        if f.is_file() and not f.is_symlink():
-            try:
-                blobs.append(f.read_bytes())
-            except OSError:
-                continue
+        if f.is_symlink():
+            blobs.append(os.readlink(f).encode("utf-8", "replace"))
+        elif f.is_file():
+            raw = _ae.read_left_behind(staged.work, f)
+            if raw is None:
+                return True
+            blobs.append(raw)
         blobs.append(str(f.relative_to(staged.work)).encode("utf-8", "replace"))
     return any(p in b for b in blobs for p in pieces)

@@ -134,23 +134,31 @@ murmurent agent eval --set model_trial --harness antigravity \
 ```
 
 The agents and rules are given to it as `murmurent install --harness
-antigravity` gives them to a member. It counts against your Antigravity
+antigravity` gives them to a member, with one difference: each agent's tools
+are named, because without that `agy` gives most agents no way to write a file
+or run a command. It counts against your Antigravity
 allowance (`agy usage` shows what is left); grading stays on your Claude
 subscription.
 
 **What is sealed.** Each case runs in the same box as an OpenCode case: none
 of your folders, and no network but one opening, which connects to the few
-Google addresses Antigravity needs and refuses every other.
+Google addresses Antigravity needs and refuses every other. Google answers for
+its other services at those same addresses, so read the opening as "Google"
+and not as "Antigravity only".
 
 **What goes into the box.** Not your sign-in. For each case `agy` makes a pass
 that lasts an hour at most and cannot be renewed, and only that goes in. If any
 of it turns up in the reply, or in a file the agent wrote, the case is recorded
 as an error and nothing of it is kept or graded.
 
-**What is left.** A command the model runs in the box could read the pass and,
-until it ends, use it at Google, on your Google Cloud projects too if you have
-any. Google also sees each case. So run only murmurent's own made-up cases this
-way, never real material.
+**What is left.** A command the model runs in the box could read the pass and
+use it at Google until it ends, on your Google Cloud projects too if you have
+any. What it did there would not end with the pass: a key it made would go on
+working, and a machine it started would go on costing money. It could also send
+what is in the box to someone else's Google storage. No case asks for anything
+of the kind, but nothing prevents it. The safest way is to sign in to `agy`
+with a Google account that has no Cloud projects. Google also sees each case.
+So run only murmurent's own made-up cases this way, never real material.
 
 `--guards`, `--agent-temperature` and the lab-model options do not apply here,
 and there is no run outside the box, on a Mac or anywhere else.
