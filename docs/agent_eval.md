@@ -140,6 +140,12 @@ or run a command. It counts against your Antigravity
 allowance (`agy usage` shows what is left); grading stays on your Claude
 subscription.
 
+**One more difference.** Antigravity ends a session without a reply when a
+command is not on its list, where Claude Code refuses the command and goes on.
+So a case here may run any command inside the box except those every program is
+refused (`git push`, `curl` and the like), a little more than Claude Code's and
+OpenCode's cases may.
+
 **What is sealed.** Each case runs in the same box as an OpenCode case: none
 of your folders, and no network but one opening, which connects to the few
 Google addresses Antigravity needs and refuses every other. Google answers for

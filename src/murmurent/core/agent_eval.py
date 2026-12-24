@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from dataclasses import asdict, dataclass, field
@@ -347,6 +348,26 @@ class Staged:
     settings_file: Path | None = None
 
 
+#: A larger file a case left behind is not read: it could fill the memory.
+LEFT_BEHIND_LIMIT = 200_000_000
+
+
+def open_up(folder: Path) -> None:
+    """Give the member back the right to list and remove every folder under
+    ``folder``, the agent having perhaps taken it away. Follows no link."""
+    todo = [folder]
+    while todo:
+        d = todo.pop()
+        try:
+            if not stat.S_ISDIR(d.lstat().st_mode):
+                continue
+            os.chmod(d, 0o700)
+            with os.scandir(d) as entries:
+                todo += [Path(e.path) for e in entries if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+
+
 def read_left_behind(work: Path, path: Path) -> bytes | None:
     """The contents of a file in a case's working folder, or None when it is
     not an ordinary file there. What a case leaves behind is read outside its
@@ -357,9 +378,12 @@ def read_left_behind(work: Path, path: Path) -> bytes | None:
             return None
         if not path.resolve().is_relative_to(work.resolve()):
             return None
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as fh:
-            return fh.read()
+            info = os.fstat(fh.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > LEFT_BEHIND_LIMIT:
+                return None
+            return fh.read(LEFT_BEHIND_LIMIT)
     except OSError:
         return None
 
@@ -370,14 +394,13 @@ def remove_tree(folder: Path) -> None:
     if folder.is_symlink():
         folder.unlink()
         return
-    for top, dirs, _files in os.walk(folder):       # does not follow links
-        for d in [top, *(os.path.join(top, d) for d in dirs)]:
-            if not os.path.islink(d):
-                try:
-                    os.chmod(d, 0o700)
-                except OSError:
-                    pass
-    shutil.rmtree(folder, ignore_errors=True)
+    open_up(folder)
+    try:
+        shutil.rmtree(folder, ignore_errors=True)
+    except RecursionError:          # folders nested very deep
+        pass
+    if folder.exists():
+        subprocess.run(["rm", "-rf", "--", str(folder)], capture_output=True, check=False)
 
 
 def _snapshot(work: Path) -> dict[str, str]:

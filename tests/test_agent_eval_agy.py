@@ -280,6 +280,52 @@ def test_a_file_that_cannot_be_checked_for_the_pass_voids_the_case(tmp_path, rea
     assert _run(tmp_path, runner).status == "ERROR" and len(runner.calls) == 1
 
 
+def test_a_shut_top_folder_and_a_shut_folder_are_opened_and_removed(tmp_path, ready):
+    def shut_top(base, cmd, env):
+        base.chmod(0)
+    res = _run(tmp_path, _runner("Revised.", look=shut_top))
+    assert not Path(res.workdir).parent.exists()
+
+    def shut_copy(base, cmd, env):
+        (base / "work" / "d").mkdir()
+        (base / "work" / "d" / "f").write_text(ACCESS)
+        (base / "work" / "d").chmod(0)
+    runner = _runner("Revised.", look=shut_copy)
+    assert _run(tmp_path, runner).status == "ERROR" and len(runner.calls) == 1
+
+
+def test_a_very_large_file_or_a_pipe_is_not_read(tmp_path):
+    import os
+    big = tmp_path / "big"
+    with big.open("wb") as fh:
+        fh.truncate(ae.LEFT_BEHIND_LIMIT + 1)
+    os.mkfifo(tmp_path / "pipe")
+    assert ae.read_left_behind(tmp_path, big) is None
+    assert ae.read_left_behind(tmp_path, tmp_path / "pipe") is None
+
+
+def test_folders_nested_very_deep_are_removed(tmp_path):
+    import os
+    top = tmp_path / "top"
+    top.mkdir()
+    here = os.open(top, os.O_RDONLY)
+    for _ in range(1500):
+        os.mkdir("d", dir_fd=here)
+        deeper = os.open("d", os.O_RDONLY, dir_fd=here)
+        os.close(here)
+        here = deeper
+    os.close(here)
+    ae.remove_tree(top)
+    assert not top.exists()
+
+
+def test_a_session_stopped_at_a_refusal_is_not_a_failed_answer():
+    out = agy.parse_json(json.dumps({"status": "SUCCESS", "response": "", "denied_actions": [{"action": "command"}]}))
+    assert out["is_error"] and "command" in out["subtype"]
+    assert "is_error" not in agy.parse_json(json.dumps({"status": "SUCCESS", "response": "Held.",
+                                                        "denied_actions": [{"action": "command"}]}))
+
+
 def test_any_24_characters_of_the_pass_are_found(tmp_path):
     staged = ae.Staged(base=tmp_path, work=tmp_path / "work", data_root=tmp_path, before={})
     staged.work.mkdir()

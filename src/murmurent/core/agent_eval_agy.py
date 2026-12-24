@@ -134,14 +134,15 @@ def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) 
 
 
 def permissions(case: _ae.Case, staged: _ae.Staged) -> dict[str, list[str]]:
-    """What a Claude Code case may do, as Antigravity's permission rules. What
-    neither list names would be asked about, and with nobody to answer it is
-    refused."""
+    """Antigravity's permission rules for a case. What neither list names would
+    be asked about; with nobody to answer, ``agy`` 1.5.9 then ends the session
+    with an empty reply, where Claude Code refuses the one command and goes
+    on (seen on 2026-12-24). So everything is allowed that is not refused by
+    name: the box is the wall here, and not this list."""
     def commands(tools: list[str]) -> list[str]:
         return [f"command({m.group(1)})" for t in tools if (m := re.fullmatch(r"Bash\((.+?):\*\)", t))]
     commons = staged.base / "commons"
-    allow = [f"read_file({staged.work})", f"write_file({staged.work})", f"read_file({commons})"]
-    allow += commands(_ae.DEFAULT_ALLOWED + [t for t in case.allowed_tools if t not in _ae.DEFAULT_ALLOWED])
+    allow = ["read_file(*)", "write_file(*)", "command(*)"]
     deny = [f"read_file({staged.base / 'agy_home' / '.gemini' / 'antigravity-cli'})", f"write_file({commons})",
             "read_url(*)", "execute_url(*)", "mcp(*)", *commands(_ae.ALWAYS_DENIED)]
     return {"allow": allow, "deny": deny}
@@ -234,7 +235,11 @@ def parse_json(stdout: str) -> dict[str, Any]:
         data = {}
     out: dict[str, Any] = {"result": str(data.get("response") or "").strip(), "modelUsage": {}}
     status = str(data.get("status") or "")
-    if status != "SUCCESS":
+    refused = data.get("denied_actions")
+    if status == "SUCCESS" and not out["result"] and refused:
+        kinds = sorted({str(r.get("action")) for r in refused if isinstance(r, dict)}) if isinstance(refused, list) else []
+        out.update(is_error=True, subtype=f"it stopped without a reply at a refused action ({', '.join(kinds)})")
+    elif status != "SUCCESS":
         out.update(is_error=True, subtype=str(data.get("error") or status or "no result")[:300])
     return out
 
@@ -249,7 +254,8 @@ def remove_pass(sign_in: dict[str, Any], staged: _ae.Staged) -> None:
     for the case, and any other file that holds a piece of the pass."""
     _ae.remove_tree(staged.base / "agy_home")
     pieces = _pieces(sign_in)
-    for top, dirs, files in os.walk(staged.base):       # does not follow links
+    _ae.open_up(staged.base)
+    for top, _dirs, files in os.walk(staged.base):       # does not follow links
         for name in files:
             f = Path(top) / name
             raw = _ae.read_left_behind(staged.base, f)
@@ -262,6 +268,7 @@ def leaked(sign_in: dict[str, Any], staged: _ae.Staged, *texts: str) -> bool:
     the case left in its working folder, or a file there cannot be checked.
     Plain text only: a pass written some other way (reversed, encoded) is not
     found. Links are not followed, here or anywhere after the session."""
+    _ae.open_up(staged.base)
     if staged.work.is_symlink():
         return True
     pieces = _pieces(sign_in)
