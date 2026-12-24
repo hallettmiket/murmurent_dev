@@ -156,6 +156,16 @@
             }
           ],
           "matcher": "Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*"
+        },
+        {
+          "hooks": [
+            {
+              "command": "/opt/venv/bin/python -m murmurent.hooks.install_guard",
+              "name": "murmurent-install-guard",
+              "type": "command"
+            }
+          ],
+          "matcher": "Bash"
         }
       ],
       "SessionStart": [
