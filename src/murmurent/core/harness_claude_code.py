@@ -31,7 +31,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .harness_policy import Event, Harness, InstallPaths, Installed, Profile, ToolEvent, TranscriptStore
+from .harness_policy import SAFE_ENV, SAFE_PYTHON, Event, Harness, InstallPaths, Installed, Profile, ToolEvent, TranscriptStore
 
 # Where Claude Code keeps its settings unless told otherwise. Kept for code
 # that imports the name; to find the file in use, call
@@ -71,14 +71,14 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         # entrypoint.
         "event": "PreToolUse",
         "matcher": "Agent",
-        "command": "bash <MURMURENT_COMMONS>/scripts/murmurent_log_agent_event.sh",
+        "command": "bash -p <MURMURENT_COMMONS>/scripts/murmurent_log_agent_event.sh",
         "env": {},
         "label": "murmurent-agent-report-pre",
     },
     {
         "event": "SubagentStop",
         "matcher": None,
-        "command": "bash <MURMURENT_COMMONS>/scripts/murmurent_log_agent_event.sh",
+        "command": "bash -p <MURMURENT_COMMONS>/scripts/murmurent_log_agent_event.sh",
         "env": {},
         "label": "murmurent-agent-report-stop",
     },
@@ -89,7 +89,7 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         # English, so a machine with no choice is unchanged.
         "event": "SubagentStart",
         "matcher": None,
-        "command": "bash <MURMURENT_COMMONS>/scripts/murmurent_log_agent_event.sh",
+        "command": "bash -p <MURMURENT_COMMONS>/scripts/murmurent_log_agent_event.sh",
         "env": {},
         "label": "murmurent-agent-report-start",
     },
@@ -296,32 +296,32 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
 MCP_REGISTRATIONS: dict[str, dict[str, Any]] = {
     "murmurent-inventory": {
         "command": sys.executable,
-        "args": ["-m", "murmurent.mcp.inventory_server"],
-        "env": {},
+        "args": [*SAFE_PYTHON, "-m", "murmurent.mcp.inventory_server"],
+        "env": dict(SAFE_ENV),
     },
     # Personal + Lab Oracle search/get/list/publish. Uses the same
     # python so the server has access to murmurent.core.* (vault
     # resolution, frontmatter parsing, publish flow).
     "murmurent-oracle": {
         "command": sys.executable,
-        "args": ["-m", "murmurent.mcp.oracle_server"],
-        "env": {},
+        "args": [*SAFE_PYTHON, "-m", "murmurent.mcp.oracle_server"],
+        "env": dict(SAFE_ENV),
     },
     # Per-job deliverable reader for core services. Members of a
     # requesting lab pull their job files through this MCP from any
     # CC session connected to the lab server (Phases 5d + 7).
     "murmurent-core-data": {
         "command": sys.executable,
-        "args": ["-m", "murmurent.mcp.core_data_server"],
-        "env": {},
+        "args": [*SAFE_PYTHON, "-m", "murmurent.mcp.core_data_server"],
+        "env": dict(SAFE_ENV),
     },
     # Arbitrary reference files (PDFs, spreadsheets, protocols, images,
     # text) under a vault's murmurent_data/ folder — list + read on
     # demand. Distinct from the Oracle (schema-validated markdown facts).
     "murmurent-data": {
         "command": sys.executable,
-        "args": ["-m", "murmurent.mcp.data_server"],
-        "env": {},
+        "args": [*SAFE_PYTHON, "-m", "murmurent.mcp.data_server"],
+        "env": dict(SAFE_ENV),
     },
 }
 
@@ -364,9 +364,11 @@ def _resolve_command(reg: dict[str, Any]) -> str:
     """Render the shell command for a hook registration.
 
     Two registration shapes are supported:
-      - ``module``: a Python module entrypoint — gets ``$PYTHON -m <module>``
-        with optional env-var prefixes (the historic shape; covers
-        raw_guard, phi_check, audit, etc.).
+      - ``module``: a Python module entrypoint — gets ``$PYTHON -E -P -m
+        <module>`` with optional env-var prefixes (the historic shape; covers
+        raw_guard, phi_check, audit, etc.). The two options are
+        ``SAFE_PYTHON`` and the command starts with ``SAFE_ENV``: the hook
+        runs the installed murmurent whatever the project folder holds.
       - ``command``: a literal shell command — typically a path to a
         bash script. Use ``<MURMURENT_COMMONS>`` as a placeholder for the
         commons root (a clone, or the copy inside the installed package);
@@ -378,9 +380,57 @@ def _resolve_command(reg: dict[str, Any]) -> str:
         cmd = _expand_placeholders(str(reg["command"]))
         parts = [f"{k}={v}" for k, v in env.items()] + [cmd]
         return " ".join(parts)
-    parts = [f"{k}={v}" for k, v in env.items()]
-    parts.extend([sys.executable, "-m", reg["module"]])
+    parts = [f"{k}={v}" for k, v in {**env, **SAFE_ENV}.items()]
+    parts.extend([sys.executable, *SAFE_PYTHON, "-m", reg["module"]])
     return " ".join(parts)
+
+
+def _reg_body(reg: dict[str, Any]) -> str:
+    """What identifies ``reg`` inside a command line: the Python module name
+    (``module`` registrations) or the script's path (``command`` ones)."""
+    body = _expand_placeholders(reg.get("module") or reg.get("command") or "")
+    if "command" in reg and body:
+        # The script's path, not how it is started: ``bash -p <script>`` has
+        # to find the entry an earlier release wrote as ``bash <script>``.
+        body = body.split()[-1]
+    return body
+
+
+def _hook_matches(h: Any, reg: dict[str, Any], body: str) -> bool:
+    """Is the one hook ``h`` the hook of ``reg``, whatever release wrote it."""
+    if not isinstance(h, dict):
+        return False
+    # The label is written as the hook's ``name``. Matching on it lets a
+    # re-install replace an entry whose path has since moved (a clone path
+    # on a machine that now runs from the package) instead of leaving the
+    # broken one in place beside the new one.
+    if reg.get("label") and h.get("name") == reg["label"]:
+        return True
+    cmd = h.get("command", "")
+    if isinstance(cmd, list):
+        cmd = " ".join(str(word) for word in cmd)
+    if not isinstance(cmd, str):
+        return False
+    if body and body in cmd:
+        return True
+    return bool(reg.get("label") and reg["label"] in cmd)
+
+
+def _is_second_copy(h: Any, reg: dict[str, Any], body: str) -> bool:
+    """Is ``h`` certainly a copy of ``reg``'s hook: it carries the name, or it
+    starts that very module or script. Stricter than ``_hook_matches``, which
+    also takes a command that merely mentions the label; that is enough to
+    find the one entry to rewrite, and not enough to delete a hook, which may
+    be the member's own (one that reads the audit log, say)."""
+    if not isinstance(h, dict):
+        return False
+    if reg.get("label") and h.get("name") == reg["label"]:
+        return True
+    cmd = h.get("command", "")
+    words = [str(w) for w in cmd] if isinstance(cmd, list) else (cmd.split() if isinstance(cmd, str) else [])
+    if "module" in reg:
+        return any(a == "-m" and b == body for a, b in zip(words, words[1:]))
+    return bool(body) and body in words
 
 
 def _matches_existing(entry: dict[str, Any], reg: dict[str, Any]) -> bool:
@@ -394,25 +444,12 @@ def _matches_existing(entry: dict[str, Any], reg: dict[str, Any]) -> bool:
     # for our purposes; treat them as equivalent so we don't fail to
     # match an existing entry just because the old shape stored
     # ``matcher: null`` and the new shape omits the key.
+    if not isinstance(entry, dict):
+        return False
     if (entry.get("matcher") or None) != (reg.get("matcher") or None):
         return False
-    body = _expand_placeholders(reg.get("module") or reg.get("command") or "")
-    hooks = entry.get("hooks") or []
-    for h in hooks:
-        # The label is written as the hook's ``name``. Matching on it lets a
-        # re-install replace an entry whose path has since moved (a clone path
-        # on a machine that now runs from the package) instead of leaving the
-        # broken one in place beside the new one.
-        if reg.get("label") and h.get("name") == reg["label"]:
-            return True
-        cmd = h.get("command", "")
-        if isinstance(cmd, list):
-            cmd = " ".join(cmd)
-        if body and body in cmd:
-            return True
-        if reg.get("label") and reg["label"] in cmd:
-            return True
-    return False
+    body = _reg_body(reg)
+    return any(_hook_matches(h, reg, body) for h in entry.get("hooks") or [])
 
 
 def _new_entry(reg: dict[str, Any]) -> dict[str, Any]:
@@ -456,14 +493,58 @@ def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
     hooks = settings.setdefault("hooks", {})
     bucket = hooks.setdefault(reg["event"], [])
     new_entry = _new_entry(reg)
+    body = _reg_body(reg)
+
+    def copies(entry: Any) -> list[Any]:
+        """The hooks in ``entry`` that certainly are this registration's."""
+        if not _matches_existing(entry, reg):
+            return []
+        return [h for h in entry.get("hooks") or [] if _is_second_copy(h, reg, body)]
+
+    # The entry to rewrite: one that certainly is this hook where there is
+    # one, else the first that looks like it (a command that names the label,
+    # which is how an entry from a much older release is found).
+    target = next((i for i, entry in enumerate(bucket) if copies(entry)), None)
+    if target is None:
+        target = next((i for i, entry in enumerate(bucket) if _matches_existing(entry, reg)), None)
+    if target is None:
+        bucket.append(new_entry)
+        return True
+    changed = False
+    kept: list[Any] = []
     for i, entry in enumerate(bucket):
-        if _matches_existing(entry, reg):
-            if entry == new_entry:
-                return False
-            bucket[i] = new_entry
-            return True
-    bucket.append(new_entry)
-    return True
+        mine = copies(entry)
+        if i == target:
+            # Only this hook is rewritten. A hook of the member's own that
+            # shares the group stays where it is, in the same order.
+            if not mine:
+                mine = [h for h in entry.get("hooks") or [] if _hook_matches(h, reg, body)]
+            inner: list[Any] = []
+            for h in entry.get("hooks") or []:
+                if not any(h is m for m in mine):
+                    inner.append(h)
+                elif not any(x is new_entry["hooks"][0] for x in inner):
+                    inner.append(new_entry["hooks"][0])
+            rewritten = new_entry if len(inner) == 1 else {
+                **{k: v for k, v in entry.items() if not (k == "matcher" and v is None)}, "hooks": inner}
+            changed = changed or rewritten != entry
+            kept.append(rewritten)
+            continue
+        if not mine:
+            kept.append(entry)
+            continue
+        # A second copy of the same hook, which earlier releases could leave
+        # behind when the way a command was written changed. It would go on
+        # running the old command beside the new one, so it is taken out.
+        # Only a hook that certainly is a copy goes: any other hook sharing
+        # its group stays, and so does one that only mentions the label.
+        changed = True
+        others = [h for h in entry["hooks"] if not any(h is m for m in mine)]
+        if others:
+            kept.append({**entry, "hooks": others})
+    if changed:
+        bucket[:] = kept
+    return changed
 
 
 def _is_ours(hook: Any, reg: dict[str, Any]) -> bool:
@@ -523,6 +604,42 @@ def _ensure_named_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
     if changed:
         hooks[reg["event"]] = groups
     return changed
+
+
+def _has_named_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
+    """Is a hook carrying ``reg``'s own name already under its hook point."""
+    hooks = settings.get("hooks")
+    bucket = hooks.get(reg["event"]) if isinstance(hooks, dict) else None
+    for group in bucket if isinstance(bucket, list) else ():
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        if isinstance(inner, list) and any(_is_ours(h, reg) for h in inner):
+            return True
+    return False
+
+
+def ensure_hooks(settings: dict[str, Any], version: tuple[int, ...] | None) -> tuple[bool, bool]:
+    """Write every hook registration into ``settings``, as an install does on
+    a Claude Code of ``version``. Returns (anything changed, a hook was taken
+    out because this Claude Code is too old for it). The doctor runs the same
+    pass on a copy, to say what an install would and would not rewrite."""
+    changed = removed = False
+    for reg in HOOK_REGISTRATIONS:
+        least = reg.get("min_version")
+        if least is None:
+            if _ensure_hook(settings, reg):
+                changed = True
+        elif version is None:
+            # It may be old or new: neither add nor remove, and the install
+            # says so. A hook of ours that is already there is still
+            # rewritten, so its command is never left the old way.
+            if _has_named_hook(settings, reg) and _ensure_named_hook(settings, reg):
+                changed = True
+        elif version >= tuple(least):
+            if _ensure_named_hook(settings, reg):
+                changed = True
+        elif _remove_hook(settings, reg):
+            changed = removed = True
+    return changed, removed
 
 
 def _remove_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
@@ -1256,21 +1373,8 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
     if backup and target.is_file():
         shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
 
-    changed = False
     version = claude_code_version()
-    removed = False
-    for reg in HOOK_REGISTRATIONS:
-        least = reg.get("min_version")
-        if least is None:
-            if _ensure_hook(settings, reg):
-                changed = True
-        elif version is None:
-            pass        # it may be old or new: neither write nor remove, and say so below
-        elif version >= tuple(least):
-            if _ensure_named_hook(settings, reg):
-                changed = True
-        elif _remove_hook(settings, reg):
-            changed = removed = True
+    changed, removed = ensure_hooks(settings, version)
     said = _skill_guards_note(version, removed, settings)
     if said:
         notes.append(said)

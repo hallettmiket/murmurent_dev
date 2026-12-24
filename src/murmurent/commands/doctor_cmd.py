@@ -27,8 +27,10 @@ you nothing about the third.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -286,18 +288,92 @@ def check_links() -> list[Check]:
     return out
 
 
+def _command_text(command: object) -> str:
+    """A hook's command as one line: Claude Code also takes it as a list of words."""
+    if isinstance(command, (list, tuple)):
+        return " ".join(str(word) for word in command)
+    return str(command or "")
+
+
 def _hook_interpreters(settings: dict) -> set[str]:
     found: set[str] = set()
     for groups in (settings.get("hooks") or {}).values():
         for grp in groups or []:
             for h in grp.get("hooks") or []:
-                cmd = str(h.get("command") or "")
+                cmd = _command_text(h.get("command"))
                 if "murmurent.hooks" not in cmd:
                     continue
-                first = cmd.split()[0] if cmd.split() else ""
-                if first and "=" not in first:
+                # The interpreter is the first word that sets no variable.
+                first = next((w for w in cmd.split() if "=" not in w), "")
+                if first:
                     found.add(first)
     return found
+
+
+LOG_SCRIPT = "murmurent_log_agent_event.sh"
+
+
+def _command_words(command: object) -> list[str]:
+    """A hook's command as its words, quotes taken off."""
+    if isinstance(command, (list, tuple)):
+        return [str(word) for word in command]
+    text = str(command or "")
+    try:
+        return shlex.split(text)
+    except ValueError:                      # an open quote: read it as it stands
+        return text.split()
+
+
+def _started_unsafely(hook: object) -> bool:
+    """Is ``hook`` one of murmurent's, started the way an install before
+    ``SAFE_PYTHON`` wrote it: its Python without the options that keep a
+    ``murmurent`` folder in the working folder from being run, or its
+    logging script by a shell that still reads a startup file."""
+    from ..core.harness_policy import SAFE_ENV, SAFE_PYTHON
+
+    if not isinstance(hook, dict):
+        return False
+    words = _command_words(hook.get("command"))
+    if any(w.endswith(LOG_SCRIPT) for w in words):
+        # Past any variables set on the line: ``bash -p`` or ``/bin/bash -p``.
+        rest = [w for i, w in enumerate(words) if not all("=" in x for x in words[:i + 1])]
+        return not (len(rest) >= 2 and Path(rest[0]).name == "bash" and rest[1] == "-p")
+    if "-m" not in words or not any(w.startswith("murmurent.hooks.") for w in words):
+        return False
+    before = set(words[:words.index("-m")])
+    return not (set(SAFE_PYTHON) | {f"{k}={v}" for k, v in SAFE_ENV.items()}) <= before
+
+
+def _each_hook(settings: object):
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    for event, groups in (hooks.items() if isinstance(hooks, dict) else ()):
+        for grp in groups if isinstance(groups, list) else ():
+            inner = grp.get("hooks") if isinstance(grp, dict) else None
+            for h in inner if isinstance(inner, list) else ():
+                yield event, h
+
+
+def _hooks_started_unsafely(settings: dict) -> int:
+    """How many murmurent hooks are started the old way."""
+    return sum(1 for _event, h in _each_hook(settings) if _started_unsafely(h))
+
+
+def _unsafe_hooks_an_install_leaves(settings: dict, version: tuple[int, ...] | None = None) -> list[str]:
+    """The hook point of each old-way hook that ``murmurent install --hooks``
+    would not rewrite, found by running the install's own pass on a copy.
+    An install rewrites the entries it wrote. It leaves a hook under another
+    matcher, a logging script at another path, and at the skill hook point
+    any hook that does not carry murmurent's name there, since each may be
+    the member's own. ``version`` is the Claude Code version the install
+    would see."""
+    from ..core import harness_claude_code as _cc
+
+    trial = copy.deepcopy(settings)
+    try:
+        _cc.ensure_hooks(trial, version)
+    except Exception:                       # a file the install itself cannot read
+        return []
+    return [str(event) for event, h in _each_hook(trial) if _started_unsafely(h)]
 
 
 def check_hooks() -> Check:
@@ -326,6 +402,28 @@ def check_hooks() -> Check:
             "hooks", WARN,
             f"hooks run under {', '.join(stale)}, murmurent runs under {sys.executable}",
             "run: murmurent install --hooks   (re-pins the hooks to this interpreter)",
+        )
+    unsafe = _hooks_started_unsafely(settings)
+    if unsafe:
+        from ..core import harness_claude_code as _cc
+
+        left = _unsafe_hooks_an_install_leaves(settings, _cc.claude_code_version())
+        detail = (f"{unsafe} hook(s) are started the old way, in which the folder a session is working in "
+                  "is searched for murmurent's code before the installed copy")
+        if not left:
+            return Check("hooks", WARN, detail, "run: murmurent install --hooks")
+        where = ", ".join(sorted(set(left)))
+        why = ("an install rewrites only the entries it wrote, and these differ from them "
+               "(another matcher, another path, or no murmurent name)")
+        if len(left) >= unsafe:
+            return Check(
+                "hooks", WARN, f"{detail}; an install leaves them as they are",
+                f"remove them by hand from {settings_path} (under {where}): {why}",
+            )
+        return Check(
+            "hooks", WARN, f"{detail}; an install leaves {len(left)} of them as they are",
+            f"run: murmurent install --hooks   then remove by hand the {len(left)} it leaves in "
+            f"{settings_path} (under {where}): {why}",
         )
     twice = _project_settings_with_agent_hook()
     if twice:

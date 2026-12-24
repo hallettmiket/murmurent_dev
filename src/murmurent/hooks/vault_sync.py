@@ -75,11 +75,14 @@ def _has_changes(root: Path) -> bool:
 
 def _spawn_worker() -> subprocess.Popen | None:
     """Start the sync in its own process, so it outlives this hook."""
+    from ..core.harness_policy import SAFE_ENV, SAFE_PYTHON
+
     try:
         return subprocess.Popen(  # noqa: S603
-            [sys.executable, "-m", "murmurent.hooks.vault_sync", "--worker"],
+            [sys.executable, *SAFE_PYTHON, "-m", "murmurent.hooks.vault_sync", "--worker"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, start_new_session=True)
+            stderr=subprocess.DEVNULL, start_new_session=True,
+            env={**os.environ, **SAFE_ENV})
     except OSError:
         return None
 

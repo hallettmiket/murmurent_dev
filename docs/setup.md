@@ -646,6 +646,11 @@ uv tool install --python 3.12 --reinstall -e .
 murmurent install
 ```
 
+`murmurent install` rewrites the commands that start the hooks, and a new
+release can change how they are started. Until you run it, the hooks keep the
+commands of the release that wrote them, and `murmurent doctor` says so on its
+`hooks` line.
+
 Then, either way:
 
 ```bash

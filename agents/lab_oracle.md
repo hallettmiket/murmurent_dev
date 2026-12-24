@@ -67,11 +67,11 @@ repositories folder; `murmurent config repos-root` prints it), a directory in th
 repo, version-controlled and reviewed. Resolve the actual path via:
 
 ```bash
-python -c "from murmurent.core.repo import lab_mgmt_repo_root; print(lab_mgmt_repo_root() / 'oracle')"
+murmurent vault paths      # prints JSON; the path is under "lab", then "oracle"
 ```
 
-(this honours `$MURMURENT_LAB_MGMT_REPO` overrides for testing). You can also
-run `murmurent vault paths` (prints JSON) to resolve the lab vault root, its
+(this honours `$MURMURENT_LAB_MGMT_REPO` overrides for testing). The same
+call resolves the lab vault root, its
 `oracle/`, `lab-notebook/`, and `maps-legends/` — plus the personal vault — in
 one call when your session starts outside the vault. Consult the lab
 `maps-legends/` for the shared taxonomy before interpreting entries.

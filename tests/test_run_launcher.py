@@ -321,7 +321,7 @@ def test_launch_writes_a_card_and_starts_the_supervisor_in_tmux(tmp_path):
     [started] = tmux.started
     assert started["session"] == f"run-{card.id}" and started["window"] == "gate_d"
     assert started["command"].startswith("nice -n 19 ")
-    assert " -P -m murmurent.core.run_supervisor " in started["command"]
+    assert " -E -P -m murmurent.core.run_supervisor " in started["command"]
     assert str(cards.card_path(card.id)) in started["command"]
     snapshot = rl.environment_snapshot_path(card.id)
     copied = json.loads(snapshot.read_text())
