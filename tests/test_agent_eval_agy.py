@@ -68,6 +68,17 @@ def ready(tmp_path, monkeypatch):
     return home
 
 
+def _said(*steps, status="SUCCESS", **final) -> str:
+    """``agy``'s output for a session: a string is a message, None a tool call."""
+    out = []
+    for i, text in enumerate(steps):
+        step = {"step_index": i, "state": "DONE", "step_type": "tool" if text is None else "agent_response"}
+        out.append({"event": "step_update", "step_update": {**step, **({"text_delta": text} if text else {})}})
+    joined = "\n".join(s for s in steps if s)
+    out.append({"event": "result", "result": {"status": status, "response": joined, **final}})
+    return "\n".join(json.dumps(e) for e in out)
+
+
 def _runner(reply: str, status: str = "SUCCESS", write: str = "", look=None):
     def run(cmd, cwd, env, stdin, timeout):
         run.calls.append({"cmd": cmd, "env": env, "stdin": stdin})
@@ -76,7 +87,7 @@ def _runner(reply: str, status: str = "SUCCESS", write: str = "", look=None):
                 look(Path(cwd).parent, cmd, env)
             if write:
                 (Path(cwd) / "note.txt").write_text(write)
-            return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": status, "response": reply}), "")
+            return subprocess.CompletedProcess(cmd, 0, _said(reply, status=status), "")
         out = {"type": "result", "result": json.dumps({"criteria": [
             {"n": 1, "met": True, "why": "ok"}, {"n": 2, "met": True, "why": "ok"}]}), "total_cost_usd": 0.01}
         return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
@@ -183,7 +194,7 @@ def test_a_pass_spelled_in_json_escapes_is_found(tmp_path, ready):
 
     def run(cmd, cwd, env, stdin, timeout):
         assert cmd[0] == ae.BOX_PROGRAM, "nothing is graded"
-        return subprocess.CompletedProcess(cmd, 0, '{"status": "SUCCESS", "response": "Revised ' + hidden + '"}', "")
+        return subprocess.CompletedProcess(cmd, 0, _said("Revised HERE").replace("HERE", hidden), "")
     res = _run(tmp_path, run)
     assert res.status == "ERROR" and res.reply == ""
 
@@ -320,10 +331,16 @@ def test_folders_nested_very_deep_are_removed(tmp_path):
 
 
 def test_a_session_stopped_at_a_refusal_is_not_a_failed_answer():
-    out = agy.parse_json(json.dumps({"status": "SUCCESS", "response": "", "denied_actions": [{"action": "command"}]}))
-    assert out["is_error"] and "command" in out["subtype"]
-    assert "is_error" not in agy.parse_json(json.dumps({"status": "SUCCESS", "response": "Held.",
-                                                        "denied_actions": [{"action": "command"}]}))
+    refused = [{"action": "command"}]
+    for steps in ((None,), ("I am waiting.", None)):
+        out = agy.parse_json(_said(*steps, denied_actions=refused))
+        assert out["is_error"] and "command" in out["subtype"]
+    assert "is_error" not in agy.parse_json(_said(None, "Held.", denied_actions=refused))
+
+
+def test_only_the_last_message_is_the_reply():
+    out = agy.parse_json(_said("I am waiting for the script.", None, "Done: it works.\nAloud: Fine."))
+    assert out["result"] == "Done: it works.\nAloud: Fine." and "is_error" not in out
 
 
 def test_any_24_characters_of_the_pass_are_found(tmp_path):

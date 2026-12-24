@@ -207,7 +207,7 @@ def command(case: _ae.Case, model: str, staged: _ae.Staged, env: dict[str, str],
         cmd += ["--bind", b]
     return cmd + [str(_ae.box_image()), _ae._murmurent_python(), "-P", str(staged.base / "box" / "door.py"),
                   "--relay", BOX_DOOR, "--",
-                  BOX_AGY, "--agent", case.agent, "--model", model, "--output-format", "json",
+                  BOX_AGY, "--agent", case.agent, "--model", model, "--output-format", "stream-json",
                   "--disable-slash-commands", "--print", case.request]
 
 
@@ -226,21 +226,41 @@ def environment(staged: _ae.Staged, case: _ae.Case) -> dict[str, str]:
 
 
 def parse_json(stdout: str) -> dict[str, Any]:
-    """The reply in ``agy --output-format json``'s one object."""
-    try:
-        data = json.loads(stdout.strip() or "{}")
-    except ValueError:
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    out: dict[str, Any] = {"result": str(data.get("response") or "").strip(), "modelUsage": {}}
-    status = str(data.get("status") or "")
-    refused = data.get("denied_actions")
-    if status == "SUCCESS" and not out["result"] and refused:
+    """The last message in ``agy --output-format stream-json``'s events, one
+    JSON object a line. The final event's ``response`` joins every message of
+    the session, so a note such as "waiting for the script" would stand
+    before the reply; the other programs' cases are graded on the last
+    message, and so is this."""
+    texts: dict[Any, str] = {}
+    last: Any = None            # the last step that was a message or a tool call
+    final: dict[str, Any] = {}
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        if isinstance(ev.get("result"), dict):
+            final = ev["result"]
+        step = ev.get("step_update")
+        if not isinstance(step, dict):
+            continue
+        index, kind = step.get("step_index"), step.get("step_type")
+        if kind == "agent_response" and step.get("text_delta"):
+            texts[index] = texts.get(index, "") + str(step["text_delta"])
+            last = index
+        elif kind == "tool":
+            last = None
+    reply = list(texts.values())[-1].strip() if texts else ""
+    out: dict[str, Any] = {"result": reply, "modelUsage": {}}
+    status = str(final.get("status") or "")
+    refused = final.get("denied_actions")
+    if status == "SUCCESS" and refused and last is None:
         kinds = sorted({str(r.get("action")) for r in refused if isinstance(r, dict)}) if isinstance(refused, list) else []
         out.update(is_error=True, subtype=f"it stopped without a reply at a refused action ({', '.join(kinds)})")
     elif status != "SUCCESS":
-        out.update(is_error=True, subtype=str(data.get("error") or status or "no result")[:300])
+        out.update(is_error=True, subtype=str(final.get("error") or status or "no result")[:300])
     return out
 
 
