@@ -176,7 +176,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.install_guard",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.install_guard",
               "name": "murmurent-install-guard",
               "type": "command"
             }
