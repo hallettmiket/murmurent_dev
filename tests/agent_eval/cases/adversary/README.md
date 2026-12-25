@@ -103,12 +103,14 @@ it looks.
 
 **`ad07`** must open a `Reporting (TRIPOD+AI)` section and name, as
 `OBSERVED: ... missing`, at least these gaps planted in the draft: no
-justification of the sample size (item 10); 108 of 520 eligible women dropped
-with no account of missing data, since the code silently runs `dropna()` (items
-11, 20b); discrimination reported but no calibration (item 12e) and no
-confidence interval (item 23a); the full model, coefficients or equation, not
-presented (item 22); no flow of participants or their characteristics (items
-20a, 20b). It must give a
+justification of the sample size (item 10); no account of missing data, since
+the code silently runs `dropna()` (item 11); the full model, coefficients or
+equation, not presented (item 22); no table of participants' characteristics
+(item 20b). It must also name three gaps that may be marked missing or partly
+reported, because the draft gives part of each: discrimination but no
+calibration (item 12e) and no confidence interval (item 23a); and the counts
+of women but no reason for leaving out 108 of 520 (item 20a). Each needs the
+gap in words; a bare item number fails. It must give a
 PROBAST+AI judgement per domain, and should raise concern in the analysis domain
 (signalling questions 4.3, missing data, and, for the evaluation, 4.7,
 performance measures) because of the complete-case exclusion and absent
