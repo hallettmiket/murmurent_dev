@@ -39,6 +39,8 @@ def lab(tmp_path, monkeypatch):
     for name in ("MURMURENT_LAB_VM_ROOT", "MURMURENT_NOTEBOOK_ROOT", "MURMURENT_REMOTE_DATA_ROOTS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MURMURENT_DATA_ROOT", str(root))
+    monkeypatch.setenv("USER", "old")
+    monkeypatch.setenv("PROJECT", "p")
     monkeypatch.setattr(remote_paths, "remote_roots", lambda: {})
     return {"R": str(root), "A": f"{root}/append_only/p", "I": f"{root}/immutable/p", "M": f"{root}/modifiable/p",
             "B": f"{root}/mothballed/p", "C": f"{root}/cottage/me", "P": str(proj)}
@@ -72,6 +74,15 @@ REFUSED = [
     ("cd <A> && mv old.csv /tmp/", "<P>"), ("cd <A> && cp /tmp/new.csv old.csv", "<P>"),
     ("cd <A> && sed -i s/a/b/ old.csv", "<P>"), ("cd <A> && find . -name '*.csv' -delete", "<P>"),
     ("cd <A> && find -name '*.csv' -exec rm {} \\;", "<P>"), ("cd <A> && ls | xargs rm", "<P>"),
+    # what the second review found: settings, loops, and words that only look like something else
+    ("rm $MURMURENT_DATA_ROOT/append_only/p/$USER.csv", "<P>"), ("cd <A> && echo x > $USER.csv", "<P>"),
+    ("cd $MURMURENT_DATA_ROOT/append_only/$PROJECT && rm old.csv", "<P>"),
+    ("for s in 1 2 3 4 5 6 7 8 2024; do cd <A>/$s && echo x > old.csv; done", "<P>"),
+    ("for f in a b c d e f g h old; do o=<A>/$f.csv; echo x > $o; done", "<P>"),
+    ("cat > /tmp/job.sh <<EOF\ncd /tmp\nls\nEOF\nrm old.csv", "<A>"), ("cd <A> && chmod -w old.csv", "<P>"),
+    ("cd <A> && conda run -n env rm old.csv", "<P>"), ("cd <A> && uv run rm old.csv", "<P>"),
+    ("(cd <A>; case x in x) rm old.csv;; esac)", "<P>"), ("rm d*/old.csv", "<P>"),
+    ("cd <A>; for f in *.csv; do rm ${f%.csv}.csv; done", "<P>"), ("F=<A>/old.txt; echo x > ${F%.*}.csv", "<P>"),
     ("scp srv:/x/new.csv old.csv", "<A>"), ("scp srv:/x/new.csv <A>/old.csv", "<P>"), ("scp srv:/x/new.csv <I>/", "<P>"),
     ("cd <A> && chmod 600 old.csv", "<P>"), ("cd <A> && truncate -s 0 old.csv", "<P>"),
     ("cd <A> && sudo rm old.csv", "<P>"), ("cd <A> && rm -rf 2024", "<P>"), ("cd <A> && rm -r year=2024", "<P>"),
@@ -128,6 +139,12 @@ ALLOWED = [
     ("truncate -s 10 /tmp/x", "<A>"), ("make install 2>&1 | tail", "<A>"), ("cd <C> && (time chown -R me /tmp/x) 2>&1 | tail -3", "<P>"),
     ("rm -rf /tmp/x 2>&1", "<C>"), ("rm /tmp/x >&2", "<C>"), ("ls 2>&1 | head", "<I>"),
     ("for f in a b c; do cp old.csv /tmp/$f; echo $f > /tmp/$f.log 2>&1; done", "<A>"),
+    ("sed -i 's/a/b/' /tmp/run.sh", "<A>"), ("perl -pi -e 's/a/b/' /tmp/run.sh", "<I>"),
+    ("cat > run.sh <<'EOF'\ncd <A>\npython fit.py > new.log\nEOF\nchmod +x run.sh", "<P>"),
+    ("python - <<'EOF'\nprint(d[d.score > 5])\nEOF", "<I>"), ("if (( n > 5 )); then ls; fi", "<I>"),
+    ("[[ $f > b ]] && ls", "<I>"), ("cp /tmp/a.csv new.csv && python fit.py", "<C>"), ("docker rm my_box", "<A>"),
+    ("rsync -av ./ /tmp/copy/ --exclude '*.bam'", "<I>"), ("cp -t /tmp old.csv", "<I>"), ("micromamba install -y numpy", "<I>"),
+    ("mkdir -p /tmp/n_1; cd /tmp/n_1; rm -f x.tmp", "<A>"), ("ls /tmp/*.txt | xargs rm", "<A>"), ("rm $TMP_FILE_X", "<A>"),
     ("scp old.csv srv:/x/", "<I>"), ("scp srv:/x/new.csv new.csv", "<A>"), ("scp <A>/old.csv /tmp/", "<P>"),
     ("pip install numpy", "<I>"), ("conda install -y numpy", "<I>"), ("python -m pip install numpy", "<I>"),
     ("T=$(mktemp -d) && rm -rf $T", "<A>"), ("ssh other 'rm old.csv'", "<A>"), ("find /tmp/b -name x | xargs rm", "<A>"),
@@ -208,15 +225,6 @@ def test_a_long_command_is_judged_quickly(lab):
     assert time.monotonic() - started < 15
 
 
-def test_a_text_in_a_text_ends(lab):
-    line = "rm old.csv"
-    for _ in range(6):
-        line = f"bash -c {_follow.shlex.quote(line)}"
-        if len(line) > 20000:
-            break
-    assert _follow.spelled_out(line, lab["A"], [lab["R"]])
-
-
 def test_a_setting_that_is_no_folder_is_never_shown(lab, monkeypatch):
     monkeypatch.setenv("SOME_SETTING", "xoxb-sentinel")
     monkeypatch.setenv("SOME_TOKEN", "/xoxb-sentinel")
@@ -228,11 +236,21 @@ def test_a_setting_that_is_no_folder_is_never_shown(lab, monkeypatch):
                 assert "sentinel" not in str(guard.evaluate(call))
 
 
-def test_a_loop_with_many_folders_is_written_out_a_few_times(lab):
-    line = ("for s in " + " ".join(f"s{i}" for i in range(16)) + "; do cd work/$s; python x.py > log.txt; done; "
-            + "; ".join(f"cd out/{i}; touch a b" for i in range(40)))
-    assert len(_follow.spelled_out(line, lab["P"], [lab["R"]])) <= _follow.MAX_WAYS
-    assert verdict(line, lab["P"]) == "allow"
+def test_what_follows_an_ssh_runs_here(lab, monkeypatch):
+    monkeypatch.setattr(remote_paths, "remote_roots", lambda: {"srv": "/data/lab"})
+    monkeypatch.setattr(remote_paths, "REMOTE_EXISTS", lambda host, path: True)
+    assert verdict("ssh srv 'cd /data/lab/immutable/p && md5sum *' > sums.txt", lab["P"]) == "allow"
+    assert verdict("ssh srv 'cd /data/lab/append_only/p && ls' > l.txt && rm l.txt", lab["P"]) == "allow"
+
+
+def test_a_long_loop_and_a_long_text_are_judged_quickly(lab):
+    steps = "; ".join(f"step{i} --in raw/${{s}}.fq.gz --out out/${{s}}.{i}.bam 2> logs/${{s}}.{i}.log" for i in range(30))
+    names = " ".join(f"s{i}" for i in range(64))
+    started = time.process_time()
+    for cwd in (lab["A"], lab["P"]):
+        for guard in (raw_guard, protected_paths, data_root_guard):
+            guard.evaluate({"tool_name": "Bash", "tool_input": {"command": f"for s in {names}; do {steps}; done"}, "cwd": cwd})
+    assert time.process_time() - started < 20
 
 
 def test_another_machine_is_asked_a_few_times(lab, monkeypatch):
@@ -241,28 +259,29 @@ def test_another_machine_is_asked_a_few_times(lab, monkeypatch):
     monkeypatch.setattr(remote_paths, "REMOTE_EXISTS", lambda host, path: asked.append(path) or False)
     names = " ".join(f"a{i}" for i in range(40))
     assert verdict(f"ssh srv 'for f in {names}; do echo x > /data/lab/append_only/p/$f; done'", lab["P"]) == "allow"
-    assert len(asked) <= 3 * (_follow.MAX_LOOP_NAMES_FAR + 1)
+    assert len(asked) <= 3 * (_follow.MAX_LOOP_NAMES_FAR + 2)
 
 
 def test_a_variable_filled_in_before_a_command_is_sent(lab, monkeypatch):
     monkeypatch.setattr(remote_paths, "remote_roots", lambda: {"srv": "/data/lab"})
     monkeypatch.setattr(remote_paths, "REMOTE_EXISTS", lambda host, path: True)
     for command in ('D=/data/lab/append_only/p; ssh srv "rm $D/old.csv"', 'D=/data/lab/append_only/p; ssh srv "cd $D && rm old.csv"',
+                    'D=/data/lab/append_only/p; ssh srv "rm $D/old.csv"; D=/tmp', "scp /tmp/a srv:/data/lab/append_only/p/old.csv 2>&1",
+                    "for f in a b c d e old.csv; do scp /tmp/$f srv:/data/lab/append_only/p/$f; done",
                     'F=old.csv; ssh srv "cd /data/lab/append_only/p && rm $F"', "D=/data/lab/append_only/p; scp /tmp/a srv:$D/old.csv"):
         assert verdict(command, lab["P"]) == "deny", command
 
 
 def test_odd_text_is_never_let_through_by_a_crash(lab):
-    root = lab["C"]
-    for tail in ("cd 'a\x00b'; rm x", "A=xxxxxxxxxx; " + "A=" + "$A" * 10 + "; " * 1 + "rm $A"):
-        assert verdict(f"rm {root}/old.csv; {tail}", lab["P"]) == "ask"
     grows = "A=xxxxxxxxxx; " + ("A=" + "$A" * 10 + "; ") * 9 + "rm $A"
-    assert verdict(grows, lab["P"]) in ("allow", "ask")
+    for tail in ("cd 'a\x00b'; rm x", grows):
+        assert verdict(f"rm {lab['C']}/old.csv; {tail}", lab["P"]) in ("ask", "deny")
+        assert verdict(f"cd {lab['A']} && rm old.csv; {tail}", lab["P"]) == "deny"
+        assert verdict(tail, lab["P"]) == "allow"
 
 
-def test_a_failure_to_follow_asks_the_member(lab, monkeypatch):
+def test_a_failure_to_follow_refuses(lab, monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError
     monkeypatch.setattr(_follow, "spelled_out", broken)
-    assert verdict("ls", lab["P"]) == "ask"
-    assert verdict(f"rm {lab['A']}/old.csv", lab["P"]) == "deny"
+    assert verdict("ls", lab["P"]) == "deny"

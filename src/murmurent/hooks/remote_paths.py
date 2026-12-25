@@ -43,8 +43,6 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Iterator
 
-from . import _shell
-
 ENV_OVERRIDE = "MURMURENT_REMOTE_DATA_ROOTS"
 SSH_TIMEOUT_SECONDS = 8
 #: Options of ssh that take a value, so the host is the first positional.
@@ -190,12 +188,7 @@ def views(command: str) -> list[tuple[str, str, str]]:
         tokens = shlex.split(command, comments=True, posix=True)
     except ValueError:
         return []
-    # With each operator a word of its own: in ``cd x; scp f host:g`` the ; is
-    # no part of a path.
-    words = [word for _, word in _shell.words(command)[0]]
-    while words and words[-1] == ";":
-        words.pop()
-    return _ssh_views(tokens, roots) + _copy_views(words, roots)
+    return _ssh_views(tokens, roots) + _copy_views(tokens, roots)
 
 
 # ---------------------------------------------------------------------------

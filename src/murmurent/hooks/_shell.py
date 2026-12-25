@@ -971,7 +971,9 @@ def fed(seg: list[str], deleting: set[str] | frozenset[str],
 
 #: A redirect as the parser hands it over: a word of its own (``>``, ``>>``,
 #: ``>&``, ``&>``, ``<``).
-_REDIRECT_WORD = re.compile(r"[<>&|]*[<>][<>&|]*")
+
+def _is_redirect_word(word: str) -> bool:
+    return set(word) <= set("<>&|") and ("<" in word or ">" in word)
 
 
 def _without_redirects(args: list[str]) -> list[str]:
@@ -984,7 +986,7 @@ def _without_redirects(args: list[str]) -> list[str]:
     for a in args:
         if skip:
             skip = False
-        elif _REDIRECT_WORD.fullmatch(a):
+        elif _is_redirect_word(a):
             if kept and kept[-1].isdigit():
                 kept.pop()
             skip = True

@@ -225,15 +225,17 @@ own settings give (``$MURMURENT_DATA_ROOT/...``, ``D=...; rm $D/f``, a
 ``for`` over names that are written out), and follow links. So ``cd
 <append_only folder> && rm old.csv`` is refused as the full path is, and so
 is ``rm data/old.csv`` where ``data`` in a project is a link into a governed
-folder. Reading there, adding a new file under ``append_only/``, and deleting
-the link itself are allowed as before. The refusal names the file in full.
+folder. This is done for the files that a command would change; reading
+there, adding a new file under ``append_only/``, and deleting the link itself
+are allowed as before. The refusal names the file in full.
 
 What is only known when the command runs is not followed: a folder or a name
 that a program prints (``cd "$(...)"``, ``while read f``), a variable that a
 sourced file sets, and a file of commands that a shell runs (``bash
 tidy.sh``). Nor is a command inside quotes or backticks (``echo "$(rm f)"``),
-one inside a shell function, a list of names in an array, or a
-here-document sent to another machine.
+one inside a shell function, a list of names in an array, a here-document
+sent to another machine, or what comes after the first two hundred names of
+a ``for`` (twelve, when each file has to be asked of another machine).
 
 **A session on another machine.** The three hooks also judge a Bash command
 that reaches a declared server's data root from elsewhere: an ``ssh <server>
