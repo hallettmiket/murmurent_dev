@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -57,28 +58,40 @@ MODEL_DECISION: dict[str, str] = {
     "oracle_schema.md": "The front matter every oracle entry needs; read it before writing or editing an oracle or lab-oracle entry.",
 }
 
-#: Claude Code tool names and the Antigravity tool each maps to. The five
-#: confirmed names come from docs/hooks (the matcher examples). The rest are
-#: unconfirmed, so an agent that needs them gets no `tools` line at all
-#: rather than a wrong one.
+#: Claude Code tool names and the Antigravity tool each maps to, as
+#: Antigravity's own guide for moving Claude Code agents over gives them (the
+#: shipped ``migrate-agent-settings`` skill and docs/hooks, "Supported tools";
+#: tried with ``agy`` 1.6.4 on 2026-12-25). Reading covers listing and
+#: searching folders. Nothing opens a web page by its address: ``search_web``
+#: is the nearest. An agent given a name Antigravity does not know does not
+#: start at all, so a tool that is not here is left out and reported.
 TOOL_MAP: dict[str, str] = {
-    "Read": "view_file",
-    "Write": "write_to_file",
-    "Edit": "replace_file_content",
-    "NotebookEdit": "write_to_file",
+    "Read": "read_file",
+    "Glob": "read_file",
+    "Grep": "read_file",
+    "Write": "write_file",
+    "Edit": "edit_file",
+    "MultiEdit": "edit_file",
+    "NotebookEdit": "edit_file",
     "Bash": "run_command",
+    "WebSearch": "search_web",
+    "WebFetch": "search_web",
 }
+#: What an agent that names no tools may use. One Claude Code name for each, so
+#: that an agent refused ``Edit`` does not get it back under another name.
+EVERY_TOOL: list[str] = ["Read", "Write", "Edit", "Bash", "WebSearch"]
 
-#: Antigravity's tool names and murmurent's kind for each (docs/hooks: the
-#: five names in the matcher examples; the rest unconfirmed and left as
-#: "other", which the guards allow).
+#: Antigravity's tool names and murmurent's kind for each: today's (docs/hooks,
+#: read 2026-12-25), and the names it used before.
 KINDS: dict[str, str] = {
     "run_command": "shell",
+    "write_file": "write",
+    "edit_file": "edit",
     "write_to_file": "write",
     "replace_file_content": "edit",
     "multi_replace_file_content": "edit",
     "view_file": "read",
-    "read_file": "read",          # what the App 2.32.1 recorded (transcript of 2026-11-16)
+    "read_file": "read",
 }
 #: A tool name not in KINDS is classed by what its name says, in this order,
 #: so a write tool murmurent has not met yet still reaches the guards (the
@@ -90,13 +103,16 @@ KIND_HINTS: tuple[tuple[str, str], ...] = (
     ("command", "shell"), ("shell", "shell"), ("terminal", "shell"), ("exec", "shell"),
     ("read", "read"), ("view", "read"), ("open", "read"),
 )
+#: Tools that send text out, by Claude Code's names, which is how the
+#: patient-data check knows them.
+SENDS_OUT: dict[str, str] = {"search_web": "WebSearch", "read_url_content": "WebFetch"}
 #: The argument that names the shell line (docs/hooks, confirmed) and the
 #: ones that may name the file (unconfirmed: taken from the tools' common
 #: lineage; the adapter also looks at every string argument that is an
 #: absolute path, so a wrong key name cannot blind the guards).
 COMMAND_KEY = "CommandLine"
-PATH_KEYS: tuple[str, ...] = ("TargetFile", "AbsolutePath", "FilePath", "TargetPath", "Path", "file_path", "path")
-CONTENT_KEYS: tuple[str, ...] = ("CodeContent", "ReplacementContent", "Content", "content")
+PATH_KEYS: tuple[str, ...] = ("Path", "TargetFile", "AbsolutePath", "FilePath", "TargetPath", "file_path", "path")
+CONTENT_KEYS: tuple[str, ...] = ("CodeContent", "ReplacementContent", "Replacement", "Content", "content")
 #: The matcher for the governance hook: every tool, since a write tool under
 #: a name murmurent has not met would otherwise never reach the guards.
 GOVERNED_MATCHER = "*"
@@ -111,6 +127,32 @@ DATA_WARNING = (
     "then. Only a Google Cloud sign-in runs under contractual terms. Do not use it in "
     "a restricted or protected project until the PI has decided (docs/antigravity_harness.md)."
 )
+
+
+#: How long the guards may take before the step is refused.
+GUARD_SECONDS = 20
+BROKEN_GUARD = {"decision": "deny", "reason": (
+    "The murmurent data guard could not run, so this step is refused. Nothing is wrong with the step itself. "
+    "The person can repair it in a terminal: murmurent install --harness antigravity")}
+
+
+def refuse_if_broken(command: str) -> str:
+    """``command`` so that a guard that crashes, hangs, prints something else
+    or cannot start refuses the step. Antigravity goes ahead when a hook fails
+    (docs/hooks, "Timeouts and failure behavior": a safety gate must itself
+    answer ``deny``), where Claude Code has ``"onFailure": "block"``.
+
+    Only ``sh`` is needed, on macOS as on Linux. The guard runs beside a clock
+    that stops it; what it printed counts only if it ended well and it is a
+    decision."""
+    clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p"
+    return (
+        # Read from 3: a shell gives a program beside it no input of its own.
+        "exec 3<&0; o=$( (exec env " + command + ") <&3 2>/dev/null & p=$!; "
+        f"({clock}) >/dev/null 2>&1 & w=$!; wait $p; r=$?; kill $w 2>/dev/null; exit $r) 2>/dev/null; r=$?; "
+        "case \"$r$o\" in '0{\"decision\"'*'}') printf %s \"$o\";; "
+        f"*) printf %s '{json.dumps(BROKEN_GUARD)}';; esac"
+    )
 
 
 def _trigger_front_matter(name: str) -> str:
@@ -244,6 +286,14 @@ class AntigravityProfile(Profile):
         args = call.get("args") or {}
         if not isinstance(args, dict):
             args = {}
+        if name == "manage_task" and args.get("Input"):
+            # Text typed into a command that is already running is a command too.
+            name, args = "run_command", {COMMAND_KEY: _all_text(args["Input"])}
+        elif name == "call_mcp_tool":
+            # A connector's tool, under the name Claude Code gives it.
+            name = f"mcp__{args.get('ServerName') or ''}__{args.get('ToolName') or ''}"
+            args = {"Arguments": args.get("Arguments")}
+        name = SENDS_OUT.get(name, name)
         kind = KINDS.get(name) or next((k for hint, k in KIND_HINTS if hint in name.lower()), "other")
         path = next((str(args[k]) for k in PATH_KEYS if args.get(k)), "")
         if not path and kind in ("write", "edit", "read"):
@@ -263,7 +313,7 @@ class AntigravityProfile(Profile):
                      if kind == "shell" else ""),
             path=path,
             content=content,
-            raw=payload,
+            raw={**payload, "tool_input": args},
         )
 
     def from_decision(self, decision: dict[str, Any]) -> dict[str, Any]:
@@ -304,7 +354,8 @@ class AntigravityProfile(Profile):
         adapter = f"{prefix}{sys.executable} -m murmurent.hooks.adapter --harness antigravity"
         data[HOOK_NAME] = {
             "PreToolUse": [{"matcher": GOVERNED_MATCHER,
-                            "hooks": [{"type": "command", "command": f"{adapter} --event PreToolUse", "timeout": 20}]}],
+                            "hooks": [{"type": "command", "command": refuse_if_broken(f"{adapter} --event PreToolUse"),
+                                       "timeout": GUARD_SECONDS + 10}]}],
             "PostToolUse": [{"matcher": "*",
                              "hooks": [{"type": "command", "command": f"{adapter} --event PostToolUse", "timeout": 20}]}],
             "SessionStart": [{"type": "command", "command": f"{adapter} --event SessionStart", "timeout": 20}],
@@ -336,9 +387,13 @@ class AntigravityProfile(Profile):
     def render_agents(self, agents: list[Path], home: Path) -> list[RenderedFileList]:
         """Each commons agent becomes a subagent file: ``name`` and
         ``description`` kept, ``model: inherit`` (Antigravity's tiers do not
-        name Claude Code's models), ``tools`` only when every required tool
-        maps to a confirmed Antigravity name, every other field dropped and
-        named in the report. The body, the system prompt, is unchanged."""
+        name Claude Code's models), every other field dropped and named in the
+        report. The body, the system prompt, is unchanged.
+
+        ``tools`` is always written. Antigravity gives an agent without that
+        line a few tools that cannot write a file or run a command. The line
+        holds what the agent requires, less what it is refused; an agent that
+        names no tools may use every tool in Claude Code, and so here."""
         out: list[RenderedFileList] = []
         folder = self.install_paths(home).agents
         assert folder is not None
@@ -349,10 +404,24 @@ class AntigravityProfile(Profile):
             front: dict[str, Any] = {"name": name, "description": str(meta.get("description") or "").strip(),
                                      "model": "inherit"}
             dropped = [k for k in meta if k not in ("name", "description")]
-            required = meta.get("required_tools") or meta.get("tools") or []
-            unmapped = [t for t in required if t not in TOOL_MAP]
-            if required and not unmapped:
-                front["tools"] = sorted({TOOL_MAP[t] for t in required})
+            fields = ("required_tools", "tools", "disallowedTools", "denied_tools")
+            odd = [f for f in fields if not isinstance(meta.get(f), (str, list, type(None)))]
+            if odd:
+                out.append(RenderedFileList(folder / f"{name}.md", "", src, skipped=(
+                    f"agent {name}: `{odd[0]}` in {src.name} is not a list of tools, so the agent is not installed")))
+                continue
+            required = _tool_names(meta.get("required_tools")) or _tool_names(meta.get("tools")) or EVERY_TOOL
+            refused = _tool_names(meta.get("disallowedTools")) + _tool_names(meta.get("denied_tools"))
+            # Refusing Edit refuses it under another name too (MultiEdit); refusing
+            # WebFetch still leaves WebSearch.
+            shut = {TOOL_MAP[t] for t in refused if t in EVERY_TOOL}
+            wanted = [t for t in required if t not in refused and TOOL_MAP.get(t) not in shut]
+            unmapped = [t for t in wanted if t not in TOOL_MAP]
+            front["tools"] = sorted({TOOL_MAP[t] for t in wanted if t in TOOL_MAP})
+            if not front["tools"]:
+                out.append(RenderedFileList(folder / f"{name}.md", "", src, unmapped=unmapped, skipped=(
+                    f"agent {name}: it may use no tool that Antigravity has, so it is not installed")))
+                continue
             rendered = _fm.dump_document(front, body)
             out.append(RenderedFileList(folder / f"{name}.md", rendered, src,
                                         dropped=dropped, unmapped=unmapped))
@@ -433,15 +502,20 @@ class AntigravityProfile(Profile):
         dropped: set[str] = set()
         unmapped: set[str] = set()
         for r in self.render_agents(sorted((commons / "agents").glob("*.md")), home):
+            unmapped.update(r.unmapped)
+            if r.skipped:
+                report.skipped.append(r.skipped)
+                continue
             _write(r.path, r.text, dry_run, report)
             dropped.update(r.dropped)
-            unmapped.update(r.unmapped)
         if dropped:
             report.skipped.append("agents: fields Antigravity has no place for, left out of every agent: "
                                   + ", ".join(sorted(dropped)))
         if unmapped:
-            report.notes.append("agents: no tools line, so each gets Antigravity's full set; these Claude Code "
-                                "tools have no confirmed Antigravity name yet: " + ", ".join(sorted(unmapped)))
+            report.warnings.append("agents: these tools have no counterpart in Antigravity, and the agents that ask "
+                                   "for them go without: " + ", ".join(sorted(unmapped)))
+        report.notes.append("agents: Antigravity has no tool that opens a web page by its address, so an agent that "
+                            "does so in Claude Code searches the web instead")
 
         # MCP servers.
         mcp = self.mcp_config(MCP_REGISTRATIONS, home)
@@ -462,6 +536,22 @@ class AntigravityProfile(Profile):
                             "murmurent harness smoke antigravity")
         report.warnings.append(DATA_WARNING)
         return report
+
+
+def _tool_names(value: Any) -> list[str]:
+    """The tools an agent file lists: a list, or one line with commas; a rule
+    such as ``Bash(git:*)`` counts as its tool."""
+    parts = re.split(r",(?![^(]*\))", value) if isinstance(value, str) else (value or [])
+    known = {k.lower(): k for k in TOOL_MAP}
+    names = [str(p).split("(")[0].strip() for p in parts if p is not None]
+    return [known.get(n.lower(), n) for n in names if n]
+
+
+def _all_text(value: Any) -> str:
+    """Every piece of text in ``value``, one to a line, whatever holds it."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    return "\n".join(_all_text(v) for v in value) if isinstance(value, list) else str(value)
 
 
 class RenderedFileList:

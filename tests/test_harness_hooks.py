@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -71,6 +73,19 @@ def test_both_adapters_produce_the_same_event(data_root):
     assert other.tool == "other" and other.as_claude_call()["tool_name"] == "browser_click"
 
 
+def test_the_names_antigravity_uses_since_december_reach_the_guards():
+    ag = _hp.profiles()["antigravity"]
+    w = ag.to_event({"toolCall": {"name": "write_file", "args": {"Path": "/a/b.csv", "Content": "hi"}}})
+    e = ag.to_event({"toolCall": {"name": "edit_file", "args": {"Path": "/a/b.csv", "Target": "x", "Replacement": "y"}}})
+    t = ag.to_event({"toolCall": {"name": "manage_task", "args": {"Action": "send_input", "TaskId": "1", "Input": "rm x"}}})
+    assert (w.tool, w.path, w.content) == ("write", "/a/b.csv", "hi")
+    assert (e.tool, e.path, e.content) == ("edit", "/a/b.csv", "y")
+    assert (t.tool, t.command) == ("shell", "rm x")
+    t = ag.to_event({"toolCall": {"name": "manage_task", "args": {"Input": {"text": ["rm x", 1]}}}})
+    assert (t.tool, t.command) == ("shell", "rm x\n1")
+    assert ag.to_event({"toolCall": {"name": "manage_task", "args": {"Action": "list"}}}).tool == "other"
+
+
 def test_an_unexpected_path_key_does_not_blind_the_guard():
     ag = _hp.profiles()["antigravity"]
     ev = ag.to_event({"toolCall": {"name": "write_to_file", "args": {"Whatever": "/data/immutable/p/x.csv"}}})
@@ -131,16 +146,51 @@ def test_entry_point_asks_for_an_allowed_call_and_audits_post(home, data_root):
     assert rows[-1]["outcome"] == "error" and rows[-1]["tool"] == "Bash" and rows[-1]["harness"] == "antigravity"
 
 
-def test_entry_point_never_stops_the_harness(home, monkeypatch):
+def test_what_antigravity_sends_out_is_named_as_the_patient_data_check_knows_it():
+    ag = _hp.profiles()["antigravity"]
+    web = ag.to_event({"toolCall": {"name": "search_web", "args": {"query": "a name"}}}).as_claude_call()
+    assert web == {"tool_name": "WebSearch", "tool_input": {"query": "a name"}}
+    mcp = ag.to_event({"toolCall": {"name": "call_mcp_tool", "args": {
+        "ServerName": "slack", "ToolName": "post", "Arguments": {"text": "hi"}}}}).as_claude_call()
+    assert mcp == {"tool_name": "mcp__slack__post", "tool_input": {"Arguments": {"text": "hi"}}}
+
+
+def test_an_adapter_that_fails_refuses_a_step_and_stops_nothing_else(home, monkeypatch):
+    """As on Claude Code: a guard that cannot judge a step refuses it."""
     assert _run(["--harness", "nope", "--event", "PreToolUse"], {"x": 1}) == {}
-    out = io.StringIO()
-    assert _adapter.main(["--harness", "antigravity", "--event", "PreToolUse"], stdin=io.StringIO("not json"), stdout=out) == 0
-    assert json.loads(out.getvalue()) == {"decision": "ask"}      # unreadable input: the harness's own rules decide
-    # A crash inside the adapter answers the same neutral shape, never a refusal.
+    for sent in ("not json", "", "[]"):
+        out = io.StringIO()
+        assert _adapter.main(["--harness", "antigravity", "--event", "PreToolUse"], stdin=io.StringIO(sent), stdout=out) == 0
+        assert json.loads(out.getvalue())["decision"] == "deny"
     monkeypatch.setattr(_adapter, "handle", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
-    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": "run_command"}}) == {"decision": "ask"}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": "run_command"}})["decision"] == "deny"
     assert _run(["--harness", "antigravity", "--event", "PostToolUse"], {}) == {}
-    assert _run(["--harness", "claude_code", "--event", "PreToolUse"], {}) == {}
+
+
+@pytest.mark.parametrize("name, decision", [("write_file", "deny"), ("run_command", "deny"), ("read_file", "ask"), ("search_web", "ask")])
+def test_a_guard_that_crashes_refuses_what_may_change_a_file(home, monkeypatch, name, decision):
+    def broken(call):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(_adapter, "guards", lambda: [("raw_guard", broken)])
+    args = {"Path": "/tmp/x", "CommandLine": "ls"}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": name, "args": args}})["decision"] == decision
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
+@pytest.mark.parametrize("guard, answer", [
+    ("cat", "input"),                                               # it is given the call, and its answer is passed on
+    ("X='a b' sh -c 'echo {\\\"decision\\\": \\\"$X\\\"}'", "a b"),
+    ("sh -c 'exit 1'", "deny"), ("sleep 30", "deny"), ("echo hello", "deny"), ("/no/such/program", "deny"),
+    ("true", "deny"), ("sh -c 'echo {\\\"decision\\\": \\\"ask\\\"}; exit 3'", "deny"),
+])
+def test_a_guard_that_breaks_refuses_the_step(monkeypatch, shell, guard, answer):
+    """Antigravity goes ahead with a step when its hook fails, so the command itself must refuse."""
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell} here")
+    monkeypatch.setattr(_ag, "GUARD_SECONDS", 1)
+    r = subprocess.run([shell, "-c", _ag.refuse_if_broken(guard)], input='{"decision": "input"}',
+                       capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0 and json.loads(r.stdout)["decision"] == answer
 
 
 def test_session_start_writes_the_agents_log_line(home):
@@ -226,11 +276,11 @@ def test_hooks_json_carries_the_data_root(home, monkeypatch):
     rep = ag.install(home, COMMONS)
     data = json.loads((home / _ag.CONFIG_DIR / _ag.HOOKS_FILE).read_text(encoding="utf-8"))
     cmd = data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
-    assert cmd.startswith("MURMURENT_DATA_ROOT='/data/lab vm' ")
+    assert "MURMURENT_DATA_ROOT='/data/lab vm' " in cmd
     assert any("carry the data root /data/lab vm" in n for n in rep.notes)
     monkeypatch.delenv("MURMURENT_DATA_ROOT")
     monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
     rep = ag.install(home, COMMONS)
     data = json.loads((home / _ag.CONFIG_DIR / _ag.HOOKS_FILE).read_text(encoding="utf-8"))
-    assert not data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"].startswith("MURMURENT_DATA_ROOT")
+    assert not data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"].count("MURMURENT_DATA_ROOT")
     assert any("MURMURENT_DATA_ROOT is not set" in w for w in rep.warnings)
