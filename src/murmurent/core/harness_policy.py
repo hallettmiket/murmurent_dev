@@ -193,12 +193,13 @@ class ToolEvent:
         """The same call in Claude Code's hook shape (``tool_name`` +
         ``tool_input``), which is what the guards evaluate. Every harness's
         payload becomes this, so one guard serves them all."""
+        here = {"cwd": self.cwd} if self.cwd else {}
         if self.tool == "shell":
-            return {"tool_name": "Bash", "tool_input": {"command": self.command}}
+            return {"tool_name": "Bash", "tool_input": {"command": self.command}, **here}
         if self.tool == "write":
-            return {"tool_name": "Write", "tool_input": {"file_path": self.path, "content": self.content}}
+            return {"tool_name": "Write", "tool_input": {"file_path": self.path, "content": self.content}, **here}
         if self.tool == "edit":
-            return {"tool_name": "Edit", "tool_input": {"file_path": self.path}}
+            return {"tool_name": "Edit", "tool_input": {"file_path": self.path}, **here}
         if self.tool == "notebook":
             return {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": self.path}}
         if self.tool == "read":

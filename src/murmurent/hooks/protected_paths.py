@@ -60,7 +60,7 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-from . import _event, _shell
+from . import _event, _follow, _shell
 
 DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 APPEND_ONLY_SUBDIR = "append_only"
@@ -140,6 +140,22 @@ def _protected_prefixes() -> list[str]:
     return _dedup_prefixes(_refined_prefixes() + _notebook_prefixes())
 
 
+#: The protected folders of each machine, while one call is judged.
+_LOOKED_UP: dict[str, list[str]] | None = None
+
+
+def _prefixes() -> list[str]:
+    """:func:`_protected_prefixes`, looked up once for a call: a call is
+    judged as typed and with its paths in full."""
+    if _LOOKED_UP is None:
+        return _protected_prefixes()
+    from . import remote_paths
+    host = remote_paths.active_host()
+    if host not in _LOOKED_UP:
+        _LOOKED_UP[host] = _protected_prefixes()
+    return _LOOKED_UP[host]
+
+
 def _dedup_prefixes(paths: list[str]) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
@@ -163,7 +179,7 @@ def _is_protected_path(candidate: str, prefixes: list[str] | None = None) -> boo
     # os.path.expanduser leaves a "~name" it cannot resolve as it is;
     # Path.expanduser raises on one, and a file pattern such as '~*' is one.
     expanded = str(Path(os.path.expanduser(candidate)))
-    for prefix in (_protected_prefixes() if prefixes is None else prefixes):
+    for prefix in (_prefixes() if prefixes is None else prefixes):
         if expanded == prefix or expanded.startswith(prefix + "/"):
             return True
     return False
@@ -197,7 +213,7 @@ def _bash_violation(command: str) -> str:
         if reason:
             return f"{reason} (in a command handed to a shell to run)"
     if not complete:
-        for prefix in _protected_prefixes():
+        for prefix in _prefixes():
             if prefix in command:
                 return f"{_shell.NOT_FOLLOWED}, and it names the protected path {prefix}"
     return ""
@@ -239,7 +255,7 @@ def _command_violation(command: str) -> str:
     if not complete:
         # Bad quoting: a coarse substring check, and the lines the parser
         # could read are judged below as well.
-        for prefix in _protected_prefixes():
+        for prefix in _prefixes():
             if prefix in command and _exists(prefix):
                 return f"command references protected prefix: {prefix}"
     # Each simple command is judged on its own arguments. A command that
@@ -268,7 +284,7 @@ def _reaches_protected(candidate: str, deep: bool, prefixes: list[str] | None = 
     if not os.path.isabs(expanded):
         return ""               # an option, a mode, a relative path: nothing to look up
     from . import remote_paths
-    for prefix in (_protected_prefixes() if prefixes is None else prefixes):
+    for prefix in (_prefixes() if prefixes is None else prefixes):
         how = _shell.reach(expanded, prefix)
         if (how == "inside" or (how == "holds" and deep)) and remote_paths.present(prefix):
             return prefix
@@ -286,7 +302,7 @@ def _segment_violation(tokens: list[str]) -> str:
     def prefixes() -> list[str]:
         # Once for the whole command, and only when it has a path to judge.
         if not looked_up:
-            looked_up.append(_protected_prefixes())
+            looked_up.append(_prefixes())
         return looked_up[0]
 
     def under(arg: str) -> bool:
@@ -378,7 +394,18 @@ def _segment_violation(tokens: list[str]) -> str:
 
 
 def evaluate(call: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate a tool-call payload and return the CC hook decision dict."""
+    """The decision for a call, as typed and with its paths in full
+    (:mod:`_follow`), whichever is stricter."""
+    global _LOOKED_UP
+    _LOOKED_UP = {}
+    try:
+        return _follow.strictest(_judge, call, _prefixes)
+    finally:
+        _LOOKED_UP = None
+
+
+def _judge(call: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate a tool-call payload as written and return the CC hook decision dict."""
     tool = call.get("tool_name") or call.get("tool") or ""
     args = call.get("tool_input") or call.get("args") or {}
 
@@ -421,6 +448,8 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
                 "decision": "deny",
                 "reason": f"protected path is write-once by lab policy; {reason}",
             }
+        if call.get(_follow.SPELLED_OUT):
+            return {"decision": "allow"}
         # The same rule for a stretch of the command that runs on another
         # machine whose data root is declared (ssh, scp, rsync).
         from . import remote_paths
@@ -428,8 +457,9 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
         # (``bash -c "ssh server '...'"``): each such text is looked through too.
         inner = _shell.inner_commands(command)
         roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
-        for host, root, view in (found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
-                                 for found in remote_paths.views(text)):
+        for host, root, view in ((host, root, way) for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                 for host, root, view in remote_paths.views(text)
+                                 for way in _follow.on_another_machine(view, root)):
             with remote_paths.on_host(host, root):
                 reason = _bash_violation(view)
             if reason:

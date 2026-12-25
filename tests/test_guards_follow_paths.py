@@ -1,0 +1,203 @@
+"""
+Purpose: The three data guards follow a short path to the file it means: a
+         bare name after a ``cd``, in a session already inside a governed
+         folder, behind a variable, or through a link. And ordinary work near
+         the data is left alone.
+Author:  Mike Hallett (with Claude Code)
+Date:    2026-12-25
+Input:   Synthetic tool calls against a temporary data root. No command here
+         is ever run, only judged.
+Output:  pytest cases.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+
+from murmurent.hooks import _follow, data_root_guard, protected_paths, raw_guard, remote_paths
+
+RANK = {"allow": 0, "ask": 1, "deny": 2}
+
+
+@pytest.fixture
+def lab(tmp_path, monkeypatch):
+    """A data root with a file in each tier, and a project beside it whose
+    ``data`` is a link into ``append_only/``."""
+    root = tmp_path / "lab"
+    for d in ("immutable/p", "append_only/p/2024", "append_only/p/year=2024", "modifiable/p", "mothballed/p", "cottage/me"):
+        (root / d).mkdir(parents=True)
+        (root / d / "old.csv").write_text("x")
+    (root / "append_only/p/old.csv").write_text("x")
+    proj = tmp_path / "proj"
+    (proj / "out").mkdir(parents=True)
+    (proj / "old.csv").write_text("x")
+    (proj / "data").symlink_to(root / "append_only/p")
+    (proj / "one.csv").symlink_to(root / "append_only/p/old.csv")
+    for name in ("MURMURENT_LAB_VM_ROOT", "MURMURENT_NOTEBOOK_ROOT", "MURMURENT_REMOTE_DATA_ROOTS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(root))
+    monkeypatch.setattr(remote_paths, "remote_roots", lambda: {})
+    return {"R": str(root), "A": f"{root}/append_only/p", "I": f"{root}/immutable/p", "M": f"{root}/modifiable/p",
+            "B": f"{root}/mothballed/p", "C": f"{root}/cottage/me", "P": str(proj)}
+
+
+def fill(text: str, lab: dict[str, str]) -> str:
+    for key, path in lab.items():
+        text = text.replace(f"<{key}>", path)
+    return text
+
+
+def verdict(command: str, cwd: str, tool: str = "Bash") -> str:
+    args = {"command": command} if tool == "Bash" else {"file_path": command, "content": "y"}
+    call = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args, "cwd": cwd}
+    return max((g.evaluate(call)["decision"] for g in (raw_guard, protected_paths, data_root_guard)), key=RANK.get)
+
+
+REFUSED = [
+    # a bare name after a cd
+    ("cd <A> && rm old.csv", "<P>"), ("cd <A>; rm old.csv", "<P>"), ("cd <A>\nrm old.csv", "<P>"),
+    ("(cd <A> && rm old.csv)", "<P>"), ("{ cd <A>; rm old.csv; }", "<P>"), ("cd '<A>' && rm ./old.csv", "<P>"),
+    ("cd -- <A> && rm old.csv", "<P>"), ("cd -P <A> && rm old.csv", "<P>"), ("command cd <A> && rm old.csv", "<P>"),
+    ("cd <A> 2>/dev/null && rm old.csv", "<P>"), ("cd <A> || exit 1; rm old.csv", "<P>"),
+    ("if cd <A>; then rm old.csv; fi", "<P>"), ("cd <R> && rm append_only/p/old.csv", "<P>"),
+    ("cd <R> && cd append_only/p && rm old.csv", "<P>"), ("cd <M> && rm ../../append_only/p/old.csv", "<P>"),
+    ("pushd <A> && rm old.csv", "<P>"), ("pushd <A> && pushd /tmp && popd && rm old.csv", "<P>"),
+    ("cd <A> && cd /tmp && cd - && rm old.csv", "<P>"), ("cd <A> && ls | wc -l; rm old.csv", "<P>"),
+    # each way of changing a file
+    ("cd <A> && rm -rf .", "<P>"), ("cd <A> && rm *", "<P>"), ("cd <A> && echo hi > old.csv", "<P>"),
+    ("cd <A> && echo hi >> old.csv", "<P>"), ("cd <A> && echo hi | tee old.csv", "<P>"),
+    ("cd <A> && mv old.csv /tmp/", "<P>"), ("cd <A> && cp /tmp/new.csv old.csv", "<P>"),
+    ("cd <A> && sed -i s/a/b/ old.csv", "<P>"), ("cd <A> && find . -name '*.csv' -delete", "<P>"),
+    ("cd <A> && find -name '*.csv' -exec rm {} \\;", "<P>"), ("cd <A> && ls | xargs rm", "<P>"),
+    ("cd <A> && chmod 600 old.csv", "<P>"), ("cd <A> && truncate -s 0 old.csv", "<P>"),
+    ("cd <A> && sudo rm old.csv", "<P>"), ("cd <A> && rm -rf 2024", "<P>"), ("cd <A> && rm -r year=2024", "<P>"),
+    ("cd <A> && rm old.csv 2>/dev/null", "<P>"), ("cd <I> && echo a > new.csv", "<P>"),
+    ("cd <I> && cp /tmp/a.csv new.csv", "<P>"), ("cd <B> && rm old.csv", "<P>"),
+    # a session that is already there, or above it
+    ("rm old.csv", "<A>"), ("rm append_only/p/old.csv", "<R>"), ("rm ../../append_only/p/old.csv", "<M>"),
+    ("rm -rf append_only", "<R>"), ("rm -rf lab", "<R>/.."), ("cd nosuchfolder; rm old.csv", "<A>"),
+    # a command text handed to a shell
+    ("bash -c 'cd <A> && rm old.csv'", "<P>"), ("cd <A> && bash -c 'rm old.csv'", "<P>"),
+    ("cd <A> && echo 'rm old.csv' | bash", "<P>"), ("cd <A> && eval 'rm old.csv'", "<P>"),
+    ("bash <<EOF\ncd <A>\nrm old.csv\nEOF", "<P>"),
+    # a variable
+    ("rm $MURMURENT_DATA_ROOT/append_only/p/old.csv", "<P>"), ("rm \"${MURMURENT_DATA_ROOT}/append_only/p/old.csv\"", "<P>"),
+    ("cd $MURMURENT_DATA_ROOT/append_only/p && rm old.csv", "<P>"), ("D=<A>; cd $D && rm old.csv", "<P>"),
+    ("export D=<A> && rm $D/old.csv", "<P>"), ("D=<R>; E=$D/append_only; rm $E/p/old.csv", "<P>"),
+    ("rm ${NOT_SET_ANYWHERE:-<A>}/old.csv", "<P>"), ("rm $(pwd)/old.csv", "<A>"), ("rm $PWD/old.csv", "<A>"),
+    ("cd <A> && rm \"$(pwd)/old.csv\"", "<P>"), ("F='<A>/old.csv /tmp/x'; rm $F", "<P>"),
+    ("for f in a.csv old.csv; do rm <A>/$f; done", "<P>"), ("cd <A>; for f in *.csv; do rm \"$f\"; done", "<P>"),
+    ("for d in /tmp <A>; do cd $d && rm old.csv; done", "<P>"),
+    ("for f in one two <A>/old.csv; do echo > $f; done", "<P>"),
+    ("rm $NOT_SET_ANYWHERE<A>/old.csv", "<P>"), ("F=<A>/old.csv; rm $NOT_SET_ANYWHERE$F", "<P>"),
+    # after a $(...)
+    ("cd <A> && rm $(cat /tmp/list) old.csv", "<P>"), ("cd <A> && echo $(date) > old.csv", "<P>"),
+    ("cd <A> && X=$(date) && rm old.csv", "<P>"),
+    # a link in the project
+    ("rm data/old.csv", "<P>"), ("rm <P>/data/old.csv", "/tmp"), ("cd data && rm old.csv", "<P>"),
+    ("echo x > one.csv", "<P>"), ("sed -i s/a/b/ one.csv", "<P>"), ("find data/ -name '*.csv' -delete", "<P>"),
+    ("find -L data -delete", "<P>"), ("mv data/old.csv /tmp/", "<P>"), ("rm -rf data/*", "<P>"),
+]
+
+ALLOWED = [
+    # reading, and new files, in append_only/
+    ("cd <A> && ls -la && head old.csv", "<P>"), ("cd <A> && head old.csv > /tmp/x.txt", "<P>"),
+    ("cd <A> && echo a > new_2.csv", "<P>"), ("cd <A> && mkdir -p 3_new && cp /tmp/a.csv 3_new/a.csv", "<P>"),
+    ("cd <A> && cp old.csv old_2.csv", "<P>"), ("python fit.py --out fit_3.csv > fit_3.log 2>&1", "<A>"),
+    ("cd <A> && wc -l *.csv | sort -n", "<P>"), ("cd <A> && find . -name '*.csv' | xargs wc -l", "<P>"),
+    ("grep -rn rm . | head", "<A>"), ("grep -c '>' old.csv", "<A>"), ("cd <I> && awk '$3 > 5' old.csv | head", "<P>"),
+    ("cd <I> && awk -F, '{print $1}' old.csv > /tmp/one.txt", "<P>"), ("zcat old.fa.gz | grep -c '^>'", "<I>"), ("grep rm old.csv", "<C>"), ("cd <I> && md5sum * > /tmp/sums.txt", "<P>"),
+    ("cd <I> && cp old.csv <M>/", "<P>"), ("cd <I> && rsync -av ./ <M>/copy/", "<P>"), ("git log -3 -- old.csv", "<A>"),
+    # work elsewhere from a session inside the data
+    ("rm /tmp/x.csv", "<A>"), ("chmod 600 /tmp/x.csv", "<A>"), ("chmod u+x /tmp/run.sh", "<A>"),
+    ("chown me /tmp/x.csv", "<A>"), ("rm /tmp/x.csv 2>/dev/null", "<A>"), ("cd /tmp && rm -rf build", "<A>"),
+    ("cd <P> && rm old.csv", "<A>"), ("cp old.csv /tmp/", "<A>"), ("sudo -u me rm /tmp/x", "<A>"),
+    ("pip install numpy", "<I>"), ("conda install -y numpy", "<I>"), ("python -m pip install numpy", "<I>"),
+    ("T=$(mktemp -d) && rm -rf $T", "<A>"), ("ssh other 'rm old.csv'", "<A>"), ("find /tmp/b -name x | xargs rm", "<A>"),
+    ("N=$(wc -l < old.csv); echo $N > /tmp/n", "<A>"), ("wc -l $(ls old.csv)", "<C>"),
+    ("source env.sh && rm -rf $NOT_SET_ANYWHERE/build", "<P>"), ("rm -rf \"$NOT_SET_ANYWHERE/\"", "<P>"),
+    ("cd $(mktemp -d) && rm old.csv", "<A>"), ("cd \"$(git rev-parse --show-toplevel)\" && rm old.csv", "<A>"),
+    # modifiable/ is free
+    ("cd <M> && rm old.csv", "<P>"), ("rm -rf *", "<M>"), ("cd <M> && sed -i s/a/b/ old.csv", "<P>"),
+    # the folder is left again
+    ("cd <A> && ls && cd <P> && rm old.csv", "<P>"), ("(cd <A> && ls); rm old.csv", "<P>"),
+    ("cd <A> && ls | wc -l; cd - && rm old.csv", "<P>"), ("pushd <A> && ls && popd && rm old.csv", "<P>"),
+    ("bash -c 'cd <A> && ls'; rm old.csv", "<P>"), ("cat x | (cd <A> && ls); rm old.csv", "<P>"),
+    # a project, and a link itself
+    ("rm old.csv", "<P>"), ("rm -rf out && mkdir out", "<P>"), ("rm data", "<P>"), ("rm one.csv", "<P>"),
+    ("rm -rf <P>", "/tmp"), ("mv data data_link", "<P>"), ("find data -delete", "<P>"), ("find . -name '*.pyc' -delete", "<P>"),
+    ("for f in a b c; do rm $f.txt; done", "<P>"), ("ls *.tmp | xargs rm", "<P>"), ("git rm old.csv", "<P>"),
+    ("ls | while read f; do rm \"$f\"; done", "<P>"),
+    # nothing to follow
+    ("", "<P>"), ("ls", ""), ("rm old.csv", ""), ("cd", "<A>"), ("echo 'oops", "<P>"), ("popd", "<P>"),
+]
+
+
+@pytest.mark.parametrize("command,cwd", REFUSED)
+def test_a_short_path_to_a_governed_file_is_refused(lab, command, cwd):
+    assert verdict(fill(command, lab), fill(cwd, lab)) == "deny"
+
+
+@pytest.mark.parametrize("command,cwd", ALLOWED)
+def test_ordinary_work_is_left_alone(lab, command, cwd):
+    assert verdict(fill(command, lab), fill(cwd, lab)) == "allow"
+
+
+def test_a_delete_elsewhere_under_the_root_still_asks(lab):
+    assert verdict(f"cd {lab['C']} && rm old.csv", lab["P"]) == "ask"
+
+
+def test_file_tools_follow_links_and_short_paths(lab):
+    assert verdict("old.csv", lab["A"], "Write") == "deny"
+    assert verdict(lab["P"] + "/data/old.csv", "/tmp", "Write") == "deny"
+    assert verdict(lab["P"] + "/one.csv", "/tmp", "Edit") == "deny"
+    assert verdict(lab["P"] + "/data/new.csv", "/tmp", "Write") == "allow"
+    assert verdict(lab["P"] + "/old.csv", "/tmp", "Write") == "allow"
+
+
+def test_a_data_root_reached_through_a_link(lab, tmp_path, monkeypatch):
+    """The session's folder is given as it really lies on disk, the root by its link."""
+    (tmp_path / "short").symlink_to(lab["R"])
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path / "short"))
+    assert verdict("rm old.csv", lab["A"]) == "deny"
+    assert verdict(f"rm {lab['A']}/old.csv", "/tmp") == "deny"
+
+
+def test_a_link_out_of_a_governed_folder_does_not_loosen_the_rule(lab):
+    (Path(lab["A"]) / "elsewhere").symlink_to(lab["M"])
+    assert verdict("rm elsewhere/old.csv", lab["A"]) == "deny"
+
+
+def test_the_reason_names_the_file_in_full(lab):
+    call = {"tool_name": "Bash", "tool_input": {"command": f"cd {lab['A']} && rm old.csv"}, "cwd": lab["P"]}
+    reason = protected_paths.evaluate(call)["reason"]
+    assert f"{lab['A']}/old.csv" in reason and "in full" in reason
+
+
+def test_a_command_for_another_machine_is_followed_there(lab, monkeypatch):
+    monkeypatch.setattr(remote_paths, "remote_roots", lambda: {"srv": "/data/lab"})
+    monkeypatch.setattr(remote_paths, "REMOTE_EXISTS", lambda host, path: True)
+    assert verdict("ssh srv 'cd /data/lab/append_only/p && rm old.csv'", lab["P"]) == "deny"
+    assert verdict("ssh srv 'rm $MURMURENT_DATA_ROOT/append_only/p/old.csv'", lab["P"]) == "deny"
+    assert verdict("ssh srv 'cd /tmp && rm old.csv'", lab["A"]) == "allow"
+
+
+def test_a_long_command_is_judged_quickly(lab):
+    names = " ".join(f"f{i}.csv" for i in range(1000))
+    started = time.monotonic()
+    assert verdict(f"for f in {names}; do rm $f; done", lab["P"]) == "allow"
+    assert verdict(f"cd {lab['P']}; rm {names}", lab["P"]) == "allow"
+    assert verdict("; ".join(["cd /nosuch", "ls"] * 200), lab["P"]) == "allow"
+    assert time.monotonic() - started < 15
+
+
+def test_a_text_in_a_text_ends(lab):
+    line = "rm old.csv"
+    for _ in range(6):
+        line = f"bash -c {_follow.shlex.quote(line)}"
+        if len(line) > 20000:
+            break
+    assert _follow.spelled_out(line, lab["A"], [lab["R"]])

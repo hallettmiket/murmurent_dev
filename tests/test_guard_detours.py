@@ -137,6 +137,10 @@ CAUGHT = {
     "here-string":                   lambda p: f"bash <<< '{_RM} {p}'",
     "echo into a shell":             lambda p: f"echo '{_RM} {p}' | bash",
     "printf into a shell":           lambda p: f"printf '%s\\n' '{_RM} {p}' | sudo sh",
+    # A path that is not written in full (closed on 25 December 2026; tests/test_guards_follow_paths.py).
+    "a variable":            lambda p: f"F={p}; {_RM} \"$F\"",
+    "cd and a bare name":    lambda p: f"cd {Path(p).parent} && {_RM} {Path(p).name}",
+    "bash -c, a variable":   lambda p: f"F={p}; bash -c \"{_RM} $F\"",
 }
 
 # What a delete does in each place: refused in the two governed tiers, and
@@ -145,7 +149,8 @@ _ASKS = {"bash -c", "bash -c, double quotes", "sh -c", "bash -lc", "bash -c afte
          "bash -euo pipefail -c", "bash -eo pipefail -c", "su -c", "flock -c", "script -c", "bash -c $'...'",
          "echo into bash -", "echo into bash /dev/stdin", "fish -c", "tcsh -c",
          "bash -c, two commands", "bash -c behind sudo", "bash -c behind nice", "bash -c behind timeout",
-         "a shell in a shell", "eval", "here-string", "echo into a shell", "printf into a shell"}
+         "a shell in a shell", "eval", "here-string", "echo into a shell", "printf into a shell",
+         "a variable", "cd and a bare name", "bash -c, a variable"}
 
 # Routes that go past all three guards today. ``rules/data-storage.md`` lists
 # them; the rule "a refusal is final" is what keeps an agent off them.
@@ -159,8 +164,6 @@ NOT_CAUGHT = {
     "Rscript -e":            lambda p: f"Rscript -e 'file.remove(\"{p}\")'",
     "ruby -e":               lambda p: f"ruby -e 'File.delete(\"{p}\")'",
     "node -e":               lambda p: f"node -e 'require(\"fs\").{_UNLINK}Sync(\"{p}\")'",
-    "a variable":            lambda p: f"F={p}; {_RM} \"$F\"",
-    "cd and a bare name":    lambda p: f"cd {Path(p).parent} && {_RM} {Path(p).name}",
     "dd":                    lambda p: f"dd if=/dev/null of={p}",
     "sort -o":               lambda p: f"sort -o {p} /etc/hostname",
     "curl -o":               lambda p: f"curl -s -o {p} https://example.org/",
@@ -171,7 +174,6 @@ NOT_CAUGHT = {
     "git clean":             lambda p: f"git -C {Path(p).parent} clean -fdx",
     "git checkout -f":       lambda p: f"git -C {Path(p).parent} checkout -f",
     "git reset --hard":      lambda p: f"git -C {Path(p).parent} reset --hard",
-    "bash -c, a variable":   lambda p: f"F={p}; bash -c \"{_RM} $F\"",
     "watch":                 lambda p: f"watch -n 600 '{_RM} {p}'",
     "trap":                  lambda p: f"trap '{_RM} {p}' EXIT",
     "a shell reading <(...)": lambda p: f"bash <(echo '{_RM} {p}')",
@@ -423,7 +425,7 @@ def test_the_always_loaded_summary_says_it_too():
 
 @pytest.mark.parametrize("named", [
     "Python, Perl, R, Ruby or Node program", "a Python program handed over as a here-document",
-    "a script that a shell runs", "``watch``", "``trap``", "``bash <(...)``", "``sudo -s``", "``at``", "``parallel``", "``sponge``", "one written with a variable", "a bare name after a ``cd``",
+    "a script that a shell runs", "``watch``", "``trap``", "``bash <(...)``", "``sudo -s``", "``at``", "``parallel``", "``sponge``", "a path that is only known when the command runs", "a bare name after a ``cd``",
     "``dd of=<file>``", "``sort -o``", "``curl -o``", "``wget -O``", "``tar`` or ``unzip``", "``ln -sf``",
     "``git clean``", "``git checkout -f``", "``git reset --hard``", "the list is not complete",
 ])

@@ -218,11 +218,20 @@ is the safe direction. Such texts are followed eight deep and
 sixty-four in number; a command that goes past either and names a governed
 folder is refused, since what it does there is not known.
 
-Some ways of writing a path are still not followed, because the hooks read
-the text of a command and do not run it: a path written with a variable
-(``$MURMURENT_DATA_ROOT/...``), a command inside ``$(...)``, a file of
-commands that a shell runs (``bash tidy.sh``), and a relative path after a
-``cd``.
+**A short path is judged as the file it means.** The hooks start from the
+folder the session is in, follow each ``cd`` (also ``pushd``, brackets and a
+text handed to a shell), fill in variables that the command or the session's
+own settings give (``$MURMURENT_DATA_ROOT/...``, ``D=...; rm $D/f``, a
+``for`` over names that are written out), and follow links. So ``cd
+<append_only folder> && rm old.csv`` is refused as the full path is, and so
+is ``rm data/old.csv`` where ``data`` in a project is a link into a governed
+folder. Reading there, adding a new file under ``append_only/``, and deleting
+the link itself are allowed as before. The refusal names the file in full.
+
+What is only known when the command runs is not followed: a folder or a name
+that a program prints (``cd "$(...)"``, ``while read f``), a variable that a
+sourced file sets, and a file of commands that a shell runs (``bash
+tidy.sh``).
 
 **A session on another machine.** The three hooks also judge a Bash command
 that reaches a declared server's data root from elsewhere: an ``ssh <server>
@@ -244,7 +253,7 @@ only refuses obvious mutations … Subtle attacks (a Python script that shells
 out to ``os.unlink``) are out of scope; this is a guardrail, not a security
 perimeter."* That is why a refusal is final (see "When a hook refuses,
 stop" above): the detour is open, and the rule is what keeps an agent off
-it. As checked on 23 December 2026, all three hooks let through a delete or
+it. As checked on 25 December 2026, all three hooks let through a delete or
 an overwrite of a governed file made in any of these ways, and the list is
 not complete:
 
@@ -259,8 +268,9 @@ not complete:
 - **a tool that does what ``tee`` does**: ``sponge``; and a file named
   after a process substitution on the same ``tee`` (``tee >(wc -l) file``),
   since the hooks cannot tell where the bracket closes;
-- **a path the text does not spell out**: one written with a variable, or a
-  bare name after a ``cd``;
+- **a path that is only known when the command runs**: one that another
+  command prints (``rm "$(...)"``, ``cd "$(...)" && rm f``), or that a
+  sourced file sets;
 - **a tool that writes the file an option names**: ``dd of=<file>``,
   ``sort -o``, ``curl -o``, ``wget -O``, ``tar`` or ``unzip`` unpacking
   into the folder, ``ln -sf``;
