@@ -302,7 +302,8 @@ def _read(line: str) -> tuple[list[str | list[str]], list[str]]:
         if in_test:                 # [[ a > b && c > d ]]: nothing in it is a redirect or a command
             in_test = tok != "]]"
             continue
-        in_test = tok == "[[" and not is_operator
+        in_test = tok == "[[" and not is_operator and (
+            not shape or isinstance(shape[-1], str) or all(w in _LEADERS for w in shape[-1]))
         if is_operator:
             shape.append(tok)
         elif tok in _STREAMS and not isinstance(tok, _shell.Quoted):
@@ -338,6 +339,7 @@ class _Walk:
         self.files = files          # may the disk be looked at? (not for another machine)
         self.name = name            # which name of each ``for`` this way takes
         self.stay = stay            # does a ``cd`` that may fail, fail?
+        self.led_by: set[str] = set()           # the loop variables that a folder or a variable depends on
         self.names = 1              # the most names a ``for`` held that a folder or a variable depends on
         self.unsure = False         # was there a ``cd`` that may fail?
         self.makes = False          # was there a command that may make a folder?
@@ -463,7 +465,9 @@ class _Walk:
 
     def depends(self, words: list[str]) -> None:
         """Note that where we are, or a variable, depends on a loop's name."""
-        self.names = max([self.names, *(len(self.loops[v]) for v in self.loops_in(words))])
+        used = self.loops_in(words)
+        self.led_by.update(used)
+        self.names = max([self.names, *(len(self.loops[v]) for v in used)])
 
     def assign(self, words: list[str]) -> bool:
         """Take in a command that only sets variables; was it one?"""
@@ -592,7 +596,7 @@ class _Walk:
             return {**found, **folder}
         if name == "rsync" and any(seg[i].startswith("--remove-source") for i in options):
             return dict.fromkeys(files, True)
-        return folder or ({files[-1]: True} if len(files) > 1 else {})
+        return folder or ({files[-1]: True} if len(files) > 1 or files and any("`" in w for w in seg) else {})
 
     def runs(self, seg: list[str], start: int, skip: set[int]) -> list[int]:
         """Where in ``seg`` the commands stand that change files: the command
@@ -694,9 +698,11 @@ class _Walk:
         takes = _COPY_VALUES[name]
         flags, files, goes = [], [], []
         redirects: list[str] = []
-        i = at + 1
+        i, ticks = at + 1, False
         while i < len(seg):
-            if i in skip:
+            if ticks or "`" in seg[i]:
+                ticks ^= seg[i].count("`") % 2 == 1
+            elif i in skip:
                 redirects += out.get(i, [seg[i]]) if seg[i] not in _STREAMS else []
             elif name != "rsync" and re.fullmatch(r"-[A-Za-z]*t|--target-directory", seg[i]) and i + 1 < len(seg):
                 i += 1
@@ -710,6 +716,8 @@ class _Walk:
             else:
                 files += out.get(i, [seg[i]])
             i += 1
+        if any("`" in w for w in seg):      # what the backticks print is copied too
+            files.insert(0, "printed_name")
         return [name, *flags, *files, *goes, *redirects]
 
     def put(self, out: dict[int, list[str]], seg: list[str], i: int, through: bool, pick: int, new: bool = False) -> None:
@@ -795,11 +803,12 @@ class _Walk:
         state = (self.cur, self.old, list(self.stack), dict(self.vars), set(self.own), dict(self.loops))
         brackets: list[Any] = []        # what was known when each opened; "case" for a case; the command for $(
         goes_on: list[str] = []         # the command that goes on after a $(...)
+        whole: dict[int, list[str]] = {}        # a command put together again after a $(...)
         n = 0
         while n < len(shape):
             seg = shape[n]
             if isinstance(seg, str):
-                before = shape[n - 1] if n else ""
+                before = whole.get(n - 1, shape[n - 1]) if n else ""
                 goes_on = []
                 if seg == "(" and sums and shape[n + 1:n + 2] == ["("]:
                     # Arithmetic: on to the brackets that close it.
@@ -829,10 +838,12 @@ class _Walk:
             own = [[next(given, "") for w in s if w == "<<" and _is_redirect(w)] for s in segs]
             if goes_on:
                 more = segs[0]
-                if more[0][0:1] in (".", "_", "-", "/") and not more[0].startswith("./") and goes_on[-1].endswith("$"):
+                if re.match(r"[_/-]|\.\w", more[0]) and goes_on[-1].endswith("$"):
                     # ``run_$(date).csv``: the rest of the same word
                     goes_on, more = [*goes_on[:-1], goes_on[-1] + more[0]], more[1:]
                 segs[0], goes_on = [*goes_on, *more], []
+                if len(segs) == 1:
+                    whole[first] = segs[0]
             segs = [self.bare(s) for s in segs]
             if segs[0] and segs[0][0] == "case":
                 brackets.append("case")
@@ -867,7 +878,9 @@ class _Walk:
 
     def each(self, segs: list[list[str]], fed: bool, bodies: list[list[str]], depth: int) -> None:
         """:meth:`pipeline`, once for each name of a loop that it uses."""
-        looped = self.loops_in([w for s in segs for w in s])
+        self.moved = False
+        # A name that the folder depends on has a way of its own for each value.
+        looped = [v for v in self.loops_in([w for s in segs for w in s]) if v not in self.led_by]
         if not looped:
             self.pipeline(segs, fed, bodies, depth)
         for name in looped:
@@ -949,17 +962,22 @@ def _follow_through(command: str, cwd: str, roots: list[str], env: dict[str, str
     first = _Walk(cwd, env, roots, files=files, free=free, new_files=new_files)
     first.text(command)
     ways = [(name, stay) for name in range(first.names) for stay in ((False, True) if first.unsure else (False,))]
-    if len(ways) > 4 and len(ways) * first.read > MAX_READ:
-        raise TooLong
+    read = 0
     for name, stay in ways[1:]:
-        _Walk(cwd, env, roots, files=files, free=free, new_files=new_files, name=name, stay=stay, seen=first).text(command)
+        way = _Walk(cwd, env, roots, files=files, free=free, new_files=new_files, name=name, stay=stay, seen=first)
+        way.led_by |= first.led_by
+        way.text(command)
+        read += way.read
+        if read > MAX_READ:
+            raise TooLong
     return first
 
 
 def _settings() -> dict[str, str | None]:
     """The guard's own environment, without the values that are no name or
     path, or that may be a password or a token."""
-    return {k: v if _PLAIN_VALUE.fullmatch(v) and not _SECRET.search(k) else None for k, v in os.environ.items()}
+    return {k: v if not _SECRET.search(k) and (_PLAIN_VALUE.fullmatch(v) or k.startswith("MURMURENT_") and v.startswith("/"))
+            else None for k, v in os.environ.items()}
 
 
 def spelled_out(command: str, cwd: str, roots: list[str], free: tuple[str, ...] = (),

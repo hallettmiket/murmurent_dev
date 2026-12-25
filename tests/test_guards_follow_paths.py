@@ -95,6 +95,11 @@ REFUSED = [
     ("cd <A>; for s in " + " ".join(f"n{i}" for i in range(200)) + "; do echo x > a_$s; echo x > b_$s; echo x > c_$s; done; rm old.csv", "<P>"),
     ("for i in $(seq 9); do ls; done; "
      + "; ".join(["echo x"] * 150) + "; for s in " + " ".join(f"x{i}" for i in range(60)) + " p; do cd <R>/append_only/$s && echo x > old.csv; done", "<P>"),
+    ("rm $(ls /tmp/a) $(ls /tmp/b) old.csv", "<A>"), ("rm -rf $(ls /tmp/a) ../p", "<A>"), ("mv $(ls -t /tmp/w | head -1) .", "<I>"),
+    ("cp `ls /tmp/w/a.csv` old.csv", "<A>"), ("cd /tmp; test -f q || cd <A>; rm old.csv", "<P>"),
+    ("grep -F '[[' /tmp/n; rm old.csv", "<A>"),
+    ("for s in " + " ".join(f"S{i}" for i in range(120)) + " p; do cd <R>/append_only/$s; ls $s > $s.log; rm old.csv; cd ..; done", "<P>"),
+    ("for d in x <A>; do cd $d; for f in a b old; do rm $f.csv; done; done", "<P>"),
     ("scp srv:/x/new.csv old.csv", "<A>"), ("scp srv:/x/new.csv <A>/old.csv", "<P>"), ("scp srv:/x/new.csv <I>/", "<P>"),
     ("cd <A> && chmod 600 old.csv", "<P>"), ("cd <A> && truncate -s 0 old.csv", "<P>"),
     ("cd <A> && sudo rm old.csv", "<P>"), ("cd <A> && rm -rf 2024", "<P>"), ("cd <A> && rm -r year=2024", "<P>"),
@@ -166,6 +171,9 @@ ALLOWED = [
     ("ssh core bash -c 'rm old.csv'", "<A>"), ("docker exec box sh -c 'rm -f old.csv'", "<A>"),
     ("(cd /tmp && diff <(sort a) <(sort b); rm -f x.csv)", "<A>"), ("zcat old.csv | tee >(md5sum > /tmp/m) | wc -l", "<I>"),
     ("grep -rn rm . | head", "<I>"), ("truncate -cs 0 /tmp/x", "<I>"),
+    ("for s in " + " ".join(f"S{i}" for i in range(200)) + "; do mkdir -p out/$s; cd out/$s; "
+     "fastqc ../../raw/$s.fq > $s.log; multiqc . -n $s; cd ../..; done", "<P>"),
+    ("cd <A>; ls foo || cd /tmp; rm -f x_1.csv", "<P>"),
     ("scp old.csv srv:/x/", "<I>"), ("scp srv:/x/new.csv new.csv", "<A>"), ("scp <A>/old.csv /tmp/", "<P>"),
     ("pip install numpy", "<I>"), ("conda install -y numpy", "<I>"), ("python -m pip install numpy", "<I>"),
     ("T=$(mktemp -d) && rm -rf $T", "<A>"), ("ssh other 'rm old.csv'", "<A>"), ("find /tmp/b -name x | xargs rm", "<A>"),
@@ -316,6 +324,14 @@ def test_a_setting_that_may_be_a_secret_is_not_shown(lab, monkeypatch):
         for guard in (raw_guard, protected_paths, data_root_guard):
             answer = guard.evaluate({"tool_name": "Bash", "tool_input": {"command": f"rm {lab['A']}/{tail}"}, "cwd": lab["P"]})
             assert "hidden" not in answer.get("reason", "")
+
+
+def test_a_data_root_with_a_space_in_its_path(tmp_path, monkeypatch):
+    held = tmp_path / "lab data" / "append_only" / "p"
+    held.mkdir(parents=True)
+    (held / "old.csv").write_text("x")
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path / "lab data"))
+    assert verdict('rm "$MURMURENT_DATA_ROOT/append_only/p/old.csv"', str(tmp_path)) == "deny"
 
 
 def test_a_failure_to_follow_refuses(lab, monkeypatch):
