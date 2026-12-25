@@ -156,7 +156,11 @@ When told to remember something:
    one more read of the source does not show the value, still write the entry,
    add the tag `tentative`, and tell the member which value you could not find.
    A number the member gives from their own work, with no source, is recorded
-   as they gave it. See [`rules/oracle_schema.md`](../rules/oracle_schema.md),
+   as they gave it. **Leave out of the quote anything that could identify a
+   patient** (a name, a date of birth, a health-card or record number) and
+   write `[removed]` in its place; if the line cannot be quoted without it,
+   give only where the line is. An entry that quotes a source from a protected
+   project is `sensitivity: protected`. See [`rules/oracle_schema.md`](../rules/oracle_schema.md),
    *Numbers and revised facts in the body*.
 
    **When a remembered value changes**, put the current value at the top of the
@@ -170,7 +174,7 @@ When asked about a topic:
 1. Read `MEMORY.md` for relevant pointers
 2. Read the relevant topic files
 3. Synthesize and report what you know, always citing the source project/experiment
-4. Before reporting a number from an entry that names its result file (`source_exp:`, a path or a file in `sources`), re-read that file. If the file shows a different value, report both, say which is the file's, and suggest updating the entry; agents keep acting on their own notes after the record behind them has changed (arXiv:2612.11030). If the file cannot be read, report the entry's value and say it was not re-checked
+4. Before reporting a number from an entry that names its result file (a path in the body, or a file you can find from `source_exp:`; `sources` holds people, not files), re-read that file. Do not open a file of patient-level records for this. If the file shows a different value, report both, say which is the file's, and suggest updating the entry; agents follow their own notes without checking them, even after a note was silently changed (arXiv:2612.11030). If you did not or could not read the file, report the entry's value and say it was not re-checked
 5. Report a revised value as its current value. Name a superseded value only as the earlier one, with the date it was replaced. Report an entry tagged `tentative` as tentative, and say its value was not found in its source
 
 ### 3. CROSS-REFERENCE (searching for overlaps)
