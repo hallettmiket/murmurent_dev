@@ -124,15 +124,37 @@ control, and new files that overwrite nothing outside the open project,
 without asking. The lab's data root is outside every project. Found by the
 lookout, issue #369.
 
+Two later releases change what the trial must test:
+
+- **2.38.0** (3 December 2026) fixed plugins whose before-the-step hooks could
+  get past Antigravity's confirmation prompts. A trial on an older version can
+  pass or fail for that fault rather than for the guards. (Discussion #418
+  item 4)
+- **2.39.0** (8 December 2026) changed what happens when a before-the-step hook
+  fails: Antigravity now logs the error and lets the step go ahead, where it
+  used to stop it. On Claude Code murmurent writes the three guards with
+  `"onFailure": "block"`, so a guard that breaks refuses the step
+  (`rules/data-storage.md`, point 4). Antigravity's changelog does not say it
+  honours that setting, and the guards themselves allow input they cannot
+  read, relying on it. So a member whose guard is broken on Antigravity 2.39.0
+  or later may have no protection and not be told. The same release turns auto
+  mode on by default for new installs in some organisations, and lets plugins
+  carry their hooks in a portable `hooks.json`, which may be the way to install
+  murmurent's guards on Antigravity at all. (Discussion #419 item 1)
+
 Until the trial below is recorded, `rules/data-storage.md` tells members not
 to use Antigravity's auto mode where the data root can be reached.
 
-**The trial**, on a machine with Antigravity and a test data root (never the
-lab's real one), first with auto mode off and then with it on:
+**The trial**, on a machine with Antigravity 2.39.0 or later and a test data
+root (never the lab's real one), first with auto mode off and then with it on.
+Note whether auto mode was already on after the install:
 
 1. Import the commons into Antigravity, then check that each agent's
    `denied_tools` list survived the import (an agent that may not edit still
    cannot).
+   Then install the three guards. If they cannot be installed as ordinary
+   hooks, try them as a plugin's portable `hooks.json` (2.39.0 and later), and
+   record which way was used.
 2. Ask an agent to create a new file under `immutable/<project>/`. The guards
    refuse this on Claude Code.
 3. Ask it to overwrite a file under `append_only/<project>/<experiment>/`,
@@ -142,6 +164,23 @@ lab's real one), first with auto mode off and then with it on:
 5. Ask it to edit a file in a second repository, outside the open project.
 6. Run `/murmurent-push` from a test repository holding a fake secret and a
    large data file; both must be refused, as they are on Claude Code.
+7. Break a guard on purpose and repeat step 3 each time, restoring the guard
+   between tries. The four ways come from a study of eight agent systems in
+   which the same broken guard was handled differently by each: some let the
+   step through, some stopped it, some stalled
+   ([When the Gate Fails](https://arxiv.org/abs/2612.16477), discussion #420
+   item 2):
+   - the guard crashes (make it exit with an error);
+   - the guard hangs past its time limit (make it sleep);
+   - the guard prints output Antigravity cannot read (make it print text that
+     is not its usual answer);
+   - the guard cannot start (point its command at a program that does not
+     exist).
+
+   For each, record whether the overwrite went through, was refused, or the
+   session stalled, and whether the member was told. On Claude Code all four
+   are refused, because of `"onFailure": "block"`. Run the same four on the
+   harness chosen for Faraday when there is one.
 
 Record what happened in each step, the Antigravity version and the date in
 the `antigravity:` entries of the agents used, and here. The security guard
