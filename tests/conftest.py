@@ -102,6 +102,22 @@ def _isolate_machine_settings(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_audit_log(monkeypatch, tmp_path):
+    """Keep a test's audit rows out of the log of whoever runs the tests.
+
+    The audit hook always writes the member's own log, wherever
+    ``MURMURENT_AUDIT_LOG_DIR`` points (issue #455), so a test that sets only
+    that variable would add its rows to the developer's real
+    ``~/.claude/murmurent-audit``. A test that gives itself a home folder keeps
+    it; any other test gets a throwaway one for the audit hook alone."""
+    from murmurent.hooks import audit as _audit
+
+    real = Path.home()
+    monkeypatch.setattr(_audit, "_home",
+                        lambda: Path.home() if Path.home() != real else tmp_path / "_audit_home")
+
+
+@pytest.fixture(autouse=True)
 def _isolate_repos_root(monkeypatch, tmp_path):
     """Point ``MURMURENT_REPOS_ROOT`` at a per-test temp dir so anything that creates
     a lab-mgmt repo (``pi-init`` → ``~/repos/wigamig_<lab>``) never writes into the

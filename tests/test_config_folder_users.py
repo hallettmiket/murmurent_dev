@@ -225,11 +225,14 @@ def test_the_hook_stays_silent_on_input_that_is_not_text(home):
     assert audit.main(stdin=stdin, stdout=out) == 0 and out.getvalue() == ""
 
 
-def test_one_folder_when_nothing_is_moved_or_the_log_has_its_own_setting(monkeypatch, home, tmp_path):
+def test_one_folder_when_nothing_is_moved_and_the_named_folder_comes_last(monkeypatch, home, tmp_path):
     assert audit.log_dirs() == [home / ".claude" / "murmurent-audit"]
     monkeypatch.setenv("MURMURENT_AUDIT_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "moved"))
-    assert audit.log_dirs() == [tmp_path / "logs"]
+    # The member's own folders first, then the one the variable names
+    # (tests/test_audit_own_log.py: it holds a second copy at most).
+    assert audit.log_dirs() == [tmp_path / "moved" / "murmurent-audit",
+                                home / ".claude" / "murmurent-audit", tmp_path / "logs"]
 
 
 def test_a_new_log_is_the_members_alone(home, moved):

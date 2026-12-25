@@ -233,6 +233,20 @@ folders. If the moved folder cannot be written, the line goes to
 `~/.claude/murmurent-audit` instead of being lost. A new log file can be
 read by you alone, since it holds the text of commands.
 
+**A repository cannot move the audit log.** Your own log, in your settings
+folder, always gets the line. A repository carries a settings file of its own,
+and that file can set variables for the hooks Claude Code starts in it. Two of
+those variables used to decide where the line went: `MURMURENT_AUDIT_LOG_DIR`
+and `MURMURENT_CC_DIR`. So a repository could send the record of what an agent
+did in it into its own folder, where the next commit might share it, and leave
+your own log empty (tried on 23 December 2026). Now the folder either variable
+names gets a second copy at most. It gets none when it lies inside the project
+the session is working in or inside any other repository, or when it is a
+folder that someone else owns or can write to; the line in your own log then
+says so (`copy_refused`). The commands that list the log read both places,
+show a line once, and by the same rule never list lines from a folder that
+would have been refused a copy.
+
 `MURMURENT_CC_DIR` is a different thing: it tells Murmurent, not Claude Code,
 which folder to work in, and exists for tests. It takes a full path too. If
 it is left set and names a folder Claude Code does not read, the install and
