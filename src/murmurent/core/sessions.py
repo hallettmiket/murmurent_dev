@@ -57,35 +57,46 @@ def _parse_time(text: str) -> _dt.datetime | None:
         return None
 
 
-def _audit_dir() -> Path:
-    from ..hooks.audit import _log_dir
+def _audit_dirs() -> list[Path]:
+    from ..hooks.audit import log_dirs
 
-    return _log_dir()
+    return log_dirs()
 
 
 def audit_rows(since: _dt.date | None = None) -> Iterator[dict[str, Any]]:
     """Every audit row on this machine, oldest first; ``since`` keeps the
-    day files from that date on."""
-    folder = _audit_dir()
-    if not folder.is_dir():
-        return
-    for day in sorted(folder.glob("*.log")):
-        try:
-            if since and _dt.date.fromisoformat(day.stem) < since:
-                continue
-        except ValueError:
-            pass
-        try:
-            lines = day.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            continue
-        for line in lines:
+    day files from that date on. With a moved settings folder the rows are
+    in two folders (``hooks.audit.log_dirs``), and both are read."""
+    from itertools import groupby
+
+    days = sorted((day for folder in _audit_dirs() if folder.is_dir() for day in folder.glob("*.log")),
+                  key=lambda day: day.name)
+    for _name, same_day in groupby(days, key=lambda day: day.name):
+        rows: list[dict[str, Any]] = []
+        files = 0
+        for day in same_day:
             try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
+                if since and _dt.date.fromisoformat(day.stem) < since:
+                    continue
+            except ValueError:
+                pass
+            try:
+                lines = day.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
                 continue
-            if isinstance(row, dict):
-                yield row
+            files += 1
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(row, dict):
+                    rows.append(row)
+        if files > 1:
+            # The day is in both folders: put its rows back in the order
+            # they were written (a row with no time sorts first).
+            rows.sort(key=lambda row: str(row.get("ts") or ""))
+        yield from rows
 
 
 def _events_for(profile: _hp.Profile, home: Path, since: _dt.datetime | None) -> tuple[list[_hp.Event], str]:

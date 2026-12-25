@@ -73,7 +73,23 @@ def _pi_github(pi_handle: str) -> str:
         pass
     return ""
 NOTEBOOK_DIR_NAME = "lab-notebook"
-PERSONAL_ORACLE_DIR = Path.home() / ".claude" / "agent-memory" / "oracle"
+#: Set to pin the folder (a test does); ``None`` means the oracle's memory
+#: in the settings folder Claude Code reads, found when it is asked for.
+PERSONAL_ORACLE_DIR: Path | None = None
+
+
+def _personal_oracle_dir() -> Path:
+    """``agent-memory/oracle`` in Claude Code's settings folder. Claude
+    Code's documentation does not say whether a subagent's memory moves with
+    ``CLAUDE_CONFIG_DIR`` (read 23 December 2026), so this looks in the moved
+    folder first and, when the memory is not there, in ``~/.claude``."""
+    if PERSONAL_ORACLE_DIR is not None:
+        return PERSONAL_ORACLE_DIR
+    from ..core import harness_claude_code as _cc
+
+    moved = _cc.config_dir() / "agent-memory" / "oracle"
+    usual = Path.home() / ".claude" / "agent-memory" / "oracle"
+    return usual if usual.is_dir() and not moved.is_dir() else moved
 # Per-machine installation manifests, written by the install wizard.
 # One YAML per project; see ``murmurent.dashboard.contract.InstallationRow``.
 INSTALLATIONS_DIR = Path.home() / ".murmurent" / "installations"
@@ -488,12 +504,13 @@ def _member_settings(profile: dict) -> C.MemberSettings:
 
 
 def _personal_oracle(*, limit: int = 5) -> C.PersonalOracleBlock:
-    """Read the personal Oracle memory at ``~/.claude/agent-memory/oracle/``.
+    """Read the personal Oracle memory at ``~/.claude/agent-memory/oracle/``
+    (or the same folder under a moved settings folder).
 
     Returns a shape-correct empty block when the directory is absent so
     the JSX panel can render a friendly empty state.
     """
-    folder = PERSONAL_ORACLE_DIR
+    folder = _personal_oracle_dir()
     # Short display: ``<vault>/oracle/`` style. Use the parent's name to
     # keep it human-readable without leaking the absolute path.
     display_folder = f"{folder.parent.name}/{folder.name}/"
