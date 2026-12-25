@@ -6,7 +6,10 @@ Date:    2026-12-21
 Input:   The run folders under ``~/.murmurent/agent_eval/`` (one JSON record
          for each case, written by ``murmurent agent eval``), and the
          ``run.json`` in each that says how the run was made.
-Output:  A table: for each case, how many runs passed on each side.
+Output:  A table: for each case, how many runs passed on each side; and a
+         sentence for each thing that differed between the sides besides
+         what was meant to (the model that really ran, the grader's model,
+         the effort, the Claude Code version).
 
 A model does not give the same answer twice, so one run of the cases says
 little: the same model has scored 2 and 6 of 8 on the same day. The comparison
@@ -19,6 +22,7 @@ import datetime as _dt
 import json
 import math
 import re
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +52,7 @@ def write_run(run_dir: Path, settings: dict[str, Any]) -> None:
 def read_run(run_dir: Path) -> dict[str, Any]:
     try:
         data = json.loads((run_dir / RUN_FILE).read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -65,7 +69,7 @@ def case_records(run_dir: Path) -> list[dict[str, Any]]:
             continue
         try:
             row = json.loads(f.read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         if (isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"]
                 and row.get("status") in ("PASS", "FAIL", "ERROR")):
@@ -147,11 +151,208 @@ def _cell(t: dict[str, Any] | None) -> str:
 
 
 def _describe(run_dirs: list[Path]) -> str:
-    models = sorted({str(read_run(d).get("model")) for d in run_dirs if read_run(d).get("model")})
     graded = graded_runs(run_dirs)
     empty = len(run_dirs) - graded
-    return (f"{graded} run(s)" + (f", and {empty} that graded nothing" if empty else "")
-            + (f", model {', '.join(models)}" if models else ""))
+    ran = what_ran(run_dirs)
+    on = ", ".join(ran["models"])
+    if ran["asked"]:
+        model = f", model {', '.join(ran['asked'])}" + ("; no model named in some runs" if ran["asked_none"] else "")
+    elif on and not ran["asked_unknown"]:
+        model = f", no model named; ran on {on}"
+    elif on:
+        model = f", ran on {on}; the model asked for is not recorded"
+    else:
+        model = ""
+    return f"{graded} run(s)" + (f", and {empty} that graded nothing" if empty else "") + model
+
+
+def _names(value: Any) -> list[str]:
+    """A record's list of names, whatever a hand-edited record holds there."""
+    return [v for v in value if isinstance(v, str) and v] if isinstance(value, list) else []
+
+
+def _by_claude_code(run: dict[str, Any]) -> bool:
+    """Whether a run's agent sessions were Claude Code's. The effort and the
+    Claude Code version say something only of those; a run in another program
+    has neither, which is not the same as not having written it down."""
+    return (run.get("harness") or "claude") == "claude"
+
+
+def _sessions(run_dirs: list[Path]) -> dict[str, list[dict[str, Any]]]:
+    """For each case, what each of its sessions on this side ran: the models,
+    the grader's models, the effort and the Claude Code version, each ``None``
+    where the record does not say."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for d in run_dirs:
+        claude = _by_claude_code(read_run(d))
+        for row in case_records(d):
+            version = row.get("claude_code_version")
+            out.setdefault(row["id"], []).append({
+                "models": tuple(sorted(set(_names(row.get("models"))))) or None,
+                "grader": tuple(sorted(set(_names(row.get("grader_models"))))) or None,
+                "effort": (row["effort"].strip(),) if claude and isinstance(row.get("effort"), str) else None,
+                "version": (version.strip(),) if claude and isinstance(version, str) and version.strip() else None})
+    return out
+
+
+def what_ran(run_dirs: list[Path]) -> dict[str, Any]:
+    """What the records of one side say ran, over all its runs: the models
+    asked for, the models the sessions and the grading sessions used, the
+    effort the agents were handed, and the Claude Code version.
+
+    Three things are kept apart that are easy to take for one another. A run
+    whose record names a model; a run whose record says none was named
+    (``asked_none``); and a run whose record does not say either way
+    (``asked_unknown``): one made before ``run.json`` existed and labelled
+    afterwards. ``recorded`` says the same of the grader, the effort and the
+    version: whether the records hold them at all."""
+    asked: set[str] = set()
+    asked_none = asked_unknown = False
+    models: set[str] = set()
+    graders: set[str] = set()
+    efforts: set[str] = set()
+    versions: set[str] = set()
+    recorded = {"models": False, "grader": False, "effort": False, "version": False}
+    claude_runs = any_record = False
+    for d in run_dirs:
+        run = read_run(d)
+        claude = _by_claude_code(run)
+        rows = case_records(d)
+        if "model" not in run:
+            asked_unknown = True
+        elif isinstance(run["model"], str) and run["model"].strip():
+            asked.add(run["model"].strip())
+        else:
+            asked_none = True
+        claude_runs = claude_runs or (claude and bool(rows))
+        any_record = any_record or bool(rows)
+        for row in rows:
+            models.update(_names(row.get("models")))
+            recorded["models"] = recorded["models"] or bool(_names(row.get("models")))
+            if "grader_models" in row:
+                recorded["grader"] = True
+                graders.update(_names(row["grader_models"]))
+            if claude and isinstance(row.get("effort"), str):
+                recorded["effort"] = True
+                efforts.add(row["effort"].strip())
+            version = row.get("claude_code_version")
+            if claude and isinstance(version, str) and version.strip():
+                recorded["version"] = True
+                versions.add(version.strip())
+    return {"asked": sorted(asked), "asked_none": asked_none, "asked_unknown": asked_unknown,
+            "models": sorted(models), "grader_models": sorted(graders), "effort": sorted(efforts),
+            "claude_code_versions": sorted(versions), "recorded": recorded, "by_claude_code": claude_runs,
+            "any_record": any_record}
+
+
+def _mix(sessions: list[dict[str, Any]], what: str) -> dict[tuple[str, ...], Fraction]:
+    """The share of a case's sessions that ran each thing, over the sessions
+    whose record says. Shares, not counts: three runs against five on the
+    same model is the same mix."""
+    said = [s[what] for s in sessions if s[what] is not None]
+    return {v: Fraction(said.count(v), len(said)) for v in set(said)}
+
+
+def _differing(a: dict[str, list[dict[str, Any]]], b: dict[str, list[dict[str, Any]]], what: str) -> list[str]:
+    """The cases both sides ran whose sessions did not run the same mix of
+    ``what``. Compared case by case, because two sides can use the same
+    models overall and still have run each case on a different one."""
+    return [c for c in sorted(set(a) & set(b))
+            if _mix(a[c], what) and _mix(b[c], what) and _mix(a[c], what) != _mix(b[c], what)]
+
+
+def _share(sessions: dict[str, list[dict[str, Any]]], cases: list[str], what: str) -> str:
+    """In words, what one side's sessions of those cases ran."""
+    said = [s[what] for c in cases for s in sessions[c] if s[what] is not None]
+    count: dict[str, int] = {}
+    for value in said:
+        for name in value:
+            count[name] = count.get(name, 0) + 1
+    words = {name: name or "the program's default" for name in count}
+    if all(n == len(said) for n in count.values()):
+        return ", ".join(words[name] for name in sorted(count))
+    first, parts = True, []
+    for name in sorted(count, key=lambda k: (-count[k], k)):
+        parts.append(f"{words[name]} in {count[name]} of {len(said)}" + (" sessions" if first else ""))
+        first = False
+    return ", ".join(parts)
+
+
+def _cases(cases: list[str], most: int = 8) -> str:
+    listed = ", ".join(cases[:most]) + (f" and {len(cases) - most} more" if len(cases) > most else "")
+    return ("case " if len(cases) == 1 else "cases ") + listed
+
+
+def _asked(ran: dict[str, Any]) -> tuple[tuple[str, ...], bool]:
+    return tuple(ran["asked"]), bool(ran["asked_none"])
+
+
+def _asked_words(ran: dict[str, Any]) -> str:
+    return "; ".join(ran["asked"] + (["no model named"] if ran["asked_none"] else []))
+
+
+def notes(base: str, new: str, base_runs: list[Path], new_runs: list[Path]) -> list[str]:
+    """What differs between the two sides besides what the reader meant to
+    change, one plain sentence each.
+
+    Two sides that were each asked for one model, and not the same one, get
+    no sentence about the model: that difference is the comparison. A side
+    whose records do not say what was asked for is never taken to have asked
+    for nothing; the sentence then says the records are silent. A side whose
+    records say nothing about the grader, the effort or the version, where
+    the other side's do, is named, so that silence is not read as "the
+    same"."""
+    a, b = what_ran(base_runs), what_ran(new_runs)
+    sa, sb = _sessions(base_runs), _sessions(new_runs)
+    out: list[str] = []
+
+    def sides(cases: list[str], what: str) -> str:
+        one, other = _share(sa, cases, what), _share(sb, cases, what)
+        same = " Each side used the same ones overall, but not for the same cases." if one == other else ""
+        return f"in {_cases(cases)}: {base} on {one}; {new} on {other}.{same}"
+
+    cases = _differing(sa, sb, "models")
+    if cases:
+        silent = [label for label, side in ((base, a), (new, b)) if side["asked_unknown"]]
+        uniform = all(len(side["asked"]) + side["asked_none"] == 1 for side in (a, b))
+        if silent:
+            out.append(f"The sessions did not run on the same models {sides(cases, 'models')} The records of "
+                       f"{' and of '.join(silent)} do not say which model was asked for, so it cannot be told "
+                       "whether that was meant.")
+        elif _asked(a) == _asked(b):
+            lead = ("Neither side named a model" if not a["asked"] else
+                    f"Both sides were asked for {a['asked'][0]}" if uniform else
+                    f"Both sides were asked the same way ({_asked_words(a)})")
+            out.append(f"{lead}, yet the sessions did not run on the same models {sides(cases, 'models')} "
+                       "A difference between the two sides may come from the model and not from what you changed.")
+        elif not uniform:
+            mixed = [f"{label} ({_asked_words(side)})" for label, side in ((base, a), (new, b))
+                     if len(side["asked"]) + side["asked_none"] > 1]
+            out.append(f"The sessions did not run on the same models {sides(cases, 'models')} The runs of "
+                       f"{' and of '.join(mixed)} were not all asked for the same model, so part of a "
+                       "difference between the two sides may come from the model.")
+    cases = _differing(sa, sb, "grader")
+    if cases:
+        out.append(f"The grading did not run on the same models {sides(cases, 'grader')} "
+                   "The two sides may not have been marked by the same grader.")
+    cases = _differing(sa, sb, "effort")
+    if cases:
+        out.append(f"The agent was not handed the same effort {sides(cases, 'effort')} "
+                   "An agent that thinks harder can pass a case the same instructions failed.")
+    cases = _differing(sa, sb, "version")
+    if cases:
+        out.append(f"Claude Code was not the same version {sides(cases, 'version')} The model and the "
+                   "effort a session starts with can change from one version to the next.")
+    words = {"models": "which models ran", "grader": "the grader's model", "effort": "the effort",
+             "version": "the Claude Code version"}
+    for label, side, other in ((base, a, b), (new, b, a)):
+        # A side with no record at all has nothing to be silent about, and a
+        # side run in another program has no Claude Code effort or version.
+        silent = [words[k] for k in words if side["any_record"] and other["recorded"][k] and not side["recorded"][k]
+                  and (k in ("models", "grader") or side["by_claude_code"])]
+        if silent:
+            out.append(f"The records of {label} do not say {', '.join(silent)}, so that could not be compared.")
+    return out
 
 
 def graded_runs(run_dirs: list[Path]) -> int:
@@ -174,8 +375,11 @@ def compare(base: str, new: str) -> dict[str, Any]:
            for side, t in (("base", a), ("new", b))}
     for side in tot.values():
         side["n"] = side["PASS"] + side["FAIL"] + side["ERROR"]
-    return {"base": {"selector": base, "runs": [d.name for d in base_runs], "what": _describe(base_runs)},
-            "new": {"selector": new, "runs": [d.name for d in new_runs], "what": _describe(new_runs)},
+    return {"base": {"selector": base, "runs": [d.name for d in base_runs], "what": _describe(base_runs),
+                     "ran": what_ran(base_runs)},
+            "new": {"selector": new, "runs": [d.name for d in new_runs], "what": _describe(new_runs),
+                    "ran": what_ran(new_runs)},
+            "notes": notes(base, new, base_runs, new_runs),
             "graded_runs": {"base": graded_runs(base_runs), "new": graded_runs(new_runs)},
             "cases": {c: {"agent": (a.get(c) or b.get(c))["agent"], "title": (a.get(c) or b.get(c))["title"],
                           "base": a.get(c), "new": b.get(c)} for c in sorted(set(a) | set(b))},
@@ -202,6 +406,7 @@ def compare_text(base: str, new: str) -> str:
     only = [cid for cid in c["cases"] if cid not in c["shared"]]
     if only:
         lines.append(f"Left out of the totals, because only one side ran them: {', '.join(only)}.")
+    lines += c["notes"]
     p = c["chance"]
     few = min(c["graded_runs"]["base"], c["graded_runs"]["new"]) < 3
     if tb["n"] and tn["n"]:
