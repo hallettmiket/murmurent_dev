@@ -36,7 +36,8 @@ sources:      ['@handle']             # who observed / contributed
   name in Oracle digests and MCP responses.
 - **date**: ISO date the entry was first written. Not auto-updated on
   subsequent edits — for revision history, append a dated section to
-  the body instead.
+  the body instead. When a value in the entry changes, the current value
+  also goes at the top of the body (see *Numbers and revised facts* below).
 - **project**: the project that surfaced this finding. Use `general`
   when the entry is not project-specific (tooling assessments,
   cross-cutting methods, etc.). Multiple projects: pick the primary,
@@ -100,6 +101,39 @@ neither a `reviewed` date nor a dated section, and it stops listing an entry
 once `superseded_by` is set. See
 [`docs/oracle-workflow.md`](../docs/oracle-workflow.md), "Reviewing what the
 Oracle holds".
+
+## Numbers and revised facts in the body
+
+Two habits keep a remembered value from being recalled wrongly. Neither adds
+a field, and an entry written before them stays valid.
+
+- **Quote the source line for a number.** A number or a named fact taken from
+  a source (a paper, a data file, a web page, an experiment's notebook) is
+  written with the line of that source that shows it, quoted, and where the
+  line is. If the value cannot be found in the source after one more read,
+  the entry is still written, with the tag `tentative`, and it is not staged
+  for the Lab Oracle until the quote is added. A value the member states from
+  their own work, with no source to quote, is recorded as they gave it, as
+  before. In a study of agents writing to memory, this one check stopped
+  wrong values entering memory in every design tested
+  ([ADMIT](https://arxiv.org/abs/2612.18217), discussion #420 item 3).
+- **A revised fact leads with the current value.** When a value is
+  corrected, the body opens with the current value, and the earlier one stays
+  below in its dated section, marked `Superseded on <YYYY-MM-DD>`. When both
+  values sit in an entry with nothing to say which one holds, models gave the
+  old one in about half of their answers
+  ([TASK Memory](https://arxiv.org/abs/2611.34762), discussion #414 item 2).
+  For a whole entry that is replaced, use `superseded_by` instead.
+
+```markdown
+**Current (2026-12-20):** the plate reader's gain for the FP assay is 1450.
+
+## 2026-12-20
+Gain changed after the lamp was replaced.
+
+## 2026-11-03
+Superseded on 2026-12-20: gain 1200.
+```
 
 ## File naming
 

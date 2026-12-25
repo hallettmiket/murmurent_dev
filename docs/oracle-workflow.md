@@ -25,6 +25,12 @@ Required frontmatter: `title`, `date`, `project`, `sensitivity`,
 `tags`, `sources`. Optional: `related` (Obsidian wikilinks), `source_sea`, `source_exp`, `url`,
 `reviewed`, `superseded_by`.
 
+In the body, a number taken from a source is written with the source's line
+quoted, or the entry is tagged `tentative` and is not staged for the Lab
+Oracle; a corrected value leads the body, and the earlier one is marked
+`Superseded on <date>`. See the schema's *Numbers and revised facts in the
+body*.
+
 ## Personal Oracle
 
 Lives in your Obsidian vault under `oracle/`. Resolve the path on

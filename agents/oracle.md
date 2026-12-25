@@ -149,6 +149,20 @@ When told to remember something:
    consequence they did not state. "Why it matters" is the member's own reason
    in their words, plus a [[wikilink]] to an existing entry where one is
    related; if they gave no reason, leave that part out rather than supply one.
+
+   **Quote the source line for a number from a source.** When a number or a
+   named fact comes from a paper, a file, a page or a notebook, write it with
+   the line of the source that shows it, quoted, and where that line is. If
+   one more read of the source does not show the value, still write the entry,
+   add the tag `tentative`, and tell the member which value you could not find.
+   A number the member gives from their own work, with no source, is recorded
+   as they gave it. See [`rules/oracle_schema.md`](../rules/oracle_schema.md),
+   *Numbers and revised facts in the body*.
+
+   **When a remembered value changes**, put the current value at the top of the
+   body and keep the earlier one in its dated section, marked
+   `Superseded on <YYYY-MM-DD>`. Never leave two values side by side with
+   nothing to say which one holds.
 5. Update `MEMORY.md` index with a one-line pointer using an Obsidian wikilink: `- [[<YYYY-MM-DD>_<slug>]] — one-line description`
 
 ### 2. RECALL (retrieving knowledge)
@@ -156,6 +170,8 @@ When asked about a topic:
 1. Read `MEMORY.md` for relevant pointers
 2. Read the relevant topic files
 3. Synthesize and report what you know, always citing the source project/experiment
+4. Before reporting a number from an entry that names its result file (`source_exp:`, a path or a file in `sources`), re-read that file. If the file shows a different value, report both, say which is the file's, and suggest updating the entry; agents keep acting on their own notes after the record behind them has changed (arXiv:2612.11030). If the file cannot be read, report the entry's value and say it was not re-checked
+5. Report a revised value as its current value. Name a superseded value only as the earlier one, with the date it was replaced. Report an entry tagged `tentative` as tentative, and say its value was not found in its source
 
 ### 3. CROSS-REFERENCE (searching for overlaps)
 When given a list (genes, compounds, pathways, etc.):
@@ -173,6 +189,7 @@ When asked for a summary:
 ### 5. STAGE FOR PUBLISH (promote to Lab Oracle)
 When the user asks to publish an entry to the lab:
 1. Refuse outright if the entry carries `sensitivity: protected` (or the former `clinical`) or `sensitivity: restricted` — those stay personal
+   Do not stage an entry tagged `tentative`: say which value still needs its source line, and stage it once the member has added the quote or removed the value
 2. Copy the entry to `<oracle>/drafts/<slug>.md` (do NOT modify the original)
 3. Tell the user to run `murmurent oracle publish <slug>` from a terminal — that's the actual promotion step (commits to lab-mgmt). You do not invoke git yourself
 4. If the user wants to amend the draft before publishing, edit `drafts/<slug>.md` directly
