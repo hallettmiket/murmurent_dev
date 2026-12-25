@@ -369,6 +369,30 @@ def test_agents_are_passed_in_with_their_model(tmp_path):
     assert "model" not in defs["scribe"]
 
 
+def test_agents_are_passed_in_with_their_effort_level(tmp_path):
+    """A case grades an agent as a member's session runs it: with the effort
+    level its file names. A level Claude Code does not know is left out, so a
+    slip in one agent file cannot stop every case."""
+    root = _repo(tmp_path)
+    (root / "agents" / "lawyer.md").write_text(
+        "---\nname: lawyer\ndescription: counsel\nmodel: inherit\neffort: high\n---\nLawyer body.\n")
+    defs = ae.agents_definitions(root)
+    assert defs["lawyer"] == {"description": "counsel", "prompt": "Lawyer body.\n", "effort": "high"}
+    assert "effort" not in defs["scribe"]
+    for bad in ("ultra", "High", "", "[high]", "3", "true"):
+        (root / "agents" / "lawyer.md").write_text(
+            f"---\nname: lawyer\ndescription: counsel\neffort: {bad}\n---\nLawyer body.\n")
+        assert "effort" not in ae.agents_definitions(root)["lawyer"], bad
+
+
+def test_the_commons_agents_that_name_an_effort_are_graded_at_it():
+    root = Path(__file__).resolve().parent.parent
+    defs = ae.agents_definitions(root)
+    with_effort = {name for name, entry in defs.items() if "effort" in entry}
+    assert with_effort == {"adversary", "conscience", "detective", "judge", "lawyer"}
+    assert {defs[name]["effort"] for name in with_effort} == {"high"}
+
+
 def test_commons_rules_never_include_local(tmp_path):
     root = _repo(tmp_path)
     (root / "rules" / "local").mkdir(parents=True)

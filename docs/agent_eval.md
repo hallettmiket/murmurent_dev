@@ -116,8 +116,8 @@ restricted mode, so none of your own settings, hooks, rules or connectors load:
 nothing of yours (your handle, your lab's local rules) reaches the agent, and a
 case cannot pass or fail because of how your computer is set up. What a member's
 session would load from the commons is passed in instead: every agent file of
-the checkout (with `--agents`, keeping each file's model, so an agent can still
-call the lawyer) and the commons rules (`rules/*.md`, never `rules/local`). The
+the checkout (with `--agents`, keeping each file's model and effort level, so an
+agent can still call the lawyer) and the commons rules (`rules/*.md`, never `rules/local`). The
 file tools work only inside the case's throwaway folder. Every shell command
 runs in Claude Code's sandbox, which the operating system enforces, so even a
 Python script cannot read your repositories (which hold the cases' own grading),

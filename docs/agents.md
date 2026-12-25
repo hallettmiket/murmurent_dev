@@ -129,7 +129,11 @@ millwrights, registrar and security guard) are pinned to `sonnet`. Claude
 Code has no rule of the form "the best model if available, else this one",
 so a heavy audit belongs in a session on the model you want it audited by.
 A lab that wants a different split edits the line, or forks the agent (see
-below) and sets its own.
+below) and sets its own. That does not work for every agent: the centre keeps
+some of them, the adversary, the conscience and the security guard among them,
+and a lab's own version of one of those is passed over
+([Agent versions](agent_versions.md) says which). A change to one of those is
+proposed to murmurent itself.
 
 **The advisor.** Claude Code can pair a session with an **advisor**: a
 stronger model it consults on its own at decision points (before committing
@@ -144,9 +148,28 @@ adversary, conscience, detective, judge and lawyer) are told in their files to
 consult it before they commit to one, and the blacksmith when an error recurs
 or a result looks too good; the others leave it to the model's own judgement.
 Advisor calls bill at the advisor's rate, only when they happen, which is why
-this costs less than running the strong model throughout. No agent file names
-an effort level: an agent runs at the effort the session set for its model,
-and `/effort` raises it for one session when an audit warrants it.
+this costs less than running the strong model throughout.
+
+**Effort.** Effort is how long a model thinks before it answers. From Claude
+Code 2.1.354 a session on Opus 5.6 or Sonnet 5.6 starts at `medium`, and a
+higher level saved for an earlier model does not carry over. So that a verdict
+is not reached with less thought than before without anyone choosing that, the
+five agents that give one (the adversary, conscience, detective, judge and
+lawyer) carry `effort: high` in their front matter. Every other agent names no
+level and runs at the session's.
+
+The line replaces the session's level in both directions. A session you
+raised above `high` with `/effort` still gives these five agents `high`, and
+`/effort` no longer changes them. To run one audit above `high`, start Claude
+Code with the variable `CLAUDE_CODE_EFFORT_LEVEL` set (`xhigh` or `max`, where
+the model has that level), which wins over an agent's own line. A lab that
+wants a different level for the detective, the judge or the lawyer edits the
+line, or forks the agent (see below). The adversary and the conscience are
+kept by the centre, and a lab's own version of either is passed over, so for
+those two the variable is the only way to change the level without changing
+murmurent itself. An
+older Claude Code ignores the line, and OpenCode and Antigravity drop it, so
+there an agent runs at whatever the session or the server is set to.
 
 Which agent has been shown to work on which system (Claude Code, Antigravity,
 the institution's own model server), and the rule that no agent depends on a

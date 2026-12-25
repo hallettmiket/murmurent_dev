@@ -8,6 +8,7 @@ Output: pytest cases asserting all eight agents load with valid frontmatter.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -224,3 +225,78 @@ def test_harness_matrix_script_runs(tmp_path: Path) -> None:
     out = subprocess.run([sys.executable, str(script), "--agents", str(REPO_AGENTS_DIR),
                           "--runs", str(runs)], capture_output=True, text=True, check=True).stdout
     assert "| lawyer |" in out and "1 run recorded" in out
+
+
+# --- Effort (lookout report #460, item 2) ----------------------------------
+#
+# Claude Code reads ``effort`` in an agent's front matter and uses it in place
+# of the session's level. From 2.1.354 a session on the newest models starts
+# at medium, so the agents that give a verdict name their own.
+
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+VERDICT_AGENTS = ("adversary", "conscience", "detective", "judge", "lawyer")
+
+
+def test_agents_that_give_a_verdict_name_their_effort() -> None:
+    for name in VERDICT_AGENTS:
+        fm, _ = _front_matter_and_body(REPO_AGENTS_DIR / f"{name}.md")
+        assert fm.get("effort") == "high", f"{name}: effort is {fm.get('effort')!r}, not 'high'"
+
+
+def test_an_effort_line_names_a_level_claude_code_knows() -> None:
+    """A level Claude Code does not know is ignored without a word, which
+    would leave the agent at the session's level with nobody the wiser."""
+    for path in sorted(REPO_AGENTS_DIR.glob("*.md")):
+        fm, _ = _front_matter_and_body(path)
+        if "effort" in fm:
+            assert fm["effort"] in EFFORT_LEVELS, f"{path.stem}: effort {fm['effort']!r}"
+
+
+def test_the_guide_names_every_agent_that_sets_its_effort() -> None:
+    """``docs/agents.md`` says which agents carry an effort line. An agent
+    that gains one without the guide saying so would run at a level its
+    readers do not expect."""
+    guide = (REPO_AGENTS_DIR.parent / "docs" / "agents.md").read_text(encoding="utf-8")
+    start = guide.index("**Effort.**")
+    paragraph = guide[start:guide.index("\n\n", start)]
+    names = [path.stem.replace("_", " ") for path in REPO_AGENTS_DIR.glob("*.md")]
+    for path in sorted(REPO_AGENTS_DIR.glob("*.md")):
+        fm, _ = _front_matter_and_body(path)
+        if "effort" in fm:
+            assert _names(paragraph, path.stem.replace("_", " "), names), (
+                f"{path.stem} sets effort; the guide does not say so")
+
+
+def _names(text: str, name: str, names: list[str]) -> bool:
+    """Does ``text`` name the agent ``name``, and not only a longer agent's
+    name that holds it (the centre millwright for the millwright, the lab
+    oracle for the oracle)?"""
+    text = " ".join(text.split())                     # a name may break over two lines
+    for longer in names:
+        if longer != name and name in longer:
+            text = text.replace(longer, "")
+    return re.search(rf"\b{re.escape(name)}\b", text) is not None
+
+
+def test_one_agent_s_name_inside_another_s_does_not_count() -> None:
+    names = ["millwright", "centre millwright", "oracle", "lab oracle", "judge"]
+    assert not _names("the centre millwright and the lab oracle", "millwright", names)
+    assert not _names("the centre millwright and the lab oracle", "oracle", names)
+    assert _names("the millwright, the centre millwright and the oracle", "millwright", names)
+    assert _names("the millwright, the centre millwright and the oracle", "oracle", names)
+    assert not _names("the judges", "judge", names) and _names("(the judge)", "judge", names)
+    assert not _names("the centre\nmillwright and the lab\n  oracle", "millwright", names)
+    assert not _names("the centre\nmillwright and the lab\n  oracle", "oracle", names)
+    assert _names("the centre\nmillwright", "centre millwright", names)
+
+
+def test_the_other_systems_do_not_receive_the_effort_line(tmp_path: Path) -> None:
+    """OpenCode and Antigravity give ``effort`` another meaning or none, so
+    the files murmurent writes for them leave it out."""
+    from murmurent.core import harness_antigravity, harness_opencode
+
+    assert "effort" not in harness_opencode.AGENT_KEYS
+    rendered = harness_antigravity.AntigravityProfile().render_agents(
+        [REPO_AGENTS_DIR / "adversary.md"], tmp_path)
+    assert rendered and "effort" in rendered[0].dropped
+    assert "\neffort:" not in rendered[0].text
