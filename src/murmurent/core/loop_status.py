@@ -17,7 +17,38 @@ from typing import Any
 from . import loop_records as _lr
 from .loop_records import Loop
 
-STAGE_DESIGN = "DESIGN"
+STAGE_DESIGN, STAGE_MAKE, STAGE_TEST, STAGE_ANALYZE = "DESIGN", "MAKE", "TEST", "ANALYZE"
+
+
+def core_booking(memo: Any) -> str:
+    """For a memo to a core that points at a booking: the state the core's
+    own record gives it. The core's record stays the authority."""
+    request_id = str(memo.meta.get("request_id") or "").strip()
+    if memo.destination != "core" or not request_id:
+        return ""
+    try:
+        from . import service_requests
+        found = service_requests.get_request(memo.assignee.lstrip("@"), request_id,
+                                             env=memo.loop.env)
+    except Exception:  # noqa: BLE001
+        return "booking could not be read"
+    return f"booking {request_id}: {found.state}" if found else f"booking {request_id}: not found"
+
+
+def memo_states(loop: Loop, cycle: int) -> list[dict[str, Any]]:
+    from . import loop_memo as _memo
+    out = []
+    for memo in _memo.memos_of(loop, cycle):
+        if memo.record.error:
+            out.append({"memo": memo.id, "state": "unreadable", "final": False,
+                        "waiting_on": "", "notes": [memo.record.error]})
+            continue
+        st = _memo.memo_state(memo)
+        out.append({"memo": memo.id, "stage": memo.stage, "state": st.label, "final": st.final,
+                    "assigned_to": memo.assignee, "destination": memo.destination,
+                    "due": str(memo.meta.get("due") or ""), "waiting_on": st.waiting_on,
+                    "notes": st.notes, "booking": core_booking(memo)})
+    return out
 
 
 def design_state(loop: Loop, cycle: int) -> dict[str, Any]:
@@ -81,6 +112,22 @@ def loop_state(loop: Loop) -> dict[str, Any]:
         if design["state"] != "signed" and sign.valid:
             state.update(stage=STAGE_DESIGN, waiting_on=design.get("waiting_on", ""),
                          next=design.get("next", ""))
+        memos = memo_states(loop, cycle)
+        state["memos"] = memos
+        if "stage" not in state:
+            still_open = [m for m in memos if not m["final"]]
+            if not memos:
+                state.update(stage=STAGE_TEST, waiting_on=", ".join(loop.designated),
+                             next=f"murmurent loop memo new {loop.name} --stage test ...")
+            elif still_open:
+                make = any(m.get("stage") == "make" for m in still_open)
+                state.update(stage=STAGE_MAKE if make else STAGE_TEST,
+                             waiting_on="; ".join(dict.fromkeys(
+                                 f"{m['waiting_on']} ({m['memo']})" for m in still_open
+                                 if m["waiting_on"])))
+            else:
+                state.update(stage=STAGE_ANALYZE, waiting_on=", ".join(loop.designated),
+                             next=f"murmurent loop analyze {loop.name}")
     state.setdefault("stage", STAGE_DESIGN)
     return state
 
@@ -111,8 +158,13 @@ def format_state(state: dict[str, Any]) -> list[str]:
             lines.append(f"                - {p}")
         if design.get("why") and design["state"] != "signed":
             lines.append(f"                {design['why']}")
-    for extra in state.get("lines", []):
-        lines.append(extra)
+    for m in state.get("memos", []):
+        lines.append(f"  memo {m['memo']}:  {m['state']}"
+                     + (f", for {m['assigned_to']}" if m.get("assigned_to") else "")
+                     + (f", due {m['due']}" if m.get("due") and not m["final"] else "")
+                     + (f"; {m['booking']}" if m.get("booking") else ""))
+        for text in m.get("notes", []):
+            lines.append(f"                {text}")
     lines.append(f"  primary tests so far, all cycles: {state['primary_tests_so_far']}")
     if state.get("waiting_on"):
         lines.append(f"  waiting on:   {state['waiting_on']}")

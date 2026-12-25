@@ -154,6 +154,17 @@ def world(tmp_path, monkeypatch) -> World:
     monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
     monkeypatch.setenv("MURMURENT_MACHINE_ROLE", "host")
     w = World(tmp_path, repo, lab, data, monkeypatch)
+    # Nothing is ever posted for real: every line a loop would send to Slack
+    # lands in ``w.posted`` instead.
+    from murmurent.core import loop_memo
+
+    def fake_poster(channel_id, text, token=None):
+        w.posted.append((channel_id, text))
+        return True
+
+    monkeypatch.setattr(loop_memo, "SLACK_POSTER", fake_poster)
+    monkeypatch.setattr(loop_memo, "SLACK_TOKEN", "SYNTHETIC-token")
+    monkeypatch.delenv("MURMURENT_LOOP_SLACK", raising=False)
     w.project()
     w.user("lead")
     w.terminal(True)
@@ -200,3 +211,55 @@ def signed_design(w: World) -> None:
     fill_design(w)
     audit(w)
     w.ok("approve", LOOP, "--design", user="member")
+
+
+PROTOCOL = "protocols/SYNTHETIC_viability.md"
+
+
+def new_memo(w: World, *args: str, assign: str = "@bench", stage: str = "test",
+             assay: str | None = "plate_viability", samples: tuple[str, ...] = ("SYNTHETIC_cmpd_01",),
+             fill: bool = True) -> str:
+    """``loop memo new`` under a signed design, then the lines a person fills
+    in. Returns the memo's identifier."""
+    protocol = w.repo / PROTOCOL
+    if not protocol.exists():
+        protocol.parent.mkdir(parents=True, exist_ok=True)
+        protocol.write_text("SYNTHETIC protocol: seed, dose, read at 72 h.\n", encoding="utf-8")
+    command = ["memo", "new", LOOP, "--stage", stage, "--assign", assign,
+               "--due", "2027-01-15", "--protocol", PROTOCOL]
+    if assay:
+        command += ["--assay", assay]
+    out = w.ok(*command, *args)
+    memo_id = re.search(r"memos/(C\d+-[MT]\d+)\.md", out.output).group(1)
+    if fill:
+        fill_memo(w, memo_id, samples)
+    return memo_id
+
+
+def memo_file(w: World, memo_id: str) -> Path:
+    return w.loop_dir / f"cycle_{int(memo_id[1:3]):02d}" / "memos" / f"{memo_id}.md"
+
+
+def fill_memo(w: World, memo_id: str, samples: tuple[str, ...] = ("SYNTHETIC_cmpd_01",)) -> None:
+    path = memo_file(w, memo_id)
+    text = path.read_text(encoding="utf-8")
+    for label in ("Why", "Samples", "Controls", "Return", "Ask first"):
+        text = text.replace(f"\n{label}:\n", f"\n{label}: SYNTHETIC line for {label.lower()}.\n")
+    path.write_text(text, encoding="utf-8")
+    listing = path.with_name(f"{memo_id}_samples.csv")
+    with listing.open("a", encoding="utf-8") as handle:
+        for s in samples:
+            handle.write(f"{s},SYNTHETIC compound\n")
+
+
+def memo_to(w: World, state: str, *args: str, **kwargs) -> str:
+    """A memo taken as far as ``state``: approved, sent, agreed or in progress."""
+    memo_id = new_memo(w, *args, **kwargs)
+    steps = [("approve", "member"), ("send", "member"), ("agree", "bench"), ("start", "bench")]
+    upto = {"approved": 1, "sent": 2, "agreed": 3, "in progress": 4}[state]
+    for act, who in steps[:upto]:
+        if act == "approve":
+            w.ok("approve", LOOP, "--memo", memo_id, user=who)
+        else:
+            w.ok("memo", act, memo_id, user=who)
+    return memo_id

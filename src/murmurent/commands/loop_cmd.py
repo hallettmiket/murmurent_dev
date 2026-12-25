@@ -21,6 +21,7 @@ from pathlib import Path
 
 import click
 
+from ..core import loop_memo as _memo
 from ..core import loop_ops as _ops
 from ..core import loop_records as _lr
 from ..core import loop_status as _status
@@ -160,13 +161,21 @@ def _show_report(loop: _lr.Loop, audit: _lr.Audit) -> None:
                                     "nobody is there to answer.")
 @click.argument("name", required=False)
 @click.option("--design", "design", is_flag=True, help="Sign the current cycle's design.")
+@click.option("--memo", "memo_id", metavar="ID", help="Sign a job memo, such as C01-T1. A "
+              "designated member signs; for work that leaves the project, the lead.")
 @click.option("--reason", default="", help="Needed to sign a design again after its first "
                                            "return: the amendment is recorded with this reason.")
 @repo_option
-def loop_approve(name: str | None, design: bool, reason: str, repo_path: str | None) -> None:
+def loop_approve(name: str | None, design: bool, memo_id: str | None, reason: str,
+                 repo_path: str | None) -> None:
     try:
         _ops.require_terminal("murmurent loop approve")
         me = _ops.who_am_i()
+        if design and memo_id:
+            raise _lr.LoopError("sign one record at a time: --design or --memo")
+        if memo_id:
+            _approve_memo(_memo.find_memo(repo_from(repo_path), memo_id, name), me)
+            return
         loop = _loop(repo_path, name)
         if design:
             _approve_design(loop, me, reason)
@@ -188,19 +197,267 @@ def loop_approve(name: str | None, design: bool, reason: str, repo_path: str | N
 def _approve_design(loop: _lr.Loop, me: str, reason: str) -> None:
     cycle = loop.current_cycle
     record, audit, after = _ops.design_to_sign(loop, cycle, me)
-    click.echo(f"You ({me}) are signing the design of cycle {cycle}, {loop.rel(record.path)}.")
+    _echo(f"You ({me}) are signing the design of cycle {cycle}, {loop.rel(record.path)}.")
     if audit.verdict == "Questions":
-        click.echo("The audit left questions. Read them before you sign:")
+        _echo("The audit left questions. Read them before you sign:")
         _show_report(loop, audit)
     else:
-        click.echo(f"The audit's verdict: {audit.line}")
+        _echo(f"The audit's verdict: {audit.line}")
     if after:
-        click.echo(f"This cycle already has {after} return(s). Signing now is an amendment "
+        _echo(f"This cycle already has {after} return(s). Signing now is an amendment "
                    "made after data; it is recorded with your reason, and the analysis "
                    "must list it.")
     _confirm("Sign the design?")
     _ops.approve_design(loop, cycle, me, reason=reason)
-    click.echo("Signed." if not after else "Signed, and recorded as an amendment after data.")
+    _echo("Signed." if not after else "Signed, and recorded as an amendment after data.")
+
+
+def _approve_memo(memo: _memo.Memo, me: str) -> None:
+    before = _memo.memo_to_sign(memo, me)
+    loop = memo.loop
+    _echo(f"You ({me}) are signing memo {memo.id}, {loop.rel(memo.record.path)}:")
+    for key in ("stage", "assay", "destination", "assigned_to", "due", "protocol", "samples"):
+        _echo(f"  {key}: {memo.meta.get(key)}")
+    if memo.outside:
+        _echo(f"  agreement: {memo.meta.get('agreement')}")
+        if _memo.needs_counsel(memo):
+            _echo(f"  counsel: {_memo.counsel_of(memo).get('verdict')}")
+        _echo("This work leaves the project. Your signature records that the agreement "
+                   "above exists; murmurent has not read it.")
+    for change in _memo.proposals(memo) if before.state == _memo.PROPOSED else []:
+        _echo(f"  proposed by {change.get('by')}: {change.get('change')} "
+                   f"(reason: {change.get('reason')})")
+    if before.state not in (_memo.DRAFT, _memo.APPROVED):
+        _echo(f"The memo was {before.state}. Signing it again sets it back to approved: "
+                   "it is sent and agreed again, because what was agreed was the earlier text.")
+    _confirm(f"Sign memo {memo.id}?")
+    _echo(_memo.approve_memo(memo, me))
+    _echo(f"Signed. Next: murmurent loop memo send {memo.id}")
+
+
+# ---- job memos -------------------------------------------------------------------------------
+
+loop_option = click.option("--loop", "loop_name", metavar="LOOP",
+                           help="The loop; needed only when two loops have a memo of this name.")
+
+
+@loop_group.group("memo", help="Job memos: the written requests for bench work. new, list, "
+                               "show, counsel, send, agree, propose, start, decline, accept.")
+def memo_group() -> None:
+    pass
+
+
+def _find(repo_path: str | None, memo_id: str, loop_name: str | None) -> _memo.Memo:
+    return _memo.find_memo(repo_from(repo_path), memo_id, loop_name)
+
+
+@memo_group.command("new", help="Write a draft memo and its sample list for the current "
+                                "cycle, which needs a signed design. Then fill in its lines "
+                                "and its sample list, and have it signed. A repeat of bench "
+                                "work is always a new memo: --repeat-of names the one repeated.")
+@click.argument("name", required=False)
+@click.option("--stage", type=click.Choice(["make", "test"]), help="make or test.")
+@click.option("--assay", default="", help="The assay format the result returns in.")
+@click.option("--assign", "assigned_to", default="", metavar="WHO",
+              help="Who does the work: a member's handle, or the lab, core or remote "
+                   "laboratory by name.")
+@click.option("--to", "destination", type=click.Choice(_memo.DESTINATIONS), default="member",
+              show_default=True, help="Where the work goes. lab, core and remote_lab leave "
+                                      "the project and need an agreement on record.")
+@click.option("--due", default="", metavar="YYYY-MM-DD")
+@click.option("--protocol", default="", metavar="PATH",
+              help="The protocol file, from the top of the repository.")
+@click.option("--reagent", "reagents", multiple=True, help="A reagent by name; repeat for more.")
+@click.option("--title", default="")
+@click.option("--agreement", default="", help="For work leaving the project: the reference "
+              "of the transfer, sharing or service agreement, or \"none needed\" and who said so.")
+@click.option("--request-id", default="", help="For a core: the booking this memo points at.")
+@click.option("--predictions", default="", help="In a shared loop: the file of the model's "
+              "predictions for the batch, beside the memo.")
+@click.option("--repeat-of", default="", metavar="ID", help="The memo this one repeats.")
+@repo_option
+def memo_new(name: str | None, stage: str | None, assay: str, assigned_to: str, destination: str,
+             due: str, protocol: str, reagents: tuple[str, ...], title: str, agreement: str,
+             request_id: str, predictions: str, repeat_of: str, repo_path: str | None) -> None:
+    try:
+        loop = _loop(repo_path, name)
+        memo = _memo.new_memo(
+            loop, stage=stage or "", assigned_to=assigned_to, due=due, assay=assay,
+            destination=destination, protocol=protocol, reagents=list(reagents), title=title,
+            agreement=agreement, request_id=request_id, predictions=predictions,
+            repeat_of=repeat_of)
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    _echo(f"Made {loop.rel(memo.record.path)} and {loop.rel(memo.file('samples'))}.")
+    for p in _memo.memo_problems(memo) + _memo.outside_problems(memo):
+        _echo(f"  to do: {p}")
+    signer = "the lead" if memo.outside else "a designated member"
+    _echo(f"Then {signer} signs it in a terminal: "
+               f"murmurent loop approve {loop.name} --memo {memo.id}")
+
+
+@memo_group.command("list", help="The memos of the current cycle (or of --cycle) and the "
+                                 "state of each.")
+@click.argument("name", required=False)
+@click.option("--cycle", type=int, default=None)
+@repo_option
+@click.option("--json", "as_json", is_flag=True)
+def memo_list(name: str | None, cycle: int | None, repo_path: str | None, as_json: bool) -> None:
+    try:
+        loop = _loop(repo_path, name)
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    rows = _status.memo_states(loop, cycle or loop.current_cycle)
+    if as_json:
+        _echo(json.dumps(rows, indent=1, default=str))
+        return
+    if not rows:
+        _echo("No memos in this cycle.")
+    for m in rows:
+        _echo(f"{m['memo']:<8} {m['state']:<28} {m.get('assigned_to', ''):<14} "
+                   f"due {m.get('due', '')}"
+                   + (f"  waiting on {m['waiting_on']}" if m["waiting_on"] else ""))
+
+
+@memo_group.command("show", help="One memo: what it asks, its state, its signature, its "
+                                 "history, and the first line of the table to send back.")
+@click.argument("memo_id")
+@loop_option
+@repo_option
+def memo_show(memo_id: str, loop_name: str | None, repo_path: str | None) -> None:
+    try:
+        memo = _find(repo_path, memo_id, loop_name)
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    loop, state = memo.loop, _memo.memo_state(memo)
+    _echo(f"{memo.id} of {loop.name}: {state.label}")
+    for key in ("stage", "assay", "destination", "assigned_to", "due", "reagents", "protocol",
+                "samples", "predictions", "agreement", "request_id", "repeat_of"):
+        if memo.meta.get(key) not in (None, "", []):
+            _echo(f"  {key}: {memo.meta.get(key)}")
+    if _memo.counsel_of(memo):
+        _echo(f"  counsel: {_memo.counsel_of(memo).get('verdict')}")
+    _echo("  signature: " + (f"{state.signed.by} on {state.signed.date}"
+                                  if state.signed.valid else state.signed.why))
+    samples = memo.file("samples")
+    if samples is not None and samples.is_file():
+        _echo(f"  sample list fingerprint: {_lr.sha_file(samples)[:16]}")
+    booking = _status.core_booking(memo)
+    if booking:
+        _echo(f"  {booking}")
+    for text in state.notes:
+        _echo(f"  note: {text}")
+    if state.waiting_on:
+        _echo(f"  waiting on: {state.waiting_on}")
+    for h in memo.history:
+        extra = "; ".join(f"{k}: {v}" for k, v in h.items()
+                          if k in ("change", "reason", "on_behalf_of", "note"))
+        _echo(f"  {h.get('date')}  {h.get('by')} -> {h.get('to')}"
+                   f"{'' if h.get('at_terminal') else '  (not at a terminal)'}"
+                   + (f"  [{extra}]" if extra else ""))
+    _echo("")
+    _echo(memo.record.body.strip())
+    if memo.assay:
+        try:
+            fmt = _memo.format_of(memo)
+            _echo(f"\nThe result returns as a CSV table in the format {fmt.format.ref} "
+                       f"(`murmurent assay show {memo.assay}`). Its first line:")
+            _echo(",".join(fmt.format.header))
+        except Exception as exc:  # noqa: BLE001 - shown, not fatal, in a read-only command
+            _echo(f"\nThe assay format cannot be used: {exc}")
+
+
+@memo_group.command("counsel", help="Record the lawyer's verdict on what a memo sends out of "
+                                    "the project, with the fingerprint of the sample list it "
+                                    "covered. Needed for every make memo that leaves the "
+                                    "project, and for any memo of a restricted or protected "
+                                    "project that does.")
+@click.argument("memo_id")
+@click.option("--verdict", required=True, metavar="LINE",
+              help="The first line of the lawyer's reply.")
+@loop_option
+@repo_option
+def memo_counsel(memo_id: str, verdict: str, loop_name: str | None, repo_path: str | None) -> None:
+    try:
+        memo = _find(repo_path, memo_id, loop_name)
+        block = _memo.record_counsel(memo, verdict, _ops.who_am_i())
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    _echo(f"Recorded for {memo.id}: {block['verdict']}")
+    _echo("A change to the sample list after this calls for a new verdict.")
+
+
+def _act(memo_id: str, loop_name: str | None, repo_path: str | None, act) -> None:
+    try:
+        memo = _find(repo_path, memo_id, loop_name)
+        _echo(act(memo, _ops.who_am_i()))
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+
+
+@memo_group.command("send", help="Send a signed memo: approved to sent. The memo's reagents "
+                                 "are compared with the lab's stock, by name. Work that "
+                                 "leaves the project needs its agreement and counsel lines "
+                                 "and the lead's signature first.")
+@click.argument("memo_id")
+@loop_option
+@repo_option
+def memo_send(memo_id: str, loop_name: str | None, repo_path: str | None) -> None:
+    def act(memo: _memo.Memo, me: str) -> str:
+        line, stock = _memo.send(memo, me)
+        if not stock["compared"]:
+            _echo(f"Stock: not compared ({stock['why']}).")
+        else:
+            _echo("Stock: " + ("every reagent is in stock" if not stock["gaps"]
+                                    else "not in stock: " + ", ".join(stock["gaps"]))
+                       + (f"; expiring soon: {', '.join(stock['expiring'])}"
+                          if stock["expiring"] else ""))
+        _echo(f"Sent {memo.id} to {memo.assignee}. They answer with "
+                   f"`murmurent loop memo agree {memo.id}` or `... memo propose {memo.id}`.")
+        return line
+    _act(memo_id, loop_name, repo_path, act)
+
+
+@memo_group.command("agree", help="The person the memo is for agrees to do it as written: "
+                                  "sent to agreed.")
+@click.argument("memo_id")
+@loop_option
+@repo_option
+def memo_agree(memo_id: str, loop_name: str | None, repo_path: str | None) -> None:
+    _act(memo_id, loop_name, repo_path, _memo.agree)
+
+
+@memo_group.command("propose", help="The person the memo is for proposes a change to the "
+                                    "protocol, with the reason. A designated member answers "
+                                    "by changing the memo and signing it again, or by "
+                                    "declining.")
+@click.argument("memo_id")
+@click.option("--change", required=True, help="What should be different.")
+@click.option("--reason", required=True, help="Why.")
+@loop_option
+@repo_option
+def memo_propose(memo_id: str, change: str, reason: str, loop_name: str | None,
+                 repo_path: str | None) -> None:
+    _act(memo_id, loop_name, repo_path, lambda memo, me: _memo.propose(memo, me, change, reason))
+
+
+@memo_group.command("start", help="The person the memo is for starts the work: agreed to "
+                                  "in progress.")
+@click.argument("memo_id")
+@loop_option
+@repo_option
+def memo_start(memo_id: str, loop_name: str | None, repo_path: str | None) -> None:
+    _act(memo_id, loop_name, repo_path, _memo.start)
+
+
+@memo_group.command("decline", help="Decline a memo that is still open, with a reason. The "
+                                    "person it is for, or a designated member.")
+@click.argument("memo_id")
+@click.option("--reason", required=True)
+@loop_option
+@repo_option
+def memo_decline(memo_id: str, reason: str, loop_name: str | None, repo_path: str | None) -> None:
+    _act(memo_id, loop_name, repo_path, lambda memo, me: _memo.decline(memo, me, reason))
 
 
 @loop_group.command("status", help="Where each loop stands: the cycle, the stage, what is "
