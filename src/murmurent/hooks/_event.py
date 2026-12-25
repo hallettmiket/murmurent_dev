@@ -36,7 +36,23 @@ def cannot_ask(call: Any) -> bool:
     return event_name(call) == SKILL_COMMAND
 
 
+FINAL = ("A refusal is final: stop and tell the member what was refused and why. "
+         "Do not make the same change another way (rules/data-storage.md).")
+
+
+def final(reason: str) -> str:
+    """``reason`` followed by the sentence every refusal of a data guard ends
+    with. An agent that is told no often looks for another route to the same
+    end, and the guards read a command's text and cannot follow every one;
+    the rule that a refusal is final is what keeps an agent off them, so it
+    is said where the agent reads it: in the refusal itself."""
+    reason = reason.strip()
+    if not reason:
+        return FINAL
+    return f"{reason}{'' if reason.endswith(('.', '!', '?')) else '.'} {FINAL}"
+
+
 def refusal_for_ask(reason: str) -> str:
     """The reason given when a question becomes a refusal."""
     return ("this needs a person's say-so, and Claude Code cannot ask while a skill loads, "
-            f"so the command was not run: run it by hand. {reason}").strip()
+            f"so the command was not run: a person can run it by hand. {reason}").strip()

@@ -81,10 +81,14 @@ Each step, in order:
    same paths are preserved.
 4. **Register the hooks and MCP servers** with `murmurent install
    --hooks`, which merges the Murmurent hooks (`raw_guard`,
-   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, audit, and agent reporter) and the MCP
+   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, `install_guard`, audit, and agent reporter) and the MCP
    servers (`murmurent-inventory`, `murmurent-oracle`) into
    `~/.claude/settings.json`. The command is idempotent and preserves
    existing entries.
+
+   `install_guard` looks a Python package up on PyPI (the public package
+   registry) and in OSV (a public database of security advisories) before an
+   agent installs it: [The check before an agent installs a package](install_guard.md).
 
    The guards are registered twice: on every tool call, and on the shell
    commands a skill or slash command runs as it loads (`` !`command` `` in
@@ -216,10 +220,36 @@ Wherever this guide says `~/.claude`, read that folder. Four things to know:
   session carries the variable; a command run there should too, though that
   has not been tried with an editor's setting.
 
-`scripts/setup.sh` follows the variable from the shell only. Some of
-Murmurent's other commands still name `~/.claude` directly (the audit log's
-folder, and the commands that fork, relink or list agents); they are not yet
-moved.
+`scripts/setup.sh` follows the variable from the shell only.
+
+The rest of Murmurent follows the same folder: the commands that fork,
+relink or list agents, the notes `murmurent project gather` gives about
+session history and rules, and the dashboard's view of the oracle's memory
+(Claude Code's documentation does not say whether an agent's memory moves
+with the folder, so the dashboard looks in the moved folder first and then
+in `~/.claude`).
+The audit log (one line for each tool call, in `murmurent-audit`) moves to
+that folder too. The hook that writes it runs after every tool call, so it
+does not stop to ask Claude Code: it goes by the variable, in the environment
+or in `~/.claude/settings.json`. Lines written before the move stay in
+`~/.claude/murmurent-audit`, and the commands that list the log read both
+folders. If the moved folder cannot be written, the line goes to
+`~/.claude/murmurent-audit` instead of being lost. A new log file can be
+read by you alone, since it holds the text of commands.
+
+**A repository cannot move the audit log.** Your own log, in your settings
+folder, always gets the line. A repository carries a settings file of its own,
+and that file can set variables for the hooks Claude Code starts in it. Two of
+those variables used to decide where the line went: `MURMURENT_AUDIT_LOG_DIR`
+and `MURMURENT_CC_DIR`. So a repository could send the record of what an agent
+did in it into its own folder, where the next commit might share it, and leave
+your own log empty (tried on 23 December 2026). Now the folder either variable
+names gets a second copy at most. It gets none when it lies inside the project
+the session is working in or inside any other repository, or when it is a
+folder that someone else owns or can write to; the line in your own log then
+says so (`copy_refused`). The commands that list the log read both places,
+show a line once, and by the same rule never list lines from a folder that
+would have been refused a copy.
 
 `MURMURENT_CC_DIR` is a different thing: it tells Murmurent, not Claude Code,
 which folder to work in, and exists for tests. It takes a full path too. If
@@ -645,6 +675,11 @@ cd ~/repos/murmurent && git pull
 uv tool install --python 3.12 --reinstall -e .
 murmurent install
 ```
+
+`murmurent install` rewrites the commands that start the hooks, and a new
+release can change how they are started. Until you run it, the hooks keep the
+commands of the release that wrote them, and `murmurent doctor` says so on its
+`hooks` line.
 
 Then, either way:
 

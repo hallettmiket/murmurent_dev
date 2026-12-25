@@ -151,7 +151,7 @@ def test_mcp_config_merges_and_keeps_other_servers(home):
     data = json.loads(cfg.read_text(encoding="utf-8"))
     assert "theirs" in data["mcpServers"]
     assert "murmurent-oracle" in data["mcpServers"]
-    assert data["mcpServers"]["murmurent-oracle"]["args"] == ["-m", "murmurent.mcp.oracle_server"]
+    assert data["mcpServers"]["murmurent-oracle"]["args"] == ["-E", "-P", "-m", "murmurent.mcp.oracle_server"]
 
 
 def test_dry_run_writes_nothing_and_reports_everything(home):

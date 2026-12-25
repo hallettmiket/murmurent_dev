@@ -63,7 +63,7 @@ get() {
     if command -v jq >/dev/null 2>&1; then
         echo "$INPUT" | jq -r --arg k "$key" '. | getpath($k | split(".")) // ""' 2>/dev/null
     else
-        echo "$INPUT" | /usr/bin/python3 -c "
+        echo "$INPUT" | /usr/bin/python3 -I -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
@@ -132,7 +132,7 @@ LAST_MSG="$(get last_assistant_message)"
 verdict_from_transcript() {
     local path="$1" mode="${2:-any}"
     [[ -n "$path" && -f "$path" ]] || return 0
-    /usr/bin/python3 - "$path" "$mode" <<'PY' 2>/dev/null
+    /usr/bin/python3 -I - "$path" "$mode" <<'PY' 2>/dev/null
 import json, sys
 best = ""
 handback = ""
@@ -451,7 +451,7 @@ speak_verdict() {
     # sentence for the ear, and anything a person would need to read stays in
     # the log.
     aloud="$(printf '%s' "$full" | grep -m1 -E '^[[:space:]]*[*_]*Aloud:' | sed -E 's/^[[:space:]]*[*_]*Aloud:[*_]*[[:space:]]*//' || true)"
-    clean="$(printf '%s' "${aloud:-$text}" | ALOUD="${aloud:+1}" /usr/bin/python3 -c '
+    clean="$(printf '%s' "${aloud:-$text}" | ALOUD="${aloud:+1}" /usr/bin/python3 -I -c '
 import os, re, sys
 t = sys.stdin.read().strip().splitlines()
 t = t[0] if t else ""
@@ -540,7 +540,7 @@ case "$EVENT" in
         [[ -n "$lang" ]] || exit 0
         lang_name="$(language_voice "$lang" | cut -d'|' -f1)"
         lang_name="${lang_name:-the language with code $lang}"
-        printf '%s' "$lang_name" | /usr/bin/python3 -c '
+        printf '%s' "$lang_name" | /usr/bin/python3 -I -c '
 import json, sys
 name = sys.stdin.read()
 ctx = ("Spoken verdicts on this machine are in " + name + ". Write your Aloud: line "

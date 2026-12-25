@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from . import run_cards as _cards
+from .harness_policy import SAFE_PYTHON
 from .millwright_policy import Policy, load_policy
 
 #: Variables numerical libraries read to decide how many threads to start.
@@ -933,7 +934,10 @@ def supervisor_command(card_file: Path, priority: int) -> str:
     """The shell line tmux runs: the supervisor, at low priority.
 
     ``-P`` stops Python looking for modules in the job's own folder first, so a
-    file there that happens to be called ``json.py`` cannot replace the real one.
+    file there that happens to be called ``json.py`` cannot replace the real one,
+    and ``-E`` does the same for a folder ``PYTHONPATH`` names (``SAFE_PYTHON``).
+    The job itself still gets ``PYTHONPATH``: its environment is the copy the
+    launcher saved, not what the supervisor's own Python reads.
     The supervisor's own error messages go to a file beside the card, so they
     survive the tmux window closing.
     """
@@ -945,7 +949,7 @@ def supervisor_command(card_file: Path, priority: int) -> str:
                 "-n",
                 str(priority),
                 sys.executable,
-                "-P",
+                *SAFE_PYTHON,
                 "-m",
                 "murmurent.core.run_supervisor",
                 str(card_file),

@@ -332,6 +332,26 @@ def config_lookout(state: str | None) -> None:
                    "setting decides (murmurent lookout status).")
 
 
+@config_group.command("install-guard",
+                      help="Show, or turn on or off, the check before an agent installs a "
+                           "Python package on this computer (docs/install_guard.md). On "
+                           "unless turned off. Stored in ~/.murmurent/machine.yaml.")
+@click.argument("state", required=False, type=click.Choice(["on", "off"]))
+def config_install_guard(state: str | None) -> None:
+    from .core import watch as _watch
+    from .hooks import install_guard as _ig
+
+    if not state:
+        click.echo("off" if _ig.switched_off() else "on")
+        return
+    path = _watch.set_machine_switch(_ig.SWITCH, state == "on")
+    if state == "off":
+        click.echo(f"The check before a package install is off on this computer ({path}).")
+    else:
+        click.echo(f"The check before a package install is on ({path}): a package an agent "
+                   "installs is looked up on PyPI and in OSV first.")
+
+
 @config_group.command("bookworm-watch",
                       help="Show, or turn on or off, the bookworm's literature watch for "
                            "every repository on this computer. Off wins over any "

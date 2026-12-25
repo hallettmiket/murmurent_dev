@@ -890,3 +890,246 @@ def test_copied_onto_passes_over_redirects(command, expected):
 ])
 def test_without_redirects(args, kept):
     assert _shell._without_redirects(args) == kept
+
+
+# ------------------------------------------- files written without a command
+
+
+@pytest.mark.parametrize("command, wanted", [
+    ("echo x > /p", [(">", "/p")]),
+    ("echo x >/p", [(">", "/p")]),                       # no space
+    ("echo x >>/p", [(">>", "/p")]),
+    ("ls 2>/p", [(">", "/p")]),                          # the stream's number is a word of its own
+    ("ls 2>>/p|cat", [(">>", "/p")]),
+    ("echo x >'/p q'", [(">", "/p q")]),                 # quoted, with a space in the name
+    ('echo x >"/p"', [(">", "/p")]),
+    ("echo x > /p; next", [(">", "/p")]),                # something written against the name
+    ("echo x >/p;next", [(">", "/p")]),
+    ("echo x > /p&& next", [(">", "/p")]),
+    ("(echo x > /p)", [(">", "/p")]),
+    ("echo a;>/p", [(">", "/p")]),                       # an operator written against the >
+    ("echo x >| /p", [(">|", "/p")]),
+    ("echo x &>/p", [("&>", "/p")]),
+    ("echo x &>>/p", [("&>>", "/p")]),
+    ("echo x >& /p", [(">&", "/p")]),
+    ("exec 3<> /p", [("<>", "/p")]),
+    ("echo x 2>&1 >/p", [(">", "/p")]),
+    ("a > /p; b >> /q", [(">", "/p"), (">>", "/q")]),
+    ("cat >/p<<'EOF'\nx\nEOF", [(">", "/p")]),
+])
+def test_redirect_targets_are_read_however_they_are_written(command, wanted):
+    assert _shell.redirect_targets(command) == wanted
+
+
+@pytest.mark.parametrize("command", [
+    "grep -c '>' /p",               # a quoted > is text
+    'grep ">" /p',
+    "echo x \\> /p",                # so is an escaped one
+    "echo x >&2", "echo x 2>&1", "exec 3>&-",            # a stream copied or closed opens no file
+    "cat < /p", "wc -l <<< /p",     # reading
+    "diff <(sort /p) <(sort /q)", "tee >(gzip -c) | wc",   # process substitution: no file follows
+    "echo x >", "echo x > ;", "",   # nothing after it
+    "echo 'x > /p'",                # inside a quoted sentence
+])
+def test_what_is_not_a_redirect_to_a_file(command):
+    assert _shell.redirect_targets(command) == []
+
+
+def test_redirect_targets_leave_out_a_line_that_cannot_be_read():
+    assert _shell.redirect_targets("echo 'never closed > /p\necho x >/q") == [(">", "/q")]
+
+
+@pytest.mark.parametrize("seg, wanted", [
+    (["tee", "/p"], [("tee", "/p")]),
+    (["tee", "/p", "/q"], [("tee", "/p"), ("tee", "/q")]),
+    (["tee", "-a", "/p"], [("tee -a", "/p")]),
+    (["tee", "--append", "/p"], [("tee -a", "/p")]),
+    (["tee", "-ia", "/p"], [("tee -a", "/p")]),
+    (["tee", "-i", "/p"], [("tee", "/p")]),
+    (["tee", "--output-error=warn", "/p"], [("tee", "/p")]),
+    (["sudo", "tee", "/p"], [("tee", "/p")]),
+    (["sudo", "-u", "lab", "tee", "/p"], [("tee", "/p")]),
+    (["nice", "-n", "19", "tee", "/p"], [("tee", "/p")]),
+    (["/usr/bin/tee", "/p"], [("tee", "/p")]),
+    (["tee", "/p", ">", "/dev/null"], [("tee", "/p")]),         # its own output sent elsewhere
+    (["tee", "/p", "2", ">", "/dev/null"], [("tee", "/p")]),
+    (["tee", "--", "-a"], [("tee", "-a")]),                     # a file named -a
+    (["env", "A=b", "tee", "/p"], [("tee", "/p")]),
+    (["xargs", "tee", "/p"], [("tee", "/p")]),
+    (["xargs", "-n", "1", "tee", "-a", "/p"], [("tee -a", "/p")]),
+    (["coproc", "tee", "/p"], [("tee", "/p")]),
+    (["echo", "x", ">", ">(", "tee", "/p"], [("tee", "/p")]),              # > >(tee /p)
+    (["cmd", "2", ">", ">(", "tee", "/p", ">&", "2"], [("tee", "/p")]),    # 2> >(tee /p >&2)
+    (["echo", "(", "tee", "/p"], [("tee", "/p")]),
+    (["tee", ">(", "grep", "-c", "x", "/p"], []),                          # tee >(grep -c x /p): /p is read
+    (["tee", "/q", ">(", "grep", "x", "/p"], [("tee", "/q")]),
+    (["tee", ">(", "tee", "/p"], [("tee", "/p")]),                         # the inner tee writes /p
+    (["tee", "/q", ">(", "tee", "-a", "/p"], [("tee", "/q"), ("tee -a", "/p")]),
+    (["tee", ">(", "sudo", "tee", "/p"], [("tee", "/p")]),                 # behind a wrapper inside the bracket
+    (["echo", "x", ">", ">(", "sudo", "-u", "lab", "tee", "-a", "/p"], [("tee -a", "/p")]),
+    (["tee", ">(", "grep", "tee", "/p"], []),                              # an argument of grep, bracket or not
+    # Recorded, and named in the rule: the reader drops the closing bracket,
+    # so a file after it (tee >(wc -l) /p) cannot be told from wc's own.
+    (["tee", ">(", "wc", "-l", "/p"], []),
+    (["timeout", "5", "tee", "/p"], [("tee", "/p")]),
+    (["tee"], []), (["cat", "tee"], []), (["echo", "tee", "/p"], []), ([], []),
+    (["grep", "tee", "/p"], []), (["grep", "-c", "tee", "/p"], []), (["man", "tee"], []),
+])
+def test_tee_targets(seg, wanted):
+    assert _shell.tee_targets(seg) == wanted
+
+
+def test_written_files_joins_redirects_and_tees():
+    assert _shell.written_files("echo x | sudo tee -a /p /q; echo y >/r") == [
+        (">", "/r"), ("tee -a", "/p"), ("tee -a", "/q")]
+
+
+# --------------------------------------------- a command handed to a shell
+
+
+@pytest.mark.parametrize("command, wanted", [
+    ("bash -c 'del /p'", ["del /p"]),
+    ('sh -c "del /p"', ["del /p"]),
+    ("zsh -c 'del /p'", ["del /p"]), ("dash -c 'del /p'", ["del /p"]), ("ksh -c 'del /p'", ["del /p"]),
+    ("/bin/bash -c 'del /p'", ["del /p"]),
+    ("bash -lc 'del /p'", ["del /p"]), ("bash -ec 'del /p'", ["del /p"]), ("bash -cx 'del /p'", ["del /p"]),
+    ("bash -l -c 'del /p'", ["del /p"]),
+    ("bash -c -x 'del /p'", ["del /p"]),                 # options may follow the -c
+    ("bash -o pipefail -c 'del /p'", ["del /p"]),        # an option that takes a value
+    ("bash -euo pipefail -c 'del /p'", ["del /p"]),      # the same, at the end of a run of options
+    ("bash -eo pipefail -c 'del /p'", ["del /p"]),
+    ("bash -co pipefail 'del /p'", ["del /p"]),          # the run holds the c as well
+    ("bash +o history -c 'del /p'", ["del /p"]),
+    ("bash -O extglob -c 'del /p'", ["del /p"]),
+    ("su lab -c 'del /p'", ["del /p"]),                  # no shell, but runs the text in one
+    ("su - lab -c 'del /p'", ["del /p"]),
+    ("su -c 'del /p' lab", ["del /p"]),
+    ("sudo su -c 'del /p'", ["del /p"]),
+    ("su --command='del /p'", ["del /p"]),
+    ("su --command 'del /p' lab", ["del /p"]),
+    ("runuser -u lab -c 'del /p'", ["del /p"]),
+    ("flock /tmp/x.lock -c 'del /p'", ["del /p"]),
+    ("script -q -c 'del /p' /dev/null", ["del /p"]),
+    ("bash -c $'del /p'", ["del /p"]),                   # $'...': the reader leaves a $ in front; it is taken off
+    ('bash -c "$TOOL --in /p > /q"', ["TOOL --in /p > /q"]),   # a variable first: the same, and nothing is lost
+    ('bash -c "${TOOL} /p"', ["${TOOL} /p"]), ('bash -c "$(which del) /p"', ["$(which del) /p"]),
+    ('bash -c "$CMD"', ["$CMD"]),                        # a variable: handed over, and says nothing
+    ("bash --rcfile /x -c 'del /p'", ["del /p"]),
+    ("bash -c 'del /p' name arg", ["del /p"]),           # what follows the text is its arguments
+    ("bash -c 'del /p' 2>/dev/null", ["del /p"]),
+    ("bash 2>/dev/null -c 'del /p'", ["del /p"]),
+    ("sudo bash -c 'del /p'", ["del /p"]),
+    ("sudo -u lab nice -n 19 bash -c 'del /p'", ["del /p"]),
+    ("timeout 5 bash -c 'del /p'", ["del /p"]),
+    ("find . -name x -exec sh -c 'del \"$1\"' _ {} \\;", ['del "$1"']),
+    ("ls | xargs -I{} sh -c 'del {}'", ["del {}"]),
+    ("a && bash -c 'del /p'; b", ["del /p"]),
+    ("bash -c 'cd /t && del /p'", ["cd /t && del /p"]),
+    ("eval 'del /p'", ["del /p"]),
+    ("eval del /p", ["del /p"]),                         # eval joins its words
+    ("eval 'del /p' 2>/dev/null", ["del /p"]),
+    ("sudo eval 'del /p'", ["del /p"]),
+    ("bash <<< 'del /p'", ["del /p"]),
+    ("sudo sh <<< 'del /p'", ["del /p"]),
+    ("echo 'del /p' | bash", ["del /p"]),
+    ("printf '%s\\n' 'del /p' | sudo sh", ["del /p"]),
+    ("echo 'del /p' | bash -s", ["del /p"]),
+    ("echo 'del /p' | bash -", ["del /p"]),              # - and /dev/stdin name the pipe, not a script
+    ("echo 'del /p' | bash /dev/stdin", ["del /p"]),
+    ("echo 'del /p' | sudo bash -", ["del /p"]),
+    ("ash -c 'del /p'", ["del /p"]), ("mksh -c 'del /p'", ["del /p"]), ("fish -c 'del /p'", ["del /p"]),
+    ("csh -c 'del /p'", ["del /p"]), ("tcsh -c 'del /p'", ["del /p"]),
+])
+def test_a_command_handed_to_a_shell_is_found(command, wanted):
+    assert _shell.inner_commands(command) == wanted
+
+
+def test_a_shell_in_a_shell_is_followed():
+    assert _shell.inner_commands("bash -c \"sh -c 'del /p'\"") == ["sh -c 'del /p'", "del /p"]
+    assert _shell.inner_commands("bash -c \"eval 'del /p'\"") == ["eval 'del /p'", "del /p"]
+
+
+@pytest.mark.parametrize("command", [
+    "bash script.sh", "bash script.sh -c 'not a command text'",     # a script file, and its arguments
+    "bash", "bash -l", "bash -c", "bash -x script.sh",
+    "cat script.sh | bash",                              # the pipe hands over a file's text, not known here
+    "ls | bash",
+    "grep -c bash file", "man bash", "which sh",         # a shell named, not run
+    "evaluate 'del /p'", "./eval.sh 'del /p'",
+    "python -c 'del /p'",                                # another language: not a shell's text
+    "su lab", "su - lab", "flock /tmp/x.lock del /p", "script out.txt",     # no -c, no text
+    "bash -euo pipefail script.sh",
+    "",
+])
+def test_what_hands_nothing_to_a_shell(command):
+    assert _shell.inner_commands(command) == []
+
+
+def test_inner_commands_stop_at_a_fixed_depth_and_number():
+    # eval joins its words, so a chain of them nests without any quoting.
+    assert _shell.inner_commands("eval eval eval del /p") == ["eval eval del /p", "eval del /p", "del /p"]
+    found = _shell.inner_commands("eval " * 40 + "del /p")
+    assert len(found) == 8 and "del /p" not in found              # too deep to follow: the rule covers it
+    many = "; ".join(f"bash -c 'del /p{i}'" for i in range(200))
+    assert len(_shell.inner_commands(many)) == 64
+
+
+@pytest.mark.parametrize("command", [None, 0, 7, [], {}, ["bash", "-c", "del /p"], b"bash -c 'del /p'", "", "   "])
+def test_a_command_that_is_no_text_hands_nothing_over_and_does_not_raise(command):
+    assert _shell.inner_commands_read(command) == ([], True)
+    assert _shell.inner_commands(command) == []
+    assert _shell.written_files(command) == [] and _shell.redirect_targets(command) == []
+
+
+def test_a_text_is_counted_once_toward_the_limit():
+    """Sixty-four texts means sixty-four ``bash -c`` lines, whether or not a
+    text opens with a variable."""
+    lines = "; ".join(f'bash -c "$TOOL summarise.py /p {i}"' for i in range(64))
+    assert _shell.inner_commands_read(lines)[1] is True
+    assert len(_shell.inner_commands(lines)) == 64
+
+
+def test_a_text_is_looked_through_for_a_server_only_when_it_names_one():
+    roots = {"biodatsci": "/srv/lab_data", "lab@biodatsci.example.org": "/srv/lab_data"}
+    assert _shell.may_name("ssh BioDatSci 'ls /srv'", roots)
+    assert _shell.may_name("rsync a.csv biodatsci:/srv/lab_data/x/", roots)
+    assert not _shell.may_name("echo 3 >/tmp/f3", roots)
+    assert not _shell.may_name("ssh otherhost 'ls'", roots)
+    assert not _shell.may_name("ssh biodatsci ls", {}) and not _shell.may_name("", roots)
+    # A shell takes quotes and backslashes out of a word; so does this.
+    for spelled in ("ssh bio''datsci ls", 'ssh bio""datsci ls', "ssh bio\\datsci ls", "ssh 'bio'dat\"sci\" ls",
+                    "ssh bio\\\ndatsci ls", "scp a.csv 'biodatsci':/srv/x"):
+        assert _shell.may_name(spelled, roots), spelled
+
+
+def test_one_reading_of_a_command_is_kept_and_not_shared():
+    first = _shell.inner_commands("bash -c 'del /p'")
+    first.append("changed by the caller")
+    assert _shell.inner_commands("bash -c 'del /p'") == ["del /p"]
+
+
+def test_reaching_a_limit_is_reported():
+    """A guard refuses a command that names its place when a limit was
+    reached, so padding a command past a limit is no way through."""
+    assert _shell.inner_commands_read("bash -c 'del /p'") == (["del /p"], True)
+    assert _shell.inner_commands_read("ls") == ([], True)
+    assert _shell.inner_commands_read("eval " * 8 + "del /p")[1] is True       # just inside the depth
+    assert _shell.inner_commands_read("eval " * 9 + "del /p")[1] is False
+    just = "; ".join(f"bash -c 'del /p{i}'" for i in range(64))
+    assert _shell.inner_commands_read(just)[1] is True
+    assert _shell.inner_commands_read(just + "; bash -c 'del /p'")[1] is False
+    # the same text again is no new text
+    assert _shell.inner_commands_read(just + "; bash -c 'del /p3'")[1] is True
+
+
+def test_inner_commands_are_quick_on_a_long_command():
+    import time
+    long = "; ".join(f"bash -c \"sh -c 'echo {i} > /tmp/x{i}'\"" for i in range(400))
+    started = time.monotonic()
+    _shell.inner_commands(long)
+    _shell.written_files(long)
+    assert time.monotonic() - started < 5
+
+
+def test_the_same_text_is_listed_once():
+    assert _shell.inner_commands("bash -c 'del /p'; sh -c 'del /p'") == ["del /p"]

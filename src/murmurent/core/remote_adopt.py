@@ -291,8 +291,9 @@ def _cc_settings_for_ssh_template() -> str:
     remote's copy of the commons at runtime — the script sets ``WIG`` just
     above this block. The hook path therefore comes out as e.g.
     ``/home/UWO/the_pi/repos/wigamig/scripts/murmurent_log_agent_event.sh``,
-    which is what we want on every host."""
-    cmd = "$WIG/scripts/murmurent_log_agent_event.sh"
+    which is what we want on every host. ``bash -p`` reads no startup
+    file, as in the hooks ``murmurent install`` writes."""
+    cmd = "bash -p $WIG/scripts/murmurent_log_agent_event.sh"
     return (
         '{\n'
         '  "//": "Per-project CC hooks for the murmurent subagent reporter.",\n'

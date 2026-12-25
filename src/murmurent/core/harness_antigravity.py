@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from . import frontmatter as _fm
-from .harness_policy import Event, Harness, InstallPaths, InstallReport, Installed, Profile, ToolEvent, TranscriptStore
+from .harness_policy import SAFE_ENV, SAFE_PYTHON, Event, Harness, InstallPaths, InstallReport, Installed, Profile, ToolEvent, TranscriptStore
 
 # --- Paths (docs/hooks, docs/mcp, docs/rules, docs/skills, docs/subagents; the shipped guide) ---
 CONFIG_DIR = ".gemini/config"                    # shared by the App, the IDE and the CLI
@@ -351,7 +351,8 @@ class AntigravityProfile(Profile):
 
         root = os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or ""
         prefix = f"MURMURENT_DATA_ROOT={shlex.quote(root)} " if root else ""
-        adapter = f"{prefix}{sys.executable} -m murmurent.hooks.adapter --harness antigravity"
+        prefix += "".join(f"{k}={shlex.quote(v) if v else ''} " for k, v in SAFE_ENV.items())
+        adapter = f"{prefix}{sys.executable} {' '.join(SAFE_PYTHON)} -m murmurent.hooks.adapter --harness antigravity"
         data[HOOK_NAME] = {
             "PreToolUse": [{"matcher": GOVERNED_MATCHER,
                             "hooks": [{"type": "command", "command": refuse_if_broken(f"{adapter} --event PreToolUse"),
