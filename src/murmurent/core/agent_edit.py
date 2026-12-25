@@ -205,9 +205,9 @@ def save_edit(name: str, *, handle: str = "", allow_warn: bool = True,
     model = fields.get("model")
     if model in ("", None):
         model = None
-    elif model not in _pa.VALID_MODELS:
+    elif not _pa.is_valid_model(model):
         raise AgentEditError(
-            f"unknown model {model!r} (choose {'|'.join(sorted(_pa.VALID_MODELS))}).")
+            f"unknown model {model!r} (choose {_pa.MODEL_CHOICES}).")
 
     # (2) assemble against the LOCKED name/category/freeze of the existing agent.
     proposed = _pa.build_agent_md(
@@ -303,9 +303,9 @@ def set_agent_fields(name: str, *, disabled: bool | None = None,
         raise AgentEditError(gate["reason"])
     if not gate["editable"]:
         raise AgentNotEditableError(gate["reason"])
-    if model is not None and model not in _pa.VALID_MODELS:
+    if model is not None and not _pa.is_valid_model(model):
         raise AgentEditError(
-            f"unknown model {model!r} (choose {'|'.join(sorted(_pa.VALID_MODELS))}).")
+            f"unknown model {model!r} (choose {_pa.MODEL_CHOICES}).")
 
     from .frontmatter import dump_document
 

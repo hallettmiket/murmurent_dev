@@ -36,6 +36,56 @@ MODELS_ENV = "MURMURENT_MODELS_FILE"
 MODELS_RELATIVE_PATH = Path("policy") / "models.yaml"
 
 
+#: The short names Claude Code turns into "the current model of that family"
+#: (its model configuration page). Which model that is can change with a
+#: Claude Code release, with no change to the lab's file: on 24 December 2026
+#: (2.1.354) ``opus`` moved from Opus 5.5 to Opus 5.6, whose conversations are
+#: kept for 30 days unless the organization has zero data retention for it.
+CLAUDE_SHORT_NAMES: frozenset[str] = frozenset(
+    {"opus", "sonnet", "haiku", "fable", "opusplan", "best", "default"})
+CLAUDE_HARNESS = "claude_code"
+CLAUDE_CLOUD = "anthropic_cloud"
+#: The tiers for which a route's model should be named in full.
+GUARDED_TIERS: frozenset[str] = frozenset({"restricted", "protected"})
+
+
+def is_short_claude_name(harness: str, model: str) -> bool:
+    """Is ``model`` one of Claude Code's short names, with or without a
+    suffix in square brackets (``opus[1m]``)? Only for Claude Code: another
+    harness may give the same word another meaning."""
+    if harness != CLAUDE_HARNESS:
+        return False
+    return model.strip().lower().split("[", 1)[0].strip() in CLAUDE_SHORT_NAMES
+
+
+#: A full name to offer for each short name: the model the name meant before
+#: Claude Code 2.1.354. An example for the message, not a recommendation.
+FULL_FORMS: dict[str, str] = {
+    "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
+    "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2"}
+
+
+def _family(model: str) -> str:
+    return model.strip().lower().split("[", 1)[0].strip()
+
+
+def _full_form(model: str) -> str:
+    return FULL_FORMS.get(_family(model), "claude-opus-5-5")
+
+
+def _what_changed(model: str) -> str:
+    """What is known about the short name ``model``, for the report."""
+    family = _family(model)
+    if family == "opus":
+        return ("from Claude Code 2.1.354 'opus' means Opus 5.6, which keeps conversations for "
+                "30 days unless the organization has zero data retention for it")
+    if family == "sonnet":
+        return ("from Claude Code 2.1.354 'sonnet' means Sonnet 5.6; check what your organization "
+                "has agreed for it")
+    return ("a release of Claude Code can change it, as 2.1.354 did for 'opus' and 'sonnet'; "
+            "check what your organization has agreed for the model it means now")
+
+
 @dataclass(frozen=True)
 class Route:
     """One row: a kind of task and who takes it."""
@@ -115,6 +165,15 @@ def _route_from(kind: str, raw: dict[str, Any], where: str, harnesses: _hp.Harne
     if not tiers:
         problems.append(f"{where}: no valid data tier left; row dropped")
         return None
+    if is_short_claude_name(harness, model) and place == CLAUDE_CLOUD and set(tiers) & GUARDED_TIERS:
+        # Kept, not dropped: the row worked yesterday, and dropping it would
+        # stop a lab's routine on upgrade. Reported, because the lab agreed
+        # to a model's terms and this name no longer says which model.
+        guarded = " and ".join(dict.fromkeys(t for t in tiers if t in GUARDED_TIERS))
+        problems.append(
+            f"{where}: model {model!r} is a short name, and Claude Code decides which model it "
+            f"means ({_what_changed(model)}). This route carries {guarded} data: name the full "
+            f"model, such as {_full_form(model)}; row kept")
     return Route(kind=kind, harness=harness, model=model, place=place, data=tuple(tiers),
                  agent=str(raw.get("agent") or ""), why=str(raw.get("why") or ""))
 

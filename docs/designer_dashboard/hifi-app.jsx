@@ -3892,13 +3892,14 @@ function AgentToggleButton({ agent }) {
         }}>
         <option value="">model…</option>
         {/* Values are floating aliases (what gets written to the agent's
-            model: frontmatter); the parenthetical is just the current tier
-            version for display — keep in sync with VALID_MODELS in
-            core/personal_agents.py when models bump. */}
-        <option value="fable">fable (5.1)</option>
-        <option value="opus">opus (5.5)</option>
-        <option value="sonnet">sonnet (5.5)</option>
-        <option value="haiku">haiku (5.5)</option>
+            model: frontmatter); a short name means whichever model of that
+            family Claude Code currently gives it, so the label names no
+            version. Keep the values in step with VALID_MODELS in
+            core/personal_agents.py. */}
+        <option value="fable">fable (the current Fable)</option>
+        <option value="opus">opus (the current Opus)</option>
+        <option value="sonnet">sonnet (the current Sonnet)</option>
+        <option value="haiku">haiku (the current Haiku)</option>
         <option value="inherit">inherit (same as the session)</option>
       </select>
       <button className="btn sm" disabled={busy} onClick={onToggle}>
@@ -4184,10 +4185,10 @@ function AgentWizardFields({ form, set, locked }) {
             <select value={form.model} onChange={set("model")}
                     style={{...WIZ_MONO, width:"auto", background:"#fff"}}>
               <option value="">default (inherit)</option>
-              <option value="fable">fable (5.1)</option>
-              <option value="opus">opus (5.5)</option>
-              <option value="sonnet">sonnet (5.5)</option>
-              <option value="haiku">haiku (5.5)</option>
+              <option value="fable">fable (the current Fable)</option>
+              <option value="opus">opus (the current Opus)</option>
+              <option value="sonnet">sonnet (the current Sonnet)</option>
+              <option value="haiku">haiku (the current Haiku)</option>
               <option value="inherit">inherit (same as the session)</option>
             </select>
           </WizField>

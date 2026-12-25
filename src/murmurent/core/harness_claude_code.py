@@ -1461,7 +1461,13 @@ class ClaudeCodeProfile(Profile):
         places=("anthropic_cloud", "this_computer"),
         # Anthropic's current models. Not checked against the harness at
         # install time in phase 0; the routing table never trusts this list.
-        models=("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
+        # Opus 5.6 and Sonnet 5.6 joined on 21 December 2026 and became what
+        # the short names ``opus`` and ``sonnet`` mean in Claude Code 2.1.354.
+        # The 5.5 models stay: a lab may still name them, and Opus 5.6 keeps
+        # conversations for 30 days unless the organization has zero data
+        # retention for it (docs/harnesses.md, "Naming a Claude model").
+        models=("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5",
+                "claude-haiku-5-5", "claude-fable-5-2"),
         hooks_can_deny=True,
         headless="claude -p",
     )
