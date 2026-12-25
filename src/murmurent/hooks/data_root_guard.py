@@ -91,6 +91,12 @@ def data_root() -> Path | None:
     return Path(env).expanduser() if env else None
 
 
+def _left_alone() -> tuple[str, ...]:
+    """The folders of the data root in which this guard refuses nothing."""
+    root = data_root()
+    return tuple(str(root / f) for f in sorted(OWN_HOOK_FOLDERS | MODIFIABLE_FOLDERS)) if root else ()
+
+
 def tier_of(candidate: str) -> str:
     """``""`` when the path is outside the data root; else one of the POLICY
     keys. Lexical only: no symlink chasing, no filesystem access."""
@@ -265,7 +271,7 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
     """The decision for a call, as typed and with its paths in full
     (:mod:`_follow`), whichever is stricter."""
     root = data_root()
-    return _judge(call) if root is None else _follow.strictest(_judge, call, lambda: [str(root)])
+    return _judge(call) if root is None else _follow.strictest(_judge, call, lambda: [str(root)], free=_left_alone(), new_files=True)
 
 
 def _judge(call: dict[str, Any]) -> dict[str, Any]:

@@ -969,10 +969,10 @@ def fed(seg: list[str], deleting: set[str] | frozenset[str],
     return Fed(label, kind, targets) if targets else None
 
 
-#: A redirect as the parser hands it over: a word of its own (``>``, ``>>``,
-#: ``>&``, ``&>``, ``<``).
 
 def _is_redirect_word(word: str) -> bool:
+    """A redirect as the parser hands it over: a word of its own (``>``,
+    ``>>``, ``>&``, ``&>``, ``<``)."""
     return set(word) <= set("<>&|") and ("<" in word or ">" in word)
 
 

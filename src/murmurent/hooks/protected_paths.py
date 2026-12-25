@@ -399,7 +399,7 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
     global _LOOKED_UP
     _LOOKED_UP = {}
     try:
-        return _follow.strictest(_judge, call, _prefixes)
+        return _follow.strictest(_judge, call, _prefixes, new_files=True)
     finally:
         _LOOKED_UP = None
 

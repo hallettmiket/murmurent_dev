@@ -234,8 +234,11 @@ that a program prints (``cd "$(...)"``, ``while read f``), a variable that a
 sourced file sets, and a file of commands that a shell runs (``bash
 tidy.sh``). Nor is a command inside quotes or backticks (``echo "$(rm f)"``),
 one inside a shell function, a list of names in an array, a here-document
-sent to another machine, or what comes after the first two hundred names of
-a ``for`` (twelve, when each file has to be asked of another machine).
+sent to another machine, a folder handed to ``sh -c`` as an argument, a
+setting whose name or value may be a password, or what comes after the first
+two hundred names of a ``for`` (twelve, when each file has to be asked of
+another machine). A command that does more than the hooks can follow is
+refused with that reason; run it in smaller parts.
 
 **A session on another machine.** The three hooks also judge a Bash command
 that reaches a declared server's data root from elsewhere: an ``ssh <server>

@@ -199,9 +199,9 @@ MAX_LOOP_NAMES = 200
 MAX_LOOP_NAMES_FAR = 12
 #: How many simple commands may be read, over all the ways through a command
 #: whose folder or variables depend on a loop's name.
-MAX_READ = 6_000
+MAX_READ = 30_000
 #: How many commands that touch a governed folder are judged for one call.
-MAX_COMMANDS = 400
+MAX_COMMANDS = 1_000
 #: How deep a command text inside a command text is followed.
 MAX_DEPTH = 8
 #: The longest value a variable is filled in with.
@@ -213,7 +213,9 @@ _ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.DOTALL)
 #: ``$NAME`` and ``${NAME...}``: the name, then what stands after it.
 _VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)([^{}]*)\}|([A-Za-z_]\w*))")
 _PWD = re.compile(r"\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`")
-_SECRET = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH", re.IGNORECASE)
+_SECRET = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH|COOKIE|SESSION|URL|URI|DSN|HOOK|_PAT$", re.IGNORECASE)
+#: What the value of a setting looks like when it is a name or a path.
+_PLAIN_VALUE = re.compile(r"/?[\w.@+-]+(?:/[\w.@+-]+)*/?|/")
 _HOST_PATH = re.compile(r"[\w.@-]+:")
 _FAR = re.compile(r"(?<![\w-])(?:ssh|scp|rsync)(?![\w-])")
 _WILD = re.compile(r"[*?\[]")
@@ -230,14 +232,35 @@ _EDITORS = frozenset({"sed", "gsed", "perl", "ruby"})
 _COPIERS = frozenset({"cp", "install", "rsync", "scp"})
 #: The commands whose files are looked at.
 _CHANGERS = _ON_THE_LINK | _MODE_FIRST | _EDITORS | _COPIERS | {"mv", "tee", "truncate"}
-#: These run another command after the word ``run``, or (srun) at once.
+#: These run another command after the word ``run``.
 _RUNNERS = frozenset({"conda", "mamba", "micromamba", "pixi", "uv", "poetry"})
+#: These run another command after options and words of their own.
+_LAUNCHERS = _shell._WRAPPERS | {"srun", "flock", "apptainer", "singularity", "strace", "ltrace", "parallel"} | _shell.FEEDERS
+#: What these are told to do happens in another place, not on this disk.
+_ELSEWHERE = frozenset({"ssh", "sshpass", "mosh", "docker", "podman", "kubectl"})
 #: Options of a copy that take the next word.
-_COPY_VALUES = frozenset({"--exclude", "--include", "--filter", "--files-from", "--exclude-from", "--include-from",
-                          "--rsh", "--suffix", "-e", "-f", "-S", "-m", "-o", "-g", "-i", "-P", "-l", "-F", "-J"})
+_COPY_VALUES = {
+    "cp": re.compile(r"-S|--suffix"),
+    "install": re.compile(r"-[mogS]|--(?:mode|owner|group|suffix)"),
+    "scp": re.compile(r"-[A-Za-z0-9]*[cFiJloPSDX]"),
+    "rsync": re.compile(r"-[A-Za-z]*[efTBM]|--(?:exclude|include|filter|files-from|exclude-from|include-from|rsh|suffix|"
+                        r"bwlimit|max-size|min-size|max-delete|timeout|contimeout|port|log-file|log-file-format|temp-dir|"
+                        r"partial-dir|backup-dir|compare-dest|copy-dest|link-dest|chmod|chown|info|debug|out-format|"
+                        r"block-size|rsync-path|password-file|modify-window|compress-level|compress-choice|skip-compress|"
+                        r"iconv|checksum-seed|checksum-choice|address|usermap|groupmap|stop-after|stop-at|sockopts)"),
+}
 #: A command that may make the folder a later ``cd`` goes to.
 _MAKES_FOLDERS = frozenset({"mkdir", "git", "ln", "cp", "mv", "tar", "unzip", "rsync", "python", "python3"})
-_PRINTERS = frozenset({"ls", "echo", "printf", "find"})
+_PRINTERS = frozenset({"ls", "echo", "printf"})
+_SEARCHERS = frozenset({"grep", "egrep", "fgrep", "rg", "ag"})
+#: These pass on some of the lines they read, unchanged.
+_FILTERS = frozenset({"sort", "uniq", "head", "tail", "grep", "egrep", "fgrep", "rg", "shuf", "cat", "tac"})
+#: A word that a ``<(...)`` or ``>(...)`` stands for.
+_STREAMS = ("<(", ">(")
+
+
+class TooLong(Exception):
+    """A command that holds more than is followed."""
 
 
 def _name(word: str) -> str:
@@ -274,9 +297,19 @@ def _read(line: str) -> tuple[list[str | list[str]], list[str]]:
             bodies.append("\n".join(lines[i:end]))
             i = min(end + 1, len(lines))
     shape: list[str | list[str]] = []
+    in_test = False
     for is_operator, tok in _shell.words("\n".join(kept))[0]:
+        if in_test:                 # [[ a > b && c > d ]]: nothing in it is a redirect or a command
+            in_test = tok != "]]"
+            continue
+        in_test = tok == "[[" and not is_operator
         if is_operator:
             shape.append(tok)
+        elif tok in _STREAMS and not isinstance(tok, _shell.Quoted):
+            if not (shape and isinstance(shape[-1], list)):
+                shape.append([])
+            shape[-1].append(tok)
+            shape.append("(")
         elif shape and isinstance(shape[-1], list):
             shape[-1].append(tok)
         else:
@@ -291,7 +324,7 @@ class _Walk:
     the words of each command that reaches another machine."""
 
     def __init__(self, cwd: str, env: dict[str, str | None], roots: list[str], *, files: bool,
-                 name: int = 0, stay: bool = False, seen: _Walk | None = None) -> None:
+                 free: tuple[str, ...] = (), new_files: bool = False, name: int = 0, stay: bool = False, seen: _Walk | None = None) -> None:
         self.cur: str | None = cwd or None      # None: a folder that is not known
         self.old: str | None = None
         self.stack: list[str | None] = []
@@ -299,6 +332,9 @@ class _Walk:
         self.own: set[str] = set()              # the variables that the command sets
         self.loops: dict[str, list[str]] = {}   # the names each loop variable takes
         self.roots = roots
+        self.free = free            # folders under the roots that the guard leaves alone
+        self.new_files = new_files  # does the guard let a new file be written?
+        self.moved = False          # did the last ``cd`` go somewhere that is there?
         self.files = files          # may the disk be looked at? (not for another machine)
         self.name = name            # which name of each ``for`` this way takes
         self.stay = stay            # does a ``cd`` that may fail, fail?
@@ -343,7 +379,8 @@ class _Walk:
             elif held is not None:
                 if name not in self.own and name not in ("PWD", "OLDPWD") and not held.startswith("/"):
                     self.shown[held] = name
-                held = _trimmed(held, after)
+                    held = held if not after or re.match(r":?-", after) else None
+                held = _trimmed(held, after) if held is not None else None
             if held is None or len(out) + len(held) > MAX_VALUE:
                 if own or out or not self.is_plain(name):
                     if not (own or out):
@@ -369,6 +406,8 @@ class _Walk:
         return name in self.vars and self.vars[name] is None and name in self.shown.values()
 
     def reaches(self, path: str) -> bool:
+        if any(path == f or path.startswith(f + "/") for f in self.free):
+            return False
         return any(_shell.reach(path, root) for root in self.roots)
 
     def real(self, path: str) -> str:
@@ -439,7 +478,7 @@ class _Walk:
                 held = self.expand(m.group(2))
                 self.loops.pop(m.group(1), None)
                 self.own.add(m.group(1))
-                self.vars[m.group(1)] = os.path.expanduser(held) if held and held[0] == "~" else held
+                self.vars[m.group(1)] = os.path.expanduser(held) if held and held[0] == "~" and "\x00" not in held else held
         return True
 
     def loop(self, words: list[str]) -> bool:
@@ -460,7 +499,8 @@ class _Walk:
             self.own.add(words[1])
             self.vars[words[1]] = held[min(self.name, len(held) - 1)] if held else None
             return True
-        if "read" in words[:3]:
+        rest = [w for w in words[:3] if not _ASSIGN.fullmatch(w)]
+        if rest and rest[0] == "read":
             for w in words[words.index("read") + 1:]:
                 self.vars[w] = None
             return True
@@ -497,6 +537,7 @@ class _Walk:
                     return True
         if words[0] == "pushd":
             self.stack.append(here)
+        self.moved = bool(target) and self.is_folder(target)
         self.old, self.cur = here, target
         return True
 
@@ -524,18 +565,21 @@ class _Walk:
                             and not re.fullmatch(r"-[RfvchHLP]+", seg[i]) for i in options)
             return dict.fromkeys(plain if says_mode else plain[1:], True)
         if name == "truncate":
-            return {i: True for i in plain if seg[i - 1] not in ("-s", "--size", "-r", "--reference")}
+            return {i: True for i in plain if not re.fullmatch(r"-[a-z]*[sr]|--size|--reference", seg[i - 1])}
         if name in _EDITORS:
-            if not any(re.match(r"-[A-Za-z]*i|--in-place", seg[i]) for i in options):
+            text = "[ef]" if name.endswith("sed") else "[eE]"      # -e TEXT, -eTEXT, -pe TEXT
+            flags = "[0-9A-Za-dg-z]" if name.endswith("sed") else "[0-9A-DF-Za-df-z]"
+            if not any(re.match(rf"-{flags}*?i|--in-place", seg[i]) for i in options):
                 return {}
-            texts = {i + 1 for i in options if re.fullmatch(r"-[A-Za-z0-9]*[ef]|--expression|--file", seg[i])}
-            given = texts or any(re.match(r"--expression=|--file=", seg[i]) for i in options)
+            texts = {i + 1 for i in options if re.fullmatch(rf"-{flags}*{text}|--expression|--file", seg[i])}
+            given = texts or any(re.match(rf"-{flags}*{text}.|--expression=|--file=", seg[i]) for i in options)
             rest = [i for i in plain if i not in texts and seg[i]]
             return dict.fromkeys(rest if given else rest[1:], True)
         folder = {i + 1: True for i in options if name != "rsync"
                   and re.fullmatch(r"-[A-Za-z]*t|--target-directory", seg[i])}
         folder.update({i: True for i in options if seg[i].startswith("--target-directory=")})
-        values = {i + 1 for i in options if seg[i] in _COPY_VALUES} if name in _COPIERS else set()
+        takes = _COPY_VALUES.get(name)
+        values = {i + 1 for i in options if takes and takes.fullmatch(seg[i])}
         files = [i for i in plain if i not in values and i not in folder]
         if name in ("scp", "rsync") and not folder and files and _HOST_PATH.match(seg[files[-1]]):
             files = files[:-1] if any(seg[i].startswith("--remove-source") for i in options) else []
@@ -554,20 +598,39 @@ class _Walk:
         """Where in ``seg`` the commands stand that change files: the command
         itself, and one that ``xargs``, ``find -exec`` or ``conda run`` runs."""
         if start >= len(seg):
-            return []
-        head = _name(seg[start])
+            start = 0
+        head, first = _name(seg[start]), _name(seg[0])
         if head in _CHANGERS:
             return [start]
-        if head in _shell.FEEDERS or head == "srun" or (head in _RUNNERS and "run" in seg[start:start + 4]):
-            after = seg.index("run", start) if head in _RUNNERS else start
-            known = _shell._first_known(seg[after + 1:], _CHANGERS)[0]
-            return [i for i in range(after + 1, len(seg)) if known and i not in skip and _name(seg[i]) == known][:1]
+        if {head, first} & _ELSEWHERE:
+            return []
+        if head == "git":
+            at = start + 1
+            while at < len(seg) and seg[at].startswith("-") or at > start + 1 and seg[at - 1] == "-C":
+                if at >= len(seg) or seg[at - 1] == "-C" and self.cur and self.expand(seg[at]) not in (".", self.cur):
+                    return []
+                at += 1
+            return [at] if at < len(seg) and seg[at] in ("rm", "mv") and "--cached" not in seg else []
+        after = -1
+        if head in _RUNNERS and "run" in seg[start:start + 4]:
+            after = seg.index("run", start)
+        elif head in _LAUNCHERS or first in _LAUNCHERS:
+            after = start if head in _LAUNCHERS else 0
+        if after >= 0:
+            known = _shell._first_known(seg[after + 1:], _CHANGERS - {"install"})[0]
+            at = next((i for i in range(after + 1, len(seg)) if known and i not in skip and _name(seg[i]) == known), 0)
+            return [at] if at and not {_name(w) for w in seg[after:at]} & _ELSEWHERE else []
         found = []
         for i in range(start, len(seg)):
             if seg[i] in _shell.FIND_EXEC and head == "find":
                 known = _shell._first_known(seg[i + 1:], _CHANGERS)[0]
                 found += [j for j in range(i + 1, len(seg)) if known and _name(seg[j]) == known][:1]
         return found
+
+    def feeds_a_change(self, seg: list[str]) -> bool:
+        """Does ``seg`` run, on the names it is fed, a command that changes files?"""
+        return any(_name(w) in _shell.FEEDERS for w in seg) and (bool(self.runs(seg, 0, set())) or any(
+            _name(part) in _CHANGERS for w in seg if re.search(r"\s", w) for part in w.split()))
 
     def stage(self, seg: list[str], pick: int, feeds: bool) -> tuple[list[str], bool]:
         """``seg`` with each governed place that it would change in full, and
@@ -578,21 +641,33 @@ class _Walk:
             run = _shell._unwrapped(run[1:])
         start = len(seg) - len(run)
         out: dict[int, list[str]] = {}
-        # Redirects: not inside [[ ... ]], where > compares.
-        skip: set[int] = set()
-        if "[[" not in seg:
-            for i, tok in enumerate(seg[:-1]):
-                if _is_redirect(tok):
-                    skip |= {i, i + 1}
-                    if ">" in tok and not (tok.endswith("&") and re.fullmatch(r"\d+-?|-", seg[i + 1])):
-                        self.put(out, seg, i + 1, True, pick)
-                    if i and re.fullmatch(r"\d", seg[i - 1]):
-                        skip.add(i - 1)
+        skip = {i for i, tok in enumerate(seg) if tok in _STREAMS}
+        for i, tok in enumerate(seg[:-1]):
+            if _is_redirect(tok):
+                skip |= {i, i + 1}
+                if ">" in tok and not (tok.endswith("&") and re.fullmatch(r"\d+-?|-", seg[i + 1])):
+                    self.put(out, seg, i + 1, True, pick, new=True)
+                if i and re.fullmatch(r"\d", seg[i - 1]):
+                    skip.add(i - 1)
+        ticks = False                   # words between backticks are a command's
+        for i, tok in enumerate(seg):
+            opens = tok.count("`") % 2 == 1
+            if ticks or opens:
+                skip.add(i)
+            ticks ^= opens
         mark = _shell.replacement_text(seg)
+        at_once = 0                     # where the command stands that is judged on its own
+        copy: list[str] = []
         for at in self.runs(seg, start, skip):
+            name = _name(seg[at])
+            feeds_it = any(_name(w) in _shell.FEEDERS or _name(w) == "find" for w in seg[:at])
+            if at and not feeds_it and not any(i < at for i in out):
+                at_once = at
             for i, through in self.targets(seg, at, skip).items():
                 if i < len(seg) and not (mark is not None and mark.match(seg[i])) and not seg[i].startswith("{}"):
-                    self.put(out, seg, i, through, pick)
+                    self.put(out, seg, i, through, pick, new=name == "tee" or name in _COPIERS and not feeds_it)
+            if name in _COPIERS and not feeds_it and any(i in out for i in self.targets(seg, at, skip)):
+                copy = self.plain_copy(seg, at, skip, out)
         folders = _shell.find_folders(seg)
         if folders is not None:
             first, named = folders
@@ -601,21 +676,56 @@ class _Walk:
                 self.put(out, seg, i, follows or seg[i].endswith(("/", "/.")), pick)
             if not named and self.cur and (here := self.governed(self.cur)):
                 out[first - 1] = [seg[first - 1], here[min(pick, len(here) - 1)]]
-        elif feeds and run and _name(run[0]) in _PRINTERS:
-            for i in range(start + 1, len(seg)):
-                if i not in skip and not seg[i].startswith("-"):
-                    self.put(out, seg, i, False, pick)
+        elif feeds and run and _name(run[0]) in _PRINTERS | _SEARCHERS:
+            names = [i for i in range(start + 1, len(seg)) if i not in skip and not seg[i].startswith("-")]
+            searches = _name(run[0]) in _SEARCHERS
+            for i in names[1:] if searches else names:      # the first word of a search is what it looks for
+                self.put(out, seg, i, searches, pick)
+        if copy:
+            return copy, True
+        if at_once:
+            return [w for i, tok in enumerate(seg) if i >= at_once for w in out.get(i, [tok])], bool(out)
         return [w for i, tok in enumerate(seg) for w in out.get(i, [tok])], bool(out)
 
-    def put(self, out: dict[int, list[str]], seg: list[str], i: int, through: bool, pick: int) -> None:
+    def plain_copy(self, seg: list[str], at: int, skip: set[int], out: dict[int, list[str]]) -> list[str]:
+        """A copy as its flags, its files and then where it goes, for a guard
+        that takes the last word for that place."""
+        name = _name(seg[at])
+        takes = _COPY_VALUES[name]
+        flags, files, goes = [], [], []
+        redirects: list[str] = []
+        i = at + 1
+        while i < len(seg):
+            if i in skip:
+                redirects += out.get(i, [seg[i]]) if seg[i] not in _STREAMS else []
+            elif name != "rsync" and re.fullmatch(r"-[A-Za-z]*t|--target-directory", seg[i]) and i + 1 < len(seg):
+                i += 1
+                goes = out.get(i, [seg[i]])
+            elif seg[i].startswith("--target-directory="):
+                goes = [w.split("=", 1)[1] for w in out.get(i, [seg[i]])]
+            elif takes.fullmatch(seg[i]):
+                i += 1
+            elif seg[i].startswith("-") and len(seg[i]) > 1:
+                flags.append(seg[i])
+            else:
+                files += out.get(i, [seg[i]])
+            i += 1
+        return [name, *flags, *files, *goes, *redirects]
+
+    def put(self, out: dict[int, list[str]], seg: list[str], i: int, through: bool, pick: int, new: bool = False) -> None:
         """Write word ``i`` in full in ``out`` when it is a governed place. A
-        variable may hold several names, and each is looked at."""
+        variable may hold several names, and each is looked at. ``new``: the
+        command writes this file, and nothing is lost when there is none."""
+        if seg[i] in _STREAMS:
+            return
         option, _, word = seg[i].partition("=") if seg[i].startswith("--target-directory=") else ("", "", seg[i])
         value = self.expand(word)
         if not value:
             return
         parts = value.split() if value != word and len(value.split()) > 1 else []
         found = [places[min(pick, len(places) - 1)] for p in [value, *parts] if (places := self.governed(p, through))]
+        if new and self.new_files and self.files and not parts:
+            found = [f for f in found if _WILD.search(f) or os.path.lexists(f)]
         if found:
             out[i] = [f"{option}={found[0]}"] if option else found
 
@@ -635,13 +745,11 @@ class _Walk:
                 words = [self.expand(w, own=True) or w for w in _shell._without_redirects(seg)]
                 self.far[tuple(words)] = None
             # A command text handed to a shell, with A=b in front of it.
-            texts = [t for t in _shell._handed_to_a_shell(_shell.Command(seg))]
             head = _name(run[0]) if run else ""
-            script = [a for a in _shell._without_redirects(run[1:]) if not a.startswith("-")]
-            if head in _shell._SHELLS and not script:
+            texts = [] if head in _ELSEWHERE else list(_shell._handed_to_a_shell(_shell.Command(seg)))
+            if _reads_commands(run):
                 texts += bodies[k]
-            following = _shell._unwrapped(segs[k + 1]) if k + 1 < len(segs) else []
-            if following and _name(following[0]) in _shell._SHELLS and len(_shell._without_redirects(following)) < 3:
+            if k + 1 < len(segs) and _reads_commands(_shell._unwrapped(segs[k + 1])):
                 texts += bodies[k]
                 if head in ("echo", "printf"):
                     texts += [w for w in run[1:] if re.search(r"\s", w)]
@@ -657,9 +765,10 @@ class _Walk:
             hit = False
             for k, seg in enumerate(segs):
                 feeder = any(_name(w) in _shell.FEEDERS for w in seg)
-                feeds = k + 1 < len(segs)
+                # Its names matter when a later stage changes the files named.
+                feeds = k == 0 and any(self.feeds_a_change(later) for later in segs[1:])
                 stage, found = self.stage(seg, pick, feeds)
-                if feeder and self.cur and not (k and _names_in_full(stages) or stages and _prints_full(stages[-1])):
+                if feeder and self.cur and self.feeds_a_change(seg) and not (k and _full_names(stages)):
                     # A bare name from a pipe, or from a file of names, is
                     # looked for in the folder this runs in.
                     if here := self.governed(self.cur):
@@ -668,8 +777,10 @@ class _Walk:
                 hit = hit or found
                 stages.append(stage)
                 words += [*(w if _is_redirect(w) else shlex.quote(w) for w in stage), "|"]
-            if hit and len(self.commands) < MAX_COMMANDS:
+            if hit:
                 self.commands[" ".join(words[:-1])] = None
+                if len(self.commands) > MAX_COMMANDS:
+                    raise TooLong
 
     # --- a whole command text -------------------------------------------------
 
@@ -689,6 +800,7 @@ class _Walk:
             seg = shape[n]
             if isinstance(seg, str):
                 before = shape[n - 1] if n else ""
+                goes_on = []
                 if seg == "(" and sums and shape[n + 1:n + 2] == ["("]:
                     # Arithmetic: on to the brackets that close it.
                     opened = 0
@@ -697,9 +809,10 @@ class _Walk:
                         n += 1
                         if not opened:
                             break
+                    goes_on = before if isinstance(before, list) and before and before[-1].endswith("$") else []
                     continue
                 if seg == "(":
-                    inside = before if isinstance(before, list) and before[-1].endswith("$") else []
+                    inside = before if isinstance(before, list) and before and before[-1].endswith(("$", *_STREAMS)) else []
                     brackets.append((inside, self.cur, self.old, list(self.stack), dict(self.vars), dict(self.loops)))
                 elif seg == ")" and brackets and brackets[-1] != "case":
                     inside, self.cur, self.old, self.stack, self.vars, self.loops = brackets.pop()
@@ -715,7 +828,11 @@ class _Walk:
             n += 1
             own = [[next(given, "") for w in s if w == "<<" and _is_redirect(w)] for s in segs]
             if goes_on:
-                segs[0], goes_on = [*goes_on, *segs[0]], []
+                more = segs[0]
+                if more[0][0:1] in (".", "_", "-", "/") and not more[0].startswith("./") and goes_on[-1].endswith("$"):
+                    # ``run_$(date).csv``: the rest of the same word
+                    goes_on, more = [*goes_on[:-1], goes_on[-1] + more[0]], more[1:]
+                segs[0], goes_on = [*goes_on, *more], []
             segs = [self.bare(s) for s in segs]
             if segs[0] and segs[0][0] == "case":
                 brackets.append("case")
@@ -727,6 +844,8 @@ class _Walk:
             if not segs:
                 continue
             if len(segs) == 1:
+                if first and shape[first - 1] == "||" and self.moved and segs[0][0] == "cd":
+                    continue            # cd a || cd b: the first one worked
                 if (self.move(segs[0], after if isinstance(after, str) else "") or self.loop(segs[0])
                         or self.assign(segs[0])):
                     self.read += 1
@@ -742,7 +861,7 @@ class _Walk:
     def bare(seg: list[str]) -> list[str]:
         """``seg`` without the shell words in front of its command."""
         lead = 0
-        while lead < len(seg) - 1 and seg[lead] in _LEADERS:
+        while lead < len(seg) - 1 and (seg[lead] in _LEADERS or lead and seg[lead - 1:lead + 1] == ["time", "-p"]):
             lead += 1
         return seg[lead:]
 
@@ -764,6 +883,9 @@ def _trimmed(held: str, after: str) -> str | None:
     cannot be said."""
     if not after or re.match(r":?-", after):
         return held
+    swap = re.fullmatch(r"/(/?)([^/*?\[\\]+)/?([^/]*)", after)
+    if swap:
+        return held.replace(swap.group(2), swap.group(3), -1 if swap.group(1) else 1)
     m = re.fullmatch(r"(%%?|##?)(.+)", after, re.DOTALL)
     if not m:
         return None
@@ -778,37 +900,75 @@ def _trimmed(held: str, after: str) -> str | None:
     return next((left for left, cut in parts if fnmatch.fnmatchcase(cut, pattern)), held)
 
 
-def _prints_full(stage: list[str]) -> bool:
-    """Does an ``ls`` print paths in full? It does for files named in full,
-    and the bare names in a folder for a folder."""
-    run = _shell._unwrapped(stage)
+def _full_names(stages: list[list[str]]) -> bool:
+    """Do these stages of a pipe hand on only paths in full? A ``find``, an
+    ``ls`` or an ``echo`` of paths in full does, and what sorts or picks among
+    its lines leaves them as they are."""
+    if _names_in_full(stages):
+        return True
+    *rest, first = reversed(stages)
+    for stage in rest:
+        run = _shell._unwrapped(stage)
+        words = _shell._without_redirects(run[1:])
+        if not run or not (_name(run[0]) in _FILTERS or _name(run[0]) == "sed" and len(words) == 1
+                           and re.fullmatch(r"[\d,$!]*[dq]|/[^/]*/d", words[0])):
+            return False
+    run = _shell._unwrapped(first)
     names = [w for w in _shell._without_redirects(run[1:]) if not w.startswith("-")]
-    return bool(run) and _name(run[0]) == "ls" and bool(names) and all(
-        os.path.isabs(w) and _WILD.search(posixpath.basename(w)) for w in names)
+    if run and _name(run[0]) == "ls":       # bare names for a folder, full ones for files
+        return bool(names) and all(os.path.isabs(w) and _WILD.search(posixpath.basename(w)) for w in names)
+    return _names_in_full([first])
 
 
-def _follow_through(command: str, cwd: str, roots: list[str], env: dict[str, str | None], files: bool) -> _Walk:
+def _reads_commands(run: list[str]) -> bool:
+    """Is this a shell that reads its commands from what it is fed
+    (``bash``, ``bash -euo pipefail``, ``bash -s x``, ``sbatch``)?"""
+    if run and _name(run[0]) == "srun":
+        run = _shell._unwrapped(run[1:])
+    if not run:
+        return False
+    args, head = _shell._without_redirects(run[1:]), _name(run[0])
+    if head in ("source", "."):
+        return args[:1] == ["/dev/stdin"]
+    if head not in _shell._SHELLS and head != "sbatch":
+        return False
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-", "/dev/stdin", "-s"):
+            return True
+        if head != "sbatch" and re.fullmatch(r"-[A-Za-z]*c", a) or not a.startswith(("-", "+")):
+            return False
+        i += 2 if re.fullmatch(r"[-+][A-Za-z]*[oO]|--rcfile|--init-file", a) or head == "sbatch" and re.fullmatch(r"-[A-Za-z]", a) else 1
+    return True
+
+
+def _follow_through(command: str, cwd: str, roots: list[str], env: dict[str, str | None], files: bool,
+                    free: tuple[str, ...] = (), new_files: bool = False) -> _Walk:
     """Every way through ``command``."""
-    first = _Walk(cwd, env, roots, files=files)
+    first = _Walk(cwd, env, roots, files=files, free=free, new_files=new_files)
     first.text(command)
     ways = [(name, stay) for name in range(first.names) for stay in ((False, True) if first.unsure else (False,))]
-    for name, stay in ways[1:max(4, MAX_READ // max(1, first.read))]:
-        _Walk(cwd, env, roots, files=files, name=name, stay=stay, seen=first).text(command)
+    if len(ways) > 4 and len(ways) * first.read > MAX_READ:
+        raise TooLong
+    for name, stay in ways[1:]:
+        _Walk(cwd, env, roots, files=files, free=free, new_files=new_files, name=name, stay=stay, seen=first).text(command)
     return first
 
 
 def _settings() -> dict[str, str | None]:
-    """The guard's own environment, without the values that look like a
-    password or a token."""
-    return {k: None if _SECRET.search(k) else v for k, v in os.environ.items()}
+    """The guard's own environment, without the values that are no name or
+    path, or that may be a password or a token."""
+    return {k: v if _PLAIN_VALUE.fullmatch(v) and not _SECRET.search(k) else None for k, v in os.environ.items()}
 
 
-def spelled_out(command: str, cwd: str, roots: list[str]) -> tuple[list[str], dict[str, str]]:
+def spelled_out(command: str, cwd: str, roots: list[str], free: tuple[str, ...] = (),
+                new_files: bool = False) -> tuple[list[str], dict[str, str]]:
     """The commands in ``command`` that would change a place under ``roots``,
     with that place in full, and the settings whose values stand in them."""
     if not isinstance(command, str) or not command.strip():
         return [], {}
-    walk = _follow_through(command, cwd, roots, _settings(), True)
+    walk = _follow_through(command, cwd, roots, _settings(), True, free, new_files)
     return list(walk.commands), walk.shown
 
 
@@ -838,18 +998,27 @@ def far_views(command: str, roots: dict[str, str]) -> list[tuple[str, str, str]]
 SPELLED_OUT = "_spelled_out"
 #: Added to the reason for a refusal that only the full path brought out.
 HOW = " (the path in full, worked out from the folder the command runs in, its variables and links)"
+TOO_LONG = "this command does more than the guard can follow; run it in smaller parts"
 _RANK = {"allow": 0, "ask": 1, "deny": 2}
 #: A value shorter than this is no secret, and taking it out would garble the reason.
 _SHOWN_IN_FULL = 6
 
 
 def strictest(judge: Callable[[dict[str, Any]], dict[str, Any]], call: dict[str, Any],
-              roots: Callable[[], list[str]]) -> dict[str, Any]:
+              roots: Callable[[], list[str]], free: tuple[str, ...] = (), new_files: bool = False) -> dict[str, Any]:
     """``judge``'s answer for the call as typed and for each command or path
     in it written in full, whichever is strictest. A call that cannot be
-    followed is refused: a guard that breaks never lets a change through."""
+    followed is refused: a guard that breaks never lets a change through.
+
+    ``free``: folders under the roots that this guard leaves alone.
+    ``new_files``: this guard lets a new file be written."""
     remote_paths.forget()
-    worst = judge(call)
+    try:
+        worst = judge(call)
+    except TooLong:
+        return {"decision": "deny", "reason": TOO_LONG}
+    except Exception:  # noqa: BLE001
+        return {"decision": "deny", "reason": "the guard could not read this command"}
     if worst.get("decision") == "deny":
         return worst
     tool = call.get("tool_name") or call.get("tool") or ""
@@ -860,13 +1029,15 @@ def strictest(judge: Callable[[dict[str, Any]], dict[str, Any]], call: dict[str,
     shown: dict[str, str] = {}
     try:
         if tool == "Bash" and isinstance(args.get("command"), str):
-            lines, shown = spelled_out(args["command"], cwd, roots())
+            lines, shown = spelled_out(args["command"], cwd, roots(), free, new_files)
             copies = [{**args, "command": line} for line in lines if line != args["command"]]
         elif tool in ("Write", "Edit", "NotebookEdit"):
             field = next((f for f in ("file_path", "notebook_path") if isinstance(args.get(f), str) and args[f]), "")
             if field:
                 places = _Walk(cwd, {}, roots(), files=True).governed(args[field])
                 copies = [{**args, field: p} for p in places if p != args[field]]
+    except TooLong:
+        return {"decision": "deny", "reason": TOO_LONG}
     except Exception:  # noqa: BLE001
         return {"decision": "deny", "reason": "the guard could not work out which files this command changes"}
     for copy in copies:

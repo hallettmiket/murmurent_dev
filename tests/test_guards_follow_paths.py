@@ -83,6 +83,18 @@ REFUSED = [
     ("cd <A> && conda run -n env rm old.csv", "<P>"), ("cd <A> && uv run rm old.csv", "<P>"),
     ("(cd <A>; case x in x) rm old.csv;; esac)", "<P>"), ("rm d*/old.csv", "<P>"),
     ("cd <A>; for f in *.csv; do rm ${f%.csv}.csv; done", "<P>"), ("F=<A>/old.txt; echo x > ${F%.*}.csv", "<P>"),
+    # what the third review found
+    ("D=$(date +%F); cd <A>; rm old.csv", "<P>"), ("echo $(date) && cd <A> && rm old.csv", "<P>"),
+    ("N=$(wc -l < run.sh)\ncd <A>\necho $N > old.csv", "<P>"),
+    ("cd <A> && cp -f /tmp/x old.csv", "<P>"), ("cp -P /tmp/x old.csv", "<A>"), ("rsync -a -P /tmp/x old.csv", "<A>"),
+    ("cp -f /tmp/x data/old.csv", "<P>"), ("sed -i -e's/a/b/' old.csv", "<A>"), ("perl -i -pe's/a/b/' old.csv", "<A>"),
+    ("perl -0pi -e 's/a/b/' old.csv", "<A>"), ("sudo -u me rm old.csv", "<A>"), ("timeout -s KILL 5 rm old.csv", "<A>"),
+    ("flock /tmp/l rm old.csv", "<A>"), ("time -p rm old.csv", "<A>"), ("git rm -f old.csv", "<A>"), ("git mv old.csv x.csv", "<A>"),
+    ("bash -euo pipefail <<EOF\ncd <A>\nrm old.csv\nEOF", "<P>"), ("sbatch <<'EOF'\n#!/bin/bash\ncd <A>\nrm old.csv\nEOF", "<P>"),
+    ("grep read /tmp/log > old.csv", "<A>"), ("(cd <A> && diff <(sort old.csv) <(sort b); rm old.csv)", "<P>"),
+    ("cd <A>; for s in " + " ".join(f"n{i}" for i in range(200)) + "; do echo x > a_$s; echo x > b_$s; echo x > c_$s; done; rm old.csv", "<P>"),
+    ("for i in $(seq 9); do ls; done; "
+     + "; ".join(["echo x"] * 150) + "; for s in " + " ".join(f"x{i}" for i in range(60)) + " p; do cd <R>/append_only/$s && echo x > old.csv; done", "<P>"),
     ("scp srv:/x/new.csv old.csv", "<A>"), ("scp srv:/x/new.csv <A>/old.csv", "<P>"), ("scp srv:/x/new.csv <I>/", "<P>"),
     ("cd <A> && chmod 600 old.csv", "<P>"), ("cd <A> && truncate -s 0 old.csv", "<P>"),
     ("cd <A> && sudo rm old.csv", "<P>"), ("cd <A> && rm -rf 2024", "<P>"), ("cd <A> && rm -r year=2024", "<P>"),
@@ -145,6 +157,15 @@ ALLOWED = [
     ("[[ $f > b ]] && ls", "<I>"), ("cp /tmp/a.csv new.csv && python fit.py", "<C>"), ("docker rm my_box", "<A>"),
     ("rsync -av ./ /tmp/copy/ --exclude '*.bam'", "<I>"), ("cp -t /tmp old.csv", "<I>"), ("micromamba install -y numpy", "<I>"),
     ("mkdir -p /tmp/n_1; cd /tmp/n_1; rm -f x.tmp", "<A>"), ("ls /tmp/*.txt | xargs rm", "<A>"), ("rm $TMP_FILE_X", "<A>"),
+    ("T=$(mktemp -d); cd $T; rm -f x.csv", "<A>"), ("T=$(mktemp -d)\ncd $T\nrm -f x.csv", "<A>"),
+    ("rm -f $(find /tmp/w -name a); cat old.csv", "<A>"), ("cp old.csv $(mktemp -d); python fit.py", "<A>"),
+    ("rm -f `find /tmp/w -name a`", "<A>"), ("rsync -av ./ /tmp/x/ --bwlimit 1000", "<I>"),
+    ("rsync -avz -e 'ssh -p 22' ./ core:/x/ --timeout 60", "<I>"), ("docker ps -aq | xargs docker rm", "<A>"),
+    ("find /tmp/w -name '*.bam' | grep -v sorted | xargs rm", "<A>"), ("ls -t /tmp/w/*.log | tail -n +5 | xargs rm", "<A>"),
+    ("if [[ $a > 3 && $b > 2 ]]; then ls; fi", "<I>"), ("[[ ( a > b ) ]] && ls", "<I>"),
+    ("ssh core bash -c 'rm old.csv'", "<A>"), ("docker exec box sh -c 'rm -f old.csv'", "<A>"),
+    ("(cd /tmp && diff <(sort a) <(sort b); rm -f x.csv)", "<A>"), ("zcat old.csv | tee >(md5sum > /tmp/m) | wc -l", "<I>"),
+    ("grep -rn rm . | head", "<I>"), ("truncate -cs 0 /tmp/x", "<I>"),
     ("scp old.csv srv:/x/", "<I>"), ("scp srv:/x/new.csv new.csv", "<A>"), ("scp <A>/old.csv /tmp/", "<P>"),
     ("pip install numpy", "<I>"), ("conda install -y numpy", "<I>"), ("python -m pip install numpy", "<I>"),
     ("T=$(mktemp -d) && rm -rf $T", "<A>"), ("ssh other 'rm old.csv'", "<A>"), ("find /tmp/b -name x | xargs rm", "<A>"),
@@ -274,10 +295,27 @@ def test_a_variable_filled_in_before_a_command_is_sent(lab, monkeypatch):
 
 def test_odd_text_is_never_let_through_by_a_crash(lab):
     grows = "A=xxxxxxxxxx; " + ("A=" + "$A" * 10 + "; ") * 9 + "rm $A"
-    for tail in ("cd 'a\x00b'; rm x", grows):
+    for tail in ("cd 'a\x00b'; rm x", "ssh h true; X='~a\x00b'", grows):
         assert verdict(f"rm {lab['C']}/old.csv; {tail}", lab["P"]) in ("ask", "deny")
         assert verdict(f"cd {lab['A']} && rm old.csv; {tail}", lab["P"]) == "deny"
         assert verdict(tail, lab["P"]) == "allow"
+
+
+def test_a_command_too_long_to_follow_is_refused(lab, monkeypatch):
+    monkeypatch.setattr(_follow, "MAX_COMMANDS", 3)
+    many = "cd {}; for i in 1 2 3 4 5; do echo x > new_$i.csv; done"
+    assert verdict(many.format(lab["C"]), lab["P"]) == "allow"          # new files are no reason to stop
+    assert verdict(many.format(lab["A"]), lab["P"]) == "allow"
+    assert verdict(f"cd {lab['A']}; ls a1 a2 | xargs rm; for i in 1 2 3 4 5; do rm n_$i; done", lab["P"]) == "deny"
+
+
+def test_a_setting_that_may_be_a_secret_is_not_shown(lab, monkeypatch):
+    monkeypatch.setenv("DATABASE_LINK", "postgres://me:hidden//word@host/db")
+    monkeypatch.setenv("WEB_COOKIE", "zzhiddenword")
+    for tail in ("$DATABASE_LINK", "$WEB_COOKIE", "${WEB_COOKIE#zz}"):
+        for guard in (raw_guard, protected_paths, data_root_guard):
+            answer = guard.evaluate({"tool_name": "Bash", "tool_input": {"command": f"rm {lab['A']}/{tail}"}, "cwd": lab["P"]})
+            assert "hidden" not in answer.get("reason", "")
 
 
 def test_a_failure_to_follow_refuses(lab, monkeypatch):
