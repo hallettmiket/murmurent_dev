@@ -297,7 +297,10 @@ Consequences worth knowing before you treat the trees as protected:
    (``docs/bookworm_watch.md``). The
    logging, context and verdict hooks keep the default, so a failure in one
    of them never blocks a member's work. An older Claude Code ignores the
-   field and behaves as before.
+   field and behaves as before. This holds on Claude Code only. From version
+   2.39.0 Antigravity logs a failed before-the-step hook and lets the step go
+   ahead, and nothing yet shows it reads ``onFailure``, so there a broken
+   guard may guard nothing and say nothing (point 5).
 5. **They are checked on Claude Code only.** The guards are Claude Code
    hooks, and so is their second registration for a command a skill runs as
    it loads. On Antigravity, the second system murmurent runs on, no one has yet
