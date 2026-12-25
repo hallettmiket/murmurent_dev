@@ -122,6 +122,13 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)
     run_dir = None if dry_run else _ae.new_run_dir()
+    # Asked once: every record says which Claude Code ran it, so a result can
+    # be read against that version's known faults.
+    claude_version = "" if dry_run else _ae.claude_code_version()
+    if claude_version and _ae.may_be_cut_short(claude_version):
+        click.echo(f"agent eval: warning: Claude Code {claude_version} could return only part "
+                   f"of a reply; {_ae.version_text(_ae.REPLY_WHOLE_FROM)} or later is wanted.",
+                   err=True)
     results: list[_ae.CaseResult] = []
     click.echo(f"Running {len(chosen)} case(s) of "
                f"{len({c.agent for c in chosen})} agent(s) from {repo_root}.", err=True)
@@ -132,7 +139,7 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], changed: bool
                              dry_run=dry_run, keep=keep,
                              use_api_key=use_api_key,
                              agent_base_url=agent_base_url, harness=harness,
-                             guards=guards)
+                             guards=guards, claude_version=claude_version)
         except _ae.EvalError as exc:
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)
