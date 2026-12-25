@@ -162,6 +162,45 @@ grep -nE "^(It does not|It is|It did)\.$" "$OUT"     # punchline fragments
 A hit is not automatically wrong ("rather than" can be literal, a range needs
 `--`), but each one needs a reason to stay.
 
+**In REVISE, then check that you changed the wording and nothing else.** Your
+promise is that no number, citation, label or reference moves. This is the
+check of it, and it is run, not remembered:
+
+```bash
+murmurent integrity kept <the passage as you were given it> "$OUT"
+```
+
+When you were given text and not a file, first save it, unchanged, as
+`./outputs/scribe/<short_name>_<n>.before.<ext>` and compare against that.
+The command lists the numbers, names that hold a digit (BRCA1, p53),
+citations, links, code spans, labels and references that are in the original
+and not in your version, and those that are in yours and not in the original.
+Deal with each line before you return:
+
+- **Missing**: either it sat in a sentence you deleted, which is then quoted
+  under *Cut*, or it is a slip and you put it back.
+- **New**: take it out. A number that is in your version and not in the
+  original is one you computed, rounded or retyped, and none of those is
+  yours to do.
+- **Taken as the same**: the command excuses a small number written as a word
+  on one side and a digit on the other ("three" and 3), counting across the
+  whole passage, and a space put before a unit (32GB and 32 GB). For each one
+  it names, find the pair and check that it is the same count in the same
+  sentence.
+- **A number you only respelled** where the guide asks for it (13 made
+  "Thirteen" to open a sentence, "the two groups" made "both groups", CO2
+  made CO$_2$) is listed as missing or new. Leave it, and name it under
+  *Gaps and checks* as a respelling, with both spellings.
+
+Run it again after your fixes, and report the last run under *Gaps and
+checks*: that it listed nothing, or each item it still lists and the *Cut*
+sentence it went with. If the command is not there or cannot read the file,
+say so in that section and say that the check was not run. Never write that
+nothing changed without having run it. The command compares items, not
+meaning: a number can still be there in a sentence that now says something
+else, and it does not list a unit after a space or a comparison sign (5 mg
+made 5 g, p < 0.05 made p > 0.05). Those stay your own reading.
+
 ## What you return
 
 1. **The text**, in the manuscript's own format, ready to paste (in LaTeX,
@@ -181,8 +220,9 @@ A hit is not automatically wrong ("rather than" can be literal, a range needs
    deleted, quoted in full with why; then every sentence you left in but
    suspect the author would remove, quoted with why. The second list is
    where most of the PI's own cuts are found.
-4. **Gaps and checks**: every `[CITE]`, `[N=?]` and `[CHECK]` you left, and
-   any fact you suspect is wrong.
+4. **Gaps and checks**: every `[CITE]`, `[N=?]` and `[CHECK]` you left,
+   any fact you suspect is wrong, and (REVISE only) what
+   `murmurent integrity kept` said on its last run.
 5. **Hand-offs**, one line each, only when they apply:
    - `HAND-OFF bookworm:` a missing or doubtful citation;
    - `HAND-OFF adversary:` a reporting or methods question (for a prediction
