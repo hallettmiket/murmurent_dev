@@ -2173,6 +2173,21 @@ def integrity_report_cmd(findings_json: str, out: str, pdf_out: str, title: str)
     _ic.cmd_report(findings_json, out=out, pdf_out=pdf_out, title=title)
 
 
+@integrity_group.command(
+    "kept",
+    help="Set a text beside a rewrite of it and list what the rewrite lost and what it added: numbers, "
+         "names that hold a digit (BRCA1, p53), citations, links, code spans, and LaTeX labels and "
+         "references. For checking that a revision changed the wording and nothing else. Reads the two "
+         "files and nothing more; exits 1 if anything is listed, 2 if a file could not be read.")
+@click.argument("before", type=click.Path())
+@click.argument("after", type=click.Path())
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def integrity_kept_cmd(before: str, after: str, as_json: bool) -> None:
+    from .commands import integrity_cmd as _ic
+
+    _ic.cmd_kept(before, after, as_json=as_json)
+
+
 @cli.command("publish", help="Promote a finding to the group oracle.")
 @click.argument("artefact", type=click.Path())
 @click.option("--to", "destination", required=True)
