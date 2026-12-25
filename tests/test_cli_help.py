@@ -16,6 +16,7 @@ from murmurent.cli import cli
 
 EXPECTED_TOP_LEVEL = [
     "agent",
+    "assay",
     "audit",
     "breach",
     "capture",
