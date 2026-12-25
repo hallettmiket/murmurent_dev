@@ -240,14 +240,19 @@ def memo_file(w: World, memo_id: str) -> Path:
     return w.loop_dir / f"cycle_{int(memo_id[1:3]):02d}" / "memos" / f"{memo_id}.md"
 
 
+def samples_file(w: World, memo_id: str) -> Path:
+    """The memo's sample list, wherever its record says it is."""
+    from murmurent.core import loop_memo
+    return loop_memo.get_memo(w.loop(), memo_id).file("samples")
+
+
 def fill_memo(w: World, memo_id: str, samples: tuple[str, ...] = ("SYNTHETIC_cmpd_01",)) -> None:
     path = memo_file(w, memo_id)
     text = path.read_text(encoding="utf-8")
     for label in ("Why", "Samples", "Controls", "Return", "Ask first"):
         text = text.replace(f"\n{label}:\n", f"\n{label}: SYNTHETIC line for {label.lower()}.\n")
     path.write_text(text, encoding="utf-8")
-    listing = path.with_name(f"{memo_id}_samples.csv")
-    with listing.open("a", encoding="utf-8") as handle:
+    with samples_file(w, memo_id).open("a", encoding="utf-8") as handle:
         for s in samples:
             handle.write(f"{s},SYNTHETIC compound\n")
 
@@ -262,4 +267,59 @@ def memo_to(w: World, state: str, *args: str, **kwargs) -> str:
             w.ok("approve", LOOP, "--memo", memo_id, user=who)
         else:
             w.ok("memo", act, memo_id, user=who)
+    return memo_id
+
+
+SAMPLES = ("SYNTHETIC_ref_01", "SYNTHETIC_cmpd_01")
+REPORT = """# SYNTHETIC report
+
+## Deviations and observations
+
+SYNTHETIC: plate read 20 minutes late.
+
+## Reading
+
+SYNTHETIC: the compound looks active; moderate trust.
+"""
+
+
+def table_for(w: World, memo_id: str, kind: str = "ok", name: str = "SYNTHETIC_result.csv") -> Path:
+    """A returned table for the memo: ``ok``, ``flags`` (a row flagged at the
+    bench), ``failed`` (controls that do not separate) or ``bad`` (rows that
+    name another memo)."""
+    rows = plate(memo_id, samples=SAMPLES, pos=(95.0, 105.0, 100.0) if kind == "failed" else POS)
+    if kind == "flags":
+        rows[0]["qc"], rows[0]["note"] = "flag", "SYNTHETIC bubble in the well"
+    if kind == "bad":
+        rows[0]["memo"] = "C09-T9"
+    folder = w.tmp / "bench"
+    folder.mkdir(exist_ok=True)
+    return write_table(folder / name, rows)
+
+
+def report_file(w: World, text: str = REPORT) -> Path:
+    path = w.tmp / "bench" / "SYNTHETIC_report.md"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def original_file(w: World, name: str = "SYNTHETIC_reader_export.txt",
+                  text: str = "SYNTHETIC raw export\n") -> Path:
+    path = w.tmp / "bench" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def returned(w: World, kind: str = "ok", *, memo_id: str | None = None, user: str = "bench",
+             report: bool = True) -> str:
+    """A memo with a result filed. Returns the memo's identifier."""
+    memo_id = memo_id or memo_to(w, "in progress")
+    args = ["return", memo_id, str(table_for(w, memo_id, kind)),
+            "--original", str(original_file(w))]
+    if report:
+        args += ["--report", str(report_file(w))]
+    out = w.run(*args, user=user)
+    assert out.exit_code in (0, 1, 3), out.output
     return memo_id

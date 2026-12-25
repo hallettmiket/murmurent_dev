@@ -21,9 +21,11 @@ from pathlib import Path
 
 import click
 
+from ..core import assay_format as _af
 from ..core import loop_memo as _memo
 from ..core import loop_ops as _ops
 from ..core import loop_records as _lr
+from ..core import loop_return as _ret
 from ..core import loop_status as _status
 from .assay_cmd import repo_from, repo_option
 
@@ -458,6 +460,113 @@ def memo_start(memo_id: str, loop_name: str | None, repo_path: str | None) -> No
 @repo_option
 def memo_decline(memo_id: str, reason: str, loop_name: str | None, repo_path: str | None) -> None:
     _act(memo_id, loop_name, repo_path, lambda memo, me: _memo.decline(memo, me, reason))
+
+
+@memo_group.command("accept", help="Sign a memo's return, in a terminal. With no option: "
+                                   "accepted, for a table that is OK or OK WITH FLAGS. For a "
+                                   "FAILED RUN, --close-failed keeps it out of the primary "
+                                   "analysis, and --admit-despite-failure lets it in as a "
+                                   "recorded deviation, signed by a second designated member "
+                                   "with a written reason.")
+@click.argument("memo_id")
+@click.option("--close-failed", "close_failed", is_flag=True)
+@click.option("--admit-despite-failure", "admit", is_flag=True)
+@click.option("--reason", default="")
+@loop_option
+@repo_option
+def memo_accept(memo_id: str, close_failed: bool, admit: bool, reason: str,
+                loop_name: str | None, repo_path: str | None) -> None:
+    try:
+        _ops.require_terminal("murmurent loop memo accept")
+        me = _ops.who_am_i()
+        if close_failed and admit:
+            raise _lr.LoopError("choose one: --close-failed or --admit-despite-failure")
+        outcome = _memo.CLOSED_FAILED if close_failed else _memo.ADMITTED if admit \
+            else _memo.ACCEPTED
+        memo = _find(repo_path, memo_id, loop_name)
+        ret = _ret.to_accept(memo, me, outcome, reason)
+        _echo(f"You ({me}) are signing return {ret.k} of memo {memo.id} as: {outcome}")
+        _echo(f"  verdict: {ret.verdict}")
+        _echo(f"  returned by: {ret.returned_by} on {ret.meta.get('date')}"
+                   + (f", for {ret.meta.get('on_behalf_of')}" if ret.meta.get("on_behalf_of")
+                      else ""))
+        _echo(f"  counts: {json.dumps(ret.meta.get('counts'))}")
+        _echo(f"  its files under the data root: {_ret.manifest_state(ret)}")
+        if reason:
+            _echo(f"  reason: {reason}")
+        if outcome == _memo.ADMITTED:
+            _echo("A failed run admitted to the analysis is a recorded deviation: the "
+                       "primary analysis is reported with and without it.")
+        _confirm(f"Sign return {ret.k} of {memo.id} as {outcome}?")
+        _fresh, slack = _ret.accept(memo, me, outcome, reason)
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    _echo(f"Signed: {memo.id} is {outcome}.")
+    if outcome == _memo.CLOSED_FAILED:
+        _echo(f"A row was added to {_ret.BREAKS_FILE}; fill in what changed.")
+    _echo(slack)
+
+
+@loop_group.command("return", help="File what came back for a memo: the table (a CSV in the "
+                                   "memo's assay format), the original files, and the "
+                                   "researcher's report. Run it where the data root is. The "
+                                   "originals go under immutable/, the table and a manifest "
+                                   "under append_only/, and nothing already filed is ever "
+                                   "replaced. The table is checked and given a verdict; the "
+                                   "exit code is 0 for OK and OK WITH FLAGS, 3 for FAILED RUN "
+                                   "and 1 for NOT ACCEPTED, and the files are filed whatever "
+                                   "the verdict.")
+@click.argument("memo_id")
+@click.argument("table", required=False, type=click.Path(dir_okay=False))
+@click.option("--original", "originals", multiple=True, type=click.Path(),
+              help="An original file, or a folder of them (sub-folders kept). Repeat for more.")
+@click.option("--report", type=click.Path(dir_okay=False),
+              help="The researcher's report: a text file with the two headings "
+                   "\"Deviations and observations\" and \"Reading\".")
+@click.option("--supersedes", type=int, default=None, metavar="K",
+              help="This return is a corrected file that replaces return K.")
+@click.option("--reason", default="", help="With --supersedes: why.")
+@loop_option
+@repo_option
+def loop_return(memo_id: str, table: str | None, originals: tuple[str, ...], report: str | None,
+                supersedes: int | None, reason: str, loop_name: str | None,
+                repo_path: str | None) -> None:
+    from .assay_cmd import print_check
+    try:
+        memo = _find(repo_path, memo_id, loop_name)
+        done = _ret.file_return(
+            memo, Path(table) if table else None, by=_ops.who_am_i(),
+            originals=[Path(o) for o in originals], report=Path(report) if report else None,
+            supersedes=supersedes, reason=reason)
+    except _af.FormatError as exc:
+        raise refusal(exc) from exc
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    loop = memo.loop
+    _echo(f"Return {done.k} of memo {memo.id} is filed, on {_ret.socket.gethostname()}. "
+               "Paths are from the data root.")
+    _echo(f"  originals: {done.immutable_rel}/")
+    _echo(f"  table, report and manifest: {done.append_rel}/")
+    _echo(f"  record: {loop.rel(done.record)}")
+    if done.check is not None:
+        print_check(done.check, show_values=not loop.project.protected)
+    else:
+        _echo(f"{_ret.NO_TABLE}: memo {memo.id} names no assay format, so there was no "
+                   "table to check")
+    for text in done.notes:
+        _echo(_af.printable(f"  note: {text}"))
+    _echo({
+        _ret.NOT_ACCEPTED: f"The table was not accepted, so memo {memo.id} stays in progress. "
+                           "Correct the table and return it again; the files above are kept.",
+        _ret.FAILED_RUN: "The run failed the format's rules. A designated member closes it as "
+                         f"failed or admits it: `murmurent loop memo accept {memo.id} "
+                         "--close-failed` or `--admit-despite-failure --reason ...`.",
+    }.get(done.verdict, f"A designated member accepts it in a terminal: "
+                        f"`murmurent loop memo accept {memo.id}`."))
+    _echo(done.slack)
+    code = _af.EXIT_CODES.get(done.verdict, 0)
+    if code:
+        raise SystemExit(code)
 
 
 @loop_group.command("status", help="Where each loop stands: the cycle, the stage, what is "

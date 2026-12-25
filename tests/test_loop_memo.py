@@ -19,7 +19,7 @@ from murmurent.core import loop_memo as lm
 from murmurent.core import loop_records as lr
 
 from .loop_fixtures import (LOOP, PROTOCOL, fill_memo, memo_file, memo_to, new_loop, new_memo,
-                            signed_design, world)  # noqa: F401
+                            samples_file, signed_design, world)  # noqa: F401
 
 
 def memo(w, memo_id):
@@ -90,7 +90,9 @@ def test_new_memo_refusals(world, args, said):
     ("destination: member", "destination: mars", "`destination` must be one of"),
     (f'protocol: "{PROTOCOL}"', 'protocol: "protocols/missing.md"', "is not there"),
     (f'protocol: "{PROTOCOL}"', "protocol: ''", "`protocol` is empty"),
-    ("samples: C01-T1_samples.csv", "samples: elsewhere.csv", "is not there"),
+    ('samples: "C01-T1_samples.csv"', "samples: elsewhere.csv", "is not there"),
+    ('samples: "C01-T1_samples.csv"', "samples: ../C01-T1_samples.csv", "climb out"),
+    ('samples: "C01-T1_samples.csv"', "samples: sub/list.csv", "beside the memo"),
     ("stage: test", "stage: make", "`stage` must be test"),
     ("cycle: 1", "cycle: 2", "`cycle` must be 1"),
     ("Controls: SYNTHETIC", "Controls:\nNot: SYNTHETIC", '"Controls:" is missing or empty'),
@@ -186,7 +188,7 @@ def _change_field(w, memo_id):
 
 
 def _change_samples(w, memo_id):
-    with memo_file(w, memo_id).with_name(f"{memo_id}_samples.csv").open("a") as handle:
+    with samples_file(w, memo_id).open("a") as handle:
         handle.write("SYNTHETIC_cmpd_02,SYNTHETIC compound\n")
 
 
@@ -504,6 +506,43 @@ def test_a_protected_project_names_the_recipient_in_the_agreement(world):
     world.edit(memo_file(world, memo_id), "SYNTHETIC DSA-9", "SYNTHETIC DSA-9 with imaging_core")
     world.ok("approve", LOOP, "--memo", memo_id, user="lead")
     world.ok("memo", "send", memo_id, user="lead")
+
+
+def test_a_protected_project_keeps_its_sample_list_under_the_data_root(world):
+    signed_design(world)
+    world.project(sensitivity="protected", reb_number="SYNTHETIC-123", reb_expires="2099-01-01")
+    memo_id = new_memo(world)
+    m = memo(world, memo_id)
+    assert m.meta["samples"].startswith("data:modifiable/project_a/")
+    assert m.file("samples").is_file() and world.data in m.file("samples").parents
+    assert not list((world.loop_dir / "cycle_01" / "memos").glob("*.csv"))
+    assert lm.memo_problems(m) == []
+    world.ok("approve", LOOP, "--memo", memo_id, user="member")
+    # The signature covers the list where it is: a change there breaks it.
+    _change_samples(world, memo_id)
+    assert not state(world, memo_id).signed.valid
+    # With no data root on this computer the list reads as absent, never as a home folder.
+    world.monkeypatch.delenv("MURMURENT_DATA_ROOT")
+    absent = memo(world, memo_id).file("samples")
+    assert not absent.exists() and world.data not in absent.parents
+    world.monkeypatch.setenv("MURMURENT_DATA_ROOT", str(world.data))
+    # A list in the repository is a problem for a protected project.
+    world.edit(memo_file(world, memo_id), m.meta["samples"], "C01-T1_samples.csv")
+    assert any("never in the repository" in p for p in lm.memo_problems(memo(world, memo_id)))
+
+
+def test_a_typed_reason_with_an_identifier_shape_is_not_recorded(world):
+    signed_design(world)
+    memo_id = memo_to(world, "sent")
+    out = world.run("memo", "decline", memo_id, "--reason", "sample of MRN-123456 was lost",
+                    user="bench")
+    assert out.exit_code != 0 and "medical record number" in out.output
+    assert "123456" not in out.output
+    assert state(world, memo_id).state == lm.SENT
+    out = world.run("memo", "propose", memo_id, "--change", "use card 1234 567 890",
+                    "--reason", "none", user="bench")
+    assert out.exit_code != 0 and "health card number" in out.output
+    assert "1234 567 890" not in out.output
 
 
 def test_send_looks_again_at_what_leaving_needs(world):

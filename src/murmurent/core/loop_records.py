@@ -756,10 +756,12 @@ def check_layout(loop: Loop) -> list[Finding]:
 def check_loop(loop: Loop) -> list[Finding]:
     """Every record of a loop against its rules."""
     from . import loop_memo as _memo
+    from . import loop_return as _ret
     out = check_loop_record(loop) + check_layout(loop)
     for n in loop.cycles():
         out += check_design(loop, n)
         out += _memo.check_memos(loop, n)
+        out += _ret.check_returns(loop, n)
     return out
 
 

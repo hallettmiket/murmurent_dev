@@ -66,6 +66,11 @@ FOLLOWS = {
     DECLINED: (DRAFT, APPROVED, SENT, AGREED, PROPOSED, IN_PROGRESS),
 }
 
+#: A sample list or a predictions file that is kept under the data root and
+#: not in the repository is written ``data:<path from the data root>``. A
+#: protected project keeps both there (plan: what goes into git, by sensitivity).
+DATA_PREFIX = "data:"
+
 #: Tests put a recorder here so that nothing is ever posted for real.
 SLACK_POSTER = None
 SLACK_TOKEN: str | None = None
@@ -130,7 +135,12 @@ class Memo:
         value = str(self.meta.get(key) or "").strip()
         if not value:
             return None
+        if value.startswith(DATA_PREFIX):
+            return data_path(self.loop, value)
         return (self.loop.repo if key == "protocol" else self.dir) / value
+
+    def under_data_root(self, key: str) -> bool:
+        return str(self.meta.get(key) or "").strip().startswith(DATA_PREFIX)
 
     @property
     def history(self) -> list[dict]:
@@ -144,6 +154,17 @@ class Memo:
         """The assignee, or for work outside the project a designated member
         recording what the outside party said."""
         return self.is_assignee(who) or (self.outside and self.loop.is_designated(who))
+
+
+def data_path(loop: Loop, value: str) -> Path:
+    """The file a ``data:`` line points at. With no data root on this
+    computer the path is one that does not exist, so the file reads as
+    absent and nothing falls back to a folder in the home directory."""
+    from . import lab_vm
+    env = os.environ if loop.env is None else loop.env
+    root = env.get(lab_vm.ENV_VAR) or env.get(lab_vm.LEGACY_ENV_VAR)
+    rel = value[len(DATA_PREFIX):].strip().lstrip("/")
+    return (Path(root).expanduser() if root else Path("/no-data-root-on-this-computer")) / rel
 
 
 # The identifier scan lives with the records, so that every act can use it.
@@ -457,6 +478,19 @@ def memo_problems(memo: Memo) -> list[str]:
         out.append(outside)
     elif not protocol.is_file():
         out.append(f"the protocol {meta.get('protocol')} is not there")
+    for key in ("samples", "predictions"):
+        value = str(meta.get(key) or "").strip()
+        if not value:
+            continue
+        if ".." in Path(value[len(DATA_PREFIX):] if memo.under_data_root(key) else value).parts:
+            out.append(f"`{key}` may not climb out of its folder with `..`")
+        elif not memo.under_data_root(key) and ("/" in value or "\\" in value):
+            out.append(f"`{key}` names a file beside the memo, or one under the data root "
+                       f"written as `{DATA_PREFIX}<path from the data root>`")
+        elif loop.project.protected and not memo.under_data_root(key):
+            out.append(f"project '{loop.project.name}' is protected, so `{key}` is kept under "
+                       f"the data root and never in the repository: write it as "
+                       f"`{DATA_PREFIX}<path from the data root>`")
     samples = memo.file("samples")
     if samples is None:
         out.append("`samples` is empty; name the sample list beside the memo")
@@ -620,7 +654,7 @@ assigned_to: {assigned_to}
 due: {due}
 reagents: {reagents}
 protocol: {protocol}
-samples: {id}_samples.csv
+samples: {samples}
 {extra}approved_by: ''
 approved: ''
 approved_hash: ''
@@ -692,9 +726,20 @@ def new_memo(loop: Loop, *, stage: str, assigned_to: str, due: str, assay: str =
     protocol = _protocol_inside(loop, protocol)
     memo_id = next_id(loop, cycle, stage)
     path = memo_path(loop, memo_id)
+    samples = path.parent / f"{memo_id}_samples.csv"
+    samples_line = samples.name
     if loop.project.protected:
-        # A protected project's sample list is not written on a laptop.
+        # A protected project keeps no sample list in the repository, and
+        # none on a laptop.
         _lr.residency(loop, _lr.data_root_set(loop.env))
+        exp = loop.experiment_dir(cycle)
+        if exp is None:
+            raise LoopError(f"cycle {cycle} of {loop.name} has no experiment folder under exp/")
+        samples_line = (f"{DATA_PREFIX}modifiable/{loop.project.name}/{exp.name}/"
+                        f"{memo_id}_samples.csv")
+        samples = data_path(loop, samples_line)
+        if samples.exists():
+            raise LoopError(f"{samples} already exists; it is not replaced")
     extra = "".join(f"{key}: {_quoted(value)}\n" for key, value in (
         ("predictions", predictions), ("agreement", agreement), ("request_id", request_id),
         ("repeat_of", repeat_of)) if value)
@@ -702,11 +747,10 @@ def new_memo(loop: Loop, *, stage: str, assigned_to: str, due: str, assay: str =
         id=memo_id, loop=loop.name, cycle=cycle, stage=stage, assay=assay or "''",
         destination=destination, assigned_to=_quoted(assigned_to), due=due,
         reagents="[" + ", ".join(_quoted(r) for r in (reagents or [])) + "]",
-        protocol=_quoted(protocol), extra=extra,
+        protocol=_quoted(protocol), extra=extra, samples=_quoted(samples_line),
         title=title or f"{stage.capitalize()} memo {memo_id}")
     if earlier is not None:
         text = text.split("\n# ", 1)[0] + "\n" + earlier.record.body.lstrip("\n")
-    samples = path.parent / f"{memo_id}_samples.csv"
     if earlier is not None and earlier.file("samples") and earlier.file("samples").is_file():
         sample_text = earlier.file("samples").read_text(encoding="utf-8")
     else:
@@ -838,6 +882,7 @@ def propose(memo: Memo, by: str, change: str, reason: str) -> str:
                         f"{memo.assignee}; you are {_lr.at(by)}")
     if not change.strip() or not reason.strip():
         raise LoopError("a proposal needs the change (--change) and the reason for it (--reason)")
+    refuse_identifiers(f"{change} {reason}", "the proposal")
     _need(memo, (SENT, AGREED), "challenged")
     return _move(memo, by, PROPOSED, change=change.strip(), reason=reason.strip(),
                  on_behalf_of=None if memo.is_assignee(by) else memo.assignee)
@@ -858,6 +903,7 @@ def decline(memo: Memo, by: str, reason: str) -> str:
                         f"({memo.assignee}) or a designated member; you are {_lr.at(by)}")
     if not reason.strip():
         raise LoopError("declining needs a reason (--reason)")
+    refuse_identifiers(reason, "the reason")
     state = memo_state(memo)
     if state.state in (*FINAL, RETURNED):
         raise LoopError(f"memo {memo.id} is {state.state}; it is no longer open")
