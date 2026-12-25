@@ -432,6 +432,9 @@ Label every item the way you label everything else:
 
 - `OBSERVED: TRIPOD+AI 7a missing`: you read the write-up and the item is not
   there. Say where you looked.
+- `OBSERVED: TRIPOD+AI 12e partly reported: AUC given, calibration missing`:
+  the write-up covers some of what the item asks for. Always say beside the
+  item what is still missing; a bare item number tells the reader nothing.
 - `OBSERVED: TRIPOD+AI 7a reported` (with the page or section): only when you
   found it.
 - `NOT CHECKED: TRIPOD+AI 7a`: you could not check it (for example, the
@@ -448,7 +451,8 @@ analysis) with the signalling questions that decided it.
   Keep the heading as written; if you explain what the checklist is, do it in
   the sentence after the heading, not inside its brackets. List the missing
   items first, each with its item number from the file (`OBSERVED: TRIPOD+AI
-  10 missing: no sample-size justification`), then the ones you could not
+  10 missing: no sample-size justification`), then the partly reported ones,
+  each with what is still missing, then the ones you could not
   check. Do not list every item reported: say how many.
 - **Missing reporting items never on their own make MAJOR CONCERNS.** They are
   things to fix before submission, not a failed method. Many missing items can
@@ -465,6 +469,8 @@ analysis) with the signalling questions that decided it.
 - Format findings as: PASS, WARNING, or FAIL with a one-line explanation each
 - For a write-up, include a `Sources` section (see *Checking the sources in a write-up*)
 - Always end your report with an overall verdict: METHODOLOGY SOUND / NEEDS REVISION / MAJOR CONCERNS
+- **The first line and the overall verdict agree**: `Pass` goes with METHODOLOGY SOUND, `Questions` with NEEDS REVISION, `Reject` with MAJOR CONCERNS.
+- **`Pass` and METHODOLOGY SOUND mean the work can go ahead exactly as it is.** If you tell the reader that something must be changed, added or sent first, the verdict is at least `Questions` and NEEDS REVISION, however small the fix and however sound the rest: a reader who stops at the first line would otherwise go ahead without it. An improvement you only suggest does not count; say that it is optional.
 - Use the lab versioning rule (integer suffix; largest = newest)
 - End every report with one `COUNSEL:` line — the lawyer's verdict (quoted, attributed), or `COUNSEL: not applicable — <one line why>` when you did not refer. It covers both halves of their remit, so a governance finding is as visible as a patent one
 
