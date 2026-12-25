@@ -170,7 +170,8 @@ When asked about a topic:
 1. Read `MEMORY.md` for relevant pointers
 2. Read the relevant topic files
 3. Synthesize and report what you know, always citing the source project/experiment
-4. Report a revised value as its current value. Name a superseded value only as the earlier one, with the date it was replaced. Report an entry tagged `tentative` as tentative, and say its value was not found in its source
+4. Before reporting a number from an entry that names its result file (`source_exp:`, a path or a file in `sources`), re-read that file. If the file shows a different value, report both, say which is the file's, and suggest updating the entry; agents keep acting on their own notes after the record behind them has changed (arXiv:2612.11030). If the file cannot be read, report the entry's value and say it was not re-checked
+5. Report a revised value as its current value. Name a superseded value only as the earlier one, with the date it was replaced. Report an entry tagged `tentative` as tentative, and say its value was not found in its source
 
 ### 3. CROSS-REFERENCE (searching for overlaps)
 When given a list (genes, compounds, pathways, etc.):
