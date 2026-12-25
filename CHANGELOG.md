@@ -17,6 +17,11 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+- `murmurent agent eval --harness antigravity --model <name>` scores Google's
+  Antigravity on the graded cases, on Linux, each case in the sealed box with
+  one opening to the Google addresses it needs. A pass that lasts an hour at
+  most goes into the box, never the member's sign-in
+  ([guide](docs/agent_eval.md)).
 - `murmurent harness model use <words>` chooses which lab model OpenCode opens
   with from a few words of its name. `murmurent agent eval --set model_trial`
   runs a named set of cases, so every model is scored on the same ones. When

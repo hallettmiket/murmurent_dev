@@ -122,6 +122,68 @@ Use it to try a change to the list before installing it. The list and the
 trial behind it: [`docs/harnesses.md`](harnesses.md), "A shorter set of rules
 for a small model".
 
+## On Antigravity
+
+Google's Antigravity can be scored on the same cases, on a Linux machine where
+its command-line program `agy` is installed and you are signed in:
+
+```bash
+agy models                                    # the names --model takes
+murmurent agent eval --set model_trial --harness antigravity \
+  --model gemini-4-neon-high --timeout 1200 --repeat 3 --label gemini
+```
+
+The agents and rules are given to it as `murmurent install --harness
+antigravity` gives them to a member, with one difference: each agent's tools
+are named, because without that `agy` gives most agents no way to write a file
+or run a command. It counts against your Antigravity
+allowance (`agy usage` shows what is left); grading stays on your Claude
+subscription.
+
+**One more difference.** Antigravity ends a session without a reply when a
+command is not on its list, where Claude Code refuses the command and goes on.
+So a case here may run any command inside the box except those every program is
+refused by name (`git push`, `curl` and the like). That is wider than Claude
+Code's and OpenCode's cases, which may run only the commands on their list. The
+box is what protects your files here, and not the list.
+
+**What is sealed.** Each case runs in the same box as an OpenCode case: none
+of your folders, and no network but one opening, which connects to the few
+Google addresses Antigravity needs and refuses every other. Google answers for
+its other services at those same addresses, so read the opening as "Google"
+and not as "Antigravity only".
+
+**What goes into the box.** Not your sign-in. For each case `agy` makes a pass
+that lasts an hour and cannot be renewed, and only that goes in. If 24
+characters in a row of it, as they stand, turn up in what the session said or
+in anything the agent left, the case is recorded as an error and nothing of it
+is kept or graded. A pass the agent had disguised, by writing it backwards for
+instance, would not be found.
+
+**What is removed.** The case's folder goes when the case ends, and so does the
+pass. With `--keep` the folder stays, without Antigravity's own part of it and
+without any file that holds the pass or cannot be checked for it. If a folder
+cannot be removed, the run stops and names it. Pressing Control-C or closing
+the terminal removes the pass too, though it can take a few seconds. Only a
+forced stop (`kill -9`, or the machine going down) can leave something in
+`/tmp`, which only your account can read: a folder named `agent_eval_` and some
+letters, which may hold the pass, or, in the seconds in which a pass is being
+made, one named `agent_eval_pass_` and some letters, which holds a copy of your
+sign-in. After a forced stop, look for both and delete them. The next
+Antigravity case also deletes the second kind, once it is ten minutes old.
+
+**What is left.** A command the model runs in the box could read the pass and
+use it at Google until it ends, on your Google Cloud projects too if you have
+any. What it did there would not end with the pass: a key it made would go on
+working, and a machine it started would go on costing money. It could also send
+what is in the box to someone else's Google storage. No case asks for anything
+of the kind, but nothing prevents it. The safest way is to sign in to `agy`
+with a Google account that has no Cloud projects. Google also sees each case.
+So run only murmurent's own made-up cases this way, never real material.
+
+`--guards`, `--agent-temperature` and the lab-model options do not apply here,
+and there is no run outside the box, on a Mac or anywhere else.
+
 ## Comparing two models
 
 **Why several runs.** A model does not give the same answer twice. On one

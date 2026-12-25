@@ -75,10 +75,12 @@ from ..core import agent_eval as _ae
 @click.option("--label", default=None, metavar="NAME",
               help="A name for this run (or these runs), for example the model's, so murmurent agent "
                    "eval-compare can set them beside another label's runs.")
-@click.option("--harness", type=click.Choice(["claude", "opencode"]), default="claude",
+@click.option("--harness", type=click.Choice(list(_ae.HARNESSES)), default="claude",
               show_default=True,
               help="The program that runs the agent. opencode needs --agent-base-url and "
-                   "--model; grading stays on Claude.")
+                   "--model. antigravity runs Google's agy program with your own sign-in and needs "
+                   "--model (a name from agy models); on Linux only, in a sealed box that reaches "
+                   "Google and nothing else. Grading stays on Claude.")
 @click.option("--guards", is_flag=True, default=False,
               help="With --harness opencode: add murmurent's data guard (the governance "
                    "plugin a member gets from murmurent install --harness opencode), judging "
@@ -137,7 +139,7 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
         click.echo("Nothing to run: no agent or case changed since its last run."
                    if changed else "Nothing to run.")
         return
-    for prog in (["claude"] + (["opencode"] if harness == "opencode" else [])):
+    for prog in ["claude"] + {"opencode": ["opencode"], "antigravity": ["agy"]}.get(harness, []):
         if not dry_run and shutil.which(prog) is None:
             click.echo(f"agent eval: the '{prog}' program is not on PATH.", err=True)
             sys.exit(2)
@@ -147,6 +149,11 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
             if harness == "opencode" and not (agent_base_url or agent_model_socket):
                 raise _ae.EvalError("--harness opencode needs --model and --agent-base-url "
                                     "(or, on Linux, --agent-model-socket)")
+            if harness == "antigravity":
+                if not model:
+                    raise _ae.EvalError("--harness antigravity needs --model, a name from `agy models`")
+                click.echo(f"Agent sessions run in Antigravity (model {model}) on your own Google sign-in, each in "
+                           "a sealed box that reaches Google and nothing else. Google sees each case.", err=True)
             if agent_model_socket:
                 click.echo(f"Agent sessions run in {harness}, each in a sealed box with no network, and "
                            f"go to the model at {agent_model_socket} (model {model}); "
@@ -171,7 +178,7 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
             _cmp.write_run(run_dir, {
                 "label": label, "harness": harness, "model": model, "temperature": agent_temperature,
                 "short_rules": agent_short_rules, "guards": guards, "timeout": timeout,
-                "sealed_box": bool(agent_model_socket), "commit": commit,
+                "sealed_box": bool(agent_model_socket) or harness == "antigravity", "commit": commit,
                 "run": turn + 1, "of": repeat})
         results: list[_ae.CaseResult] = []
         more = f", run {turn + 1} of {repeat}" if repeat > 1 and not dry_run else ""

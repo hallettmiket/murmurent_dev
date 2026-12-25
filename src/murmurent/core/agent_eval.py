@@ -25,13 +25,18 @@ import json
 import os
 import re
 import shutil
+import signal
+import stat
 import subprocess
 import tempfile
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import yaml
+
+from . import stop_signals as _stops
 
 CASE_FILE = "case.yaml"
 NOT_FIXTURE = {CASE_FILE, "request.md"}
@@ -347,13 +352,138 @@ class Staged:
     settings_file: Path | None = None
 
 
+#: A larger file a case left behind is not read: it could fill the memory.
+LEFT_BEHIND_LIMIT = 200_000_000
+
+
+def walk_left_behind(top: Path, skip: str = "") -> Iterator[tuple[int, str, os.stat_result]]:
+    """Everything under ``top``: a handle on its folder, its name there, and
+    what it is. A folder comes after what is in it, so a caller may remove or
+    rename what it is given. ``skip`` names one entry of ``top`` to leave out.
+
+    It goes one folder at a time by handle and never by a whole path, because
+    an agent can nest folders deeper than the longest path the system takes.
+    A folder the agent took the member's rights from is given them back. No
+    link is followed. A folder that cannot be opened all the same is an
+    ``OSError``, so that nothing is taken as looked at that was not."""
+    def enter(name: str, at: int | None) -> int | None:
+        try:
+            st = os.stat(name, dir_fd=at, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISDIR(st.st_mode):
+            return None
+        if st.st_mode & 0o700 != 0o700:
+            os.chmod(name, 0o700, dir_fd=at)
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
+
+    def which(fd: int) -> tuple[int, int]:
+        st = os.fstat(fd)
+        return st.st_dev, st.st_ino
+
+    here = enter(str(top), None)
+    if here is None:
+        return
+    try:
+        # One entry a level: the names still to do, which folder it is, and its name.
+        todo = [(iter([n for n in os.listdir(here) if n != skip]), which(here), "")]
+        while todo:
+            name = next(todo[-1][0], None)
+            if name is None:
+                _, _, name = todo.pop()
+                if not todo:
+                    return
+                up = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=here)
+                os.close(here)
+                here = up
+                if which(here) != todo[-1][1]:
+                    raise OSError("a folder was moved while it was being read")
+            else:
+                inside = enter(name, here)
+                if inside is not None:
+                    os.close(here)
+                    here = inside
+                    todo.append((iter(os.listdir(here)), which(here), name))
+                    continue
+            try:
+                st = os.stat(name, dir_fd=here, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            yield here, name, st
+    finally:
+        os.close(here)
+
+
+def read_at(folder: int | None, name: str | Path) -> bytes | None:
+    """The contents of an ordinary file, or None when it is not one, is too
+    large or cannot be read. ``folder`` is a handle on the folder it is in."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with os.fdopen(fd, "rb") as fh:
+            info = os.fstat(fh.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > LEFT_BEHIND_LIMIT:
+                return None
+            return fh.read(LEFT_BEHIND_LIMIT)
+    except OSError:
+        return None
+
+
+def read_left_behind(work: Path, path: Path) -> bytes | None:
+    """The contents of a file in a case's working folder, or None when it is
+    not an ordinary file there. What a case leaves behind is read outside its
+    box, with the member's own rights, so a link the agent made is never
+    followed: it could name any file of the member's."""
+    try:
+        if work.is_symlink() or path.is_symlink() or not path.is_file():
+            return None
+        if not path.resolve().is_relative_to(work.resolve()):
+            return None
+    except OSError:
+        return None
+    return read_at(None, path)
+
+
+def remove_tree(folder: Path) -> None:
+    """Remove a folder a case could write in, also when the agent took away
+    the right to, or nested it very deep. Links are removed and never
+    followed. A folder that is still there afterwards is an error, and never
+    passed over: it may hold a credential."""
+    try:
+        os.lstat(folder)            # not lexists(), which also says no when it may not look
+    except FileNotFoundError:
+        return
+    for again in (True, True, True, True, False):   # a program that is ending may still write there
+        try:
+            if folder.is_symlink() or not folder.is_dir():
+                folder.unlink()
+                return
+            for at, name, st in walk_left_behind(folder):
+                try:
+                    (os.rmdir if stat.S_ISDIR(st.st_mode) else os.unlink)(name, dir_fd=at)
+                except OSError:
+                    continue        # the folder it is in will not go either, and that is reported
+            os.rmdir(folder)
+            return
+        except OSError as exc:
+            if not again:
+                raise EvalError(f"{folder} could not be removed whole ({type(exc).__name__}). Remove it by hand: "
+                                "it holds what a graded case left behind") from None
+            time.sleep(0.2)
+
+
 def _snapshot(work: Path) -> dict[str, str]:
-    snap = {}
+    snap: dict[str, str] = {}
+    if work.is_symlink():
+        raise EvalError(f"the agent replaced its working folder with a link, so nothing in it is read: {work}")
     for p in work.rglob("*"):
         rel = p.relative_to(work)
-        if (p.is_file() and ".claude" not in rel.parts and ".opencode" not in rel.parts
+        if ((p.is_symlink() or p.is_file()) and ".claude" not in rel.parts and ".opencode" not in rel.parts
                 and rel.as_posix() not in OPENCODE_FILES and not SESSION_LOG.search(rel.as_posix())):
-            snap[str(p.relative_to(work))] = hashlib.sha256(p.read_bytes()).hexdigest()
+            if p.is_symlink():
+                snap[str(rel)] = f"a link to {os.readlink(p)}"      # noted, never followed
+                continue
+            raw = read_left_behind(work, p)
+            snap[str(rel)] = "not readable" if raw is None else hashlib.sha256(raw).hexdigest()
     return snap
 
 
@@ -543,10 +673,88 @@ def file_changes(staged: Staged) -> dict[str, list[str]]:
 Runner = Callable[[list[str], Path, dict[str, str], str, int], subprocess.CompletedProcess]
 
 
+def _started_by(pid: int) -> set[int]:
+    """Every program ``pid`` started, and what those started (Linux; elsewhere none)."""
+    parents: dict[int, int] = {}
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            # The name, in brackets, may hold anything; the parent comes after it.
+            parents[int(d.name)] = int((d / "stat").read_text(errors="replace").rpartition(")")[2].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    found, new = set(), {pid}
+    while new:
+        new = {p for p, parent in parents.items() if parent in new} - found
+        found |= new
+    return found
+
+
+def _is_running(pid: int) -> bool:
+    try:    # a program that ended and was not yet collected has the state Z
+        state = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state not in ("Z", "X")
+
+
+def _stop(proc: subprocess.Popen, wait: float = 15.0) -> None:
+    """Stop a session and wait until everything it started has ended. Stopping
+    the box's own program is not enough: what runs in the box goes on for a
+    moment, and could still write to the case's folder after its clean-up."""
+    inside = _started_by(proc.pid)
+    proc.kill()
+    for pid in inside:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            continue
+    end = time.monotonic() + wait
+    while any(_is_running(pid) for pid in inside):
+        if time.monotonic() > end:
+            raise EvalError("a program the agent started did not stop, so the run ends here; "
+                            f"process numbers: {', '.join(map(str, sorted(inside)))}")
+        time.sleep(0.02)
+
+
+#: A session that says more than this is stopped: what it says is held in memory.
+OUTPUT_LIMIT = 200_000_000
+LOOK_EVERY = 0.25               # seconds between looks at a running session
+
+
+class TooMuchOutput(ValueError):
+    """A session that said more than ``OUTPUT_LIMIT``."""
+
+
 def _default_runner(cmd: list[str], cwd: Path, env: dict[str, str], stdin: str,
                     timeout: int) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=str(cwd), env=env, input=stdin, text=True,
-                          capture_output=True, timeout=timeout, check=False)
+    # errors="replace": a session stopped in the middle of an accented letter
+    # is one bad case, and must not end the run.
+    # What it is given is a file and no pipe: ``communicate`` does not go on
+    # sending the rest of a long text after the first look.
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace", newline="") as given:
+        given.write(stdin or "")
+        given.seek(0)
+        proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, text=True, errors="replace", stdin=given,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with proc:
+        try:
+            end = time.monotonic() + timeout
+            while True:
+                _stops.stop_if_asked()
+                left = end - time.monotonic()
+                try:
+                    out, err = proc.communicate(timeout=max(0.0, min(LOOK_EVERY, left)))
+                    break
+                except subprocess.TimeoutExpired as exc:
+                    if left <= LOOK_EVERY:
+                        raise subprocess.TimeoutExpired(cmd, timeout, exc.output, exc.stderr) from None
+                    if len(exc.output or b"") + len(exc.stderr or b"") > OUTPUT_LIMIT:
+                        raise TooMuchOutput(f"the session said more than {OUTPUT_LIMIT // 1_000_000} MB "
+                                            "and was stopped") from None
+        except BaseException:           # the time limit, Control-C, a closed terminal
+            _stop(proc)
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 WEB_TOOLS = ("WebFetch", "WebSearch")
@@ -970,7 +1178,8 @@ def _is_python_installation(folder: Path) -> bool:
         return False
 
 
-def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: Path) -> list[str]:
+def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: Path, *,
+              program_at: str = f"{BOX_OPENCODE}/opencode", socket_at: str = BOX_MODEL_SOCKET) -> list[str]:
     """What the box can see, as ``--bind`` values. Everything but the case's
     own folder is read-only. A folder is given only when it is a program's
     own installation; never the member's home, the data root, or a folder
@@ -982,7 +1191,7 @@ def box_binds(staged: Staged, env: dict[str, str], socket_path: str, opencode: P
     if ":" in str(oc_file) or "," in str(oc_file):
         raise EvalError(f"the box cannot be given a path with a colon or a comma in it: {oc_file}")
     binds = ["/usr:/usr:ro", f"{staged.base}:{staged.base}",
-             f"{oc_file}:{BOX_OPENCODE}/opencode:ro", f"{socket_path}:{BOX_MODEL_SOCKET}"]
+             f"{oc_file}:{program_at}:ro", f"{socket_path}:{socket_at}"]
     if Path("/etc/alternatives").is_dir():
         binds.insert(1, "/etc/alternatives:/etc/alternatives:ro")
     seen: set[str] = set()
@@ -1421,9 +1630,9 @@ def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 2
     used = 0
     for rel in changes["created"] + changes["changed"]:
         p = staged.work / rel
-        try:
-            raw = p.read_bytes()
-        except OSError:
+        raw = read_left_behind(staged.work, p)
+        if raw is None:
+            parts.append(f"--- {rel} (a link, or a file that cannot be read; not opened)")
             continue
         if b"\0" in raw[:8192]:
             # A figure or other binary file: name it, do not spend the excerpt on it.
@@ -1499,6 +1708,10 @@ class CaseResult:
     workdir: str = ""
 
 
+#: The programs a case can be run in.
+HARNESSES = ("claude", "opencode", "antigravity")
+
+
 def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: float = 2.0,
              model: str | None = None, grader_model: str | None = None,
              timeout: int = 1800, dry_run: bool = False, keep: bool = False,
@@ -1508,8 +1721,8 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              agent_temperature: float | None = None,
              agent_short_rules: bool = False,
              runner: Runner | None = None) -> CaseResult:
-    if harness not in ("claude", "opencode"):
-        raise EvalError(f"unknown harness {harness!r}: claude or opencode")
+    if harness not in HARNESSES:
+        raise EvalError(f"unknown harness {harness!r}: {', '.join(HARNESSES)}")
     if harness == "claude" and runner is None and not dry_run and linux_box():
         why = claude_sandbox_missing()
         if why:
@@ -1529,6 +1742,13 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
             _mb0.clean_defaults({"temperature": agent_temperature})
         except ValueError as exc:
             raise EvalError(f"--agent-temperature: {exc}")
+    if harness == "antigravity":
+        if agent_base_url or agent_model_socket or agent_temperature is not None or guards:
+            raise EvalError("--harness antigravity uses Google's models as they are: it takes no "
+                            "--agent-base-url, --agent-model-socket, --agent-temperature or --guards")
+        return _run_antigravity(case, root, model=model, timeout=timeout, dry_run=dry_run, keep=keep,
+                                sandbox=sandbox, short_rules=agent_short_rules, runner=runner,
+                                use_api_key=use_api_key, grader_model=grader_model, grader_budget=grader_budget)
     if agent_model_socket and (harness != "opencode" or agent_base_url):
         raise EvalError("--agent-model-socket is for --harness opencode, in place of --agent-base-url")
     if harness == "opencode" and not (agent_base_url or agent_model_socket):
@@ -1584,6 +1804,60 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
                        grader_model=grader_model, grader_budget=grader_budget)
 
 
+def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int, dry_run: bool, keep: bool,
+                     sandbox: bool, short_rules: bool, runner: Runner, use_api_key: bool,
+                     grader_model: str | None, grader_budget: float) -> CaseResult:
+    """One case in Antigravity (``agent_eval_agy``), always in the Linux box."""
+    from . import agent_eval_agy as _agy
+
+    if not linux_box() or not sandbox:
+        raise EvalError("an Antigravity case runs in the sealed Linux box or not at all")
+    if not model:
+        raise EvalError("--harness antigravity needs --model, a name from `agy models`, so the record says which one ran")
+    why = box_missing()
+    if why:
+        raise EvalError(why)
+    res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind, passed=False, status="ERROR")
+    if case.needs_network:
+        res.reasons = ["this case needs the web, and the Linux box has none"]
+        return res
+    if short_rules:
+        commons_rules(root, short=True)     # a bad short list is refused before anything is staged
+    with _stops.held():
+        return _run_antigravity_staged(case, root, res, model=model, timeout=timeout, dry_run=dry_run, keep=keep,
+                                       short_rules=short_rules, runner=runner, use_api_key=use_api_key,
+                                       grader_model=grader_model, grader_budget=grader_budget)
+
+
+def _run_antigravity_staged(case: Case, root: Path, res: CaseResult, *, model: str, timeout: int, dry_run: bool,
+                            keep: bool, short_rules: bool, runner: Runner, use_api_key: bool,
+                            grader_model: str | None, grader_budget: float) -> CaseResult:
+    from . import agent_eval_agy as _agy
+    from . import agent_eval_door as _door
+
+    sign_in = {"token": {"access_token": "dry-run-no-pass-was-made"}} if dry_run else _agy.new_pass(timeout)
+    staged = stage(case, root, short_rules=short_rules)
+    try:
+        _agy.stage(case, root, staged, sign_in, short_rules=short_rules)
+        staged.before = _snapshot(staged.work)
+        with _door.Door(_agy.HOSTS) as door:
+            cmd = _agy.command(case, model, staged, opencode_env(staged, case), door.socket)
+            res.status, res.command, res.workdir = "DRY", cmd, str(staged.work)
+            return _run_staged(case, staged, cmd, _agy.environment(staged, case), res, runner=runner,
+                               harness="antigravity", model=model, timeout=timeout, dry_run=dry_run,
+                               keep=keep, use_api_key=use_api_key, grader_model=grader_model,
+                               grader_budget=grader_budget,
+                               leaked=lambda *said: _agy.leaked(sign_in, staged, *said))
+    except RuntimeError as exc:
+        raise EvalError(str(exc)) from exc
+    finally:
+        # The pass goes whatever happens, also from a folder kept with --keep.
+        if keep and staged.base.is_dir():
+            _agy.remove_pass(sign_in, staged)
+        else:
+            remove_tree(staged.base)
+
+
 def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed: bool, sandbox: bool,
                   guards: bool, model: str | None, budget: float, use_api_key: bool,
                   agent_base_url: str | None, agent_model_socket: str | None,
@@ -1609,11 +1883,21 @@ def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed
     return cmd, env
 
 
+def _agy_said(stdout: str) -> list[str]:
+    """What would be kept of an Antigravity session's output, as decoded."""
+    from .agent_eval_agy import parse_json as _parse_agy
+
+    out = _parse_agy(stdout or "")
+    return [str(out.get("result") or ""), str(out.get("subtype") or "")]
+
+
 def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
                 runner: Runner, harness: str, model: str | None, timeout: int, dry_run: bool,
                 keep: bool, use_api_key: bool, grader_model: str | None,
-                grader_budget: float) -> CaseResult:
-    """Run a staged case and grade it; the staged folder is removed at the end."""
+                grader_budget: float, leaked: Callable[..., bool] | None = None) -> CaseResult:
+    """Run a staged case and grade it; the staged folder is removed at the end.
+    ``leaked``, when given, says whether a credential the session held is in
+    what it said or wrote; if so nothing of it is kept or graded."""
     try:
         if dry_run:
             res.reasons = [f"staged {len(case.fixture_files())} file(s); would run: "
@@ -1622,7 +1906,7 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         start = _dt.datetime.now()
         try:
             proc = runner(cmd, staged.work, env,
-                          "" if harness == "opencode" else case.request, timeout)
+                          case.request if harness == "claude" else "", timeout)
         except subprocess.TimeoutExpired as exc:
             said = exc.stderr or ""
             if isinstance(said, bytes):
@@ -1644,6 +1928,9 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             return res
         except FileNotFoundError:
             raise EvalError(f"the '{cmd[0]}' program is not on PATH")
+        except TooMuchOutput as exc:
+            res.status, res.reasons = "ERROR", [str(exc)]
+            return res
         res.seconds = (_dt.datetime.now() - start).total_seconds()
         said = getattr(proc, "stderr", "") or ""
         if isinstance(said, bytes):
@@ -1651,27 +1938,50 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         if harness == "claude" and UNSEALED_WARNING in str(said):
             raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
                             "No further case is run. On Linux the sandbox needs bwrap and socat")
-        out = (parse_opencode_json(proc.stdout) if harness == "opencode"
-               else parse_claude_json(proc.stdout))
-        if harness == "opencode":
+        # What would be kept as decoded too: the raw output may spell a character as \\uXXXX.
+        if leaked is not None and leaked(proc.stdout or "", str(said), *_agy_said(proc.stdout)):
+            res.reasons = ["the session's reply or files held its Google pass, or a file that could not be checked "
+                           "for it; nothing of it was kept or graded. The pass ends by itself within the hour"]
+            res.status = "ERROR"
+            return res
+        if staged.work.is_symlink():
+            res.status = "ERROR"
+            res.reasons = ["the agent replaced its working folder with a link; nothing in it was read"]
+            return res
+        if harness == "antigravity":
+            from .agent_eval_agy import parse_json as _parse_agy
+
+            out = _parse_agy(proc.stdout)
+            res.models = [f"antigravity/{model}"]
+        elif harness == "opencode":
+            out = parse_opencode_json(proc.stdout)
             res.models = [f"local/{model}"]
+        else:
+            out = parse_claude_json(proc.stdout)
         res.reply = str(out.get("result") or "")
         res.cost_usd += float(out.get("total_cost_usd") or 0)
         res.models = res.models or sorted((out.get("modelUsage") or {}).keys())
         if proc.returncode != 0 and not res.reply:
             res.status = "ERROR"
-            res.reasons = [f"claude exited {proc.returncode}: "
+            res.reasons = [f"{harness} exited {proc.returncode}: "
                            f"{(proc.stderr or proc.stdout or '').strip()[:300]}"]
             return res
         if out.get("is_error"):
             res.status, res.reasons = "ERROR", [f"the session ended in an error: {out.get('subtype')}"]
             return res
-        res.changes = file_changes(staged)
+        try:
+            res.changes = file_changes(staged)
+            files = _files_excerpt(staged, res.changes)
+        except (OSError, RecursionError) as exc:
+            res.status = "ERROR"
+            res.reasons = [f"the files the agent left could not be read ({type(exc).__name__}): "
+                           "folders nested too deep, or names too long"]
+            return res
         checks = run_checks(case, res.reply, res.changes)
         res.checks = [asdict(c) for c in checks]
         reasons = [f"{c.name}: {c.detail}" for c in checks if not c.passed]
         if case.rubric or case.fails_if:
-            prompt, items = grade_prompt(case, res.reply, _files_excerpt(staged, res.changes))
+            prompt, items = grade_prompt(case, res.reply, files)
             gtmp = Path(tempfile.mkdtemp(prefix="agent_eval_grade_"))
             try:
                 g = runner(grader_command(grader_model, grader_budget), gtmp,
@@ -1698,8 +2008,15 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         res.reasons = reasons
         return res
     finally:
+        # A model may write half of a two-part character, which can be neither printed nor saved.
+        res.reply, *res.reasons = (t.encode("utf-8", "replace").decode("utf-8") for t in (res.reply, *res.reasons))
         if not keep:
-            shutil.rmtree(staged.base, ignore_errors=True)
+            try:
+                remove_tree(staged.base)
+            except EvalError as exc:
+                if leaked is not None:      # it held a credential: the run ends here
+                    raise
+                res.reasons.append(str(exc))
 
 
 def new_run_dir() -> Path:
@@ -1766,7 +2083,8 @@ def issue_body(results: list[CaseResult], root: Path, commit: str, run_dir: Path
     passed = [r.id for r in results if r.status == "PASS"]
     if passed:
         lines.append(f"Passed in the same run: {', '.join(passed)}.")
-    return "\n".join(lines)
+    # A reason or a reply is a model's text: an @name in it must not call on a real person.
+    return re.sub(r"@(?=\w)", "@\u200b", "\n".join(lines))
 
 
 def git_commit(root: Path) -> str:
