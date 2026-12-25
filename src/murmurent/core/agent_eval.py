@@ -36,6 +36,8 @@ from typing import Any, Callable, Iterator
 
 import yaml
 
+from . import stop_signals as _stops
+
 CASE_FILE = "case.yaml"
 NOT_FIXTURE = {CASE_FILE, "request.md"}
 ENCODED_SUFFIX = ".b64"
@@ -450,19 +452,23 @@ def remove_tree(folder: Path) -> None:
         os.lstat(folder)            # not lexists(), which also says no when it may not look
     except FileNotFoundError:
         return
-    try:
-        if folder.is_symlink() or not folder.is_dir():
-            folder.unlink()
+    for again in (True, True, True, True, False):   # a program that is ending may still write there
+        try:
+            if folder.is_symlink() or not folder.is_dir():
+                folder.unlink()
+                return
+            for at, name, st in walk_left_behind(folder):
+                try:
+                    (os.rmdir if stat.S_ISDIR(st.st_mode) else os.unlink)(name, dir_fd=at)
+                except OSError:
+                    continue        # the folder it is in will not go either, and that is reported
+            os.rmdir(folder)
             return
-        for at, name, st in walk_left_behind(folder):
-            try:
-                (os.rmdir if stat.S_ISDIR(st.st_mode) else os.unlink)(name, dir_fd=at)
-            except OSError:
-                continue            # the folder it is in will not go either, and that is reported
-        os.rmdir(folder)
-    except OSError as exc:
-        raise EvalError(f"{folder} could not be removed whole ({type(exc).__name__}). Remove it by hand: "
-                        "it holds what a graded case left behind") from None
+        except OSError as exc:
+            if not again:
+                raise EvalError(f"{folder} could not be removed whole ({type(exc).__name__}). Remove it by hand: "
+                                "it holds what a graded case left behind") from None
+            time.sleep(0.2)
 
 
 def _snapshot(work: Path) -> dict[str, str]:
@@ -683,6 +689,14 @@ def _started_by(pid: int) -> set[int]:
     return found
 
 
+def _is_running(pid: int) -> bool:
+    try:    # a program that ended and was not yet collected has the state Z
+        state = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state not in ("Z", "X")
+
+
 def _stop(proc: subprocess.Popen, wait: float = 15.0) -> None:
     """Stop a session and wait until everything it started has ended. Stopping
     the box's own program is not enough: what runs in the box goes on for a
@@ -695,7 +709,7 @@ def _stop(proc: subprocess.Popen, wait: float = 15.0) -> None:
         except OSError:
             continue
     end = time.monotonic() + wait
-    while any(Path(f"/proc/{pid}").exists() for pid in inside):
+    while any(_is_running(pid) for pid in inside):
         if time.monotonic() > end:
             raise EvalError("a program the agent started did not stop, so the run ends here; "
                             f"process numbers: {', '.join(map(str, sorted(inside)))}")
@@ -709,7 +723,8 @@ def _default_runner(cmd: list[str], cwd: Path, env: dict[str, str], stdin: str,
     with subprocess.Popen(cmd, cwd=str(cwd), env=env, text=True, errors="replace", stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
-            out, err = proc.communicate(stdin, timeout=timeout)
+            with _stops.may_stop():
+                out, err = proc.communicate(stdin, timeout=timeout)
         except BaseException:           # the time limit, Control-C, a closed terminal
             _stop(proc)
             raise
@@ -1782,7 +1797,7 @@ def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int,
         return res
     if short_rules:
         commons_rules(root, short=True)     # a bad short list is refused before anything is staged
-    with _agy.cleaning_up_when_stopped():
+    with _stops.held():
         return _run_antigravity_staged(case, root, res, model=model, timeout=timeout, dry_run=dry_run, keep=keep,
                                        short_rules=short_rules, runner=runner, use_api_key=use_api_key,
                                        grader_model=grader_model, grader_budget=grader_budget)
@@ -1964,8 +1979,15 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         res.reasons = reasons
         return res
     finally:
+        # A model may write half of a two-part character, which can be neither printed nor saved.
+        res.reply, *res.reasons = (t.encode("utf-8", "replace").decode("utf-8") for t in (res.reply, *res.reasons))
         if not keep:
-            remove_tree(staged.base)
+            try:
+                remove_tree(staged.base)
+            except EvalError as exc:
+                if leaked is not None:      # it held a credential: the run ends here
+                    raise
+                res.reasons.append(str(exc))
 
 
 def new_run_dir() -> Path:

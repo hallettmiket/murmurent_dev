@@ -21,19 +21,16 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
-import sys
 import tempfile
-import threading
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from . import agent_eval as _ae
 from . import agent_eval_door as _door
 from . import frontmatter as _fm
+from . import stop_signals as _stops
 from .harness_antigravity import CLI_BINARY, CLI_DATA_DIR, TOOL_MAP, AntigravityProfile
 
 SIGN_IN = f"{CLI_DATA_DIR}/antigravity-oauth-token"
@@ -82,25 +79,6 @@ def _clear_old_passes(folder: Path | None = None) -> None:
             continue
 
 
-@contextmanager
-def cleaning_up_when_stopped() -> Iterator[None]:
-    """While a pass is about, a closed terminal or a polite request to stop
-    ends the run the way Control-C does, so that the pass is removed first.
-    (Only a forced kill leaves it.) A run told to go on without its terminal
-    (``nohup``) still does."""
-    if threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    ours = [s for s in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) == signal.SIG_DFL]
-    for s in ours:
-        signal.signal(s, lambda number, _frame: sys.exit(128 + number))
-    try:
-        yield
-    finally:
-        for s in ours:
-            signal.signal(s, signal.SIG_DFL)
-
-
 def _read_sign_in(home: Path) -> dict[str, Any]:
     try:
         data = json.loads((home / SIGN_IN).read_text())
@@ -142,8 +120,9 @@ def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) 
         _write_private(tmp / SIGN_IN, json.dumps(data))
         env = {"HOME": str(tmp), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "dumb"}
         try:
-            run([program, "models"], env=env, cwd=str(tmp), stdin=subprocess.DEVNULL,
-                capture_output=True, text=True, timeout=60, check=False)
+            with _stops.may_stop():
+                run([program, "models"], env=env, cwd=str(tmp), stdin=subprocess.DEVNULL,
+                    capture_output=True, text=True, timeout=60, check=False)
             made = json.loads((tmp / SIGN_IN).read_text())
             left = _seconds_left(str(made["token"]["expiry"]))
         except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
@@ -314,26 +293,53 @@ def _holds(raw: bytes, looked_for: tuple[list[bytes], list[bytes]]) -> bool:
     return any(b in raw for b in blocks) and any(p in raw for p in pieces)
 
 
+def _labels(path: str | Path) -> bytes:
+    """The labels a program can attach to a file or folder beside its
+    contents (extended attributes), names and values. Follows no link."""
+    try:
+        names = os.listxattr(path, follow_symlinks=False)
+        return b"\0".join(os.fsencode(n) + b"\0" + os.getxattr(path, n, follow_symlinks=False) for n in names)
+    except OSError:         # this file system has none, or the file cannot be read and is refused for that
+        return b""
+
+
+def _at(folder: int, name: str) -> str:
+    """A path to an entry of an open folder that is short however deep the folder is."""
+    return f"/proc/self/fd/{folder}/{name}"
+
+
+def _drop_labels(path: str | Path, looked_for: tuple[list[bytes], list[bytes]]) -> None:
+    if _holds(_labels(path), looked_for):
+        for n in os.listxattr(path, follow_symlinks=False):
+            os.removexattr(path, n, follow_symlinks=False)
+
+
 def remove_pass(sign_in: dict[str, Any], staged: _ae.Staged) -> None:
     """Take the pass out of a folder that is kept: Antigravity's whole folder
     for the case; any other file or link that holds a piece of the pass, in
-    its name too, or cannot be checked; and the name of a folder that has one.
+    its name or labels too, or cannot be checked; and the name and labels of a
+    folder that has one. No more than ``LEFT_BEHIND_TOTAL`` is read: files
+    beyond that are removed unread.
     When that cannot be done the whole folder goes."""
     looked_for = _pieces(sign_in)
     try:
         os.chmod(staged.base, 0o700)        # the agent may have shut it
         _ae.remove_tree(staged.base / "agy_home")
+        _drop_labels(staged.base, looked_for)
+        left = LEFT_BEHIND_TOTAL
         for n, (at, name, st) in enumerate(_ae.walk_left_behind(staged.base)):
             named = _holds(os.fsencode(name), looked_for)
             if stat.S_ISDIR(st.st_mode):
+                _drop_labels(_at(at, name), looked_for)
                 if named:
                     os.rename(name, f"renamed_it_held_the_pass_{n}", src_dir_fd=at, dst_dir_fd=at)
                 continue
             if stat.S_ISLNK(st.st_mode):
                 raw: bytes | None = os.fsencode(os.readlink(name, dir_fd=at))
             else:
-                raw = _ae.read_at(at, name)
-            if named or raw is None or _holds(raw, looked_for):
+                left -= st.st_size
+                raw = _ae.read_at(at, name) if left >= 0 else None
+            if named or raw is None or _holds(raw, looked_for) or _holds(_labels(_at(at, name)), looked_for):
                 os.unlink(name, dir_fd=at)
     except (OSError, _ae.EvalError):
         _ae.remove_tree(staged.base)
@@ -357,6 +363,8 @@ def leaked(sign_in: dict[str, Any], staged: _ae.Staged, *texts: str) -> bool:
             return True
     left = LEFT_BEHIND_TOTAL
     try:
+        if _holds(_labels(staged.base), looked_for):
+            return True
         for at, name, st in _ae.walk_left_behind(staged.base, skip="agy_home"):
             raw: bytes | None = b""
             if stat.S_ISLNK(st.st_mode):
@@ -364,7 +372,7 @@ def leaked(sign_in: dict[str, Any], staged: _ae.Staged, *texts: str) -> bool:
             elif not stat.S_ISDIR(st.st_mode):
                 left -= st.st_size
                 raw = _ae.read_at(at, name) if left >= 0 else None
-            if raw is None or _holds(raw, looked_for) or _holds(os.fsencode(name), looked_for):
+            if raw is None or any(_holds(b, looked_for) for b in (raw, os.fsencode(name), _labels(_at(at, name)))):
                 return True
     except OSError:
         return True

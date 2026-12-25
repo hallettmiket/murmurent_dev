@@ -164,9 +164,13 @@ instance, would not be found.
 pass. With `--keep` the folder stays, without Antigravity's own part of it and
 without any file that holds the pass or cannot be checked for it. If a folder
 cannot be removed, the run stops and names it. Pressing Control-C or closing
-the terminal removes the pass too. Only a forced stop (`kill -9`, or the
-machine going down) can leave a folder named `agent_eval_` and some letters in
-`/tmp`, which only your account can read.
+the terminal removes the pass too, though it can take a few seconds. Only a
+forced stop (`kill -9`, or the machine going down) can leave something in
+`/tmp`, which only your account can read: a folder named `agent_eval_` and some
+letters, which may hold the pass, or, in the seconds in which a pass is being
+made, one named `agent_eval_pass_` and some letters, which holds a copy of your
+sign-in. After a forced stop, look for both and delete them. The next
+Antigravity case also deletes the second kind, once it is ten minutes old.
 
 **What is left.** A command the model runs in the box could read the pass and
 use it at Google until it ends, on your Google Cloud projects too if you have

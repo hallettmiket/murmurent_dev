@@ -13,6 +13,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import pytest
 from murmurent.core import agent_eval as ae
 from murmurent.core import agent_eval_agy as agy
 from murmurent.core import agent_eval_door as dr
+from murmurent.core import stop_signals as stops
 
 from tests.test_agent_eval import _repo
 
@@ -469,6 +471,7 @@ def test_walking_a_folder_follows_no_link_and_changes_nothing_outside(tmp_path):
     assert list(ae.walk_left_behind(tmp_path / "top_link")) == []
     ae.remove_tree(top)
     assert (outside / "mine").exists() and outside.stat().st_mode & 0o777 == 0o500
+    outside.chmod(0o700)
 
 
 @pytest.mark.parametrize("final", [
@@ -538,12 +541,178 @@ def test_the_session_is_asked_for_what_the_reading_of_it_needs(tmp_path, ready):
     assert seen["agents"] and all("run_command" in a and "write_to_file" in a for a in seen["agents"])
 
 
-def test_a_closed_terminal_still_removes_the_pass():
+HANGUP, TERM, INT = signal.SIGHUP, signal.SIGTERM, signal.SIGINT
+
+
+def _signal_soon(signals, ready_file: Path) -> threading.Thread:
+    """Send this process the signals, close together, once ``ready_file`` is there."""
+    def go():
+        for _ in range(1000):
+            if ready_file.exists():
+                break
+            time.sleep(0.01)
+        for s in signals:
+            os.kill(os.getpid(), s)
+            time.sleep(0.0004)
+    t = threading.Thread(target=go)
+    t.start()
+    return t
+
+
+@pytest.mark.parametrize("signals", [[HANGUP], [TERM], [INT], [HANGUP, HANGUP], [TERM, TERM], [INT, HANGUP, INT]])
+@pytest.mark.parametrize("keep", [False, True])
+def test_stopping_a_running_case_ends_it_and_removes_the_pass(tmp_path, ready, signals, keep):
+    began, seen, ticks = tmp_path / "began", [], tmp_path / "ticks"
+    code = (f"import time; open({str(began)!r}, 'w')\n"
+            f"while True:\n open({str(ticks)!r}, 'a').write('x'); time.sleep(.01)")
+
+    def run(cmd, cwd, env, stdin, timeout):
+        seen.append(Path(cwd).parent)
+        (Path(cwd) / "copy").write_text(ACCESS)
+        return ae._default_runner([sys.executable, "-c", code], cwd, dict(os.environ), "", 60)
+    t = _signal_soon(signals, began)
+    with pytest.raises((SystemExit, KeyboardInterrupt)):
+        _run(tmp_path, run, keep=keep)
+    t.join()
+    size = ticks.stat().st_size
+    time.sleep(0.1)
+    assert ticks.stat().st_size == size
+    if keep:
+        assert _holding(seen[0]) == ""
+        ae.remove_tree(seen[0])
+    assert not seen[0].exists()
+    assert signal.getsignal(HANGUP) == signal.getsignal(TERM) == signal.SIG_DFL
+    assert signal.getsignal(INT) == signal.default_int_handler
+
+
+@pytest.mark.parametrize("signals", [[HANGUP], [HANGUP, HANGUP], [INT, INT]])
+def test_stopping_while_the_pass_is_made_leaves_no_copy_of_the_sign_in(tmp_path, monkeypatch, signals):
+    _sign_in(tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda prog, **kw: f"/opt/{prog}")
+    began, homes = tmp_path / "began", []
+    remove = shutil.rmtree
+
+    def slowly(*a, **k):        # so that the second signal comes in the middle of it
+        time.sleep(0.3)
+        remove(*a, **k)
+    monkeypatch.setattr(shutil, "rmtree", slowly)
+
+    def slow(cmd, env, **kw):
+        homes.append(Path(env["HOME"]))
+        began.write_text("x")
+        time.sleep(20)
+    t = _signal_soon(signals, began)
+    with pytest.raises((SystemExit, KeyboardInterrupt)):
+        with stops.held():
+            agy.new_pass(600, tmp_path, slow)
+    t.join()
+    assert homes and not homes[0].exists()
+
+
+def test_a_stop_during_the_clean_up_waits_for_it():
+    done = []
     with pytest.raises(SystemExit):
-        with agy.cleaning_up_when_stopped():
-            os.kill(os.getpid(), signal.SIGHUP)
-            time.sleep(5)
-    assert signal.getsignal(signal.SIGHUP) == signal.SIG_DFL
+        with stops.held():
+            os.kill(os.getpid(), HANGUP)
+            os.kill(os.getpid(), HANGUP)
+            time.sleep(0.05)
+            done.append("cleaned up")
+    assert done and signal.getsignal(HANGUP) == signal.SIG_DFL
+
+
+def test_a_run_under_nohup_goes_on(monkeypatch):
+    was = signal.signal(HANGUP, signal.SIG_IGN)
+    try:
+        with stops.held(), stops.may_stop():
+            os.kill(os.getpid(), HANGUP)
+            time.sleep(0.05)
+        assert signal.getsignal(HANGUP) == signal.SIG_IGN
+    finally:
+        signal.signal(HANGUP, was)
+
+
+def test_a_program_that_will_not_stop_ends_the_run(monkeypatch):
+    other = subprocess.Popen(["sleep", "30"])
+    proc = subprocess.Popen(["sleep", "30"])
+    monkeypatch.setattr(ae, "_started_by", lambda pid: {other.pid})
+    monkeypatch.setattr(ae.os, "kill", lambda *a: None)     # nothing is stopped, the session included
+    with pytest.raises(ae.EvalError, match="did not stop"):
+        ae._stop(proc, wait=0.1)
+    monkeypatch.undo()
+    for p in (proc, other):
+        p.kill()
+        p.wait()
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_the_pass_in_a_files_labels_is_found(tmp_path, ready, keep):
+    try:
+        os.setxattr(tmp_path, "user.try", b"x")
+    except (OSError, AttributeError):
+        pytest.skip("no extended attributes here")
+    seen = []
+
+    def look(base, cmd, env):
+        seen.append(base)
+        (base / "work" / "f").write_text("x")
+        (base / "work" / "d").mkdir()
+        for p in (base, base / "work" / "f", base / "work" / "d"):
+            os.setxattr(p, "user.note", ACCESS.encode())
+    res = _run(tmp_path, _runner("Revised.", look=look), keep=keep)
+    assert res.status == "ERROR"
+    if keep:
+        try:
+            assert not (seen[0] / "work" / "f").exists()
+            assert os.listxattr(seen[0]) == os.listxattr(seen[0] / "work" / "d") == []
+        finally:
+            ae.remove_tree(seen[0])
+
+
+@pytest.mark.parametrize("how", ["name", "folder_name", "link", "closed_folder"])
+def test_each_place_a_pass_can_be_voids_the_case(tmp_path, monkeypatch, how):
+    staged = ae.Staged(base=tmp_path / "b", work=tmp_path / "b" / "work", data_root=tmp_path, before={})
+    staged.work.mkdir(parents=True)
+    made = {"token": {"access_token": ACCESS}}
+    assert not agy.leaked(made, staged)
+    if how == "name":
+        (staged.work / ACCESS).write_text("")
+    elif how == "folder_name":
+        (staged.work / ACCESS).mkdir()
+    elif how == "link":
+        (staged.work / "l").symlink_to(ACCESS)
+    else:
+        (staged.work / "d").mkdir()
+        real = os.open
+
+        def refuse(name, *a, **k):
+            if name == "d":
+                raise PermissionError
+            return real(name, *a, **k)
+        monkeypatch.setattr(os, "open", refuse)
+    assert agy.leaked(made, staged)
+
+
+def test_when_the_pass_cannot_be_taken_out_the_whole_folder_goes(tmp_path, monkeypatch):
+    staged = ae.Staged(base=tmp_path / "b", work=tmp_path / "b" / "work", data_root=tmp_path, before={})
+    staged.work.mkdir(parents=True)
+
+    def refuse(*a):
+        raise OSError
+    monkeypatch.setattr(agy, "_drop_labels", refuse)
+    agy.remove_pass({"token": {"access_token": ACCESS}}, staged)
+    assert not staged.base.exists()
+
+
+def test_files_too_deep_to_list_void_the_case_only(tmp_path, ready):
+    res = _run(tmp_path, _runner("Revised.", look=lambda base, *a: _nest(base / "work", 25, "n" * 200)))
+    assert res.status == "ERROR" and "could not be read" in res.reasons[0]
+
+
+def test_half_a_character_in_an_error_can_be_printed(tmp_path, ready):
+    out = '{"result": {"status": "ERROR", "error": "\\ud800"}}'
+    res = _run(tmp_path, lambda cmd, *a: subprocess.CompletedProcess(cmd, 0, out, ""))
+    assert res.status == "ERROR"
+    ae.summary_markdown([res], tmp_path).encode("utf-8")
 
 
 @pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="Linux")
