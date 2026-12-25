@@ -104,8 +104,9 @@ Oracle holds".
 
 ## Numbers and revised facts in the body
 
-Two habits keep a remembered value from being recalled wrongly. Neither adds
-a field, and an entry written before them stays valid.
+These habits keep a remembered value from being recalled wrongly, and a
+patient out of the notes. None adds a field, and an entry written before them
+stays valid.
 
 - **Quote the source line for a number.** A number or a named fact taken from
   a source (a paper, a data file, a web page, an experiment's notebook) is
@@ -114,9 +115,17 @@ a field, and an entry written before them stays valid.
   the entry is still written, with the tag `tentative`, and it is not staged
   for the Lab Oracle until the quote is added. A value the member states from
   their own work, with no source to quote, is recorded as they gave it, as
-  before. In a study of agents writing to memory, this one check stopped
-  wrong values entering memory in every design tested
-  ([ADMIT](https://arxiv.org/abs/2612.18217), discussion #420 item 3).
+  before. In a study of agents answering questions about documents, a check
+  that each value appears in the source text, before it was saved, left no
+  unsupported value in memory in any of the three designs tested
+  ([ADMIT](https://arxiv.org/abs/2612.18217), discussion #420 item 3). The
+  check shows that the source says it, not that the source is right.
+- **Never quote a patient.** A quoted line leaves out names, dates of birth,
+  health-card and record numbers, and anything else that could identify a
+  person; write `[removed]` in its place. If the line cannot be quoted without
+  them, say where it is and do not quote it; that entry needs no `tentative`
+  tag. An entry that quotes a source from a protected project is itself
+  `sensitivity: protected`.
 - **A revised fact leads with the current value.** When a value is
   corrected, the body opens with the current value, and the earlier one stays
   below in its dated section, marked `Superseded on <YYYY-MM-DD>`. When both

@@ -27,7 +27,7 @@ Required frontmatter: `title`, `date`, `project`, `sensitivity`,
 
 In the body, a number taken from a source is written with the source's line
 quoted, or the entry is tagged `tentative` and is not staged for the Lab
-Oracle; a corrected value leads the body, and the earlier one is marked
+Oracle; anything that could identify a patient is left out of the quote; a corrected value leads the body, and the earlier one is marked
 `Superseded on <date>`. See the schema's *Numbers and revised facts in the
 body*.
 
