@@ -100,10 +100,28 @@ def _is_raw_path(candidate: str) -> bool:
 
 
 def _bash_targets_raw(command: str) -> tuple[bool, str]:
-    """Inspect a bash command line for raw-mutating operations.
+    """Inspect a bash command line for raw-mutating operations, and every
+    command text it hands to a shell to run (``bash -c '...'``, ``eval``).
 
     Returns ``(is_violation, reason)``.
     """
+    violated, reason = _command_targets_raw(command)
+    if violated or not command:
+        return violated, reason
+    inner_texts, complete = _shell.inner_commands_read(command)
+    for inner in inner_texts:
+        violated, reason = _command_targets_raw(inner)
+        if violated:
+            return True, f"{reason} (in a command handed to a shell to run)"
+    if not complete:
+        for prefix in _raw_prefixes():
+            if prefix in command:
+                return True, f"{_shell.NOT_FOLLOWED}, and it names the raw path {prefix}"
+    return False, ""
+
+
+def _command_targets_raw(command: str) -> tuple[bool, str]:
+    """:func:`_bash_targets_raw` for one command text, as written."""
     if not command:
         return False, ""
 
@@ -116,6 +134,12 @@ def _bash_targets_raw(command: str) -> tuple[bool, str]:
         target = match.group(1).strip("'\"")
         if _is_raw_path(target):
             return True, f"shell redirect into raw path: {target}"
+    # The same, read with the parser: a redirect with no space after the
+    # ``>``, with something written against the file name, or a ``tee``
+    # behind ``sudo``, which the pattern above does not see.
+    for how, target in _shell.written_files(command):
+        if _is_raw_path(target) or _reaches_raw(target, False):
+            return True, f"shell redirect ({how}) into raw path: {target}"
 
     pipelines, complete = _shell.read(command)
     if not complete:
@@ -251,7 +275,12 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
         # The same rule for a stretch of the command that runs on another
         # machine whose data root is declared (ssh, scp, rsync).
         from . import remote_paths
-        for host, root, view in remote_paths.views(command):
+        # A command for the server may itself be handed to a shell here
+        # (``bash -c "ssh server '...'"``): each such text is looked through too.
+        inner = _shell.inner_commands(command)
+        roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
+        for host, root, view in (found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                 for found in remote_paths.views(text)):
             with remote_paths.on_host(host, root):
                 violated, reason = _bash_targets_raw(view)
             if violated:
@@ -259,6 +288,18 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
                     "decision": "deny",
                     "reason": f"immutable data is read-only by lab policy; on {host}: {reason}",
                 }
+        if not _shell.inner_commands_read(command)[1]:
+            # More was handed to a shell than is followed, so a command for
+            # a server may be among what was not read.
+            for host, root in roots.items():
+                with remote_paths.on_host(host, root):
+                    named = next((p for p in _raw_prefixes() if p in command), "")
+                if named:
+                    return {
+                        "decision": "deny",
+                        "reason": ("immutable data is read-only by lab policy; "
+                                   f"on {host}: {_shell.NOT_FOLLOWED}, and it names the raw path {named}"),
+                    }
     return {"decision": "allow"}
 
 
@@ -286,7 +327,7 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
             "hookSpecificOutput": {
                 "hookEventName": _event.event_name(call),
                 "permissionDecision": "deny",
-                "permissionDecisionReason": decision.get("reason", ""),
+                "permissionDecisionReason": _event.final(decision.get("reason", "")),
             },
         }))
     return 0
