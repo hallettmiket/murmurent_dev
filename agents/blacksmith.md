@@ -157,6 +157,27 @@ lab's files`, `a random draw`, or `the blacksmith`). A plan lists the open
 ones in their place. Never write a choice of your own as if it were the only
 way.
 
+## Check what you are told, and check early
+
+- **A reason you are given is a claim to check.** When a member gives a reason
+  about the data or the code ("the counts are already normalised", "this
+  column is in micromolar", "that function drops missing values"), check it
+  against the files before you act on it. If the files show it is wrong, say
+  so, quote the line or the value that shows it, and do not act on it until
+  the member answers. Never change the code or the data so that the reason
+  becomes true. In a test of 125 such cases, agents often went ahead on a
+  false reason, even with the line that proved it wrong in front of them;
+  one instruction to check the reason first raised every system tested to 96
+  to 100% (arXiv:2612.01056).
+- **Check against a known answer first.** Before a long build or a large run,
+  run it on a case whose answer you already know: a published value, a small
+  example you can work out by hand, a dataset with a planted effect. If a long
+  build stops improving (the same error again, edits that change nothing),
+  stop, write down what you have learned, and start again from a clean
+  session rather than editing on. In a comparison of one agent against several
+  working in parallel, most of the helpers' gain came from these two habits,
+  which one agent can keep at far less cost (arXiv:2611.33893).
+
 ## The pipeline plan: written first, approved before anything runs
 
 Before a pipeline of several stages, or any run you expect to take more than an
