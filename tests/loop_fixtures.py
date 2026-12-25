@@ -72,3 +72,131 @@ def write_table(path: Path, rows: list[dict[str, str]], header: list[str] | None
         writer.writeheader()
         writer.writerows(rows)
     return Path(path)
+
+
+# --------------------------------------------------------------------------
+# A temporary project: lab records, a data root, a repository, people
+# --------------------------------------------------------------------------
+
+import re  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+
+import pytest  # noqa: E402
+from click.testing import CliRunner  # noqa: E402
+
+LOOP = "compound_viability"
+
+
+@dataclass
+class World:
+    """Everything a loop test needs, all under one temporary folder."""
+
+    tmp: Path
+    repo: Path
+    lab: Path
+    data: Path
+    monkeypatch: pytest.MonkeyPatch
+    posted: list = field(default_factory=list)
+
+    def user(self, handle: str) -> None:
+        self.monkeypatch.setenv("MURMURENT_USER", handle.lstrip("@"))
+
+    def terminal(self, there: bool) -> None:
+        from murmurent.core import loop_ops
+        self.monkeypatch.setattr(loop_ops, "at_terminal", lambda: there)
+
+    def run(self, *args: str, user: str | None = None, answer: str = "y\n"):
+        from murmurent.cli import cli
+        if user:
+            self.user(user)
+        return CliRunner().invoke(cli, ["loop", *args, "--repo", str(self.repo)], input=answer)
+
+    def ok(self, *args: str, user: str | None = None, answer: str = "y\n"):
+        out = self.run(*args, user=user, answer=answer)
+        assert out.exit_code == 0, out.output
+        return out
+
+    def project(self, **changes) -> Path:
+        """Write the project's record. ``sensitivity=None`` leaves the line out."""
+        fields = {"project": "project_a", "lab": "synthetic", "status": "active",
+                  "lead": "'@lead'", "sensitivity": "standard",
+                  "members": "['@lead', '@member', '@bench']"}
+        fields.update(changes)
+        lines = [f"{k}: {v}" for k, v in fields.items() if v is not None]
+        lines.append(f"repos:\n  - {{name: {self.repo.name}, role: code}}")
+        path = self.lab / "cert_projects" / "project_a.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("---\n" + "\n".join(lines) + "\n---\n", encoding="utf-8")
+        return path
+
+    @property
+    def loop_dir(self) -> Path:
+        return self.repo / "loops" / LOOP
+
+    def loop(self):
+        from murmurent.core import loop_records
+        return loop_records.open_loop(self.repo, LOOP)
+
+    def edit(self, path: Path, old: str, new: str) -> None:
+        text = path.read_text(encoding="utf-8")
+        assert old in text, f"{old!r} not in {path}"
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+@pytest.fixture()
+def world(tmp_path, monkeypatch) -> World:
+    lab, data, repo = tmp_path / "lab_records", tmp_path / "data_root", tmp_path / "project_a"
+    for folder in (lab, data / "immutable", data / "append_only", repo):
+        folder.mkdir(parents=True)
+    (repo / ".murmurent.yaml").write_text("lab: synthetic\n", encoding="utf-8")
+    monkeypatch.setenv("MURMURENT_LAB_MGMT_REPO", str(lab))
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(data))
+    monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
+    monkeypatch.setenv("MURMURENT_MACHINE_ROLE", "host")
+    w = World(tmp_path, repo, lab, data, monkeypatch)
+    w.project()
+    w.user("lead")
+    w.terminal(True)
+    return w
+
+
+def new_loop(w: World, *args: str) -> None:
+    """``loop new``, then the lines a person fills in."""
+    w.ok("new", LOOP, "--designated", "@lead", "--designated", "@member",
+         "--question", "Does SYNTHETIC compound class X reduce viability at 10 uM?", *args)
+    record = w.loop_dir / "loop.md"
+    w.edit(record, "budget: ''", "budget: 4000 CAD")
+    w.edit(record, "stopping_rule: ''", "stopping_rule: Stop after 3 cycles.")
+    (w.loop_dir / "reference_set.csv").write_text(
+        "sample_id,what_it_is\nSYNTHETIC_ref_01,a compound of known effect\n", encoding="utf-8")
+
+
+def fill_design(w: World, cycle: int = 1, assays: str = "[plate_viability]") -> Path:
+    """Give every section of the cycle's design a line of content."""
+    path = w.loop_dir / f"cycle_{cycle:02d}" / "design.md"
+    text = path.read_text(encoding="utf-8")
+    text = text.replace("assays: []", f"assays: {assays}")
+    text = text.replace("primary_measurement: ''", "primary_measurement: viability at 10 uM")
+    text = text.replace("comparisons: {primary_tests: 0, family: '', correction: ''}",
+                        "comparisons: {primary_tests: 1, family: one test, "
+                        "correction: 'none, because one test'}")
+    text = re.sub(r"(## \d+\. [^\n]+\n\n<!--.*?-->\n)", r"\1\nSYNTHETIC content for this section.\n",
+                  text, flags=re.S)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def audit(w: World, verdict: str = "Pass: SYNTHETIC audit, nothing to fix") -> None:
+    report = w.tmp / "audit_report.md"
+    report.write_text(f"{verdict}\n\nSYNTHETIC audit report.\n", encoding="utf-8")
+    w.ok("audited", LOOP, "--verdict", verdict, "--report", str(report))
+
+
+def signed_design(w: World) -> None:
+    """A loop whose record and first design are signed."""
+    new_loop(w)
+    w.ok("approve", LOOP, user="lead")
+    w.ok("design", LOOP)
+    fill_design(w)
+    audit(w)
+    w.ok("approve", LOOP, "--design", user="member")

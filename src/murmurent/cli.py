@@ -3279,9 +3279,11 @@ cli.add_command(_route_command)
 from .commands.sessions_cmd import sessions_command as _sessions_command  # noqa: E402
 cli.add_command(_sessions_command)
 
-# Lab in the loop (docs/lab_loop.md): assay formats.
+# Lab in the loop (docs/lab_loop.md): assay formats, and a loop's records.
 from .commands.assay_cmd import assay_group as _assay_group  # noqa: E402
+from .commands.loop_cmd import loop_group as _loop_group  # noqa: E402
 cli.add_command(_assay_group)
+cli.add_command(_loop_group)
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -30,6 +30,7 @@ EXPECTED_TOP_LEVEL = [
     "freeze",
     "group",
     "install",
+    "loop",
     "offboard",
     "onboard",
     "preference",
