@@ -20,7 +20,11 @@ function ask(payload) {
   const env = { ...process.env }
   if (DATA_ROOT) env.MURMURENT_DATA_ROOT = DATA_ROOT
   if (PYTHONPATH) env.PYTHONPATH = PYTHONPATH
-  const r = spawnSync(PYTHON, ["-m", "murmurent.hooks.adapter", "--harness", "opencode", "--event", "PreToolUse"], {
+  env.PYTHONUSERBASE = ""   // -E does not cover it; empty means the usual place
+  // -P: never the session's folder first. -E: no PYTHONPATH from the session,
+  // unless murmurent itself named one above (a graded case's copy of the code).
+  const safe = PYTHONPATH ? ["-P"] : ["-E", "-P"]
+  const r = spawnSync(PYTHON, [...safe, "-m", "murmurent.hooks.adapter", "--harness", "opencode", "--event", "PreToolUse"], {
     input: JSON.stringify(payload), env, encoding: "utf8", timeout: 30000,
   })
   if (r.error || r.status !== 0) return { decision: "error", reason: String(r.error || r.stderr || "exit " + r.status) }

@@ -479,7 +479,7 @@ def test_install_registers_oracle_mcp(tmp_path, monkeypatch):
     data = json.loads(settings.read_text())
     assert "murmurent-oracle" in data["mcpServers"]
     spec = data["mcpServers"]["murmurent-oracle"]
-    assert spec["args"] == ["-m", "murmurent.mcp.oracle_server"]
+    assert spec["args"] == ["-E", "-P", "-m", "murmurent.mcp.oracle_server"]
 
 
 def test_install_does_not_emit_null_matcher(tmp_path):

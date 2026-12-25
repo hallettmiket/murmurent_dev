@@ -3,35 +3,51 @@
     "mcpServers": {
       "murmurent-core-data": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.core_data_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       },
       "murmurent-data": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.data_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       },
       "murmurent-inventory": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.inventory_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       },
       "murmurent-oracle": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.oracle_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       }
     }
   },
@@ -44,7 +60,7 @@
         {
           "hooks": [
             {
-              "command": "MURMURENT_PHI_HOOK_MODE=post /opt/venv/bin/python -m murmurent.hooks.phi_check",
+              "command": "MURMURENT_PHI_HOOK_MODE=post PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.phi_check",
               "name": "murmurent-phi-post",
               "type": "command"
             }
@@ -54,7 +70,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.audit",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.audit",
               "name": "murmurent-audit",
               "type": "command"
             }
@@ -64,7 +80,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.conscience_gaps",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.conscience_gaps",
               "name": "murmurent-conscience-gaps",
               "type": "command"
             }
@@ -74,7 +90,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.agent_movie",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.agent_movie",
               "name": "murmurent-agent-movie",
               "type": "command"
             }
@@ -84,7 +100,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.vault_sync",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.vault_sync",
               "name": "murmurent-vault-sync-write",
               "type": "command"
             }
@@ -96,7 +112,7 @@
         {
           "hooks": [
             {
-              "command": "bash /opt/murmurent/scripts/murmurent_log_agent_event.sh",
+              "command": "bash -p /opt/murmurent/scripts/murmurent_log_agent_event.sh",
               "name": "murmurent-agent-report-pre",
               "type": "command"
             }
@@ -106,7 +122,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.raw_guard",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.raw_guard",
               "name": "murmurent-raw-guard",
               "onFailure": "block",
               "type": "command"
@@ -117,7 +133,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.protected_paths",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.protected_paths",
               "name": "murmurent-protected-paths",
               "onFailure": "block",
               "type": "command"
@@ -128,7 +144,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.data_root_guard",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.data_root_guard",
               "name": "murmurent-data-root-guard",
               "onFailure": "block",
               "type": "command"
@@ -139,7 +155,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.watch_approval_guard",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.watch_approval_guard",
               "name": "murmurent-watch-approval-guard",
               "onFailure": "block",
               "type": "command"
@@ -150,7 +166,7 @@
         {
           "hooks": [
             {
-              "command": "MURMURENT_PHI_HOOK_MODE=pre /opt/venv/bin/python -m murmurent.hooks.phi_check",
+              "command": "MURMURENT_PHI_HOOK_MODE=pre PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.phi_check",
               "name": "murmurent-phi-pre",
               "type": "command"
             }
@@ -172,7 +188,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.vault_sync",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.vault_sync",
               "name": "murmurent-vault-sync-start",
               "type": "command"
             }
@@ -183,7 +199,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.vault_sync",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.vault_sync",
               "name": "murmurent-vault-sync-stop",
               "type": "command"
             }
@@ -194,7 +210,7 @@
         {
           "hooks": [
             {
-              "command": "bash /opt/murmurent/scripts/murmurent_log_agent_event.sh",
+              "command": "bash -p /opt/murmurent/scripts/murmurent_log_agent_event.sh",
               "name": "murmurent-agent-report-start",
               "type": "command"
             }
@@ -205,7 +221,7 @@
         {
           "hooks": [
             {
-              "command": "bash /opt/murmurent/scripts/murmurent_log_agent_event.sh",
+              "command": "bash -p /opt/murmurent/scripts/murmurent_log_agent_event.sh",
               "name": "murmurent-agent-report-stop",
               "type": "command"
             }
@@ -216,7 +232,7 @@
         {
           "hooks": [
             {
-              "command": "MURMURENT_PHI_HOOK_MODE=prompt /opt/venv/bin/python -m murmurent.hooks.phi_check",
+              "command": "MURMURENT_PHI_HOOK_MODE=prompt PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.phi_check",
               "name": "murmurent-phi-prompt",
               "type": "command"
             }
@@ -226,7 +242,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.context_inject",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.context_inject",
               "name": "murmurent-context-inject",
               "type": "command"
             }
@@ -236,7 +252,7 @@
         {
           "hooks": [
             {
-              "command": "/opt/venv/bin/python -m murmurent.hooks.session_log",
+              "command": "PYTHONUSERBASE= /opt/venv/bin/python -E -P -m murmurent.hooks.session_log",
               "name": "murmurent-session-log",
               "type": "command"
             }
@@ -248,35 +264,51 @@
     "mcpServers": {
       "murmurent-core-data": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.core_data_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       },
       "murmurent-data": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.data_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       },
       "murmurent-inventory": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.inventory_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       },
       "murmurent-oracle": {
         "args": [
+          "-E",
+          "-P",
           "-m",
           "murmurent.mcp.oracle_server"
         ],
         "command": "/Users/mth/repos/murmurent_dev/.venv/bin/python",
-        "env": {}
+        "env": {
+          "PYTHONUSERBASE": ""
+        }
       }
     },
     "permissions": {

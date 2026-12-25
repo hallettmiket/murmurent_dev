@@ -529,8 +529,8 @@ def _private_murmurent(root: Path, base: Path) -> None:
     if not link.exists():
         link.symlink_to(mh)
     # The command sees a throwaway home: what it reads of ~/.murmurent is the case's.
-    stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONPATH="{base / "src"}" '
-                    f'exec "{_murmurent_python()}" -m murmurent.cli "$@"\n')
+    stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONUSERBASE= PYTHONPATH="{base / "src"}" '
+                    f'exec "{_murmurent_python()}" -P -m murmurent.cli "$@"\n')
     stub.chmod(0o755)
 
 
