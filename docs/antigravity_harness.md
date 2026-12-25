@@ -251,8 +251,8 @@ way on 2026-11-16. When the adapter cannot decide (unreadable input, a crash)
 it gives that same neutral answer. It also writes the audit row
 with the harness, the model and the place, the agents-log line at session
 start, and the prompt into the vault's session record once per prompt. It
-never raises: a guard that throws is treated as allow, and everything else
-is skipped with the reason on stderr when `MURMURENT_HOOK_DEBUG=1`.
+never raises: a guard that throws refuses a step that could change a file, and
+everything else is skipped with the reason on stderr when `MURMURENT_HOOK_DEBUG=1`.
 
 Antigravity's argument names are only partly confirmed (`CommandLine` is
 documented; the file keys `TargetFile`, `AbsolutePath` and the rest come from

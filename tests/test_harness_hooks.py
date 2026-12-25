@@ -155,6 +155,13 @@ def test_what_antigravity_sends_out_is_named_as_the_patient_data_check_knows_it(
     assert mcp == {"tool_name": "mcp__slack__post", "tool_input": {"Arguments": {"text": "hi"}}}
 
 
+def test_every_path_a_call_names_is_judged():
+    ag = _hp.profiles()["antigravity"]
+    both = {"toolCall": {"name": "write_file", "args": {"TargetFile": "/tmp/ok", "Path": "/data/immutable/x", "Content": "1"}}}
+    assert [e.path for e in ag.to_events(both)] == ["/tmp/ok", "/data/immutable/x"]
+    assert len(ag.to_events({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}})) == 1
+
+
 def test_an_adapter_that_fails_refuses_a_step_and_stops_nothing_else(home, monkeypatch):
     """As on Claude Code: a guard that cannot judge a step refuses it."""
     assert _run(["--harness", "nope", "--event", "PreToolUse"], {"x": 1}) == {}

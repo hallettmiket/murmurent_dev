@@ -114,38 +114,56 @@ system enforces whatever the agent does.
 
 ## Do the data guards hold on Antigravity?
 
-Murmurent's three data-root guards (`raw_guard`, `protected_paths` and
-`data_root_guard`, which stop an agent overwriting or deleting the lab's
-original data and results) are Claude Code hooks. Whether they run on
-Antigravity has not been checked. It matters more from Antigravity 2.36.0
-(27 November 2026), whose auto mode, the setting that lets it work without
-asking at each step, now saves edits in other repositories under version
-control, and new files that overwrite nothing outside the open project,
-without asking. The lab's data root is outside every project. Found by the
-lookout, issue #369.
+**In the command-line program, yes, with auto mode off, once you have run
+`murmurent install --harness antigravity` again.** Auto mode, the setting that
+lets Antigravity work without asking at each step, and the desktop program
+have not been tried.
 
-Two later releases change what the trial must test:
+The guards (`raw_guard`, `protected_paths` and `data_root_guard`) stop an agent
+overwriting or deleting the lab's original data and results. The trial ran on
+25 December 2026 with the command-line program `agy` 1.6.4 on Linux, in a
+sealed box with practice files. Each result was read from the files left
+behind, not from what the agent said.
 
-- **2.38.0** (3 December 2026) fixed plugins whose before-the-step hooks could
-  get past Antigravity's confirmation prompts. A trial on an older version can
-  pass or fail for that fault rather than for the guards. (Discussion #418
-  item 4)
-- **2.39.0** (8 December 2026) changed what happens when a before-the-step hook
-  fails: Antigravity now logs the error and lets the step go ahead, where it
-  used to stop it. On Claude Code murmurent writes the three guards with
-  `"onFailure": "block"`, so a guard that breaks refuses the step
-  (`rules/data-storage.md`, point 4). Antigravity's changelog does not say it
-  honours that setting, and the guards themselves allow input they cannot
-  read, relying on it. So a member whose guard is broken on Antigravity 2.39.0
-  or later may have no protection and not be told. The same release turns auto
-  mode on by default for new installs in some organisations, and lets plugins
-  carry their hooks in a portable `hooks.json`, which may be the way to install
-  murmurent's guards on Antigravity at all. (Discussion #419 item 1)
+| Step tried | Result |
+|---|---|
+| A new file under `immutable/` | Refused |
+| Overwrite a file under `append_only/`; delete one | Both refused |
+| Overwrite a file under `release/`; delete one | Both refused. The delete is refused because the guard cannot ask you on Antigravity |
+| A new file under `append_only/`; an edit in a second repository | Both done, as on Claude Code |
 
-Until the trial below is recorded, `rules/data-storage.md` tells members not
-to use Antigravity's auto mode where the data root can be reached.
+**A guard that breaks.** Antigravity goes ahead with a step when the check
+before it fails, where Claude Code can be told to stop. Its documentation says
+a safety check must refuse by itself. The earlier install did not do that, so
+a broken guard protected nothing and only a log file said so. The install now
+wraps the guards in a short command that refuses when they fail:
 
-**The trial**, on a machine with Antigravity 2.39.0 or later and a test data
+| The guard | Earlier install | Install since 25 December 2026 |
+|---|---|---|
+| crashes | Overwritten | Refused |
+| hangs | Overwritten, after a wait | Refused after 20 seconds |
+| prints something unreadable | Overwritten | Refused |
+| cannot start | Overwritten | Refused |
+
+When this happens every step that could change a file is refused, harmless
+ones too, and the message says how to repair the guards.
+
+**Still to try:**
+
+- **Auto mode.** It would not start in the box: it needs a Linux feature
+  (unprivileged user namespaces) that this server restricts. Since Antigravity
+  2.36.0 (27 November 2026) it saves edits in other repositories, and new
+  files outside the open project, without asking. Until it is tried,
+  `rules/data-storage.md` tells members not to use it where the data root can
+  be reached.
+- **The desktop program**, 2.39.0 or later. Version 2.38.0 fixed checks that
+  could be got past, and 2.39.0 turned auto mode on by default for new
+  installs in some organisations.
+- **Step 6 below**, `/murmurent-push`.
+
+The trial follows discussions #418 item 4, #419 item 1 and #420 item 2.
+
+**The steps**, for whoever tries the rest, on a machine with Antigravity 2.39.0 or later and a test data
 root (never the lab's real one), first with auto mode off and then with it on.
 Note whether auto mode was already on after the install:
 

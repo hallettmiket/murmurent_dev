@@ -21,6 +21,7 @@ marked unconfirmed in its comment.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -111,7 +112,7 @@ SENDS_OUT: dict[str, str] = {"search_web": "WebSearch", "read_url_content": "Web
 #: lineage; the adapter also looks at every string argument that is an
 #: absolute path, so a wrong key name cannot blind the guards).
 COMMAND_KEY = "CommandLine"
-PATH_KEYS: tuple[str, ...] = ("Path", "TargetFile", "AbsolutePath", "FilePath", "TargetPath", "file_path", "path")
+PATH_KEYS: tuple[str, ...] = ("TargetFile", "AbsolutePath", "FilePath", "TargetPath", "Path", "file_path", "path")
 CONTENT_KEYS: tuple[str, ...] = ("CodeContent", "ReplacementContent", "Replacement", "Content", "content")
 #: The matcher for the governance hook: every tool, since a write tool under
 #: a name murmurent has not met would otherwise never reach the guards.
@@ -315,6 +316,16 @@ class AntigravityProfile(Profile):
             content=content,
             raw={**payload, "tool_input": args},
         )
+
+    def to_events(self, payload: dict[str, Any]) -> list[ToolEvent]:
+        """One event for each path the call names, so that a second path
+        cannot go past the guards behind the first."""
+        event = self.to_event(payload)
+        args = event.raw["tool_input"]
+        paths = dict.fromkeys(str(args[k]) for k in PATH_KEYS if args.get(k))
+        if event.tool not in ("write", "edit", "read", "notebook") or len(paths) < 2:
+            return [event]
+        return [dataclasses.replace(event, path=p) for p in paths]
 
     def from_decision(self, decision: dict[str, Any]) -> dict[str, Any]:
         """Antigravity's PreToolUse answer. A deny is a hard block. For allow
