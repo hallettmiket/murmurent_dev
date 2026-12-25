@@ -148,7 +148,20 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         "env": {"MURMURENT_PHI_HOOK_MODE": "pre"},
         "label": "murmurent-phi-pre",
     },
-    # The same five, for a shell command a skill runs as it loads. The four
+    {
+        # Looks a Python package up on PyPI and in OSV before an agent
+        # installs it (``pip install``, ``uv add`` and the like): refuses a
+        # name that is not on PyPI or is listed as malicious, asks the member
+        # about a version with known advisories. On the default for a failed
+        # hook, unlike the data guards: a check that cannot run must not stop
+        # every install (docs/install_guard.md).
+        "event": "PreToolUse",
+        "matcher": "Bash",
+        "module": "murmurent.hooks.install_guard",
+        "env": {},
+        "label": "murmurent-install-guard",
+    },
+    # The same six, for a shell command a skill runs as it loads. The four
     # guards fail closed here too. Claude Code hands them the command as it
     # does for a Bash tool call, so each judges it the same way; it cannot
     # put a question to the member at this point, so where the third guard
@@ -196,6 +209,14 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         "env": {"MURMURENT_PHI_HOOK_MODE": "pre"},
         "min_version": SKILL_COMMANDS_FROM,
         "label": "murmurent-phi-pre-skill",
+    },
+    {
+        "event": SKILL_COMMAND_EVENT,
+        "matcher": "Bash",
+        "module": "murmurent.hooks.install_guard",
+        "env": {},
+        "min_version": SKILL_COMMANDS_FROM,
+        "label": "murmurent-install-guard-skill",
     },
     {
         "event": "PostToolUse",

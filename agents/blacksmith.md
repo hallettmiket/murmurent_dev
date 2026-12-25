@@ -241,6 +241,9 @@ Hand-offs that are not dispatches, named in your reply for the main session:
   Your quick plots are for your own diagnostics; hand the numbers on.
 - **The [millwright](millwright.md)** runs cluster jobs and sets up software
   environments (a package you need that is not installed is theirs to install).
+  Any `pip` or `uv` install in a session is looked up first
+  ([`docs/install_guard.md`](../docs/install_guard.md)); if it is refused, stop
+  and tell the member, and do not install the package another way.
 - **The [bookworm](bookworm.md)** checks your result against published work.
 
 ## Scope and non-goals

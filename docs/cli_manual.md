@@ -396,6 +396,7 @@ repository's own watch list. Guide: [`lookout.md`](lookout.md).
 | `murmurent lookout sources [path]` | Print what a run may read, one per line (`page`, `video` or `search`, tab-separated). Only from an approved list in a repository where the lookout runs; otherwise nothing, and exit 1. `--videos` prints the channels in the form `scripts/lookout_videos.py` reads. |
 | `murmurent lookout approve [path]` | Show every page, channel and search and ask; then stamp the list as approved. Terminal only. |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
+| `murmurent config install-guard [on\|off]` | Show, or turn on or off, the check before an agent installs a Python package on this computer. On unless turned off. Guide: [`install_guard.md`](install_guard.md). |
 | `murmurent lookout report where` | Say whether the next report will be a GitHub discussion or an issue, with the address. |
 | `murmurent lookout report post --title T --body-file F` | File a report and print its address. |
 | `murmurent lookout report list [--limit N]` / `view <url>` | The newest reports first, or one report with its comments. |

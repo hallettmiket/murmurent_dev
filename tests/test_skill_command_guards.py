@@ -41,6 +41,7 @@ SKILL_LABELS = [
     "murmurent-data-root-guard-skill",
     "murmurent-watch-approval-guard-skill",
     "murmurent-phi-pre-skill",
+    "murmurent-install-guard-skill",
 ]
 DELETE = "r" + "m"
 
@@ -189,7 +190,7 @@ def _names(settings: dict, event: str = SKILL) -> list[str]:
     return [hook.get("name") for group in settings.get("hooks", {}).get(event, []) for hook in group["hooks"]]
 
 
-def test_the_five_registrations():
+def test_the_registrations_for_a_skills_command():
     regs = [reg for reg in _cc.HOOK_REGISTRATIONS if reg["event"] == SKILL]
     assert [reg["label"] for reg in regs] == SKILL_LABELS
     assert all(reg["min_version"] == FIRST == (2, 1, 332) and reg["matcher"] == "Bash" for reg in regs)

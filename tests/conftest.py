@@ -197,3 +197,15 @@ def _no_real_claude_code_folder(monkeypatch):
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setattr(_cc, "claude_code_folder", lambda: None)
     monkeypatch.setattr(_cc, "_folder_risk", lambda folder, *, moved: "")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_install_guard_cache(monkeypatch, tmp_path):
+    """Keep the package-install guard's remembered answers out of the real
+    ``~/.murmurent/cache`` of whoever runs the tests. The guard keeps them in
+    the member's own home on purpose, whatever ``MURMURENT_HOME`` says
+    (docs/install_guard.md), so a test's made-up answers would otherwise be
+    found by the real guard for a day."""
+    from murmurent.hooks import install_guard as _ig
+
+    monkeypatch.setattr(_ig, "_home", lambda: tmp_path / "_install_guard_home")

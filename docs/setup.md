@@ -81,10 +81,14 @@ Each step, in order:
    same paths are preserved.
 4. **Register the hooks and MCP servers** with `murmurent install
    --hooks`, which merges the Murmurent hooks (`raw_guard`,
-   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, audit, and agent reporter) and the MCP
+   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, `install_guard`, audit, and agent reporter) and the MCP
    servers (`murmurent-inventory`, `murmurent-oracle`) into
    `~/.claude/settings.json`. The command is idempotent and preserves
    existing entries.
+
+   `install_guard` looks a Python package up on PyPI (the public package
+   registry) and in OSV (a public database of security advisories) before an
+   agent installs it: [The check before an agent installs a package](install_guard.md).
 
    The guards are registered twice: on every tool call, and on the shell
    commands a skill or slash command runs as it loads (`` !`command` `` in

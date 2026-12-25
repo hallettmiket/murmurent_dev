@@ -150,6 +150,7 @@ nav:
       - "The watch list (the Lookout)": watch.md
       - "The literature watch (the Bookworm)": bookworm_watch.md
       - "Running the watches on a timer": watch_timers.md
+      - "The check before an agent installs a package": install_guard.md
       - "The prospect command (the Prospector)": prospect.md
       - "The journal registry (the Detective)": journals.md
       - "The integrity command (the Detective)": integrity.md
