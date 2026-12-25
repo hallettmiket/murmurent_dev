@@ -13,6 +13,7 @@ import yaml
 from click.testing import CliRunner
 
 from murmurent.commands import harness_cmd
+from murmurent.core import frontmatter as _fm
 from murmurent.core import harness_antigravity as _ag
 from murmurent.core import harness_policy as _hp
 
@@ -64,7 +65,17 @@ def test_a_rule_over_the_limit_is_skipped_not_cut(home, tmp_path):
     assert out[0].skipped and "big.md" in out[0].skipped
 
 
-def test_agents_become_subagents_with_inherit_and_no_wrong_tools(home):
+def _tools(text: str) -> list[str]:
+    return _fm.parse_text(text).meta["tools"]
+
+
+def _render(tmp_path, home, front: str):
+    src = tmp_path / "tiny.md"
+    src.write_text(f"---\nname: tiny\ndescription: a test\n{front}---\n\nHello.\n", encoding="utf-8")
+    return _hp.profiles()["antigravity"].render_agents([src], home)[0]
+
+
+def test_agents_become_subagents_with_inherit_and_their_tools(home):
     _install(home)
     agents = home / _ag.CONFIG_DIR / _ag.AGENTS_DIR
     oracle = (agents / "oracle.md").read_text(encoding="utf-8")
@@ -72,17 +83,54 @@ def test_agents_become_subagents_with_inherit_and_no_wrong_tools(home):
     assert oracle.startswith("---\nname: oracle\n")
     assert "model: inherit" in front
     assert "required_tools" not in front and "freeze" not in front
-    assert "tools:" not in front             # Glob and Grep have no confirmed name yet
+    assert _tools(oracle) == ["read_file", "run_command", "write_file"]
     assert "MANDATORY OUTPUT RULE" in oracle  # the body is the prompt, unchanged
     assert len(list(agents.glob("*.md"))) == len(list((COMMONS / "agents").glob("*.md")))
 
 
-def test_an_agent_whose_tools_all_map_gets_a_tools_line(home, tmp_path):
-    src = tmp_path / "tiny.md"
-    src.write_text("---\nname: tiny\ndescription: a test\nrequired_tools:\n- Read\n- Bash\n---\n\nHello.\n",
-                   encoding="utf-8")
-    out = _hp.profiles()["antigravity"].render_agents([src], home)
-    assert "tools:\n- run_command\n- view_file\n" in out[0].text
+def test_every_agent_can_do_its_job_and_has_nothing_it_is_refused(home):
+    """Without a tools line Antigravity lets an agent write no file and run no
+    command, and an agent with a name it does not know does not start."""
+    _install(home)
+    known = {"read_file", "write_file", "edit_file", "run_command", "search_web"}
+    for src in (COMMONS / "agents").glob("*.md"):
+        meta = _fm.parse_text(src.read_text(encoding="utf-8")).meta
+        tools = _tools((home / _ag.CONFIG_DIR / _ag.AGENTS_DIR / src.name).read_text(encoding="utf-8"))
+        assert tools and set(tools) <= known, src.name
+        for name, theirs in (("Bash", "run_command"), ("Write", "write_file"), ("Edit", "edit_file"),
+                             ("WebSearch", "search_web")):
+            if name in meta["required_tools"]:
+                assert theirs in tools, (src.name, name)
+            if name in (meta.get("disallowedTools") or []):
+                assert theirs not in tools, (src.name, name)
+
+
+def test_a_tool_without_a_counterpart_is_left_out_and_said(home, tmp_path):
+    out = _render(tmp_path, home, "required_tools: [Read, Bash, Sundial]\n")
+    assert _tools(out.text) == ["read_file", "run_command"] and out.unmapped == ["Sundial"]
+
+
+@pytest.mark.parametrize("front, tools", [
+    ("", ["edit_file", "read_file", "run_command", "search_web", "write_file"]),
+    ("disallowedTools: [Write, Edit, WebFetch, WebSearch]\n", ["read_file", "run_command"]),
+    ("tools: Read, Grep, Bash(git log:*, git show:*)\n", ["read_file", "run_command"]),
+    ("tools: [Read, Write]\ndisallowedTools: Write\n", ["read_file"]),
+    ("tools: [MultiEdit, Write]\ndisallowedTools: [edit]\n", ["write_file"]),
+    ("tools: [WebFetch, Read]\ndenied_tools: [WebSearch]\n", ["read_file"]),
+    ("tools: [WebSearch]\ndisallowedTools: [WebFetch]\n", ["search_web"]),
+])
+def test_the_tools_line_for_each_way_an_agent_names_its_tools(home, tmp_path, front, tools):
+    assert _tools(_render(tmp_path, home, front).text) == tools
+
+
+@pytest.mark.parametrize("front, says", [
+    ("disallowedTools: 5\n", "is not a list of tools"),
+    ("tools: [Read]\ndisallowedTools: [Read]\n", "no tool that Antigravity has"),
+    ("tools: [Sundial]\n", "no tool that Antigravity has"),
+])
+def test_an_agent_that_cannot_be_given_its_tools_is_skipped_and_named(home, tmp_path, front, says):
+    out = _render(tmp_path, home, front)
+    assert says in out.skipped and "tiny" in out.skipped and not out.text
 
 
 def test_skills_are_linked_except_those_meant_to_be_typed(home):

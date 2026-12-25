@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -71,6 +73,19 @@ def test_both_adapters_produce_the_same_event(data_root):
     assert other.tool == "other" and other.as_claude_call()["tool_name"] == "browser_click"
 
 
+def test_the_names_antigravity_uses_since_december_reach_the_guards():
+    ag = _hp.profiles()["antigravity"]
+    w = ag.to_event({"toolCall": {"name": "write_file", "args": {"Path": "/a/b.csv", "Content": "hi"}}})
+    e = ag.to_event({"toolCall": {"name": "edit_file", "args": {"Path": "/a/b.csv", "Target": "x", "Replacement": "y"}}})
+    t = ag.to_event({"toolCall": {"name": "manage_task", "args": {"Action": "send_input", "TaskId": "1", "Input": "rm x"}}})
+    assert (w.tool, w.path, w.content) == ("write", "/a/b.csv", "hi")
+    assert (e.tool, e.path, e.content) == ("edit", "/a/b.csv", "y")
+    assert (t.tool, t.command) == ("shell", "rm x")
+    t = ag.to_event({"toolCall": {"name": "manage_task", "args": {"Input": {"text": ["rm x", 1]}}}})
+    assert (t.tool, t.command) == ("shell", "rm x\n1")
+    assert ag.to_event({"toolCall": {"name": "manage_task", "args": {"Action": "list"}}}).tool == "other"
+
+
 def test_an_unexpected_path_key_does_not_blind_the_guard():
     ag = _hp.profiles()["antigravity"]
     ev = ag.to_event({"toolCall": {"name": "write_to_file", "args": {"Whatever": "/data/immutable/p/x.csv"}}})
@@ -131,16 +146,124 @@ def test_entry_point_asks_for_an_allowed_call_and_audits_post(home, data_root):
     assert rows[-1]["outcome"] == "error" and rows[-1]["tool"] == "Bash" and rows[-1]["harness"] == "antigravity"
 
 
-def test_entry_point_never_stops_the_harness(home, monkeypatch):
+def test_what_antigravity_sends_out_is_named_as_the_patient_data_check_knows_it():
+    ag = _hp.profiles()["antigravity"]
+    web = ag.to_event({"toolCall": {"name": "search_web", "args": {"query": "a name"}}}).as_claude_call()
+    assert web == {"tool_name": "WebSearch", "tool_input": {"query": "a name"}}
+    mcp = ag.to_event({"toolCall": {"name": "call_mcp_tool", "args": {
+        "ServerName": "slack", "ToolName": "post", "Arguments": {"text": "hi"}}}}).as_claude_call()
+    assert mcp == {"tool_name": "mcp__slack__post", "tool_input": {"Arguments": {"text": "hi"}}}
+
+
+def test_every_path_a_call_names_is_judged():
+    ag = _hp.profiles()["antigravity"]
+    both = {"toolCall": {"name": "write_file", "args": {"TargetFile": "/tmp/ok", "Path": "/data/immutable/x", "Content": "1"}}}
+    assert [e.path for e in ag.to_events(both)] == ["/tmp/ok", "/data/immutable/x"]
+    assert len(ag.to_events({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}})) == 1
+
+
+def test_an_adapter_that_fails_refuses_a_step_and_stops_nothing_else(home, monkeypatch):
+    """As on Claude Code: a guard that cannot judge a step refuses it."""
     assert _run(["--harness", "nope", "--event", "PreToolUse"], {"x": 1}) == {}
-    out = io.StringIO()
-    assert _adapter.main(["--harness", "antigravity", "--event", "PreToolUse"], stdin=io.StringIO("not json"), stdout=out) == 0
-    assert json.loads(out.getvalue()) == {"decision": "ask"}      # unreadable input: the harness's own rules decide
-    # A crash inside the adapter answers the same neutral shape, never a refusal.
+    for sent in ("not json", "", "[]"):
+        out = io.StringIO()
+        assert _adapter.main(["--harness", "antigravity", "--event", "PreToolUse"], stdin=io.StringIO(sent), stdout=out) == 0
+        assert json.loads(out.getvalue())["decision"] == "deny"
     monkeypatch.setattr(_adapter, "handle", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
-    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": "run_command"}}) == {"decision": "ask"}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": "run_command"}})["decision"] == "deny"
     assert _run(["--harness", "antigravity", "--event", "PostToolUse"], {}) == {}
-    assert _run(["--harness", "claude_code", "--event", "PreToolUse"], {}) == {}
+
+
+@pytest.mark.parametrize("name, decision", [("write_file", "deny"), ("run_command", "deny"), ("read_file", "ask"), ("search_web", "ask")])
+def test_a_guard_that_crashes_refuses_what_may_change_a_file(home, monkeypatch, name, decision):
+    def broken(call):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(_adapter, "guards", lambda: [("raw_guard", broken)])
+    args = {"Path": "/tmp/x", "CommandLine": "ls"}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": name, "args": args}})["decision"] == decision
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
+@pytest.mark.parametrize("guard, answer", [
+    ("cat", "ask"),                                                 # it is given the call, and its answer is passed on
+    ("sh -c 'exit 1'", "deny"), ("sleep 30", "deny"), ("echo hello", "deny"), ("/no/such/program", "deny"),
+    ("true", "deny"), ("sh -c 'echo {\\\"decision\\\": \\\"ask\\\"}; exit 3'", "deny"),
+    ("sh -c 'cat; cat'", "ask"), ("sh -c 'cat; echo; echo {}'", "deny"), ("sh -c 'cat; echo Traceback'", "deny"),
+    ("sh -c 'sleep 9 & cat'", "ask"),                               # a program it leaves behind does not hold up the answer
+    ("sh -c 'trap : TERM; sleep 9 & wait; sleep 9'", "deny"),
+])
+def test_a_guard_that_breaks_refuses_the_step(monkeypatch, shell, guard, answer):
+    """Antigravity goes ahead with a step when its hook fails, so the command itself must refuse."""
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell} here")
+    monkeypatch.setattr(_ag, "GUARD_SECONDS", 1)
+    r = subprocess.run([shell, "-c", _ag.refuse_if_broken(guard)], input='{"decision": "ask"}',
+                       capture_output=True, text=True, timeout=5)
+    assert r.returncode == 0 and json.loads(r.stdout)["decision"] == answer
+
+
+@pytest.mark.parametrize("name", ["mcp__fs__write_file", "mcp__fs__delete", "mcp__x__run_command"])
+def test_a_connector_tool_that_names_a_protected_file_is_refused(home, tmp_path, monkeypatch, name):
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path))
+    bad = tmp_path / "immutable" / "p" / "x.csv"
+    call = {"toolCall": {"name": name, "args": {"Path": str(bad), "CommandLine": f"rm {bad}"}}}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], call)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("start", ["trap '' USR1; ", "exec <&-; ", "PATH=/none; "])
+def test_the_wrapper_refuses_however_it_is_started(monkeypatch, start):
+    monkeypatch.setattr(_ag, "GUARD_SECONDS", 1)
+    for shell in ("sh", "bash"):
+        r = subprocess.run([shell, "-c", start + _ag.refuse_if_broken("/bin/sleep 9")], capture_output=True, text=True, timeout=5)
+        assert r.returncode == 0 and json.loads(r.stdout)["decision"] == "deny"
+
+
+def test_a_refusal_keeps_its_reason_through_the_wrapper():
+    said = json.dumps({"decision": "deny", "reason": "é \"x\" $HOME `id` 'y' {z} a\"}b"})
+    r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=said, capture_output=True, text=True, timeout=5)
+    assert json.loads(r.stdout) == json.loads(said)
+
+
+@pytest.mark.parametrize("tool", ["slack_send_message", "create_message", "post_thread_reply", "execute_action"])
+def test_a_connector_call_is_never_taken_for_a_file_tool(tool):
+    e = _hp.profiles()["antigravity"].to_event({"toolCall": {"name": "call_mcp_tool", "args": {
+        "ServerName": "slack", "ToolName": tool, "Arguments": {"text": "hi"}}}})
+    assert (e.tool, e.as_claude_call()["tool_name"]) == ("other", f"mcp__slack__{tool}")
+
+
+def test_an_install_without_the_wrapper_is_reported(home):
+    ag = _hp.profiles()["antigravity"]
+    ag.install(home, COMMONS)
+    assert "earlier install" not in ag.installed(home).detail
+    f = home / _ag.CONFIG_DIR / _ag.HOOKS_FILE
+    f.write_text(f.read_text(encoding="utf-8").replace("could not run", "x"), encoding="utf-8")
+    assert not ag.installed(home).yes and "earlier install" in ag.installed(home).detail
+
+
+@pytest.mark.parametrize("where", ["cwd", "workspacePaths"])
+def test_the_patient_data_check_runs_in_the_calls_project(home, tmp_path, monkeypatch, where):
+    """Antigravity starts its hooks in its own settings folder (tried with agy 1.6.4)."""
+    from murmurent.hooks import phi_check
+
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(phi_check, "_is_protected_project", lambda start=None: Path.cwd() == project)
+    monkeypatch.chdir(home)
+    call = {"toolCall": {"name": "search_web", "args": {"query": "OHIP 1234 567 890"}}}
+    run = lambda c: _run(["--harness", "antigravity", "--event", "PreToolUse"], c)["decision"]  # noqa: E731
+    assert run(call) == "ask"
+    assert run({**call, where: str(project) if where == "cwd" else [str(project)]}) == "deny"
+    for odd in ("/no/such/folder", "rel", "~", 5, None, ["x"], {"a": 1}):
+        assert run({**call, "cwd": odd, "workspacePaths": [str(project)]}) == "deny"
+    for shape in (str(project), [{"path": str(project)}], [f"file://{project}"], ["", str(project)], [str(home), str(project)]):
+        assert run({**call, "workspacePaths": shape}) == "deny"
+    assert run({**call, "cwd": "/no/such/folder"}) == "ask"
+    assert Path.cwd() == home
+
+
+def test_arguments_that_cannot_be_read_are_refused(home):
+    call = {"toolCall": {"name": "run_command", "args": "rm -rf x"}}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], call)["decision"] == "deny"
 
 
 def test_session_start_writes_the_agents_log_line(home):
@@ -226,11 +349,11 @@ def test_hooks_json_carries_the_data_root(home, monkeypatch):
     rep = ag.install(home, COMMONS)
     data = json.loads((home / _ag.CONFIG_DIR / _ag.HOOKS_FILE).read_text(encoding="utf-8"))
     cmd = data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
-    assert cmd.startswith("MURMURENT_DATA_ROOT='/data/lab vm' ")
+    assert "MURMURENT_DATA_ROOT='/data/lab vm' " in cmd
     assert any("carry the data root /data/lab vm" in n for n in rep.notes)
     monkeypatch.delenv("MURMURENT_DATA_ROOT")
     monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
     rep = ag.install(home, COMMONS)
     data = json.loads((home / _ag.CONFIG_DIR / _ag.HOOKS_FILE).read_text(encoding="utf-8"))
-    assert not data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"].startswith("MURMURENT_DATA_ROOT")
+    assert not data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"].count("MURMURENT_DATA_ROOT")
     assert any("MURMURENT_DATA_ROOT is not set" in w for w in rep.warnings)

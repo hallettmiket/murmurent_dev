@@ -297,19 +297,16 @@ Consequences worth knowing before you treat the trees as protected:
    (``docs/bookworm_watch.md``). The
    logging, context and verdict hooks keep the default, so a failure in one
    of them never blocks a member's work. An older Claude Code ignores the
-   field and behaves as before. This holds on Claude Code only. From version
-   2.39.0 Antigravity logs a failed before-the-step hook and lets the step go
-   ahead, and nothing yet shows it reads ``onFailure``, so there a broken
-   guard may guard nothing and say nothing (point 5).
-5. **They are checked on Claude Code only.** The guards are Claude Code
-   hooks, and so is their second registration for a command a skill runs as
-   it loads. On Antigravity, the second system murmurent runs on, no one has yet
-   recorded whether they run at all, and from version 2.36.0 Antigravity's
-   auto mode saves edits in other repositories, and new files outside the
-   open project, without asking. Until the trial in
-   [Which agent works where](../docs/harnesses.md#do-the-data-guards-hold-on-antigravity)
-   is recorded, do not use Antigravity's auto mode where the data root can
-   be reached.
+   field and behaves as before. On
+   Antigravity, which goes ahead when a check fails, the installed command
+   does the refusing itself. It does so only for installs made since
+   25 December 2026: run ``murmurent install --harness antigravity`` again.
+5. **On Antigravity they are checked in part.** They held in a trial of its
+   command-line program on 25 December 2026, with auto mode off. The desktop
+   program and auto mode have not been tried. Auto mode saves edits in other
+   repositories, and new files outside the open project, without asking, so
+   do not use it where the data root can be reached. The trial is in
+   [Which agent works where](../docs/harnesses.md#do-the-data-guards-hold-on-antigravity).
 
 So the honest description is a **discipline that murmurent enforces on its
 agents**, and one that a member can uphold or bypass at will. Treat it as
