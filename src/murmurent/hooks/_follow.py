@@ -36,7 +36,7 @@ import re
 import shlex
 from typing import Any, Callable
 
-from . import _shell
+from . import _shell, remote_paths
 
 #: Words of a ``find`` that are syntax, not files: a ``(`` or ``!`` among its
 #: tests. The ``;`` or ``+`` that ends an ``-exec`` is recognised where it stands.
@@ -190,15 +190,22 @@ def absolute_command(line: str, cwd: str) -> str:
 # Following a command through folders, variables and links
 # ---------------------------------------------------------------------------
 
-#: How many names of a ``for`` are each tried, a governed one first, and how
-#: much text that may come to, so that a long command is still judged in seconds.
+#: How many names of a ``for`` are each tried, a governed one first; and how
+#: many when each has to be asked of another machine.
 MAX_LOOP_NAMES = 64
-MAX_TEXT = 200_000
+MAX_LOOP_NAMES_FAR = 4
+#: How many ways of writing a command in full are judged, and how much text
+#: they may come to, so that a long command is still judged in a second or two.
+MAX_WAYS = 6
+MAX_TEXT = 60_000
+#: The longest value a variable is filled in with.
+MAX_VALUE = 20_000
 #: How deep a command text inside a command text is followed.
 MAX_DEPTH = 8
 
 _ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.DOTALL)
-_VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)(?::?-([^{}]*))?\}|([A-Za-z_]\w*))")
+_VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*)(?::?-([^{}]*)|(%%?/))?\}|([A-Za-z_]\w*))")
+_SECRET = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH", re.IGNORECASE)
 _PWD = re.compile(r"\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`")
 _HOST_PATH = re.compile(r"[\w.@-]+:")
 #: Shell words that may stand in front of a command.
@@ -209,9 +216,12 @@ _DECLARE = frozenset({"export", "local", "declare", "readonly", "typeset"})
 _ON_THE_LINK = frozenset({"rm", "unlink", "rmdir"})
 #: These take nothing but names of files, so a number or a name with an ``=``
 #: among their arguments is a file (``rm -rf 2024``, ``rm -r year=2024``).
-_ONLY_FILES = _ON_THE_LINK | {"mv", "cp", "shred"}
+_ONLY_FILES = _ON_THE_LINK | {"mv", "cp", "shred", "tee", "truncate", "chmod", "chown", "chgrp"}
+#: Commands that change files, looked for in a command by name.
+_CHANGERS = _ONLY_FILES | {"dd", "sed", "gsed", "perl", "rsync", "scp", "install"}
 #: The first argument of these is a mode or an owner.
 _MODE_FIRST = frozenset({"chmod", "chown", "chgrp"})
+_SIZE_OPTIONS = frozenset({"-s", "--size", "-n"})
 #: The words of these name no file that they change.
 _ONLY_WORDS = frozenset({"echo", "printf", "grep", "egrep", "fgrep", "rg", "man", "which", "type",
                          "pip", "pip3", "uv", "conda", "mamba", "npm", "apt", "apt-get", "brew"})
@@ -235,18 +245,19 @@ _CLOSES = "\x00"
 class _Walk:
     """One way through a command: where it is, and what its variables hold."""
 
-    def __init__(self, cwd: str, env: dict[str, str], roots: list[str], *, links: bool, files: bool,
+    def __init__(self, cwd: str, env: dict[str, str | None], roots: list[str], *, links: bool, files: bool,
                  name: int = 0, stay: bool = False, seen: _Walk | None = None) -> None:
         self.cur: str | None = cwd or None      # None: a folder that is not known
         self.old: str | None = None
         self.stack: list[str | None] = []
         self.vars: dict[str, str | None] = dict(env)
+        self.loops: dict[str, list[str]] = {}   # the names each loop variable takes
         self.roots = roots
         self.links = links          # judge what a link leads to, or the path as written
         self.files = files          # may the disk be looked at? (not for another machine)
         self.name = name            # which name of each ``for`` this way takes
         self.stay = stay            # does a ``cd`` that may fail, fail?
-        self.names = 1              # the most names a ``for`` held
+        self.names = 1              # the most names a ``for`` held that a folder or a variable depends on
         self.unsure = False         # was there a ``cd`` that may fail?
         # What an earlier way found out: where paths lie, and the names of a loop.
         self._real: dict[str, str] = seen._real if seen else {}
@@ -265,7 +276,7 @@ class _Walk:
         never_set: list[str] = []
 
         def value(m: re.Match[str]) -> str:
-            name = m.group(1) or m.group(3)
+            name = m.group(1) or m.group(4)
             held = self.cur if name == "PWD" else self.old if name == "OLDPWD" else self.vars.get(name)
             if held is None:
                 if name in self.vars or name in ("PWD", "OLDPWD"):
@@ -273,6 +284,8 @@ class _Walk:
                 if m.group(2) is None:
                     never_set.append(name)
                 held = m.group(2) or ""
+            if m.group(3) and held.endswith("/"):
+                held = held[:-1]
             return held
 
         try:
@@ -280,7 +293,7 @@ class _Walk:
         except KeyError:
             return None
         rest = _VARIABLE.sub("", word)
-        if "$" in rest or "`" in rest:
+        if "$" in rest or "`" in rest or len(filled) > MAX_VALUE:
             return None
         if never_set and not any(filled == r or filled.startswith(r.rstrip("/") + "/") for r in self.roots):
             return None
@@ -288,7 +301,10 @@ class _Walk:
 
     def real(self, path: str) -> str:
         if path not in self._real:
-            self._real[path] = os.path.realpath(path)
+            try:
+                self._real[path] = os.path.realpath(path)
+            except (OSError, ValueError):       # no name that a disk could hold
+                self._real[path] = path
         return self._real[path]
 
     def full(self, word: str, *, through: bool = True) -> str:
@@ -315,6 +331,21 @@ class _Walk:
                 return root.rstrip("/") + found[len(base.rstrip("/")):]
         return written
 
+    def is_folder(self, path: str) -> bool:
+        try:
+            return self.files and os.path.isdir(path)
+        except ValueError:
+            return False
+
+    def loops_in(self, words: list[str]) -> list[str]:
+        """The loop variables of more than one name that ``words`` use."""
+        used = {m.group(1) or m.group(4) for w in words if "$" in w for m in _VARIABLE.finditer(w)}
+        return [v for v, held in self.loops.items() if v in used and len(held) > 1]
+
+    def depends(self, words: list[str]) -> None:
+        """Note that where we are, or a variable, depends on a loop's name."""
+        self.names = max([self.names, *(len(self.loops[v]) for v in self.loops_in(words))])
+
     def governed(self, word: str) -> bool:
         path = self.full(word)
         return any(path == r or path.startswith(r.rstrip("/") + "/") for r in self.roots)
@@ -328,9 +359,11 @@ class _Walk:
         pairs = [_ASSIGN.fullmatch(w) for w in body]
         if not pairs or (words[0] not in _DECLARE and not all(pairs)):
             return False
+        self.depends(body)
         for m in pairs:
             if m:
                 held = self.expand(m.group(2))
+                self.loops.pop(m.group(1), None)
                 self.vars[m.group(1)] = os.path.expanduser(held) if held and held[0] == "~" else held
         return True
 
@@ -345,9 +378,9 @@ class _Walk:
                     if value is not None:
                         held += [value] if w == value else value.split()
                 held.sort(key=lambda v: not self.governed(v))
-                self._loops[key] = held[:MAX_LOOP_NAMES]
+                self._loops[key] = held[:MAX_LOOP_NAMES if self.files else MAX_LOOP_NAMES_FAR]
             held = self._loops[key]
-            self.names = max(self.names, len(held))
+            self.loops[words[1]] = held
             self.vars[words[1]] = held[min(self.name, len(held) - 1)] if held else None
             return True
         if "read" in words[:3]:
@@ -362,6 +395,7 @@ class _Walk:
         if words[0] not in ("cd", "chdir", "pushd", "popd"):
             return False
         args = [w for w in _shell._without_redirects(words[1:]) if w == "-" or not w.startswith("-")]
+        self.depends(args)
         here = self.cur
         if words[0] == "popd":
             target = self.stack.pop() if self.stack else None
@@ -378,7 +412,7 @@ class _Walk:
                 path = os.path.expanduser(value)
                 if os.path.isabs(path) or here:
                     target = posixpath.normpath(os.path.join(here or "/", path))
-            if target and self.files and after != "&&" and not os.path.isdir(target):
+            if target and self.files and after != "&&" and not self.is_folder(target):
                 # It fails unless something makes the folder first, and what
                 # follows then runs where we are now.
                 self.unsure = True
@@ -394,13 +428,15 @@ class _Walk:
     def rewrite(self, seg: list[str], to_shell: bool, depth: int) -> list[str]:
         """The words of ``seg`` with every path in full."""
         names = [os.path.basename(w) for w in seg]
-        if "ssh" in names:
-            return list(seg)            # its words are for another machine
         run = _shell._unwrapped(seg)
+        while run and _ASSIGN.fullmatch(run[0]):        # A=b command
+            run = _shell._unwrapped(run[1:])
         start = len(seg) - len(run)     # where the command stands, behind sudo and the like
         head = os.path.basename(run[0]) if run else ""
+        if "ssh" in names and head not in _CHANGERS:
+            return list(seg)            # its words are for another machine
         texts = _shell._handed_to_a_shell(_shell.Command(seg))
-        words_only = head in _ONLY_WORDS or ("install" in names and head != "install")
+        words_only = head in _ONLY_WORDS or (names[start + 1:start + 2] == ["-m"] and names[start + 2:start + 3] in (["pip"], ["conda"]))
         copies_far = bool({"scp", "rsync"} & set(names))
         folders = _shell.find_folders(seg)
         roots = range(folders[0], folders[0] + len(folders[1])) if folders is not None else range(0)
@@ -412,14 +448,19 @@ class _Walk:
         mode_due = runs = False
         for i, tok in enumerate(seg):
             before = seg[i - 1] if i else ""
-            to_file = _is_redirect(before) and not before.endswith("&")
+            to_stream = _is_redirect(before) and before.endswith("&") and bool(re.fullmatch(r"\d+-?|-", tok))
+            to_file = _is_redirect(before) and not to_stream
             if texts and any(tok in (t, "$" + t) for t in texts) or (to_shell and re.search(r"\s", tok)):
+                # ``A=b bash -c TEXT``: the text is given A, the words beside it are not.
+                kept = dict(self.vars)
+                self.assign([w for w in seg[:start] if _ASSIGN.fullmatch(w)] or ["A"])
                 out.append(self.text(tok, depth + 1))
+                self.vars = kept
                 continue
             ends = runs and (tok == ";" or (tok == "+" and before == "{}"))
             runs = (runs or tok in _shell.FIND_EXEC) and not ends
             value = self.expand(tok)
-            if i <= start or value is None or ends or _is_redirect(tok) or tok in _shell.FIND_EXEC:
+            if i <= start or to_stream or value is None or ends or _is_redirect(tok) or tok in _shell.FIND_EXEC:
                 out.append(tok)
             elif to_file:
                 out.append(self.full(value))
@@ -437,12 +478,14 @@ class _Walk:
                 through = not (acting in _ON_THE_LINK and not value.endswith(("/", "/.")))
                 if acting == "mv":
                     through = value.endswith(("/", "/.")) or (
-                        i == last and self.files and os.path.isdir(self.full(value)))
+                        i == last and self.is_folder(self.full(value)))
                 # A variable that holds several names stands for each of them.
                 parts = value.split() if value != tok and len(value.split()) > 1 else []
                 out += [self.full(p, through=through) for p in [value, *parts]]
             name = os.path.basename(tok)
-            if name in _ONLY_FILES | _MODE_FIRST | {"truncate", "dd", "sed", "gsed", "perl", "tee", "rsync", "install"}:
+            # After ``rm`` such a name is a file to delete, unless something
+            # else runs it (``find ... -exec``, ``xargs``).
+            if name in _CHANGERS and (i <= start or not acting or folders is not None):
                 acting, mode_due = name, name in _MODE_FIRST
                 if i > start:
                     out[-1] = tok       # the name of a command, not of a file
@@ -460,6 +503,8 @@ class _Walk:
             return True
         if acting in _ONLY_FILES and not in_find:
             following = seg[i + 1] if i + 1 < len(seg) else ""
+            if acting == "truncate" and seg[i - 1] in _SIZE_OPTIONS:
+                return True
             return word.isdigit() and _is_redirect(following)
         return "=" in word or bool(_AMOUNT.fullmatch(word))
 
@@ -488,6 +533,7 @@ class _Walk:
         kept = (self.cur, self.old, list(self.stack), dict(self.vars)) if depth else None
         brackets: list[tuple[Any, ...]] = []
         holders: list[list[str]] = []   # the command each open bracket stands in, for ``rm $(...) f``
+        each: list[str] = []            # a command of a loop, once for each name
         goes_on: list[str] = []         # the command that goes on after a bracket that just closed
         out: list[str] = []
         stages: list[list[str]] = []
@@ -508,6 +554,9 @@ class _Walk:
                     out.append(seg)
                 elif out and out[-1] not in (";", "|", "|&") and not out[-1].endswith("("):
                     out.append(";")
+                if each and seg not in ("|", "|&", "(", ")"):
+                    out += [*(x for one in each for x in (one, ";"))]
+                    each = []
                 if seg not in ("|", "|&"):
                     stages = [[seg]] if seg == ")" else []
                 continue
@@ -546,6 +595,12 @@ class _Walk:
             following = shape[n + 2] if after in ("|", "|&") and n + 2 < len(shape) else []
             next_run = _shell._unwrapped(following) if isinstance(following, list) else []
             to_shell = bool(next_run) and os.path.basename(next_run[0]) in _shell._SHELLS
+            for name in self.loops_in(seg):
+                held = self.vars.get(name)
+                for value in self.loops[name]:
+                    self.vars[name] = value
+                    each.append(self.join(self.rewrite(seg[lead:], to_shell, depth)))
+                self.vars[name] = held
             words = self.rewrite(seg, to_shell, depth)
             if (any(os.path.basename(w) in _shell.FEEDERS for w in seg) and self.cur
                     and not (out and out[-1] in ("|", "|&") and _names_in_full(stages))):
@@ -556,31 +611,57 @@ class _Walk:
             out.append(self.join(words))
         if kept is not None:
             self.cur, self.old, self.stack, self.vars = kept
+        for one in each:
+            out += [";", one]
         while out and out[-1] == ";":
             out.pop()
         rewritten = " ".join(out).replace("$( ", "$(").replace(" " + _CLOSES, ")").replace(_CLOSES, ")")
         return rewritten if complete else f"{rewritten}\n{line}"
 
 
-def spelled_out(command: str, cwd: str, roots: list[str], env: dict[str, str] | None = None,
+def spelled_out(command: str, cwd: str, roots: list[str], env: dict[str, str | None] | None = None,
                 files: bool = True) -> list[str]:
     """Every way of writing ``command`` with its paths in full, without the
     one that is as typed. Usually one; more when a path runs through a link,
     a ``for`` holds several names, or a ``cd`` may fail."""
     if not command or not command.strip():
         return []
-    env = dict(os.environ) if env is None else env
-    found: dict[str, None] = {}
-    for links in ((True, False) if files else (False,)):
-        first = _Walk(cwd, env, roots, links=links, files=files)
-        found[first.text(command)] = None
-        for name in range(min(first.names, max(4, MAX_TEXT // len(command)))):
-            for stay in ((False, True) if first.unsure else (False,)):
-                if name or stay:
-                    walk = _Walk(cwd, env, roots, links=links, files=files, name=name, stay=stay, seen=first)
-                    found[walk.text(command)] = None
+    if env is None:
+        # Only settings that name a folder: the reason for a refusal shows the
+        # path, and a password or a token has no place there.
+        env = {k: v if v.startswith("/") and not _SECRET.search(k) else None for k, v in os.environ.items()}
+    walks = [_Walk(cwd, env, roots, links=links, files=files) for links in ((True, False) if files else (False,))]
+    found = {walk.text(command): None for walk in walks}
+    first = walks[0]
+    others = [(name, stay) for name in range(first.names) for stay in ((False, True) if first.unsure else (False,))]
+    for name, stay in others[1:]:
+        if len(found) >= MAX_WAYS or sum(map(len, found)) > MAX_TEXT:
+            break
+        found[_Walk(cwd, env, roots, links=files, files=files, name=name, stay=stay, seen=first).text(command)] = None
     found.pop(command, None)
     return list(found)
+
+
+_FAR = re.compile(r"(?<![\w-])(?:ssh|scp|rsync)(?![\w-])")
+
+
+def for_another_machine(command: str) -> list[str]:
+    """``command`` with the variables it sets itself filled in, for a command
+    sent elsewhere: ``D=<folder>; ssh server "rm $D/f"`` is filled in here
+    before it is sent. Nothing when it sends none, or sets none."""
+    if not isinstance(command, str) or not _FAR.search(command) or "$" not in command:
+        return []
+    walk = _Walk("", {}, [], links=False, files=False)
+    for _, word in _words(command)[0]:
+        if _ASSIGN.fullmatch(word):
+            walk.assign([word])
+
+    def value(m: re.Match[str]) -> str:
+        held = walk.vars.get(m.group(1) or m.group(4))
+        return m.group(0) if held is None else held
+
+    filled = _VARIABLE.sub(value, command)
+    return [filled] if filled != command and len(filled) <= len(command) + MAX_TEXT else []
 
 
 #: Set on a call that is a spelled-out copy: what it does on another machine
@@ -594,7 +675,9 @@ _RANK = {"allow": 0, "ask": 1, "deny": 2}
 def strictest(judge: Callable[[dict[str, Any]], dict[str, Any]], call: dict[str, Any],
               roots: Callable[[], list[str]]) -> dict[str, Any]:
     """``judge``'s answer for the call as typed and for each way of spelling
-    it out, whichever is strictest."""
+    it out, whichever is strictest. When a command cannot be spelled out, the
+    member is asked, unless it was refused as typed."""
+    remote_paths.forget()
     worst = judge(call)
     if worst.get("decision") == "deny":
         return worst
@@ -602,16 +685,25 @@ def strictest(judge: Callable[[dict[str, Any]], dict[str, Any]], call: dict[str,
     key = "tool_input" if call.get("tool_input") else "args"
     args = call.get(key) or {}
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else ""
-    copies: list[dict[str, Any]] = []
-    if tool == "Bash" and isinstance(args.get("command"), str):
-        copies = [{**args, "command": line} for line in spelled_out(args["command"], cwd, roots())]
-    elif tool in ("Write", "Edit", "NotebookEdit"):
-        field = next((f for f in ("file_path", "notebook_path") if isinstance(args.get(f), str) and args[f]), "")
-        if field:
-            for links in (True, False):
-                path = _Walk(cwd, {}, roots(), links=links, files=True).full(args[field])
-                if path != args[field]:
-                    copies.append({**args, field: path})
+
+    def spell() -> list[dict[str, Any]]:
+        copies: list[dict[str, Any]] = []
+        if tool == "Bash" and isinstance(args.get("command"), str):
+            copies = [{**args, "command": line} for line in spelled_out(args["command"], cwd, roots())]
+        elif tool in ("Write", "Edit", "NotebookEdit"):
+            field = next((f for f in ("file_path", "notebook_path") if isinstance(args.get(f), str) and args[f]), "")
+            if field:
+                for links in (True, False):
+                    path = _Walk(cwd, {}, roots(), links=links, files=True).full(args[field])
+                    if path != args[field]:
+                        copies.append({**args, field: path})
+        return copies
+
+    try:
+        copies = spell()
+    except Exception:  # noqa: BLE001 - whatever stops it, the call is not let through unseen
+        return worst if worst.get("decision") == "ask" else {
+            "decision": "ask", "reason": "the guard could not work out which files this command means"}
     for copy in copies:
         answer = judge({**call, key: copy, SPELLED_OUT: True})
         if _RANK[answer.get("decision", "allow")] > _RANK[worst.get("decision", "allow")]:

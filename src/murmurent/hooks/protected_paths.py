@@ -69,7 +69,7 @@ WRITE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "NotebookEdit"})
 DESTRUCTIVE_COMMANDS: frozenset[str] = frozenset(
     {"rm", "rmdir", "unlink", "truncate", "shred", "dd", "chmod", "chown", "chgrp"}
 )
-COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
+COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "scp", "install"})
 
 
 # ---------------------------------------------------------------------------
@@ -457,7 +457,8 @@ def _judge(call: dict[str, Any]) -> dict[str, Any]:
         # (``bash -c "ssh server '...'"``): each such text is looked through too.
         inner = _shell.inner_commands(command)
         roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
-        for host, root, view in ((host, root, way) for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+        for host, root, view in ((host, root, way) for text in (command, *_follow.for_another_machine(command),
+                                                                    *(t for t in inner if _shell.may_name(t, roots)))
                                  for host, root, view in remote_paths.views(text)
                                  for way in _follow.on_another_machine(view, root)):
             with remote_paths.on_host(host, root):

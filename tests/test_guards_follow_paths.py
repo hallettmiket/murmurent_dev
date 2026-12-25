@@ -72,6 +72,7 @@ REFUSED = [
     ("cd <A> && mv old.csv /tmp/", "<P>"), ("cd <A> && cp /tmp/new.csv old.csv", "<P>"),
     ("cd <A> && sed -i s/a/b/ old.csv", "<P>"), ("cd <A> && find . -name '*.csv' -delete", "<P>"),
     ("cd <A> && find -name '*.csv' -exec rm {} \\;", "<P>"), ("cd <A> && ls | xargs rm", "<P>"),
+    ("scp srv:/x/new.csv old.csv", "<A>"), ("scp srv:/x/new.csv <A>/old.csv", "<P>"), ("scp srv:/x/new.csv <I>/", "<P>"),
     ("cd <A> && chmod 600 old.csv", "<P>"), ("cd <A> && truncate -s 0 old.csv", "<P>"),
     ("cd <A> && sudo rm old.csv", "<P>"), ("cd <A> && rm -rf 2024", "<P>"), ("cd <A> && rm -r year=2024", "<P>"),
     ("cd <A> && rm old.csv 2>/dev/null", "<P>"), ("cd <I> && echo a > new.csv", "<P>"),
@@ -93,6 +94,15 @@ REFUSED = [
     ("for d in /tmp <A>; do cd $d && rm old.csv; done", "<P>"),
     ("for f in one two <A>/old.csv; do echo > $f; done", "<P>"),
     ("rm $NOT_SET_ANYWHERE<A>/old.csv", "<P>"), ("F=<A>/old.csv; rm $NOT_SET_ANYWHERE$F", "<P>"),
+    # what the independent review found (25 December 2026)
+    ("echo hi >& old.csv", "<A>"), ("truncate -s0 year=2024/old.csv", "<A>"), ("echo x | tee year=2024/old.csv", "<A>"),
+    ("echo x | sudo tee year=2024/old.csv", "<A>"), ("chmod 600 year=2024/old.csv", "<A>"),
+    ("rm old.csv ssh", "<A>"), ("rm old.csv install", "<A>"), ("rm ./install", "<A>"), ("mv old.csv install", "<A>"),
+    ("D=<A> bash -c 'rm $D/old.csv'", "<P>"), ("env D=<A> bash -c 'rm $D/old.csv'", "<P>"),
+    ("OUT=<A>/; rm ${OUT%/}/old.csv", "<P>"),
+    ("for f in a b old.csv; do cp /tmp/$f <A>/$f; done", "<P>"),
+    ("for f in a b old; do o=<A>/$f.csv; echo > $o; done", "<P>"),
+    ("for f in a b old.csv; do echo x | tee <A>/$f | wc -l; done", "<P>"),
     # after a $(...)
     ("cd <A> && rm $(cat /tmp/list) old.csv", "<P>"), ("cd <A> && echo $(date) > old.csv", "<P>"),
     ("cd <A> && X=$(date) && rm old.csv", "<P>"),
@@ -115,6 +125,10 @@ ALLOWED = [
     ("rm /tmp/x.csv", "<A>"), ("chmod 600 /tmp/x.csv", "<A>"), ("chmod u+x /tmp/run.sh", "<A>"),
     ("chown me /tmp/x.csv", "<A>"), ("rm /tmp/x.csv 2>/dev/null", "<A>"), ("cd /tmp && rm -rf build", "<A>"),
     ("cd <P> && rm old.csv", "<A>"), ("cp old.csv /tmp/", "<A>"), ("sudo -u me rm /tmp/x", "<A>"),
+    ("truncate -s 10 /tmp/x", "<A>"), ("make install 2>&1 | tail", "<A>"), ("cd <C> && (time chown -R me /tmp/x) 2>&1 | tail -3", "<P>"),
+    ("rm -rf /tmp/x 2>&1", "<C>"), ("rm /tmp/x >&2", "<C>"), ("ls 2>&1 | head", "<I>"),
+    ("for f in a b c; do cp old.csv /tmp/$f; echo $f > /tmp/$f.log 2>&1; done", "<A>"),
+    ("scp old.csv srv:/x/", "<I>"), ("scp srv:/x/new.csv new.csv", "<A>"), ("scp <A>/old.csv /tmp/", "<P>"),
     ("pip install numpy", "<I>"), ("conda install -y numpy", "<I>"), ("python -m pip install numpy", "<I>"),
     ("T=$(mktemp -d) && rm -rf $T", "<A>"), ("ssh other 'rm old.csv'", "<A>"), ("find /tmp/b -name x | xargs rm", "<A>"),
     ("N=$(wc -l < old.csv); echo $N > /tmp/n", "<A>"), ("wc -l $(ls old.csv)", "<C>"),
@@ -201,3 +215,54 @@ def test_a_text_in_a_text_ends(lab):
         if len(line) > 20000:
             break
     assert _follow.spelled_out(line, lab["A"], [lab["R"]])
+
+
+def test_a_setting_that_is_no_folder_is_never_shown(lab, monkeypatch):
+    monkeypatch.setenv("SOME_SETTING", "xoxb-sentinel")
+    monkeypatch.setenv("SOME_TOKEN", "/xoxb-sentinel")
+    for name in ("SOME_SETTING", "SOME_TOKEN"):
+        for command in (f"cd {lab['A']} && rm ${name}", f"rm $MURMURENT_DATA_ROOT/append_only/p/${name}",
+                        f"rm $MURMURENT_DATA_ROOT/cottage/${name}"):
+            call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": lab["P"]}
+            for guard in (raw_guard, protected_paths, data_root_guard):
+                assert "sentinel" not in str(guard.evaluate(call))
+
+
+def test_a_loop_with_many_folders_is_written_out_a_few_times(lab):
+    line = ("for s in " + " ".join(f"s{i}" for i in range(16)) + "; do cd work/$s; python x.py > log.txt; done; "
+            + "; ".join(f"cd out/{i}; touch a b" for i in range(40)))
+    assert len(_follow.spelled_out(line, lab["P"], [lab["R"]])) <= _follow.MAX_WAYS
+    assert verdict(line, lab["P"]) == "allow"
+
+
+def test_another_machine_is_asked_a_few_times(lab, monkeypatch):
+    asked = []
+    monkeypatch.setattr(remote_paths, "remote_roots", lambda: {"srv": "/data/lab"})
+    monkeypatch.setattr(remote_paths, "REMOTE_EXISTS", lambda host, path: asked.append(path) or False)
+    names = " ".join(f"a{i}" for i in range(40))
+    assert verdict(f"ssh srv 'for f in {names}; do echo x > /data/lab/append_only/p/$f; done'", lab["P"]) == "allow"
+    assert len(asked) <= 3 * (_follow.MAX_LOOP_NAMES_FAR + 1)
+
+
+def test_a_variable_filled_in_before_a_command_is_sent(lab, monkeypatch):
+    monkeypatch.setattr(remote_paths, "remote_roots", lambda: {"srv": "/data/lab"})
+    monkeypatch.setattr(remote_paths, "REMOTE_EXISTS", lambda host, path: True)
+    for command in ('D=/data/lab/append_only/p; ssh srv "rm $D/old.csv"', 'D=/data/lab/append_only/p; ssh srv "cd $D && rm old.csv"',
+                    'F=old.csv; ssh srv "cd /data/lab/append_only/p && rm $F"', "D=/data/lab/append_only/p; scp /tmp/a srv:$D/old.csv"):
+        assert verdict(command, lab["P"]) == "deny", command
+
+
+def test_odd_text_is_never_let_through_by_a_crash(lab):
+    root = lab["C"]
+    for tail in ("cd 'a\x00b'; rm x", "A=xxxxxxxxxx; " + "A=" + "$A" * 10 + "; " * 1 + "rm $A"):
+        assert verdict(f"rm {root}/old.csv; {tail}", lab["P"]) == "ask"
+    grows = "A=xxxxxxxxxx; " + ("A=" + "$A" * 10 + "; ") * 9 + "rm $A"
+    assert verdict(grows, lab["P"]) in ("allow", "ask")
+
+
+def test_a_failure_to_follow_asks_the_member(lab, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError
+    monkeypatch.setattr(_follow, "spelled_out", broken)
+    assert verdict("ls", lab["P"]) == "ask"
+    assert verdict(f"rm {lab['A']}/old.csv", lab["P"]) == "deny"
