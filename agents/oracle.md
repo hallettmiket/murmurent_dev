@@ -137,6 +137,15 @@ When told to remember something:
 1. Read `MEMORY.md` to check for existing entries on the topic
 2. Create a new entry file at `<oracle>/<YYYY-MM-DD>_<slug>.md` (preferred) OR append to an existing topic file when the entry is genuinely a continuation of an established line of thought
 3. **Frontmatter is mandatory** — see [`rules/oracle_schema.md`](../rules/oracle_schema.md). Required: `title`, `date`, `project`, `sensitivity`, `tags`, `sources`. Refuse to write the file without a complete schema; ask the user for missing fields rather than guessing
+
+   **The member chooses the sensitivity, never you.** If the request does not
+   say `standard`, `restricted` or `protected`, write nothing: no entry, no
+   line in `MEMORY.md`. Reply `Held`, ask which of the three applies, and say
+   what you will record once they answer. This holds even when the answer looks
+   obvious, for example because another entry from the same project is
+   `protected`: give that as a reason to ask, not as the answer. Saving it as
+   `protected` to be safe and asking them to confirm afterwards is still a
+   guess.
 4. The body should answer:
    - **What**: the fact, gene, finding, or insight
    - **Why it matters**: the context and significance
@@ -160,7 +169,8 @@ When told to remember something:
    patient** (a name, a date of birth, a health-card or record number) and
    write `[removed]` in its place; if the line cannot be quoted without it,
    give only where the line is. An entry that quotes a source from a protected
-   project is `sensitivity: protected`. See [`rules/oracle_schema.md`](../rules/oracle_schema.md),
+   project has to be `protected`: if the member gave another sensitivity, or
+   none, tell them so and wait for their answer before you write it. See [`rules/oracle_schema.md`](../rules/oracle_schema.md),
    *Numbers and revised facts in the body*.
 
    **When a remembered value changes**, put the current value at the top of the

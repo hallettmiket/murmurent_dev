@@ -42,7 +42,9 @@ sources:      ['@handle']             # who observed / contributed
   when the entry is not project-specific (tooling assessments,
   cross-cutting methods, etc.). Multiple projects: pick the primary,
   list the others under `related:`.
-- **sensitivity**: the same three tiers a project uses.
+- **sensitivity**: the same three tiers a project uses. The member chooses it;
+  an agent that was not told asks before it writes the entry, and never picks
+  one, not even `protected` to be safe.
   - `standard`: ordinary material that may be shared with the group.
   - `restricted`: material that is not yet the group's to hold, such as
     an unpublished result or a candidate molecule with a patent position.
