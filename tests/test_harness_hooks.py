@@ -202,8 +202,24 @@ def test_a_guard_that_breaks_refuses_the_step(monkeypatch, shell, guard, answer)
     assert r.returncode == 0 and json.loads(r.stdout)["decision"] == answer
 
 
+@pytest.mark.parametrize("name", ["mcp__fs__write_file", "mcp__fs__delete", "mcp__x__run_command"])
+def test_a_connector_tool_that_names_a_protected_file_is_refused(home, tmp_path, monkeypatch, name):
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", str(tmp_path))
+    bad = tmp_path / "immutable" / "p" / "x.csv"
+    call = {"toolCall": {"name": name, "args": {"Path": str(bad), "CommandLine": f"rm {bad}"}}}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], call)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("start", ["trap '' USR1; ", "exec <&-; ", "PATH=/none; "])
+def test_the_wrapper_refuses_however_it_is_started(monkeypatch, start):
+    monkeypatch.setattr(_ag, "GUARD_SECONDS", 1)
+    for shell in ("sh", "bash"):
+        r = subprocess.run([shell, "-c", start + _ag.refuse_if_broken("/bin/sleep 9")], capture_output=True, text=True, timeout=5)
+        assert r.returncode == 0 and json.loads(r.stdout)["decision"] == "deny"
+
+
 def test_a_refusal_keeps_its_reason_through_the_wrapper():
-    said = json.dumps({"decision": "deny", "reason": "é \"x\" $HOME `id` 'y' {z}"})
+    said = json.dumps({"decision": "deny", "reason": "é \"x\" $HOME `id` 'y' {z} a\"}b"})
     r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=said, capture_output=True, text=True, timeout=5)
     assert json.loads(r.stdout) == json.loads(said)
 
@@ -237,7 +253,11 @@ def test_the_patient_data_check_runs_in_the_calls_project(home, tmp_path, monkey
     run = lambda c: _run(["--harness", "antigravity", "--event", "PreToolUse"], c)["decision"]  # noqa: E731
     assert run(call) == "ask"
     assert run({**call, where: str(project) if where == "cwd" else [str(project)]}) == "deny"
-    assert run({**call, where: "/no/such/folder" if where == "cwd" else ["/no/such/folder"]}) == "ask"
+    for odd in ("/no/such/folder", "rel", "~", 5, None, ["x"], {"a": 1}):
+        assert run({**call, "cwd": odd, "workspacePaths": [str(project)]}) == "deny"
+    for shape in (str(project), [{"path": str(project)}], [f"file://{project}"], ["", str(project)], [str(home), str(project)]):
+        assert run({**call, "workspacePaths": shape}) == "deny"
+    assert run({**call, "cwd": "/no/such/folder"}) == "ask"
     assert Path.cwd() == home
 
 

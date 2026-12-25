@@ -25,14 +25,13 @@ missing log line. ``MURMURENT_HOOK_DEBUG=1`` prints the reason on stderr.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import datetime as _dt
 import hashlib
 import json
 import os
 import sys
 from pathlib import Path
-from typing import IO, Any, Iterator
+from typing import IO, Any
 
 from ..core import harness_policy as _hp
 
@@ -204,17 +203,30 @@ def handle(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, 
     return {}
 
 
-@contextlib.contextmanager
-def _in_project(payload: dict[str, Any]) -> Iterator[None]:
-    """Work in the folder the call was made in, as on Claude Code: the
-    patient-data check asks which project it is in. Antigravity starts its
-    hooks in its own settings folder and names the project's in the call."""
+def _folders(payload: dict[str, Any]) -> list[str]:
+    """The folder this hook was started in and every folder the call names.
+    Antigravity starts its hooks in its own settings folder and names the
+    project's in the call."""
+    listed = payload.get("workspacePaths")
+    named = [payload.get("cwd"), *(listed if isinstance(listed, list) else [listed])]
+    named = [f.get("path") if isinstance(f, dict) else f for f in named]
+    named = [f.removeprefix("file://") for f in named if isinstance(f, str)]
+    return list(dict.fromkeys([os.getcwd(), *(f for f in named if os.path.isabs(f) and os.path.isdir(f))]))
+
+
+def judge(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """:func:`handle`, for a step in each of its folders, since the
+    patient-data check asks which project it is in: a refusal in one refuses."""
+    if event_name != "PreToolUse":
+        return handle(harness, event_name, payload)
     here = os.getcwd()
-    folder = payload.get("cwd") or next(iter(payload.get("workspacePaths") or []), "")
-    if folder and os.path.isdir(str(folder)):
-        os.chdir(str(folder))
     try:
-        yield
+        for folder in _folders(payload):
+            os.chdir(folder)
+            answer = handle(harness, event_name, payload)
+            if answer.get("decision") == "deny":
+                break
+        return answer
     finally:
         os.chdir(here)
 
@@ -245,8 +257,7 @@ def main(argv: list[str] | None = None, stdin: IO[str] | None = None, stdout: IO
     try:
         if unreadable and args.event == "PreToolUse":
             raise ValueError("the harness sent something that is not a call")
-        with _in_project({} if unreadable else payload):
-            answer = handle(args.harness, args.event, {} if unreadable else payload)
+        answer = judge(args.harness, args.event, {} if unreadable else payload)
     except Exception as exc:  # noqa: BLE001 - never stop the harness
         _debug(f"{args.event} failed: {exc!r}")
         answer = cannot_decide(args.harness, args.event)

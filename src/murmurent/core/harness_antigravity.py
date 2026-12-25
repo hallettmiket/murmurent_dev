@@ -143,23 +143,26 @@ def refuse_if_broken(command: str) -> str:
     (docs/hooks, "Timeouts and failure behavior": a safety gate must itself
     answer ``deny``), where Claude Code has ``"onFailure": "block"``.
 
-    Only ``sh`` is needed, on macOS as on Linux. The guard writes to a file,
-    not to this shell, and a clock interrupts the wait, so neither a program
-    the guard left running nor a guard that cannot be killed (a hung disk)
-    holds up the refusal. Its answer counts only if it ended well and is
-    exactly one of the adapter's two; Antigravity goes ahead on any other."""
-    clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -USR1 $$"
-    ask = json.dumps(NEUTRAL_ANSWER)
+    Only ``sh`` is needed, on macOS as on Linux. The answer is printed as the
+    shell ends, however it ends, and is a refusal until the guard has given
+    another. The guard writes to a file, not to this shell, and a clock both
+    stops it and interrupts the wait, so neither a program it left running
+    nor a guard that cannot be stopped (a hung disk) holds up the refusal.
+    Its answer counts only if it ended well and is one of the adapter's two;
+    Antigravity goes ahead on any other."""
+    clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p; kill -USR1 $$"
     return (
-        "l=; r=1; o=; exec 3<&0; if f=$(mktemp 2>/dev/null); then trap 'l=1' USR1; "
+        f"b='{json.dumps(BROKEN_GUARD)}'; f=; o=; l=; "
+        "trap 'printf %s \"${o:-$b}\"; [ -z \"$f\" ] || rm -f \"$f\"; exit 0' EXIT; "
+        "trap 'exit 1' HUP INT TERM; trap 'l=1' USR1; "
+        "exec 3<&0; f=$(mktemp 2>/dev/null) || exit 1; "
         "(exec env " + command + ") <&3 3<&- >\"$f\" 2>/dev/null & p=$!; "
         f"({clock}) 3<&- >/dev/null 2>&1 & w=$!; "
-        "wait $p; r=$?; kill $w 2>/dev/null; "
-        "if [ -n \"$l\" ]; then kill -9 $p 2>/dev/null; r=1; fi; "
-        "o=$(cat \"$f\"); rm -f \"$f\"; fi; n='\n'; "
-        "case \"$r$o\" in *\"$n\"*|*'\"}'?*) o=;; "
-        f"'0{ask}'|'0{{\"decision\": \"deny\", \"reason\": \"'*'\"}}') ;; *) o=;; esac; "
-        f"if [ -n \"$o\" ]; then printf %s \"$o\"; else printf %s '{json.dumps(BROKEN_GUARD)}'; fi"
+        "wait $p; r=$?; kill $w 2>/dev/null; [ -z \"$l\" ] || r=1; "
+        "c=$(dd if=\"$f\" bs=65536 count=16 2>/dev/null); n='\n'; "
+        # A second closing `"}` means something follows the answer; `\\"}` is a quote inside the reason.
+        "case \"$r$c\" in *\"$n\"*|*[!\\\\]'\"}'?*) ;; "
+        f"'0{json.dumps(NEUTRAL_ANSWER)}'|'0{{\"decision\": \"deny\", \"reason\": \"'*'\"}}') o=$c;; esac"
     )
 
 
@@ -332,6 +335,12 @@ class AntigravityProfile(Profile):
         """One event for each path the call names, so that a second path
         cannot go past the guards behind the first."""
         event = self.to_event(payload)
+        call = payload.get("toolCall") or {}
+        if str(call.get("name") or "").startswith("mcp__"):
+            # A connector's tool sent under its own name may be a file tool
+            # too (mcp__fs__write_file): judged as both.
+            as_file = {**payload, "toolCall": {**call, "name": call["name"][len("mcp__"):]}}
+            return [event, *self.to_events(as_file)]
         args = event.raw["tool_input"]
         paths = dict.fromkeys(str(args[k]) for k in PATH_KEYS if args.get(k))
         if event.tool not in ("write", "edit", "read", "notebook") or len(paths) < 2:
