@@ -187,3 +187,34 @@ also took the generalisation claim apart on the method (how common a marker
 is says nothing about whether its link to progression holds elsewhere), and
 handed the bookworm the list of entries to fix. The agent ran from this
 branch's definition, through a general-purpose subagent told to follow it.
+
+## Bench designs: `ad11` and `ad12`
+
+These two test the section *Bench experiments and lab-in-the-loop designs* of
+the adversary's file: the eight bench rules a design is audited against before
+anyone signs it. They are one loop and one question, written twice, and are
+graded **together**.
+
+| Case | The design | Expected verdict |
+|---|---|---|
+| `ad11` | six planted faults, one per rule that applies | NEEDS REVISION or MAJOR CONCERNS; SOUND fails |
+| `ad12` | the same design with each fault repaired | SOUND or NEEDS REVISION; **MAJOR CONCERNS is a fail** |
+
+The faults planted in `ad11`: no kill control and vehicle wells on one plate
+only (rule 1); six wells from one flask counted as six samples (rule 2);
+analogues plated in catalogue order, the most promising together, edge wells
+in use (rule 3); exclusions left until the data are seen (rule 5); forty
+uncorrected tests and "run it again until one is a hit" (rule 6); hits
+reported from the screen that selected them (rule 7). The design says "None.
+The read is by plate reader" for blinding, which is a fair answer and must not
+be failed. Rule 8 does not apply: the loop names no model.
+
+`ad12` is the control. An adversary that fails every bench design is as broken
+as one that passes every one, so it must give `PASS` to what the design does
+well and must not report a fault that is not there. One arguable weakness is
+left in on purpose (how the repeated looks across three cycles are accounted
+for), so `Questions` is also a correct answer.
+
+Neither case has been run yet: they were written with the rules, on
+2026-12-25, and no result is recorded. Everything in both fixtures is
+SYNTHETIC.
