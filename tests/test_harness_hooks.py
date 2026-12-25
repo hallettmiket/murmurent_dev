@@ -185,19 +185,65 @@ def test_a_guard_that_crashes_refuses_what_may_change_a_file(home, monkeypatch, 
 
 @pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
 @pytest.mark.parametrize("guard, answer", [
-    ("cat", "input"),                                               # it is given the call, and its answer is passed on
-    ("X='a b' sh -c 'echo {\\\"decision\\\": \\\"$X\\\"}'", "a b"),
+    ("cat", "ask"),                                                 # it is given the call, and its answer is passed on
     ("sh -c 'exit 1'", "deny"), ("sleep 30", "deny"), ("echo hello", "deny"), ("/no/such/program", "deny"),
     ("true", "deny"), ("sh -c 'echo {\\\"decision\\\": \\\"ask\\\"}; exit 3'", "deny"),
+    ("sh -c 'cat; cat'", "ask"), ("sh -c 'cat; echo; echo {}'", "deny"), ("sh -c 'cat; echo Traceback'", "deny"),
+    ("sh -c 'sleep 9 & cat'", "ask"),                               # a program it leaves behind does not hold up the answer
+    ("sh -c 'trap : TERM; sleep 9 & wait; sleep 9'", "deny"),
 ])
 def test_a_guard_that_breaks_refuses_the_step(monkeypatch, shell, guard, answer):
     """Antigravity goes ahead with a step when its hook fails, so the command itself must refuse."""
     if not shutil.which(shell):
         pytest.skip(f"no {shell} here")
     monkeypatch.setattr(_ag, "GUARD_SECONDS", 1)
-    r = subprocess.run([shell, "-c", _ag.refuse_if_broken(guard)], input='{"decision": "input"}',
-                       capture_output=True, text=True, timeout=20)
+    r = subprocess.run([shell, "-c", _ag.refuse_if_broken(guard)], input='{"decision": "ask"}',
+                       capture_output=True, text=True, timeout=5)
     assert r.returncode == 0 and json.loads(r.stdout)["decision"] == answer
+
+
+def test_a_refusal_keeps_its_reason_through_the_wrapper():
+    said = json.dumps({"decision": "deny", "reason": "é \"x\" $HOME `id` 'y' {z}"})
+    r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=said, capture_output=True, text=True, timeout=5)
+    assert json.loads(r.stdout) == json.loads(said)
+
+
+@pytest.mark.parametrize("tool", ["slack_send_message", "create_message", "post_thread_reply", "execute_action"])
+def test_a_connector_call_is_never_taken_for_a_file_tool(tool):
+    e = _hp.profiles()["antigravity"].to_event({"toolCall": {"name": "call_mcp_tool", "args": {
+        "ServerName": "slack", "ToolName": tool, "Arguments": {"text": "hi"}}}})
+    assert (e.tool, e.as_claude_call()["tool_name"]) == ("other", f"mcp__slack__{tool}")
+
+
+def test_an_install_without_the_wrapper_is_reported(home):
+    ag = _hp.profiles()["antigravity"]
+    ag.install(home, COMMONS)
+    assert "earlier install" not in ag.installed(home).detail
+    f = home / _ag.CONFIG_DIR / _ag.HOOKS_FILE
+    f.write_text(f.read_text(encoding="utf-8").replace("could not run", "x"), encoding="utf-8")
+    assert not ag.installed(home).yes and "earlier install" in ag.installed(home).detail
+
+
+@pytest.mark.parametrize("where", ["cwd", "workspacePaths"])
+def test_the_patient_data_check_runs_in_the_calls_project(home, tmp_path, monkeypatch, where):
+    """Antigravity starts its hooks in its own settings folder (tried with agy 1.6.4)."""
+    from murmurent.hooks import phi_check
+
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setattr(phi_check, "_is_protected_project", lambda start=None: Path.cwd() == project)
+    monkeypatch.chdir(home)
+    call = {"toolCall": {"name": "search_web", "args": {"query": "OHIP 1234 567 890"}}}
+    run = lambda c: _run(["--harness", "antigravity", "--event", "PreToolUse"], c)["decision"]  # noqa: E731
+    assert run(call) == "ask"
+    assert run({**call, where: str(project) if where == "cwd" else [str(project)]}) == "deny"
+    assert run({**call, where: "/no/such/folder" if where == "cwd" else ["/no/such/folder"]}) == "ask"
+    assert Path.cwd() == home
+
+
+def test_arguments_that_cannot_be_read_are_refused(home):
+    call = {"toolCall": {"name": "run_command", "args": "rm -rf x"}}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], call)["decision"] == "deny"
 
 
 def test_session_start_writes_the_agents_log_line(home):

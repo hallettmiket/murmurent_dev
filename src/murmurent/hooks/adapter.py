@@ -25,13 +25,14 @@ missing log line. ``MURMURENT_HOOK_DEBUG=1`` prints the reason on stderr.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
 import hashlib
 import json
 import os
 import sys
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, Iterator
 
 from ..core import harness_policy as _hp
 
@@ -203,6 +204,21 @@ def handle(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, 
     return {}
 
 
+@contextlib.contextmanager
+def _in_project(payload: dict[str, Any]) -> Iterator[None]:
+    """Work in the folder the call was made in, as on Claude Code: the
+    patient-data check asks which project it is in. Antigravity starts its
+    hooks in its own settings folder and names the project's in the call."""
+    here = os.getcwd()
+    folder = payload.get("cwd") or next(iter(payload.get("workspacePaths") or []), "")
+    if folder and os.path.isdir(str(folder)):
+        os.chdir(str(folder))
+    try:
+        yield
+    finally:
+        os.chdir(here)
+
+
 def cannot_decide(harness: str, event_name: str) -> dict[str, Any]:
     """The answer when the adapter itself fails: a refusal before a step,
     which may be a write to the data, and nothing to say otherwise."""
@@ -229,7 +245,8 @@ def main(argv: list[str] | None = None, stdin: IO[str] | None = None, stdout: IO
     try:
         if unreadable and args.event == "PreToolUse":
             raise ValueError("the harness sent something that is not a call")
-        answer = handle(args.harness, args.event, {} if unreadable else payload)
+        with _in_project({} if unreadable else payload):
+            answer = handle(args.harness, args.event, {} if unreadable else payload)
     except Exception as exc:  # noqa: BLE001 - never stop the harness
         _debug(f"{args.event} failed: {exc!r}")
         answer = cannot_decide(args.harness, args.event)

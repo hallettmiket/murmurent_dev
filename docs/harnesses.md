@@ -145,8 +145,12 @@ wraps the guards in a short command that refuses when they fail:
 | prints something unreadable | Overwritten | Refused |
 | cannot start | Overwritten | Refused |
 
-When this happens every step that could change a file is refused, harmless
-ones too, and the message says how to repair the guards.
+When this happens every step is refused, reading too, and the message says how
+to repair the guards.
+
+**Paths must be written in full to be recognised.** A command that first moves
+into the data folder and then names a file by a short path, such as
+`rm old.csv`, is not refused, on Antigravity or on Claude Code.
 
 **Still to try:**
 
@@ -160,6 +164,8 @@ ones too, and the message says how to repair the guards.
   could be got past, and 2.39.0 turned auto mode on by default for new
   installs in some organisations.
 - **Step 6 below**, `/murmurent-push`.
+- **The patient-data check** in a real session. It was tested only with
+  recorded calls.
 
 The trial follows discussions #418 item 4, #419 item 1 and #420 item 2.
 

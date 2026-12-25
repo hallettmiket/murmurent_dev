@@ -143,16 +143,23 @@ def refuse_if_broken(command: str) -> str:
     (docs/hooks, "Timeouts and failure behavior": a safety gate must itself
     answer ``deny``), where Claude Code has ``"onFailure": "block"``.
 
-    Only ``sh`` is needed, on macOS as on Linux. The guard runs beside a clock
-    that stops it; what it printed counts only if it ended well and it is a
-    decision."""
-    clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p"
+    Only ``sh`` is needed, on macOS as on Linux. The guard writes to a file,
+    not to this shell, and a clock interrupts the wait, so neither a program
+    the guard left running nor a guard that cannot be killed (a hung disk)
+    holds up the refusal. Its answer counts only if it ended well and is
+    exactly one of the adapter's two; Antigravity goes ahead on any other."""
+    clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -USR1 $$"
+    ask = json.dumps(NEUTRAL_ANSWER)
     return (
-        # Read from 3: a shell gives a program beside it no input of its own.
-        "exec 3<&0; o=$( (exec env " + command + ") <&3 2>/dev/null & p=$!; "
-        f"({clock}) >/dev/null 2>&1 & w=$!; wait $p; r=$?; kill $w 2>/dev/null; exit $r) 2>/dev/null; r=$?; "
-        "case \"$r$o\" in '0{\"decision\"'*'}') printf %s \"$o\";; "
-        f"*) printf %s '{json.dumps(BROKEN_GUARD)}';; esac"
+        "l=; r=1; o=; exec 3<&0; if f=$(mktemp 2>/dev/null); then trap 'l=1' USR1; "
+        "(exec env " + command + ") <&3 3<&- >\"$f\" 2>/dev/null & p=$!; "
+        f"({clock}) 3<&- >/dev/null 2>&1 & w=$!; "
+        "wait $p; r=$?; kill $w 2>/dev/null; "
+        "if [ -n \"$l\" ]; then kill -9 $p 2>/dev/null; r=1; fi; "
+        "o=$(cat \"$f\"); rm -f \"$f\"; fi; n='\n'; "
+        "case \"$r$o\" in *\"$n\"*|*'\"}'?*) o=;; "
+        f"'0{ask}'|'0{{\"decision\": \"deny\", \"reason\": \"'*'\"}}') ;; *) o=;; esac; "
+        f"if [ -n \"$o\" ]; then printf %s \"$o\"; else printf %s '{json.dumps(BROKEN_GUARD)}'; fi"
     )
 
 
@@ -223,6 +230,9 @@ class AntigravityProfile(Profile):
             hooks = {}
         if HOOK_NAME not in hooks:
             missing.append(f"no governance hooks in {paths.hooks}")
+        elif BROKEN_GUARD["reason"] not in json.dumps(hooks[HOOK_NAME]):
+            missing.append(f"the governance hooks in {paths.hooks} are from an earlier install, "
+                           "where a guard that breaks stops nothing")
         if missing:
             return Installed(False, "; ".join(missing) + " (run: murmurent install --harness antigravity)")
         return Installed(True, "rules, skills, MCP servers and the governance hooks in place")
@@ -286,7 +296,7 @@ class AntigravityProfile(Profile):
         name = str(call.get("name") or "")
         args = call.get("args") or {}
         if not isinstance(args, dict):
-            args = {}
+            raise ValueError("the arguments of the call cannot be read")
         if name == "manage_task" and args.get("Input"):
             # Text typed into a command that is already running is a command too.
             name, args = "run_command", {COMMAND_KEY: _all_text(args["Input"])}
@@ -295,7 +305,8 @@ class AntigravityProfile(Profile):
             name = f"mcp__{args.get('ServerName') or ''}__{args.get('ToolName') or ''}"
             args = {"Arguments": args.get("Arguments")}
         name = SENDS_OUT.get(name, name)
-        kind = KINDS.get(name) or next((k for hint, k in KIND_HINTS if hint in name.lower()), "other")
+        # A connector's tool is never a file tool, whatever words are in its name.
+        kind = "other" if name.startswith("mcp__") else KINDS.get(name) or next((k for hint, k in KIND_HINTS if hint in name.lower()), "other")
         path = next((str(args[k]) for k in PATH_KEYS if args.get(k)), "")
         if not path and kind in ("write", "edit", "read"):
             # A key name we did not expect: take the first absolute path among
@@ -363,7 +374,7 @@ class AntigravityProfile(Profile):
         root = os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or ""
         prefix = f"MURMURENT_DATA_ROOT={shlex.quote(root)} " if root else ""
         prefix += "".join(f"{k}={shlex.quote(v) if v else ''} " for k, v in SAFE_ENV.items())
-        adapter = f"{prefix}{sys.executable} {' '.join(SAFE_PYTHON)} -m murmurent.hooks.adapter --harness antigravity"
+        adapter = f"{prefix}{shlex.quote(sys.executable)} {' '.join(SAFE_PYTHON)} -m murmurent.hooks.adapter --harness antigravity"
         data[HOOK_NAME] = {
             "PreToolUse": [{"matcher": GOVERNED_MATCHER,
                             "hooks": [{"type": "command", "command": refuse_if_broken(f"{adapter} --event PreToolUse"),
