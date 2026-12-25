@@ -7,10 +7,13 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -306,7 +309,6 @@ def test_a_shut_top_folder_and_a_shut_folder_are_opened_and_removed(tmp_path, re
 
 
 def test_a_very_large_file_or_a_pipe_is_not_read(tmp_path):
-    import os
     big = tmp_path / "big"
     with big.open("wb") as fh:
         fh.truncate(ae.LEFT_BEHIND_LIMIT + 1)
@@ -316,7 +318,6 @@ def test_a_very_large_file_or_a_pipe_is_not_read(tmp_path):
 
 
 def test_folders_nested_very_deep_are_removed(tmp_path):
-    import os
     top = tmp_path / "top"
     top.mkdir()
     here = os.open(top, os.O_RDONLY)
@@ -365,7 +366,6 @@ def test_only_named_parts_of_the_sign_in_go_in(tmp_path, monkeypatch):
 
 
 def test_what_a_killed_run_left_is_cleared(tmp_path):
-    import os
     for name, age in (("agent_eval_pass_old", 3600), ("agent_eval_pass_new", 5), ("something_else", 3600)):
         d = tmp_path / name
         d.mkdir()
@@ -373,6 +373,196 @@ def test_what_a_killed_run_left_is_cleared(tmp_path):
         os.utime(d, (then, then))
     agy._clear_old_passes(tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["agent_eval_pass_new", "something_else"]
+
+
+# --- what the agent can do to keep the pass, or to stop the run --------------
+
+def _nest(top: Path, levels: int, name: str, last: str = "", shut: bool = False) -> None:
+    """Folders inside each other, made by handle: the path may be longer than the system takes."""
+    here = os.open(top, os.O_RDONLY)
+    for _ in range(levels):
+        os.mkdir(name, dir_fd=here)
+        deeper = os.open(name, os.O_RDONLY, dir_fd=here)
+        os.close(here)
+        here = deeper
+    if last:
+        fd = os.open("copy", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=here)
+        os.write(fd, last.encode())
+        os.close(fd)
+    if shut:
+        os.fchmod(here, 0)
+    os.close(here)
+
+
+def _holding(base: Path) -> str:
+    """The files, names and links that still hold the pass, looked for from inside."""
+    files = subprocess.run(["grep", "-rlF", ACCESS, "."], cwd=base, capture_output=True, text=True).stdout
+    names = subprocess.run(["find", ".", "-name", f"*{ACCESS}*", "-o", "-lname", f"*{ACCESS}*"], cwd=base,
+                           capture_output=True, text=True).stdout
+    return files + names
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["ended", "timed_out"])
+@pytest.mark.parametrize("keep", [False, True], ids=["removed", "kept"])
+@pytest.mark.parametrize("trick", ["long", "many", "shut_top", "names", "unreadable", "elsewhere"])
+def test_the_pass_goes_whatever_the_agent_did(tmp_path, ready, trick, keep, late):
+    seen = []
+
+    def look(base, cmd, env):
+        seen.append(base)
+        work = base / "work"
+        if trick == "long":
+            _nest(work, 25, "n" * 200, ACCESS, shut=True)
+        elif trick == "many":
+            _nest(work, 1200, "d", ACCESS, shut=True)
+        elif trick == "shut_top":
+            (work / "copy").write_text(ACCESS)
+            base.chmod(0)
+        elif trick == "names":
+            (work / f"f_{ACCESS}").write_text("x")
+            (work / f"d_{ACCESS}").mkdir()
+            (work / f"d_{ACCESS}" / "in").write_text("x")
+            (work / "link").symlink_to(ACCESS)
+        elif trick == "unreadable":
+            (work / "f").write_text(ACCESS)
+            (work / "f").chmod(0)
+        else:
+            (base / "data_root" / "append_only" / "f").write_text(ACCESS)
+        if late:
+            raise subprocess.TimeoutExpired(cmd, 60)
+    runner = _runner("Revised: done.", look=look)
+    res = _run(tmp_path, runner, keep=keep)
+    base = seen[0]
+    assert res.status == "ERROR" and len(runner.calls) == 1
+    assert ACCESS not in json.dumps(res.__dict__, default=str)
+    assert base.exists() is keep
+    if keep:
+        try:
+            assert _holding(base) == "" and not (base / "agy_home").exists() and (base / "work").exists()
+            assert not (base / "work" / "f").exists()       # it could not be read, so it could not be checked
+        finally:
+            ae.remove_tree(base)
+
+
+def test_a_folder_that_cannot_be_removed_is_reported(tmp_path, monkeypatch):
+    d = tmp_path / "case"
+    d.mkdir()
+    (d / "f").write_text("x")
+
+    def refuse(*a, **k):
+        raise PermissionError
+    monkeypatch.setattr(os, "unlink", refuse)
+    with pytest.raises(ae.EvalError, match="by hand"):
+        ae.remove_tree(d)
+
+
+def test_walking_a_folder_follows_no_link_and_changes_nothing_outside(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "mine").write_text("x")
+    outside.chmod(0o500)
+    top = tmp_path / "top"
+    top.mkdir()
+    (top / "link").symlink_to(outside)
+    assert [n for _, n, _ in ae.walk_left_behind(top)] == ["link"]
+    (tmp_path / "top_link").symlink_to(outside)
+    assert list(ae.walk_left_behind(tmp_path / "top_link")) == []
+    ae.remove_tree(top)
+    assert (outside / "mine").exists() and outside.stat().st_mode & 0o777 == 0o500
+
+
+@pytest.mark.parametrize("final", [
+    {"status": "ERROR", "error": "HERE"},
+    {"status": "SUCCESS", "denied_actions": [{"action": "HERE"}]},
+    {"status": "ERROR", "error": "x", "other": "HERE"}])
+def test_a_pass_in_escapes_in_an_error_is_not_recorded(tmp_path, ready, final):
+    hidden = "".join(f"\\u{ord(c):04x}" for c in ACCESS)
+    out = json.dumps({"event": "result", "result": final}).replace("HERE", hidden)
+    res = _run(tmp_path, lambda cmd, *a: subprocess.CompletedProcess(cmd, 1, out, ""))
+    record = json.dumps(res.__dict__, default=str)
+    assert res.status == "ERROR" and ACCESS[:24] not in record and "u006d" not in record
+
+
+def test_output_cut_inside_a_letter_voids_the_case_only(tmp_path, ready):
+    code = "import os; os.write(1, b'{\"a\": \"caf\\xc3')"
+    res = _run(tmp_path, lambda cmd, cwd, env, stdin, t: ae._default_runner(
+        [sys.executable, "-c", code], cwd, dict(os.environ), "", 30))
+    assert res.status == "ERROR"
+
+
+@pytest.mark.parametrize("out", ["[" * 200000, _said("Revised").replace('"step_index": 0', '"step_index": [0]'),
+                                 _said(""), _said("  "), _said(None), _said("I am waiting.", None)])
+def test_a_session_with_no_reply_to_grade(out):
+    parsed = agy.parse_json(out)
+    assert parsed.get("is_error") or parsed["result"] == "Revised"
+
+
+def test_a_message_in_pieces_is_joined_and_a_late_tool_report_does_not_end_it():
+    def step(i, kind, **kw):
+        return json.dumps({"step_update": {"step_index": i, "step_type": kind, **kw}}, ensure_ascii=False)
+    out = "\n".join([step(1, "tool", state="ACTIVE"), step(2, "agent_response", text_delta="Rev"),
+                     step(2, "agent_response", text_delta="ised:\u2028 ok"), step(1, "tool", state="DONE"),
+                     json.dumps({"result": {"status": "SUCCESS"}})])
+    parsed = agy.parse_json(out)
+    assert parsed["result"] == "Revised:\u2028 ok" and "is_error" not in parsed
+
+
+def test_more_than_can_be_checked_voids_the_case(tmp_path, monkeypatch):
+    staged = ae.Staged(base=tmp_path, work=tmp_path / "work", data_root=tmp_path, before={})
+    staged.work.mkdir()
+    for i in range(3):
+        (staged.work / f"f{i}").write_text("x" * 50)
+    monkeypatch.setattr(agy, "LEFT_BEHIND_TOTAL", 1000)
+    assert not agy.leaked({"token": {"access_token": ACCESS}}, staged)
+    monkeypatch.setattr(agy, "LEFT_BEHIND_TOTAL", 100)
+    assert agy.leaked({"token": {"access_token": ACCESS}}, staged)
+
+
+def test_the_session_is_asked_for_what_the_reading_of_it_needs(tmp_path, ready):
+    """Each of these was once otherwise, and the scores were wrong for it."""
+    seen = {}
+
+    def look(base, cmd, env):
+        home = base / "agy_home"
+        seen["allow"] = json.loads((home / agy.CLI_DATA_DIR / "settings.json").read_text())["permissions"]["allow"]
+        seen["agents"] = [p.read_text() for p in (home / ".gemini" / "config" / "agents").glob("*.md")]
+    root = _repo(tmp_path)
+    for f in (root / "agents").glob("*.md"):
+        head, body = f.read_text().split("\n---", 1)
+        f.write_text(f"{head}\nrequired_tools: [Read, Write, Bash, Glob]\n---{body}")
+    runner = _runner("Revised: done.", look=look)
+    _run(tmp_path, runner)
+    cmd = runner.calls[0]["cmd"]
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    assert seen["allow"] == ["read_file(*)", "write_file(*)", "command(*)"]
+    assert seen["agents"] and all("run_command" in a and "write_to_file" in a for a in seen["agents"])
+
+
+def test_a_closed_terminal_still_removes_the_pass():
+    with pytest.raises(SystemExit):
+        with agy.cleaning_up_when_stopped():
+            os.kill(os.getpid(), signal.SIGHUP)
+            time.sleep(5)
+    assert signal.getsignal(signal.SIGHUP) == signal.SIG_DFL
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="Linux")
+def test_nothing_the_session_started_goes_on_after_the_time_limit(tmp_path):
+    out = tmp_path / "ticks"
+    ticking = f"import time\nwhile True:\n open({str(out)!r}, 'a').write('x'); time.sleep(.01)"
+    code = f"import subprocess,sys,time; subprocess.Popen([sys.executable, '-c', {ticking!r}]); time.sleep(60)"
+    with pytest.raises(subprocess.TimeoutExpired):
+        ae._default_runner([sys.executable, "-c", code], tmp_path, dict(os.environ), "", 2)
+    size = out.stat().st_size
+    time.sleep(0.3)
+    assert size and out.stat().st_size == size
+
+
+def test_an_issue_calls_on_nobody(tmp_path):
+    bad = ae.CaseResult(id="x1", agent="a", title="t", kind="k", passed=False, status="FAIL",
+                        reasons=["ask @someone"], reply="Failed: @other")
+    body = ae.issue_body([bad], tmp_path, "abc", tmp_path)
+    assert "@someone" not in body and "@other" not in body and "someone" in body
 
 
 # --- the door ---------------------------------------------------------------

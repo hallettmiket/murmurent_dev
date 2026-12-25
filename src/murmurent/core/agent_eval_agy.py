@@ -21,11 +21,15 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
+import sys
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from . import agent_eval as _ae
 from . import agent_eval_door as _door
@@ -53,6 +57,7 @@ BOX_CERTS = "/run/ca-certificates.crt"
 CERTS = Path("/etc/ssl/certs/ca-certificates.crt")
 PASS_MARGIN = 120               # seconds a pass must outlast the case's own time limit
 PASS_LIFE = 3600                # what Google gives a new pass
+PASS_ROUNDING = 10              # seconds by which two clocks may differ on that
 PASS_FOLDER = "agent_eval_pass_"
 
 
@@ -75,6 +80,25 @@ def _clear_old_passes(folder: Path | None = None) -> None:
                 shutil.rmtree(d, ignore_errors=True)
         except OSError:
             continue
+
+
+@contextmanager
+def cleaning_up_when_stopped() -> Iterator[None]:
+    """While a pass is about, a closed terminal or a polite request to stop
+    ends the run the way Control-C does, so that the pass is removed first.
+    (Only a forced kill leaves it.) A run told to go on without its terminal
+    (``nohup``) still does."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    ours = [s for s in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) == signal.SIG_DFL]
+    for s in ours:
+        signal.signal(s, lambda number, _frame: sys.exit(128 + number))
+    try:
+        yield
+    finally:
+        for s in ours:
+            signal.signal(s, signal.SIG_DFL)
 
 
 def _read_sign_in(home: Path) -> dict[str, Any]:
@@ -126,7 +150,7 @@ def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) 
             raise _ae.EvalError(f"Antigravity gave no new pass ({type(exc).__name__})") from None
         if left < timeout + PASS_MARGIN:
             raise _ae.EvalError("Antigravity gave no new pass; its sign-in may have ended. Run `agy` once and sign in")
-        if left > PASS_LIFE + 300:
+        if left > PASS_LIFE + PASS_ROUNDING:
             raise _ae.EvalError("Antigravity gave a pass that lasts longer than an hour, so it is not used")
         return _only_the_pass(made)
     finally:
@@ -230,14 +254,23 @@ def parse_json(stdout: str) -> dict[str, Any]:
     JSON object a line. The final event's ``response`` joins every message of
     the session, so a note such as "waiting for the script" would stand
     before the reply; the other programs' cases are graded on the last
-    message, and so is this."""
-    texts: dict[Any, str] = {}
-    last: Any = None            # the last step that was a message or a tool call
+    message, and so is this. A session that did not end on a message has no
+    reply, and is an error whatever status it gave itself."""
+    try:
+        return _parse(stdout)
+    except RecursionError:
+        return {"result": "", "modelUsage": {}, "is_error": True, "subtype": "its output is nested too deep to read"}
+
+
+def _parse(stdout: str) -> dict[str, Any]:
+    # Messages and tool calls, in the order they began: a step is reported
+    # more than once, and a slow tool's last report may come after the reply.
+    steps: dict[tuple[Any, str], str] = {}
     final: dict[str, Any] = {}
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):         # splitlines() also cuts at marks a message may hold
         try:
             ev = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(ev, dict):
             continue
@@ -246,60 +279,93 @@ def parse_json(stdout: str) -> dict[str, Any]:
         step = ev.get("step_update")
         if not isinstance(step, dict):
             continue
-        index, kind = step.get("step_index"), step.get("step_type")
-        if kind == "agent_response" and step.get("text_delta"):
-            texts[index] = texts.get(index, "") + str(step["text_delta"])
-            last = index
-        elif kind == "tool":
-            last = None
-    reply = list(texts.values())[-1].strip() if texts else ""
-    out: dict[str, Any] = {"result": reply, "modelUsage": {}}
+        index, kind, text = step.get("step_index"), step.get("step_type"), step.get("text_delta")
+        if not isinstance(index, (int, str)):
+            index = None
+        if kind == "tool":
+            steps.setdefault((index, kind), "")
+        elif kind == "agent_response" and isinstance(text, str):
+            steps[index, kind] = steps.get((index, kind), "") + text
+    ended = [(kind, text.strip()) for (_, kind), text in steps.items() if kind == "tool" or text.strip()]
+    messages = [text for kind, text in ended if kind != "tool"]
+    out: dict[str, Any] = {"result": messages[-1] if messages else "", "modelUsage": {}}
     status = str(final.get("status") or "")
     refused = final.get("denied_actions")
-    if status == "SUCCESS" and refused and last is None:
-        kinds = sorted({str(r.get("action")) for r in refused if isinstance(r, dict)}) if isinstance(refused, list) else []
-        out.update(is_error=True, subtype=f"it stopped without a reply at a refused action ({', '.join(kinds)})")
-    elif status != "SUCCESS":
+    if status != "SUCCESS":
         out.update(is_error=True, subtype=str(final.get("error") or status or "no result")[:300])
+    elif not ended or ended[-1][0] == "tool":
+        kinds = sorted({str(r.get("action")) for r in refused if isinstance(r, dict)}) if isinstance(refused, list) else []
+        out.update(is_error=True, subtype=(f"it stopped without a reply at a refused action ({', '.join(kinds)})"[:300]
+                                           if refused else "it ended without a reply"))
     return out
 
 
-def _pieces(sign_in: dict[str, Any]) -> list[bytes]:
-    secret = str(sign_in["token"]["access_token"])
-    return [secret[i:i + 24].encode() for i in range(0, max(1, len(secret) - 23), 1)]
+def _pieces(sign_in: dict[str, Any]) -> tuple[list[bytes], list[bytes]]:
+    """Every 24 characters in a row of the pass; and, to look for first, the
+    few 12-character blocks one of which any such 24 holds."""
+    secret = str(sign_in["token"]["access_token"]).encode()
+    pieces = [secret[i:i + 24] for i in range(max(1, len(secret) - 23))]
+    blocks = [secret[i:i + 12] for i in range(0, len(secret) - 11, 12)] if len(secret) >= 24 else pieces
+    return blocks, pieces
+
+
+def _holds(raw: bytes, looked_for: tuple[list[bytes], list[bytes]]) -> bool:
+    blocks, pieces = looked_for
+    return any(b in raw for b in blocks) and any(p in raw for p in pieces)
 
 
 def remove_pass(sign_in: dict[str, Any], staged: _ae.Staged) -> None:
     """Take the pass out of a folder that is kept: Antigravity's whole folder
-    for the case, and any other file that holds a piece of the pass."""
-    _ae.remove_tree(staged.base / "agy_home")
-    pieces = _pieces(sign_in)
-    _ae.open_up(staged.base)
-    for top, _dirs, files in os.walk(staged.base):       # does not follow links
-        for name in files:
-            f = Path(top) / name
-            raw = _ae.read_left_behind(staged.base, f)
-            if not f.is_symlink() and (raw is None or any(p in raw for p in pieces)):
-                f.unlink(missing_ok=True)
+    for the case; any other file or link that holds a piece of the pass, in
+    its name too, or cannot be checked; and the name of a folder that has one.
+    When that cannot be done the whole folder goes."""
+    looked_for = _pieces(sign_in)
+    try:
+        os.chmod(staged.base, 0o700)        # the agent may have shut it
+        _ae.remove_tree(staged.base / "agy_home")
+        for n, (at, name, st) in enumerate(_ae.walk_left_behind(staged.base)):
+            named = _holds(os.fsencode(name), looked_for)
+            if stat.S_ISDIR(st.st_mode):
+                if named:
+                    os.rename(name, f"renamed_it_held_the_pass_{n}", src_dir_fd=at, dst_dir_fd=at)
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                raw: bytes | None = os.fsencode(os.readlink(name, dir_fd=at))
+            else:
+                raw = _ae.read_at(at, name)
+            if named or raw is None or _holds(raw, looked_for):
+                os.unlink(name, dir_fd=at)
+    except (OSError, _ae.EvalError):
+        _ae.remove_tree(staged.base)
+
+
+#: No more than this is read of all a case left; a case that left more is void.
+LEFT_BEHIND_TOTAL = 500_000_000
 
 
 def leaked(sign_in: dict[str, Any], staged: _ae.Staged, *texts: str) -> bool:
-    """Whether 24 characters in a row of the pass are in a reply or in a file
-    the case left in its working folder, or a file there cannot be checked.
-    Plain text only: a pass written some other way (reversed, encoded) is not
-    found. Links are not followed, here or anywhere after the session."""
-    _ae.open_up(staged.base)
-    if staged.work.is_symlink():
-        return True
-    pieces = _pieces(sign_in)
-    blobs = [t.encode("utf-8", "replace") for t in texts]
-    for f in staged.work.rglob("*"):
-        if f.is_symlink():
-            blobs.append(os.readlink(f).encode("utf-8", "replace"))
-        elif f.is_file():
-            raw = _ae.read_left_behind(staged.work, f)
-            if raw is None:
+    """Whether 24 characters in a row of the pass are in what the session said,
+    or in a file, a link or a name it left anywhere in the case's folder but
+    Antigravity's own; or something there cannot be checked. Plain text, and
+    in what it said the \\uXXXX way of writing a character: a pass written
+    some other way (reversed, encoded) is not found. No link is followed, here
+    or anywhere after the session."""
+    looked_for = _pieces(sign_in)
+    for t in texts:
+        plain = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), t)
+        if _holds(t.encode("utf-8", "replace"), looked_for) or _holds(plain.encode("utf-8", "replace"), looked_for):
+            return True
+    left = LEFT_BEHIND_TOTAL
+    try:
+        for at, name, st in _ae.walk_left_behind(staged.base, skip="agy_home"):
+            raw: bytes | None = b""
+            if stat.S_ISLNK(st.st_mode):
+                raw = os.fsencode(os.readlink(name, dir_fd=at))
+            elif not stat.S_ISDIR(st.st_mode):
+                left -= st.st_size
+                raw = _ae.read_at(at, name) if left >= 0 else None
+            if raw is None or _holds(raw, looked_for) or _holds(os.fsencode(name), looked_for):
                 return True
-            blobs.append(raw)
-        blobs.append(str(f.relative_to(staged.work)).encode("utf-8", "replace"))
-    return any(p in b for b in blobs for p in pieces)
+    except OSError:
+        return True
+    return staged.work.is_symlink()

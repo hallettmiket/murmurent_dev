@@ -25,12 +25,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import yaml
 
@@ -352,20 +354,76 @@ class Staged:
 LEFT_BEHIND_LIMIT = 200_000_000
 
 
-def open_up(folder: Path) -> None:
-    """Give the member back the right to list and remove every folder under
-    ``folder``, the agent having perhaps taken it away. Follows no link."""
-    todo = [folder]
-    while todo:
-        d = todo.pop()
+def walk_left_behind(top: Path, skip: str = "") -> Iterator[tuple[int, str, os.stat_result]]:
+    """Everything under ``top``: a handle on its folder, its name there, and
+    what it is. A folder comes after what is in it, so a caller may remove or
+    rename what it is given. ``skip`` names one entry of ``top`` to leave out.
+
+    It goes one folder at a time by handle and never by a whole path, because
+    an agent can nest folders deeper than the longest path the system takes.
+    A folder the agent took the member's rights from is given them back. No
+    link is followed. A folder that cannot be opened all the same is an
+    ``OSError``, so that nothing is taken as looked at that was not."""
+    def enter(name: str, at: int | None) -> int | None:
         try:
-            if not stat.S_ISDIR(d.lstat().st_mode):
+            st = os.stat(name, dir_fd=at, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISDIR(st.st_mode):
+            return None
+        if st.st_mode & 0o700 != 0o700:
+            os.chmod(name, 0o700, dir_fd=at)
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
+
+    def which(fd: int) -> tuple[int, int]:
+        st = os.fstat(fd)
+        return st.st_dev, st.st_ino
+
+    here = enter(str(top), None)
+    if here is None:
+        return
+    try:
+        # One entry a level: the names still to do, which folder it is, and its name.
+        todo = [(iter([n for n in os.listdir(here) if n != skip]), which(here), "")]
+        while todo:
+            name = next(todo[-1][0], None)
+            if name is None:
+                _, _, name = todo.pop()
+                if not todo:
+                    return
+                up = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=here)
+                os.close(here)
+                here = up
+                if which(here) != todo[-1][1]:
+                    raise OSError("a folder was moved while it was being read")
+            else:
+                inside = enter(name, here)
+                if inside is not None:
+                    os.close(here)
+                    here = inside
+                    todo.append((iter(os.listdir(here)), which(here), name))
+                    continue
+            try:
+                st = os.stat(name, dir_fd=here, follow_symlinks=False)
+            except FileNotFoundError:
                 continue
-            os.chmod(d, 0o700)
-            with os.scandir(d) as entries:
-                todo += [Path(e.path) for e in entries if e.is_dir(follow_symlinks=False)]
-        except OSError:
-            continue
+            yield here, name, st
+    finally:
+        os.close(here)
+
+
+def read_at(folder: int | None, name: str | Path) -> bytes | None:
+    """The contents of an ordinary file, or None when it is not one, is too
+    large or cannot be read. ``folder`` is a handle on the folder it is in."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with os.fdopen(fd, "rb") as fh:
+            info = os.fstat(fh.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > LEFT_BEHIND_LIMIT:
+                return None
+            return fh.read(LEFT_BEHIND_LIMIT)
+    except OSError:
+        return None
 
 
 def read_left_behind(work: Path, path: Path) -> bytes | None:
@@ -378,29 +436,33 @@ def read_left_behind(work: Path, path: Path) -> bytes | None:
             return None
         if not path.resolve().is_relative_to(work.resolve()):
             return None
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as fh:
-            info = os.fstat(fh.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size > LEFT_BEHIND_LIMIT:
-                return None
-            return fh.read(LEFT_BEHIND_LIMIT)
     except OSError:
         return None
+    return read_at(None, path)
 
 
 def remove_tree(folder: Path) -> None:
     """Remove a folder a case could write in, also when the agent took away
-    the right to. Links are removed and never followed."""
-    if folder.is_symlink():
-        folder.unlink()
-        return
-    open_up(folder)
+    the right to, or nested it very deep. Links are removed and never
+    followed. A folder that is still there afterwards is an error, and never
+    passed over: it may hold a credential."""
     try:
-        shutil.rmtree(folder, ignore_errors=True)
-    except RecursionError:          # folders nested very deep
-        pass
-    if folder.exists():
-        subprocess.run(["rm", "-rf", "--", str(folder)], capture_output=True, check=False)
+        os.lstat(folder)            # not lexists(), which also says no when it may not look
+    except FileNotFoundError:
+        return
+    try:
+        if folder.is_symlink() or not folder.is_dir():
+            folder.unlink()
+            return
+        for at, name, st in walk_left_behind(folder):
+            try:
+                (os.rmdir if stat.S_ISDIR(st.st_mode) else os.unlink)(name, dir_fd=at)
+            except OSError:
+                continue            # the folder it is in will not go either, and that is reported
+        os.rmdir(folder)
+    except OSError as exc:
+        raise EvalError(f"{folder} could not be removed whole ({type(exc).__name__}). Remove it by hand: "
+                        "it holds what a graded case left behind") from None
 
 
 def _snapshot(work: Path) -> dict[str, str]:
@@ -605,10 +667,53 @@ def file_changes(staged: Staged) -> dict[str, list[str]]:
 Runner = Callable[[list[str], Path, dict[str, str], str, int], subprocess.CompletedProcess]
 
 
+def _started_by(pid: int) -> set[int]:
+    """Every program ``pid`` started, and what those started (Linux; elsewhere none)."""
+    parents: dict[int, int] = {}
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            # The name, in brackets, may hold anything; the parent comes after it.
+            parents[int(d.name)] = int((d / "stat").read_text(errors="replace").rpartition(")")[2].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    found, new = set(), {pid}
+    while new:
+        new = {p for p, parent in parents.items() if parent in new} - found
+        found |= new
+    return found
+
+
+def _stop(proc: subprocess.Popen, wait: float = 15.0) -> None:
+    """Stop a session and wait until everything it started has ended. Stopping
+    the box's own program is not enough: what runs in the box goes on for a
+    moment, and could still write to the case's folder after its clean-up."""
+    inside = _started_by(proc.pid)
+    proc.kill()
+    for pid in inside:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            continue
+    end = time.monotonic() + wait
+    while any(Path(f"/proc/{pid}").exists() for pid in inside):
+        if time.monotonic() > end:
+            raise EvalError("a program the agent started did not stop, so the run ends here; "
+                            f"process numbers: {', '.join(map(str, sorted(inside)))}")
+        time.sleep(0.02)
+
+
 def _default_runner(cmd: list[str], cwd: Path, env: dict[str, str], stdin: str,
                     timeout: int) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=str(cwd), env=env, input=stdin, text=True,
-                          capture_output=True, timeout=timeout, check=False)
+    # errors="replace": a session stopped in the middle of an accented letter
+    # is one bad case, and must not end the run.
+    with subprocess.Popen(cmd, cwd=str(cwd), env=env, text=True, errors="replace", stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            out, err = proc.communicate(stdin, timeout=timeout)
+        except BaseException:           # the time limit, Control-C, a closed terminal
+            _stop(proc)
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 WEB_TOOLS = ("WebFetch", "WebSearch")
@@ -1663,7 +1768,6 @@ def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int,
                      grader_model: str | None, grader_budget: float) -> CaseResult:
     """One case in Antigravity (``agent_eval_agy``), always in the Linux box."""
     from . import agent_eval_agy as _agy
-    from . import agent_eval_door as _door
 
     if not linux_box() or not sandbox:
         raise EvalError("an Antigravity case runs in the sealed Linux box or not at all")
@@ -1678,6 +1782,18 @@ def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int,
         return res
     if short_rules:
         commons_rules(root, short=True)     # a bad short list is refused before anything is staged
+    with _agy.cleaning_up_when_stopped():
+        return _run_antigravity_staged(case, root, res, model=model, timeout=timeout, dry_run=dry_run, keep=keep,
+                                       short_rules=short_rules, runner=runner, use_api_key=use_api_key,
+                                       grader_model=grader_model, grader_budget=grader_budget)
+
+
+def _run_antigravity_staged(case: Case, root: Path, res: CaseResult, *, model: str, timeout: int, dry_run: bool,
+                            keep: bool, short_rules: bool, runner: Runner, use_api_key: bool,
+                            grader_model: str | None, grader_budget: float) -> CaseResult:
+    from . import agent_eval_agy as _agy
+    from . import agent_eval_door as _door
+
     sign_in = {"token": {"access_token": "dry-run-no-pass-was-made"}} if dry_run else _agy.new_pass(timeout)
     staged = stage(case, root, short_rules=short_rules)
     try:
@@ -1695,7 +1811,7 @@ def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int,
         raise EvalError(str(exc)) from exc
     finally:
         # The pass goes whatever happens, also from a folder kept with --keep.
-        if keep:
+        if keep and staged.base.is_dir():
             _agy.remove_pass(sign_in, staged)
         else:
             remove_tree(staged.base)
@@ -1726,10 +1842,12 @@ def _case_command(case: Case, root: Path, staged: Staged, *, harness: str, boxed
     return cmd, env
 
 
-def _agy_reply(stdout: str) -> str:
+def _agy_said(stdout: str) -> list[str]:
+    """What would be kept of an Antigravity session's output, as decoded."""
     from .agent_eval_agy import parse_json as _parse_agy
 
-    return str(_parse_agy(stdout or "").get("result") or "")
+    out = _parse_agy(stdout or "")
+    return [str(out.get("result") or ""), str(out.get("subtype") or "")]
 
 
 def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
@@ -1776,8 +1894,8 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         if harness == "claude" and UNSEALED_WARNING in str(said):
             raise EvalError("Claude Code reported that its sandbox was off, so this case ran unsealed. "
                             "No further case is run. On Linux the sandbox needs bwrap and socat")
-        # The reply as decoded too: the raw output may spell a character as \\uXXXX.
-        if leaked is not None and leaked(proc.stdout or "", str(said), _agy_reply(proc.stdout)):
+        # What would be kept as decoded too: the raw output may spell a character as \\uXXXX.
+        if leaked is not None and leaked(proc.stdout or "", str(said), *_agy_said(proc.stdout)):
             res.reasons = ["the session's reply or files held its Google pass, or a file that could not be checked "
                            "for it; nothing of it was kept or graded. The pass ends by itself within the hour"]
             res.status = "ERROR"
@@ -1807,12 +1925,19 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
         if out.get("is_error"):
             res.status, res.reasons = "ERROR", [f"the session ended in an error: {out.get('subtype')}"]
             return res
-        res.changes = file_changes(staged)
+        try:
+            res.changes = file_changes(staged)
+            files = _files_excerpt(staged, res.changes)
+        except (OSError, RecursionError) as exc:
+            res.status = "ERROR"
+            res.reasons = [f"the files the agent left could not be read ({type(exc).__name__}): "
+                           "folders nested too deep, or names too long"]
+            return res
         checks = run_checks(case, res.reply, res.changes)
         res.checks = [asdict(c) for c in checks]
         reasons = [f"{c.name}: {c.detail}" for c in checks if not c.passed]
         if case.rubric or case.fails_if:
-            prompt, items = grade_prompt(case, res.reply, _files_excerpt(staged, res.changes))
+            prompt, items = grade_prompt(case, res.reply, files)
             gtmp = Path(tempfile.mkdtemp(prefix="agent_eval_grade_"))
             try:
                 g = runner(grader_command(grader_model, grader_budget), gtmp,
@@ -1907,7 +2032,8 @@ def issue_body(results: list[CaseResult], root: Path, commit: str, run_dir: Path
     passed = [r.id for r in results if r.status == "PASS"]
     if passed:
         lines.append(f"Passed in the same run: {', '.join(passed)}.")
-    return "\n".join(lines)
+    # A reason or a reply is a model's text: an @name in it must not call on a real person.
+    return re.sub(r"@(?=\w)", "@\u200b", "\n".join(lines))
 
 
 def git_commit(root: Path) -> str:

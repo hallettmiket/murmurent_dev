@@ -143,8 +143,9 @@ subscription.
 **One more difference.** Antigravity ends a session without a reply when a
 command is not on its list, where Claude Code refuses the command and goes on.
 So a case here may run any command inside the box except those every program is
-refused (`git push`, `curl` and the like), a little more than Claude Code's and
-OpenCode's cases may.
+refused by name (`git push`, `curl` and the like). That is wider than Claude
+Code's and OpenCode's cases, which may run only the commands on their list. The
+box is what protects your files here, and not the list.
 
 **What is sealed.** Each case runs in the same box as an OpenCode case: none
 of your folders, and no network but one opening, which connects to the few
@@ -153,9 +154,19 @@ its other services at those same addresses, so read the opening as "Google"
 and not as "Antigravity only".
 
 **What goes into the box.** Not your sign-in. For each case `agy` makes a pass
-that lasts an hour at most and cannot be renewed, and only that goes in. If any
-of it turns up in the reply, or in a file the agent wrote, the case is recorded
-as an error and nothing of it is kept or graded.
+that lasts an hour and cannot be renewed, and only that goes in. If 24
+characters in a row of it, as they stand, turn up in what the session said or
+in anything the agent left, the case is recorded as an error and nothing of it
+is kept or graded. A pass the agent had disguised, by writing it backwards for
+instance, would not be found.
+
+**What is removed.** The case's folder goes when the case ends, and so does the
+pass. With `--keep` the folder stays, without Antigravity's own part of it and
+without any file that holds the pass or cannot be checked for it. If a folder
+cannot be removed, the run stops and names it. Pressing Control-C or closing
+the terminal removes the pass too. Only a forced stop (`kill -9`, or the
+machine going down) can leave a folder named `agent_eval_` and some letters in
+`/tmp`, which only your account can read.
 
 **What is left.** A command the model runs in the box could read the pass and
 use it at Google until it ends, on your Google Cloud projects too if you have
