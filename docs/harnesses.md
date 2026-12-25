@@ -287,6 +287,59 @@ detects: a route that says `this_computer` but whose model is on another
 machine is not caught. And the session record (`murmurent sessions`) still
 shows a harness's usual place, not the route's.
 
+## Naming a Claude model
+
+Claude Code accepts a short name for a model (`opus`, `sonnet`, `haiku`,
+`fable`) and decides itself which model the name means. That can change with a
+Claude Code release, with no change to anything the lab wrote:
+
+- **What changed.** From Claude Code 2.1.354 (24 December 2026), `opus` means
+  Opus 5.6 and `sonnet` means Sonnet 5.6. Before, they meant the 5.5 models.
+- **Why it matters.** Anthropic's release notes of 21 December 2026 say Opus
+  5.6 "requires 30-day data retention unless your organization is eligible to
+  use it with zero data retention". So a lab that agreed to send restricted
+  data to Anthropic's cloud because nothing is kept there agreed to that for
+  the model it used then. The notes say nothing about retention for Sonnet 5.6.
+- **On an Enterprise plan** the two 5.6 models are off until an administrator
+  turns them on.
+
+Murmurent cannot see what your organization has agreed with Anthropic. It can
+only see the name, so the rule is: **where restricted or protected data goes
+to Anthropic's cloud, write the model's full name.** These are the places a
+model is named, and each takes a full name:
+
+| Where | What to write | What it covers |
+|---|---|---|
+| A route in `policy/models.yaml` | `model: claude-opus-5-5` | work murmurent sends through that route (`murmurent route <kind> --command` shows the command, with `--model`) |
+| An agent's front matter | `model: claude-opus-5-5` in place of `opus` or `sonnet`, written in the file, or given to `murmurent agent new --model` for an agent of your own | that agent, whatever the session runs on |
+| Claude Code itself | the variable `ANTHROPIC_DEFAULT_OPUS_MODEL` (and `ANTHROPIC_DEFAULT_SONNET_MODEL`), set to a full name in the environment or in the `env` block of Claude Code's settings file | what the short name means in every session on that computer |
+| A session you start | `claude --model <full name>`, or `/model` inside it | that session, and every agent whose file says `inherit` |
+
+`murmurent route` and `murmurent doctor` report a route that sends restricted
+or protected data to Anthropic's cloud under a short name. The route is kept,
+so nothing stops working on the day you upgrade, and the report (a line
+beginning `problem:` from `murmurent route`, a warning from the doctor) stays
+until the name is written in full. The report offers the full name of the
+model the short name meant before the change (`claude-sonnet-5-5` for
+`sonnet`), as an example and not a recommendation. A route for standard data
+only, or to a model on this computer, is not reported.
+
+Four limits. The report reads the lab's file and nothing else: it does not
+know which model a session you started by hand is on. Most of the commons'
+agents say `inherit`, so they run on whatever the session runs on: a session
+on `opus` under Claude Code 2.1.354 or later runs them on Opus 5.6. The
+agents that say `sonnet` (the artist, bookworm, lab oracle, both millwrights,
+registrar and security guard) now run on Sonnet 5.6. A lab that wants
+otherwise sets the variable, which covers them all. For the artist and the
+bookworm it can also keep its own version of the agent with another line; the
+other five are kept by the centre, and a lab's own version of one is passed
+over. And a full name goes out of
+date: when Anthropic withdraws a model, a route that names it needs a person
+to choose the next one.
+
+Read on 25 December 2026 from Claude Code's changelog and model configuration
+page, and Anthropic's platform release notes.
+
 ## The matrix
 
 Each agent's front matter carries a `harnesses:` block, one entry per system:

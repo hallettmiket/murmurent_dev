@@ -448,8 +448,9 @@ def agent_which(repo: str | None) -> None:
 )
 @click.argument("name")
 @click.option("--description", "-d", default="", help="One-line description of what it does.")
-@click.option("--model", type=click.Choice(["fable", "opus", "sonnet", "haiku"]), default=None,
-              help="Model this agent uses (default: inherit).")
+@click.option("--model", default=None, metavar="MODEL",
+              help="Model this agent uses: fable, opus, sonnet or haiku, or a model's full "
+                   "name such as claude-opus-5-5 (default: inherit).")
 @click.option("--tool", "tools", multiple=True, help="A tool the agent may use (repeatable).")
 def agent_new(name: str, description: str, model: str | None, tools: tuple[str, ...]) -> None:
     from .commands import agent_cmd as _agent_cmd

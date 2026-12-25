@@ -643,10 +643,32 @@ def check_harnesses() -> list[Check]:
     return out
 
 
+def check_routes() -> list[Check]:
+    """What is wrong with the lab's routing table (``policy/models.yaml``),
+    one warning for each problem ``murmurent route`` would print: a row that
+    was dropped, or a route that carries restricted or protected data to
+    Anthropic's cloud under a short model name. Nothing when the table is
+    sound or the lab has none. A lab that never runs ``murmurent route``
+    would otherwise not see these."""
+    from ..core import harness_policy as _hp
+    from ..core import route_policy as _rp
+
+    try:
+        harnesses = _hp.load_harnesses()
+        policy = _rp.load_routes(harnesses=harnesses)
+    except Exception as exc:  # noqa: BLE001 (the doctor reports, it does not stop)
+        return [Check("routes", WARN, f"the routing table could not be read: {exc}",
+                      "fix policy/models.yaml in the lab records")]
+    seen = set(harnesses.problems)      # already shown on the harnesses lines
+    return [Check("routes", WARN, problem, "fix policy/models.yaml in the lab records")
+            for problem in policy.problems if problem not in seen]
+
+
 def run_checks() -> list[Check]:
     checks: list[Check] = [check_platform(), check_python(), check_path_tools(), check_version(),
                            check_clone_remote()]
     checks.extend(check_harnesses())
+    checks.extend(check_routes())
     checks.append(check_packaged_commons())
     checks.append(check_repos_root())
     checks.append(check_launcher())

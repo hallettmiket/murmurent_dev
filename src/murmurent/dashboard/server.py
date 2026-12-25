@@ -6894,14 +6894,14 @@ def create_app() -> FastAPI:
         Frozen and guardian agents are refused.
         """
         from ..core import agent_edit as _ae
-        from ..core.personal_agents import VALID_MODELS
+        from ..core.personal_agents import MODEL_CHOICES, is_valid_model
 
         if action not in {"enable", "disable", "set_model"}:
             raise HTTPException(status_code=422, detail=f"unknown action: {action}")
-        if action == "set_model" and (not model or model not in VALID_MODELS):
+        if action == "set_model" and not is_valid_model(model):
             raise HTTPException(
                 status_code=422,
-                detail=f"set_model needs ?model={'|'.join(sorted(VALID_MODELS))}",
+                detail=f"set_model needs ?model={MODEL_CHOICES}",
             )
         if not _ae.editability(name)["exists"]:
             raise HTTPException(status_code=404, detail=f"agent not found: {name}")
