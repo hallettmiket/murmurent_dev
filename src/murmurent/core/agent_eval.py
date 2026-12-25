@@ -562,6 +562,28 @@ def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
     return out
 
 
+def staged_effort(staged: Staged, agent: str) -> str:
+    """The effort the agent under test was handed to Claude Code with, read
+    from the definitions staged for the case, so the record says what was
+    passed and not what the agent's file says today. Empty when the
+    definition names none: Claude Code then uses its own default, which
+    changed between versions, and the record's version says which. Never
+    raises: a staged file that does not read gives the empty answer."""
+    try:
+        entry = json.loads(staged.agents_file.read_text()).get(agent) if staged.agents_file else None
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return ""
+    effort = entry.get("effort") if isinstance(entry, dict) else None
+    return effort.strip() if isinstance(effort, str) else ""
+
+
+def _models_used(reply: dict[str, Any]) -> list[str]:
+    """The models a session's reply says it used, whatever shape the reply
+    gives them in: a reply that lists them oddly is still a reply."""
+    usage = reply.get("modelUsage")
+    return sorted(k for k in usage if isinstance(k, str) and k) if isinstance(usage, dict) else []
+
+
 def commons_rules(root: Path, *, short: bool = False) -> str:
     """The commons rules (``rules/*.md``, never ``rules/local``), which a member's
     session loads from ~/.claude/rules and a restricted session does not. With
@@ -1704,6 +1726,8 @@ class CaseResult:
     cost_usd: float = 0.0
     seconds: float = 0.0
     models: list[str] = field(default_factory=list)   # every model the agent session used
+    grader_models: list[str] = field(default_factory=list)   # every model the grading session used
+    effort: str = ""          # the effort the session was handed (the agent's, else the caller's); empty: the default
     command: list[str] = field(default_factory=list)
     workdir: str = ""
 
@@ -1903,6 +1927,11 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             res.reasons = [f"staged {len(case.fixture_files())} file(s); would run: "
                            f"{' '.join(cmd[:4])} ... in {staged.work}"]
             return res
+        if harness == "claude":
+            # Read before the session starts: a session that runs out of time
+            # was handed the same effort, and the staged file sits where the
+            # session can write. The agent's own level wins over the caller's.
+            res.effort = staged_effort(staged, case.agent) or str(env.get("CLAUDE_EFFORT") or "").strip()
         start = _dt.datetime.now()
         try:
             proc = runner(cmd, staged.work, env,
@@ -1987,6 +2016,7 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
                 g = runner(grader_command(grader_model, grader_budget), gtmp,
                            billing_env(use_api_key=use_api_key), prompt, 600)
                 gout = parse_claude_json(g.stdout)
+                res.grader_models = _models_used(gout)
                 res.cost_usd += float(gout.get("total_cost_usd") or 0)
                 if gout.get("is_error") or not gout.get("result"):
                     raise ValueError(f"the grading session ended without a result "

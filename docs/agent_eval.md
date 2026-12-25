@@ -220,6 +220,53 @@ to call one better. The figure is rough, because the cases within one run are
 not independent of each other. A case that ran out of time or ended in an
 error is shown as "not graded" and is not counted as a pass.
 
+**What else differed.** A comparison is only fair when the two sides differ in
+the one thing you changed. Each case's record therefore says what really ran:
+every model the agent's session used, every model the grading session used,
+the effort the session was handed, and the Claude Code version where the
+record holds one. The effort is the agent's own (its file's `effort`), or else
+the one carried in from the Claude Code session the run was started from; it
+is empty when there was neither, which means Claude Code's own default.
+
+`eval-compare` reads these for the cases both sides ran and adds a sentence
+below the table for each one that was not the same on the two sides:
+
+- the sessions did not run on the same models although both sides were asked
+  for the same one, or for none. This is what happens when Claude Code
+  changes what a short name such as `opus` means, or changes its default,
+  between two runs: the score moves and nothing in the repository did;
+- the grading did not run on the same models;
+- the agent was not handed the same effort;
+- Claude Code was not the same version.
+
+Each sentence names the cases and what each side ran there. The two sides are
+set beside each other case by case and by share of sessions, so five runs on
+one model and one on another, against the reverse, is reported, and so is the
+same pair of models used for different cases. Three runs against five, all on
+one model, is not.
+
+**What gets no sentence, and what is said plainly to be unknown.** Two sides
+that were each asked for one model, and not the same one, get no sentence
+about the model, because that difference is the comparison. A run made before
+`run.json` existed and labelled afterwards does not say which model was asked
+for. That is not read as "none was asked for": the sentence then says the
+records are silent, so it cannot be told whether the difference was meant.
+Likewise a side whose records do not say which models ran, or hold no
+grader's model, effort or version, where the other side's do, is named, so a
+record that says nothing is not read as "the same". A side run in another
+program (OpenCode, Antigravity) has no
+Claude Code effort or version, and is not said to lack them.
+
+With `--json` the sentences are under `notes`, and what each side ran is
+under `ran`.
+
+The models are listed as Claude Code reports them. A session sometimes uses a
+second, smaller model for housekeeping, so one side listing it and the other
+not is reported; read the two lists before deciding it matters. And the
+model asked for is compared as it was typed: `opus` on one side and that
+model's full name on the other count as two requests, so they get no sentence
+about the model even when the same model ran.
+
 **The same cases for every model.** `--set model_trial` runs the cases listed
 in `tests/agent_eval/sets/model_trial.yaml`. A set is a named list of case
 ids, kept in the repository so that every model is scored on the same cases.

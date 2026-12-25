@@ -176,7 +176,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
         run_dir = None if dry_run else _ae.new_run_dir()
         if run_dir is not None:
             _cmp.write_run(run_dir, {
-                "label": label, "harness": harness, "model": model, "temperature": agent_temperature,
+                "label": label, "harness": harness, "model": model, "grader_model": grader_model,
+                "temperature": agent_temperature,
                 "short_rules": agent_short_rules, "guards": guards, "timeout": timeout,
                 "sealed_box": bool(agent_model_socket) or harness == "antigravity", "commit": commit,
                 "run": turn + 1, "of": repeat})
