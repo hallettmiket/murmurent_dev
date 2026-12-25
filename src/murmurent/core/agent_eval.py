@@ -418,12 +418,20 @@ def _front_matter(text: str) -> tuple[dict[str, Any], str]:
     return {}, text
 
 
+#: The effort levels Claude Code accepts in an agent's definition (its
+#: sub-agents page, read 25 December 2026). Anything else in a file is left
+#: out of the definition, so a slip in one agent cannot stop every case.
+EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
+
+
 def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
     """Every agent file of the checkout, as Claude Code's ``--agents`` JSON.
 
     A case runs in restricted mode, which reads no agent files from disk, so
     the agents (the one under test and any it calls, such as the lawyer) are
-    passed in. Each keeps its file's model; ``inherit`` means the session's."""
+    passed in. Each keeps its file's model; ``inherit`` means the session's.
+    Each keeps its file's effort level too, where it names one Claude Code
+    knows, so a case grades the agent as a member's session would run it."""
     out: dict[str, dict[str, str]] = {}
     for f in sorted((root / "agents").glob("*.md")):
         meta, body = _front_matter(f.read_text())
@@ -432,6 +440,9 @@ def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
         model = str(meta.get("model") or "").strip()
         if model and model != "inherit":
             entry["model"] = model
+        effort = meta.get("effort")
+        if isinstance(effort, str) and effort.strip() in EFFORT_LEVELS:
+            entry["effort"] = effort.strip()
         out[name] = entry
     return out
 

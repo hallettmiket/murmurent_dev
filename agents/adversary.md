@@ -4,6 +4,7 @@ category: member
 description: 'Scientific skeptic and auditor. Validates methodology, checks for data leakage, challenges results, and demands cross-validation.'
 freeze: frozen
 model: inherit
+effort: high
 harnesses:
   claude_code:
     status: verified
