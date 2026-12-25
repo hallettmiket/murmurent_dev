@@ -591,6 +591,7 @@ def test_stopping_while_the_pass_is_made_leaves_no_copy_of_the_sign_in(tmp_path,
     monkeypatch.setattr(shutil, "which", lambda prog, **kw: f"/opt/{prog}")
     began, homes = tmp_path / "began", []
     remove = shutil.rmtree
+    run = ae._default_runner
 
     def slowly(*a, **k):        # so that the second signal comes in the middle of it
         time.sleep(0.3)
@@ -599,8 +600,8 @@ def test_stopping_while_the_pass_is_made_leaves_no_copy_of_the_sign_in(tmp_path,
 
     def slow(cmd, env, **kw):
         homes.append(Path(env["HOME"]))
-        began.write_text("x")
-        time.sleep(20)
+        code = f"import time; open({str(began)!r}, 'w'); time.sleep(20)"
+        return run([sys.executable, "-c", code], tmp_path, dict(os.environ), "", 30)
     t = _signal_soon(signals, began)
     with pytest.raises((SystemExit, KeyboardInterrupt)):
         with stops.held():
@@ -620,12 +621,42 @@ def test_a_stop_during_the_clean_up_waits_for_it():
     assert done and signal.getsignal(HANGUP) == signal.SIG_DFL
 
 
+def test_an_error_in_the_clean_up_is_told_also_when_a_stop_came():
+    with pytest.raises(ae.EvalError, match="by hand"):
+        with stops.held():
+            os.kill(os.getpid(), HANGUP)
+            raise ae.EvalError("Remove it by hand")
+    assert signal.getsignal(HANGUP) == signal.SIG_DFL
+    with stops.held():          # and the next case is held afresh
+        stops.stop_if_asked()
+
+
+def test_a_session_that_says_too_much_is_stopped(tmp_path, ready, monkeypatch):
+    monkeypatch.setattr(ae, "OUTPUT_LIMIT", 1_000_000)
+    code = "import sys\nwhile True: sys.stdout.write('x' * 10000)"
+    res = _run(tmp_path, lambda cmd, cwd, *a: ae._default_runner(
+        [sys.executable, "-c", code], cwd, dict(os.environ), "", 30))
+    assert res.status == "ERROR" and "was stopped" in res.reasons[0] and res.seconds < 20
+
+
+def test_a_program_is_given_and_gives_everything_over_several_looks(tmp_path, monkeypatch):
+    monkeypatch.setattr(ae, "LOOK_EVERY", 0.05)
+    code = "import sys,time; time.sleep(.3); d=sys.stdin.read(); print(len(d)); time.sleep(.3); print(d[-3:])"
+    out = ae._default_runner([sys.executable, "-c", code], tmp_path, dict(os.environ), "a" * 3_000_000 + "end", 30)
+    assert out.stdout.split() == ["3000003", "end"] and out.returncode == 0
+    with pytest.raises(subprocess.TimeoutExpired) as late:
+        ae._default_runner([sys.executable, "-u", "-c", "import time; print('begun'); time.sleep(9)"],
+                           tmp_path, dict(os.environ), "", 1)
+    assert late.value.output == b"begun\n" and late.value.timeout == 1
+
+
 def test_a_run_under_nohup_goes_on(monkeypatch):
     was = signal.signal(HANGUP, signal.SIG_IGN)
     try:
-        with stops.held(), stops.may_stop():
+        with stops.held():
             os.kill(os.getpid(), HANGUP)
             time.sleep(0.05)
+            stops.stop_if_asked()
         assert signal.getsignal(HANGUP) == signal.SIG_IGN
     finally:
         signal.signal(HANGUP, was)

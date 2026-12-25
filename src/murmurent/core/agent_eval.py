@@ -716,15 +716,41 @@ def _stop(proc: subprocess.Popen, wait: float = 15.0) -> None:
         time.sleep(0.02)
 
 
+#: A session that says more than this is stopped: what it says is held in memory.
+OUTPUT_LIMIT = 200_000_000
+LOOK_EVERY = 0.25               # seconds between looks at a running session
+
+
+class TooMuchOutput(ValueError):
+    """A session that said more than ``OUTPUT_LIMIT``."""
+
+
 def _default_runner(cmd: list[str], cwd: Path, env: dict[str, str], stdin: str,
                     timeout: int) -> subprocess.CompletedProcess:
     # errors="replace": a session stopped in the middle of an accented letter
     # is one bad case, and must not end the run.
-    with subprocess.Popen(cmd, cwd=str(cwd), env=env, text=True, errors="replace", stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+    # What it is given is a file and no pipe: ``communicate`` does not go on
+    # sending the rest of a long text after the first look.
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace", newline="") as given:
+        given.write(stdin or "")
+        given.seek(0)
+        proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, text=True, errors="replace", stdin=given,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with proc:
         try:
-            with _stops.may_stop():
-                out, err = proc.communicate(stdin, timeout=timeout)
+            end = time.monotonic() + timeout
+            while True:
+                _stops.stop_if_asked()
+                left = end - time.monotonic()
+                try:
+                    out, err = proc.communicate(timeout=max(0.0, min(LOOK_EVERY, left)))
+                    break
+                except subprocess.TimeoutExpired as exc:
+                    if left <= LOOK_EVERY:
+                        raise subprocess.TimeoutExpired(cmd, timeout, exc.output, exc.stderr) from None
+                    if len(exc.output or b"") + len(exc.stderr or b"") > OUTPUT_LIMIT:
+                        raise TooMuchOutput(f"the session said more than {OUTPUT_LIMIT // 1_000_000} MB "
+                                            "and was stopped") from None
         except BaseException:           # the time limit, Control-C, a closed terminal
             _stop(proc)
             raise
@@ -1902,6 +1928,9 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             return res
         except FileNotFoundError:
             raise EvalError(f"the '{cmd[0]}' program is not on PATH")
+        except TooMuchOutput as exc:
+            res.status, res.reasons = "ERROR", [str(exc)]
+            return res
         res.seconds = (_dt.datetime.now() - start).total_seconds()
         said = getattr(proc, "stderr", "") or ""
         if isinstance(said, bytes):

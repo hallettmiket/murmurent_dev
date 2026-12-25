@@ -30,7 +30,6 @@ from typing import Any
 from . import agent_eval as _ae
 from . import agent_eval_door as _door
 from . import frontmatter as _fm
-from . import stop_signals as _stops
 from .harness_antigravity import CLI_BINARY, CLI_DATA_DIR, TOOL_MAP, AntigravityProfile
 
 SIGN_IN = f"{CLI_DATA_DIR}/antigravity-oauth-token"
@@ -102,7 +101,7 @@ def _seconds_left(expiry: str) -> float:
     return (_dt.datetime.fromisoformat(text) - _dt.datetime.now(_dt.timezone.utc)).total_seconds()
 
 
-def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) -> dict[str, Any]:
+def new_pass(timeout: int, home: Path | None = None, run: Any = None) -> dict[str, Any]:
     """A sign-in file's contents holding a fresh pass and nothing to renew it
     with. ``agy`` itself makes it, outside the box, in a private folder that
     is removed again; the member's own sign-in file is only read."""
@@ -120,9 +119,7 @@ def new_pass(timeout: int, home: Path | None = None, run: Any = subprocess.run) 
         _write_private(tmp / SIGN_IN, json.dumps(data))
         env = {"HOME": str(tmp), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "dumb"}
         try:
-            with _stops.may_stop():
-                run([program, "models"], env=env, cwd=str(tmp), stdin=subprocess.DEVNULL,
-                    capture_output=True, text=True, timeout=60, check=False)
+            (run or _ae._default_runner)([program, "models"], cwd=tmp, env=env, stdin="", timeout=60)
             made = json.loads((tmp / SIGN_IN).read_text())
             left = _seconds_left(str(made["token"]["expiry"]))
         except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
