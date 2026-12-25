@@ -24,6 +24,7 @@ import click
 from ..core import assay_format as _af
 from ..core import loop_memo as _memo
 from ..core import loop_ops as _ops
+from ..core import loop_pack as _pack
 from ..core import loop_records as _lr
 from ..core import loop_return as _ret
 from ..core import loop_status as _status
@@ -567,6 +568,108 @@ def loop_return(memo_id: str, table: str | None, originals: tuple[str, ...], rep
     code = _af.EXIT_CODES.get(done.verdict, 0)
     if code:
         raise SystemExit(code)
+
+
+@loop_group.command("analyze", help="Build the next context pack of the current cycle: one "
+                                    "numbered folder under append_only/, never overwritten, "
+                                    "with the question, the signed design, every memo and "
+                                    "return of the cycle with its final state, each admitted "
+                                    "table and the first part of each researcher's report. "
+                                    "Every recorded fingerprint is checked first. It then "
+                                    "prints where the pack is and what the design says to do "
+                                    "with it. It starts no agent and no model. "
+                                    "--with-reading builds a second pack that adds the "
+                                    "researchers' reading, once the primary analysis is "
+                                    "written.")
+@click.argument("name", required=False)
+@click.option("--with-reading", "with_reading", is_flag=True)
+@repo_option
+def loop_analyze(name: str | None, with_reading: bool, repo_path: str | None) -> None:
+    try:
+        loop = _loop(repo_path, name)
+        pack = _pack.build_pack(loop, by=_ops.who_am_i(), with_reading=with_reading)
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    _echo(f"Context pack {pack.k} is built: {pack.rel}/ under the data root "
+               f"({pack.files} files; pack.json lists each with its fingerprint).")
+    for text in pack.notes:
+        _echo(f"  note: {text}")
+    analysis = loop.rel(loop.cycle_dir(loop.current_cycle) / _lr.ANALYSIS_FILE)
+    if with_reading:
+        _echo("It adds each researcher's reading of the result, under reports/. Now add "
+                   f"the section \"{_pack.COMPARISON}\" to {analysis}.")
+    else:
+        _echo("It leaves out each researcher's reading of the result, so that the primary "
+                   "analysis is written without sight of it.")
+        _echo(f"Write the analysis in {analysis}. What the signed design says to do:")
+        for title, text in pack.design_says.items():
+            _echo(f"\n  {title}:")
+            for line in (text or "(the design has no such section)").splitlines():
+                _echo(f"    {line}")
+        _echo(f"\nThen: murmurent loop analyze {loop.name} --with-reading")
+    _echo("murmurent started no agent and no model.")
+
+
+@loop_group.command("decide", help="End the current cycle, in a terminal: --next goes on to "
+                                   "the next cycle, --repeat repeats this one as the next, "
+                                   "--stop ends the loop. Writes and signs decision.md, writes "
+                                   "a pointer under decisions/, sets the notebook's status, "
+                                   "and opens the next cycle. A repeat beyond max_repeats, or "
+                                   "after a cycle with no failed run, is recorded as a "
+                                   "deviation.")
+@click.argument("name", required=False)
+@click.option("--next", "go_next", is_flag=True)
+@click.option("--repeat", "repeat", is_flag=True)
+@click.option("--stop", "stop", is_flag=True)
+@click.option("--reason", default="", help="What the analysis showed and why this follows "
+                                           "from the design's decision rule.")
+@click.option("--outcome", type=click.Choice(_pack.OUTCOMES), default="complete",
+              show_default=True, help="What the cycle is recorded as in its notebook.")
+@repo_option
+def loop_decide(name: str | None, go_next: bool, repeat: bool, stop: bool, reason: str,
+                outcome: str, repo_path: str | None) -> None:
+    try:
+        _ops.require_terminal("murmurent loop decide")
+        me = _ops.who_am_i()
+        chosen = [c for c, on in (("next", go_next), ("repeat", repeat), ("stop", stop)) if on]
+        if len(chosen) != 1:
+            raise _lr.LoopError("choose one of --next, --repeat or --stop")
+        loop = _loop(repo_path, name)
+        waiting = _pack.half_done(loop)
+        if waiting is not None:
+            # Signed earlier, and the next cycle was never opened: finish it.
+            done = _pack.finish_decision(loop, me, chosen[0])
+            _echo(f"Decision {done.decision_id} for cycle {loop.current_cycle - 1} was "
+                       "already signed; nothing is signed again.")
+            for text in done.notes:
+                _echo(f"  note: {text}")
+            _echo(f"Cycle {done.next_cycle} is open.")
+            return
+        plan = _pack.to_decide(loop, me, chosen[0], reason, outcome)
+        _echo(f"You ({me}) are ending cycle {plan.cycle} of {loop.name}: {plan.choice}, "
+                   f"recorded as {plan.outcome}.")
+        _echo(f"  reason: {plan.reason}")
+        for line in plan.memos:
+            _echo(f"  memo {line}")
+        for item in plan.evidence:
+            _echo(f"  evidence: {item['file']}")
+        for text in plan.deviations:
+            _echo(f"  DEVIATION, recorded with the decision: {text}")
+        _confirm(f"Sign the decision for cycle {plan.cycle}?")
+        done = _pack.decide_cycle(loop, me, chosen[0], reason, outcome)
+    except _lr.LoopError as exc:
+        raise refusal(exc) from exc
+    _echo(f"Signed: decision {done.decision_id}, {loop.rel(done.record)} "
+               f"(pointer: {loop.rel(done.pointer)}).")
+    for text in done.notes:
+        _echo(f"  note: {text}")
+    if done.next_cycle:
+        _echo(f"Cycle {done.next_cycle} is open. Next: "
+                   + (f"its design starts from this cycle's; revise, audit and sign it"
+                      if chosen[0] == "repeat" else f"murmurent loop design {loop.name}"))
+    else:
+        _echo("The loop is stopped.")
+    _echo(done.slack)
 
 
 @loop_group.command("status", help="Where each loop stands: the cycle, the stage, what is "

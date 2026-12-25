@@ -323,3 +323,63 @@ def returned(w: World, kind: str = "ok", *, memo_id: str | None = None, user: st
     out = w.run(*args, user=user)
     assert out.exit_code in (0, 1, 3), out.output
     return memo_id
+
+
+ANALYSIS_BODY = """
+## Counts
+
+| Requested | Returned | Excluded | Reason |
+|---|---|---|---|
+| 2 | 2 | 0 | SYNTHETIC: none excluded |
+
+## Deviations from the design
+
+SYNTHETIC: the plate was read 20 minutes late; no effect expected. {deviations}
+
+## Primary analysis
+
+### With flagged rows kept
+
+SYNTHETIC: viability 0.55 at 10 uM.
+
+### Under the exclusion rules
+
+SYNTHETIC: the same; nothing was excluded.
+"""
+
+COMPARISON_BODY = """
+## Comparison with the researcher's reading
+
+SYNTHETIC: the researcher read the compound as active, as the analysis does.
+"""
+
+
+def analysis_file(w: World, cycle: int = 1) -> Path:
+    return w.loop_dir / f"cycle_{cycle:02d}" / "analysis.md"
+
+
+def write_analysis(w: World, cycle: int = 1, deviations: str = "", comparison: bool = False) -> None:
+    """Fill in the cycle's analysis, keeping its front matter as it stands."""
+    path = analysis_file(w, cycle)
+    text = path.read_text(encoding="utf-8")
+    head = text.split("\n---\n", 1)[0] + "\n---\n"
+    head = re.sub(r"exclusions: ''[^\n]*", "exclusions: none", head)
+    body = f"\n# Analysis of cycle {cycle}\n" + ANALYSIS_BODY.format(deviations=deviations)
+    path.write_text(head + body + (COMPARISON_BODY if comparison else ""), encoding="utf-8")
+
+
+def closed_memo(w: World, kind: str = "ok", outcome: tuple[str, ...] = ()) -> str:
+    """A memo returned and signed off: accepted, or with the flags in ``outcome``."""
+    memo_id = returned(w, kind)
+    w.ok("memo", "accept", memo_id, *outcome, user="member")
+    return memo_id
+
+
+def analysed(w: World, kind: str = "ok", outcome: tuple[str, ...] = ()) -> str:
+    """A cycle with one closed memo, both packs built and its analysis written."""
+    memo_id = closed_memo(w, kind, outcome)
+    w.ok("analyze", LOOP, user="member")
+    write_analysis(w)
+    w.ok("analyze", LOOP, "--with-reading", user="member")
+    write_analysis(w, comparison=True)
+    return memo_id

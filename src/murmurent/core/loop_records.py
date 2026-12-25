@@ -714,7 +714,17 @@ def check_design(loop: Loop, cycle: int) -> list[Finding]:
     """A cycle's design: complete, audited, signed."""
     design = design_of(loop, cycle)
     where = loop.rel(design.path)
-    out = [problem(where, p) for p in design_problems(loop, cycle, design)]
+    # A design that nothing rests on yet is a draft: what it lacks is worth
+    # knowing and is not a record out of order. Once a memo exists, it is.
+    memos = loop.cycle_dir(cycle) / "memos"
+    rests = memos.is_dir() and any(memos.glob("*.md"))
+    draft = cycle == loop.current_cycle and not rests \
+        and design.meta.get("approved_hash") in (None, "")
+    level = note if draft else problem
+    if not design.exists and draft:
+        return [note(where, "the design is not written yet "
+                            f"(`murmurent loop design {loop.name}`)")]
+    out = [level(where, p) for p in design_problems(loop, cycle, design)]
     if not design.ok:
         return out
     sign = design_sign(loop, design)
@@ -724,8 +734,8 @@ def check_design(loop: Loop, cycle: int) -> list[Finding]:
                                    "the analysis must list each amendment"))
         return out
     audit = audit_of(loop, design)
-    out.append(problem(where, f"the design is {sign.why}"
-                       + (f"; {audit.why_not}" if audit.why_not else "")))
+    out.append(level(where, ("a draft: " if draft else "the design is ") + sign.why
+                     + (f"; {audit.why_not}" if audit.why_not else "")))
     return out
 
 
@@ -756,12 +766,14 @@ def check_layout(loop: Loop) -> list[Finding]:
 def check_loop(loop: Loop) -> list[Finding]:
     """Every record of a loop against its rules."""
     from . import loop_memo as _memo
+    from . import loop_pack as _pack
     from . import loop_return as _ret
     out = check_loop_record(loop) + check_layout(loop)
     for n in loop.cycles():
         out += check_design(loop, n)
         out += _memo.check_memos(loop, n)
         out += _ret.check_returns(loop, n)
+        out += _pack.check_cycle_end(loop, n)
     return out
 
 

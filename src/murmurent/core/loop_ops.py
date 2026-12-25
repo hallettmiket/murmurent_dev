@@ -250,6 +250,8 @@ ANALYSIS_TEMPLATE = """\
 ---
 loop: {loop}
 cycle: {cycle}
+exclusions: ''      # the file of excluded rows (row, rule, who) under append_only/, from the data root; or none
+packs: []
 ---
 
 # Analysis of cycle {cycle}

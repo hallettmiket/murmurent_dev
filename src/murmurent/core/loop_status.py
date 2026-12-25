@@ -18,6 +18,7 @@ from . import loop_records as _lr
 from .loop_records import Loop
 
 STAGE_DESIGN, STAGE_MAKE, STAGE_TEST, STAGE_ANALYZE = "DESIGN", "MAKE", "TEST", "ANALYZE"
+STAGE_STOPPED = "STOPPED"
 
 
 def core_booking(memo: Any) -> str:
@@ -101,6 +102,7 @@ def loop_state(loop: Loop) -> dict[str, Any]:
         "lead": loop.project.lead, "designated_members": loop.designated,
         "loop_record": {"signed": sign.valid, "by": sign.by, "on": sign.date, "why": sign.why},
         "cycle": cycle, "max_cycles": loop.meta.get("max_cycles"),
+        "max_repeats": loop.meta.get("max_repeats"),
         "primary_tests_so_far": primary_tests(loop),
     }
     if not sign.valid:
@@ -127,9 +129,42 @@ def loop_state(loop: Loop) -> dict[str, Any]:
                                  if m["waiting_on"])))
             else:
                 state.update(stage=STAGE_ANALYZE, waiting_on=", ".join(loop.designated),
-                             next=f"murmurent loop analyze {loop.name}")
+                             next=analysis_next(loop, cycle))
+        from . import loop_pack as _pack
+        state["packs"] = [{"pack": p.get("pack"), "with_reading": bool(p.get("with_reading")),
+                           "path": p.get("path")} for p in _pack.packs_on_record(loop, cycle)]
+        state["repeats_in_a_row"] = _pack.repeats_before(loop, cycle)
+        state["decisions"] = [{"cycle": d.get("cycle"), "id": d.get("id"),
+                               "decision": d.get("decision"), "outcome": d.get("outcome")}
+                              for d in _pack.decisions_so_far(loop)]
+        last = _pack.decision_record(loop, cycle)
+        if last.ok and _pack.decision_sign(loop, cycle).valid \
+                and last.meta.get("decision") == "stop":
+            state.update(stage=STAGE_STOPPED, waiting_on="", next="")
     state.setdefault("stage", STAGE_DESIGN)
     return state
+
+
+def analysis_next(loop: Loop, cycle: int) -> str:
+    """What comes next once every memo of the cycle has reached its end."""
+    from . import loop_pack as _pack
+    packs = _pack.packs_on_record(loop, cycle)
+    if not packs:
+        return f"murmurent loop analyze {loop.name}"
+    if _pack.primary_analysis_problems(loop, cycle):
+        return (f"write the primary analysis in {loop.rel(loop.cycle_dir(cycle) / _lr.ANALYSIS_FILE)} "
+                f"from the pack ({packs[-1].get('path')}, under the data root)")
+    lacking = _pack.analysis_problems(loop, cycle)
+    if lacking:
+        return f"analysis.md: {lacking[0]}"
+    try:
+        _pack.to_decide(loop, loop.designated[0] if loop.designated else "", "stop", "x")
+    except _lr.LoopError as exc:
+        text = str(exc).split("\n", 1)[0]
+        if "--with-reading" in text:
+            return f"murmurent loop analyze {loop.name} --with-reading"
+        return text
+    return f"murmurent loop decide {loop.name} --next | --repeat | --stop --reason ..."
 
 
 def format_state(state: dict[str, Any]) -> list[str]:
@@ -165,6 +200,14 @@ def format_state(state: dict[str, Any]) -> list[str]:
                      + (f"; {m['booking']}" if m.get("booking") else ""))
         for text in m.get("notes", []):
             lines.append(f"                {text}")
+    for pack in state.get("packs", []):
+        lines.append(f"  context pack {pack['pack']}:  {pack['path']}"
+                     + (" (with the researchers' reading)" if pack["with_reading"] else ""))
+    for d in state.get("decisions", []):
+        lines.append(f"  cycle {d['cycle']} decided:  {d['decision']} ({d['id']}, {d['outcome']})")
+    if state.get("repeats_in_a_row"):
+        lines.append(f"  repeats in a row before this cycle: {state['repeats_in_a_row']} "
+                     f"(the loop record allows {state.get('max_repeats')})")
     lines.append(f"  primary tests so far, all cycles: {state['primary_tests_so_far']}")
     if state.get("waiting_on"):
         lines.append(f"  waiting on:   {state['waiting_on']}")

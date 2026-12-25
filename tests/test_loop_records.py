@@ -426,3 +426,157 @@ def test_rewrite_touches_only_the_setting_that_changed(tmp_path):
     loop_ops.rewrite(path, lambda meta: meta.__setitem__("audit", {"verdict": "Pass"}))
     assert lr.read_record(path).meta["audit"] == {"verdict": "Pass"}
     assert len(lr.read_record(path).meta["history"]) == 2
+
+
+def test_a_draft_design_that_nothing_rests_on_is_a_note_not_a_problem(world):
+    from .loop_fixtures import fill_design
+    new_loop(world)
+    world.ok("approve", LOOP, user="lead")
+    found = lr.check_loop(world.loop())
+    assert any("not written yet" in f.message for f in found if f.level == "note")
+    assert not [f for f in found if f.level == "problem"]
+    world.ok("design", LOOP)
+    found = lr.check_loop(world.loop())
+    assert any("a draft" in f.message for f in found if f.level == "note")
+    assert not [f for f in found if f.level == "problem"]
+    assert world.run("check", LOOP).exit_code == 0
+    # A stamp written by hand is not a draft: it is a record out of order.
+    path = fill_design(world)
+    text = path.read_text()
+    for key, value in (("approved_by", "'@member'"), ("approved", "2026-12-25"),
+                       ("approved_hash", "0" * 64)):
+        text = text.replace(f"{key}: ''", f"{key}: {value}")
+    path.write_text(text)
+    assert any("the design is" in f.message for f in lr.check_loop(world.loop())
+               if f.level == "problem")
+    assert world.run("check", LOOP).exit_code == 1
+
+
+# ---- what the inspector and the security guard found -----------------------------------------
+
+def test_someone_who_left_the_project_signs_no_design(world):
+    """@member is designated in the loop record the lead signed, and is then
+    taken off the project's record. The loop record alone does not let them
+    sign: the project's record as it is now is asked at the moment of signing."""
+    new_loop(world)
+    world.ok("approve", LOOP, user="lead")
+    world.ok("design", LOOP)
+    fill_design(world)
+    audit(world)
+    world.project(members="['@lead', '@bench']")
+    loop = world.loop()
+    assert loop.designated == ["@lead", "@member"] and loop.signers == ["@lead"]
+    assert not loop.is_designated("member") and loop.is_designated("lead")
+    out = world.run("approve", LOOP, "--design", user="member")
+    assert out.exit_code != 0 and "no longer a member of project 'project_a'" in out.output
+    assert not lr.design_sign(loop, lr.design_of(loop, 1)).valid
+    world.project()
+    world.ok("approve", LOOP, "--design", user="member")
+    # What they signed while a member stays signed, and `loop check` says that
+    # the loop record names someone who has left, for the lead to settle.
+    world.project(members="['@lead', '@bench']")
+    assert lr.design_sign(world.loop(), lr.design_of(world.loop(), 1)).valid
+    out = world.run("check", LOOP)
+    assert out.exit_code == 1 and "@member" in out.output
+
+
+@pytest.mark.parametrize("text", ["Does it work for card 9999-888-777?",
+                                  "Does it work for file_MRN-99887766_b?"])
+def test_a_question_with_an_identifier_shape_starts_no_loop(world, text):
+    out = world.run("new", LOOP, "--designated", "@lead", "--question", text)
+    assert out.exit_code != 0 and "not recorded" in out.output
+    assert "888" not in out.output and "99887766" not in out.output
+    assert not world.loop_dir.exists()
+
+
+def test_an_audit_with_an_identifier_shape_is_not_recorded(world):
+    new_loop(world)
+    world.ok("approve", LOOP, user="lead")
+    world.ok("design", LOOP)
+    fill_design(world)
+    report = world.tmp / "SYNTHETIC_audit.md"
+    report.write_text("Pass: fine\n\nSYNTHETIC report.\n", encoding="utf-8")
+    out = world.run("audited", LOOP, "--verdict", "Pass: as for card 9999-888-777",
+                    "--report", str(report))
+    assert out.exit_code != 0 and "not recorded" in out.output and "888" not in out.output
+    # The report is copied into the repository, so its text is read too.
+    report.write_text("Pass: fine\n\nSeen in sample_9999-888-777_a.\n", encoding="utf-8")
+    out = world.run("audited", LOOP, "--verdict", "Pass: fine", "--report", str(report))
+    assert out.exit_code != 0 and "not recorded" in out.output and "888" not in out.output
+    assert not list((world.loop_dir / "cycle_01").glob("audit_*"))
+    assert "audit" not in lr.design_of(world.loop(), 1).meta or \
+        not lr.design_of(world.loop(), 1).meta["audit"]
+    # A report that is not text cannot be read for them, and is not copied.
+    report.write_bytes("Pass: fine\n".encode("utf-16"))
+    out = world.run("audited", LOOP, "--verdict", "Pass: fine", "--report", str(report))
+    assert out.exit_code != 0 and not list((world.loop_dir / "cycle_01").glob("audit_*"))
+
+
+def test_a_reason_for_an_amendment_with_an_identifier_shape_is_not_recorded(world):
+    signed_design(world)
+    returns = world.loop_dir / "cycle_01" / "returns"
+    returns.mkdir()
+    (returns / "C01-T1_r1.md").write_text("---\nmemo: C01-T1\n---\n", encoding="utf-8")
+    path = world.loop_dir / "cycle_01" / "design.md"
+    world.edit(path, "SYNTHETIC content for this section.", "Changed after data came back.")
+    audit(world, "Pass: SYNTHETIC second audit")
+    out = world.run("approve", LOOP, "--design", "--reason", "after card 9999-888-777 was seen",
+                    user="member")
+    assert out.exit_code != 0 and "not recorded" in out.output and "888" not in out.output
+    assert "amendments" not in path.read_text(encoding="utf-8").replace("amendments: []", "")
+    assert not lr.design_sign(world.loop(), lr.design_of(world.loop(), 1)).valid
+
+
+def test_a_protected_loop_is_not_started_on_a_laptop(world):
+    """Starting a loop makes folders under the data root, so it asks first
+    whether a protected project's data may be on this computer."""
+    world.project(sensitivity="protected", reb_number="SYNTHETIC-1", reb_expires="2099-01-01")
+    world.monkeypatch.setenv("MURMURENT_MACHINE_ROLE", "laptop")
+    out = world.run("new", LOOP, "--designated", "@lead", "--question", "SYNTHETIC question?")
+    assert out.exit_code != 0 and "must stay on a server" in out.output
+    assert not world.loop_dir.exists()
+    assert not [p for p in world.data.rglob("*") if p.name not in ("immutable", "append_only")]
+
+
+def test_a_record_is_changed_by_one_command_at_a_time(tmp_path, monkeypatch):
+    import os
+    import socket
+    path = tmp_path / "r.md"
+    path.write_text("---\nhistory: []\n---\n\n# Text\n", encoding="utf-8")
+    lock = tmp_path / ".r.md.lock"
+    with loop_ops.locked(path):
+        assert lock.read_text(encoding="utf-8").split() == [socket.gethostname(), str(os.getpid())]
+        # A second command waits, and after its wait says who holds the record.
+        monkeypatch.setattr(loop_ops, "LOCK_WAIT_SECONDS", 0.1)
+        with pytest.raises(lr.LoopError, match="another command has been changing r.md"):
+            loop_ops.add_history(path, {"to": "lost?"})
+    assert not lock.exists()
+    assert lr.read_record(path).meta["history"] == []
+    # A lock for one purpose does not hold up another.
+    with loop_ops.locked(path, "return"):
+        assert (tmp_path / ".r.md.return.lock").exists()
+        loop_ops.add_history(path, {"to": "signed"})
+    # A lock left by a command that died on this computer is taken over.
+    lock.write_text(f"{socket.gethostname()} 999999999\n", encoding="utf-8")
+    loop_ops.add_history(path, {"to": "sent"})
+    assert [h["to"] for h in lr.read_record(path).meta["history"]] == ["signed", "sent"]
+    # One left by another computer is not this computer's to judge.
+    lock.write_text("SYNTHETIC-other-host 1\n", encoding="utf-8")
+    with pytest.raises(lr.LoopError, match="a person deletes that file"):
+        loop_ops.add_history(path, {"to": "lost?"})
+    lock.unlink()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["r.md"]   # no working file is left
+
+
+def test_two_commands_at_once_lose_neither_line(tmp_path):
+    import threading
+    path = tmp_path / "r.md"
+    path.write_text("---\nhistory: []\n---\n\n# Text\n", encoding="utf-8")
+    threads = [threading.Thread(target=loop_ops.add_history, args=(path, {"to": f"step {i}"}))
+               for i in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(h["to"] for h in lr.read_record(path).meta["history"]) == \
+        sorted(f"step {i}" for i in range(12))

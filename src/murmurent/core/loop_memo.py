@@ -700,6 +700,8 @@ def new_memo(loop: Loop, *, stage: str, assigned_to: str, due: str, assay: str =
     always a new memo: ``repeat_of`` names the one it repeats and starts from
     its fields, text and sample list."""
     cycle = loop.current_cycle
+    if (loop.cycle_dir(cycle) / _lr.DECISION_FILE).exists():
+        raise LoopError(f"cycle {cycle} of {loop.name} has its decision; no memo is added to it")
     require_signed_design(loop, cycle)
     earlier = get_memo(loop, repeat_of) if repeat_of else None
     if earlier is not None:
