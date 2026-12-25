@@ -248,7 +248,8 @@ widened (an explicit allow would auto-approve the call). Antigravity's
 contract says `decision` is required: `{}`, which the App let pass, was an
 unsupported decision to its command-line tool, which refused every call that
 way on 2026-11-16. When the adapter cannot decide (unreadable input, a crash)
-it gives that same neutral answer. It also writes the audit row
+it refuses the step, and so does the hook command around it when the adapter
+itself crashes, hangs or cannot start. It also writes the audit row
 with the harness, the model and the place, the agents-log line at session
 start, and the prompt into the vault's session record once per prompt. It
 never raises: a guard that throws refuses a step that could change a file, and
