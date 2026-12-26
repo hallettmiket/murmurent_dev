@@ -51,7 +51,7 @@ def web(here, monkeypatch):  # noqa: F811
                 self.wfile.write(page)
                 return
             start = int(asked.removeprefix("bytes=").split("-")[0]) if asked else 0
-            body = state.body[start:]
+            body = state.body[start:start + 40_000] if state.mode == "pieces" else state.body[start:]
             self.send_response(206 if asked else 200)
             if asked:
                 self.send_header("Content-Range", f"bytes {start}-{len(state.body) - 1}/{len(state.body)}")
@@ -337,3 +337,49 @@ def test_another_model_whose_disk_is_not_connected_is_kept(here, web) -> None:  
 def test_a_setting_that_cannot_work_is_refused_before_the_download(here, web, args) -> None:  # noqa: F811
     res = _run(here, "--yes", *args)
     assert res.exit_code == 1 and web.ranges == []
+
+
+def test_another_model_with_the_same_file_name_is_another_model(here, web) -> None:  # noqa: F811
+    files = []
+    for lab in ("qwen", "llama"):
+        (here.tmp / lab).mkdir()
+        files.append(here.tmp / lab / "ggml-model-Q4_K_M.gguf")
+        files[-1].write_text(lab)
+    assert _run(here, "--file", str(files[0]), "--name", "qwen").exit_code == 0
+    M.save(replace(M.load(), args=["--threads", "4"]))
+    assert _run(here, "--file", str(files[1])).exit_code == 0
+    assert (M.load().alias, M.load().args) == ("ggml-model", [])
+
+
+def test_a_model_named_through_a_link_keeps_its_settings(here, web) -> None:  # noqa: F811
+    real, link = here.tmp / "Real-Q4_K_M.gguf", here.tmp / "my.gguf"
+    real.write_text("weights")
+    link.symlink_to(real)
+    assert _run(here, "--file", str(link), "--name", "mine").exit_code == 0
+    assert _run(here, "--file", str(link)).exit_code == 0 and M.load().alias == "mine"
+
+
+def test_the_server_of_another_model_does_not_count_for_inkling(here, web, monkeypatch) -> None:  # noqa: F811
+    other, mine = here.tmp / "Other-Model-Q4_K_M.gguf", here.bin / "my-server"
+    other.write_text("weights")
+    (here.bin / "llama-server").rename(mine)
+    assert _run(here, "--file", str(other), "--server", str(mine)).exit_code == 0
+    monkeypatch.setenv("PATH", f"{here.bin}:/usr/bin:/bin")
+    monkeypatch.setattr(I, "find_brew", lambda: None)
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 1 and "https://brew.sh" in res.output and web.ranges == []
+
+
+def test_a_network_that_hands_the_file_over_in_pieces(here, web) -> None:  # noqa: F811
+    web.part.parent.mkdir(parents=True)
+    web.part.write_bytes(BODY[:5000])
+    web.mode = "pieces"
+    assert _run(here, "--yes").exit_code == 0 and web.target.read_bytes() == BODY
+    assert len(web.ranges) > 1
+
+
+def test_a_dead_link_in_the_models_place_is_refused_first(here, web) -> None:  # noqa: F811
+    web.target.parent.mkdir(parents=True)
+    web.target.symlink_to(here.tmp / "gone.gguf")
+    res = _run(here)
+    assert res.exit_code == 1 and "Go ahead?" not in res.output and web.target.is_symlink()

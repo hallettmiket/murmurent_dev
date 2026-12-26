@@ -13,6 +13,7 @@ Output:  A short summary and the path of the saved answer; a table. ``ask``
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import shutil
 import sys
@@ -155,7 +156,7 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
             _lm.check_settings(alias, program)
             file = _fetch_inkling(yes, program)
         args: list[str] = []
-        if before and Path(before.file).name == Path(file).name:      # the same model, perhaps in a new place
+        if before and _same_model(before.file, file):
             alias, port, context = alias or before.alias, port or before.port, context or before.context
             program, args = program or _still_there(before.program), before.args
         model = _lm.set_up(file, alias=alias, port=port or _lm.DEFAULT_PORT, context=context or _lm.DEFAULT_CONTEXT,
@@ -170,11 +171,20 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
     except OSError as exc:
-        raise click.ClickException(f"{exc.filename or 'a file'}: {exc.strerror or exc}. Nothing was set up") from exc
+        raise click.ClickException(f"{exc.filename or 'a file'}: {exc.strerror or exc}") from exc
     if no_icon:
         return
     res = _launcher.create_local_model()
     click.echo(_launcher.where_to_find_local_model(res))
+
+
+def _same_model(before: str, now: str) -> bool:
+    """One file, however it is named; or Inkling, perhaps in a new place. Other
+    models can share a file name (ggml-model-Q4_K_M.gguf) and differ."""
+    from ..core.model_install import INKLING
+
+    old, new = Path(before).expanduser(), Path(now).expanduser()
+    return old.resolve() == new.resolve() or old.name == new.name == INKLING.file
 
 
 def _still_there(program: str) -> str:
@@ -192,7 +202,7 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
     before = _lm.load()
     if before and Path(before.file).name == known.file and Path(before.file).is_file():
         target = Path(before.file)     # kept somewhere else by hand
-    if target.is_file():
+    if os.path.lexists(target):
         click.echo(f"Found {target}. Checking that it is complete.")
         if not _mi.is_whole(target, known):
             raise _lm.LocalModelError(f"{target} is not the complete model file. Move it away or delete it, then run "
@@ -201,7 +211,7 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
     else:
         have = False
         _mi.check_disk(target, known)
-    server = server or (_still_there(before.program) if before else "")
+    server = server or (_still_there(before.program) if before and _same_model(before.file, str(target)) else "")
     missing = _mi.missing_programs(server)
     steps = [f"install {' and '.join(_mi.PROGRAMS[p] for p in missing)} with Homebrew"] if missing else []
     if not have:

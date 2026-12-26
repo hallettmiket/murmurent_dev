@@ -219,7 +219,10 @@ def _fetch(curl: str, model: KnownModel, part: Path, lock: int) -> None:
                                "--speed-time", str(STALL), "--progress-bar", "--output", str(part), model.url],
                               check=False, pass_fds=(lock,)).returncode
         now = _size(part)
-        if code == 33 or (code == 0 and now != model.size):
+        # A short answer to "the rest, please" is a piece of the file (code 0),
+        # as some networks hand it over; anything else short or long is not it.
+        piece = bool(before) and before < now < model.size
+        if code == 33 or (code == 0 and now != model.size and not piece):
             # Something else answered. What came before it is good, and is kept.
             if before:
                 os.truncate(part, before)
@@ -234,7 +237,7 @@ def _fetch(curl: str, model: KnownModel, part: Path, lock: int) -> None:
             raise LocalModelError(f"the download stopped before the end (curl code {code}). "
                                   "Run the same command again: it carries on from here")
         if code:
-            time.sleep(PAUSE * failed)
+            time.sleep(PAUSE * max(failed, 1))
 
 
 def download(model: KnownModel, target: Path, say: Callable[[str], None]) -> None:
