@@ -13,6 +13,8 @@ folder to ``cd`` into, so it got no icon. The launcher now runs the installed
 
 from __future__ import annotations
 
+import plistlib
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -62,15 +64,64 @@ def test_mac_app_is_a_proper_bundle(home: Path) -> None:
     assert str(L.murmurent_program()) in exe.read_text(encoding="utf-8")
 
 
-def test_launcher_stays_alive_until_the_server_stops(home: Path) -> None:
-    """#235: a Mac ends an app's background processes when the app exits, so
-    the launcher must wait on the server it started instead of exiting."""
+def _mac_script(res) -> str:
+    return (res.location / "Contents/MacOS/murmurent-launcher").read_text(encoding="utf-8")
+
+
+def test_mac_server_is_started_by_launchd_and_the_icon_exits(home: Path) -> None:
+    """The server must be no child of the app (#235: a Mac ends an app's
+    processes with it), and the app must not wait for the server either: while
+    it waits, macOS refuses every later click on the icon (error -1712)."""
     res = L.create(platform=L.MAC)
-    body = (res.location / "Contents/MacOS/murmurent-launcher").read_text(encoding="utf-8")
-    assert "SERVER=$!" in body
-    assert 'wait "$SERVER"' in body
-    # The early-exit path only remains for a dashboard that was already up.
-    assert body.count("exit 0") == 2
+    body = _mac_script(res)
+    assert "nohup" not in body and "wait " not in body
+    assert "launchctl kickstart" in body and "launchctl bootstrap" in body
+    job = plistlib.loads(
+        (res.location / f"Contents/Resources/{L.MAC_JOB}.plist").read_bytes())
+    script = str(res.location / "Contents/MacOS/murmurent-launcher")
+    assert job["ProgramArguments"] == ["/bin/zsh", "-l", script, "--serve"]
+    assert "KeepAlive" not in job          # a stopped dashboard stays stopped
+    assert not (home / "Library").exists()   # nothing starts at login
+
+
+def test_linux_launcher_still_waits_for_its_server(home: Path) -> None:
+    L.create(platform=L.LINUX)
+    body = (home / ".local/share/murmurent/murmurent-dashboard-launcher.sh").read_text()
+    assert "SERVER=$!" in body and 'wait "$SERVER"' in body
+    assert "launchctl" not in body and "--serve" not in body
+
+
+@pytest.mark.skipif(not Path("/bin/zsh").exists(), reason="needs zsh")
+@pytest.mark.parametrize("up, known, expected", [
+    (True, True, ["open"]),
+    (False, True, ["launchctl kickstart", "open"]),
+    (False, False, ["launchctl kickstart", "launchctl bootstrap", "open"]),
+])
+def test_mac_script_run_with_stand_ins(home: Path, tmp_path: Path, up, known, expected) -> None:
+    """Run the real script with stand-in system commands: it opens the browser
+    and exits every time, and asks launchd only when nothing answers."""
+    res = L.create(platform=L.MAC)
+    script = res.location / "Contents/MacOS/murmurent-launcher"
+    calls, flag = tmp_path / "calls", tmp_path / "up"
+    if up:
+        flag.touch()
+    body = _mac_script(res).replace(str(L.murmurent_program()), "/bin/echo")
+    stubs = f"""
+curl() {{ [ -e "{flag}" ]; }}
+open() {{ echo open >> "{calls}"; }}
+osascript() {{ echo notify >> "{calls}"; }}
+launchctl() {{
+  echo "launchctl $1" >> "{calls}"
+  if [ "$1" = kickstart ] && [ {int(known)} = 0 ]; then return 113; fi
+  [ "$1" = kickstart ] || [ -f "$3" ] || return 5
+  touch "{flag}"
+}}
+"""
+    script.write_text(body.replace("PORT=", stubs + "PORT=", 1), encoding="utf-8")
+    r = subprocess.run(["/bin/zsh", "-f", str(script)], timeout=30,
+                       env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0
+    assert calls.read_text().splitlines() == expected
 
 
 def test_user_option_fixes_the_handle(home: Path) -> None:

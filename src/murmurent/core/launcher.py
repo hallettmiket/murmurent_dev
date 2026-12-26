@@ -20,6 +20,7 @@ pretending.
 from __future__ import annotations
 
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from pathlib import Path
 APP_NAME = "Murmurent Dashboard"
 PORT = 8770
 ICON_NAME = "murmurent_app_icon.png"
+MAC_JOB = "org.murmurent.dashboard.server"   # the server's name in launchd
 
 MAC = "darwin"
 LINUX = "linux"
@@ -97,18 +99,50 @@ def _linux_paths() -> dict[str, Path]:
     }
 
 
-def _launcher_script(shebang: str, open_cmd: str, notify: str, user: str) -> str:
+# How the script starts the server on Linux: as its own child, which it then
+# waits for.
+_START_CHILD = """nohup "$PROGRAM" dashboard --hifi --port "$PORT" > "$LOG" 2>&1 &
+SERVER=$!
+"""
+_CHILD_GONE = """  kill -0 "$SERVER" 2>/dev/null || break
+"""
+_WAIT_CHILD = """    # Stay alive until the server stops (Ctrl+C has no terminal here; the
+    # dashboard's stop button or `murmurent dashboard --stop` ends it).
+    wait "$SERVER"
+"""
+
+# How it starts the server on a Mac: launchd, the system's own service
+# manager, runs this same script with --serve. `kickstart` starts the job if
+# launchd already knows it, and leaves a running one alone; `bootstrap` tells
+# launchd about it the first time after a login, which also starts it.
+_START_LAUNCHD = f"""if [ "$1" = "--serve" ]; then
+  exec "$PROGRAM" dashboard --hifi --port "$PORT" > "$LOG" 2>&1
+fi
+DOMAIN="gui/$(id -u)"
+JOB="${{0:A:h:h}}/Resources/{MAC_JOB}.plist"
+launchctl kickstart "$DOMAIN/{MAC_JOB}" >/dev/null 2>&1 \\
+  || launchctl bootstrap "$DOMAIN" "$JOB" >/dev/null 2>&1
+"""
+
+
+def _launcher_script(shebang: str, open_cmd: str, notify: str, user: str,
+                     *, launchd: bool = False) -> str:
     """The shell script the icon runs: open the dashboard if it is already up,
     otherwise start it in the background and open it when it answers.
 
-    The script then stays running until the server stops. On a Mac the system
-    ends an app's leftover background processes as soon as the app's own
-    process exits, so a launcher that started the server and exited took the
-    server down with it a few seconds after the login page appeared, and the
-    sign-in click failed with "Network error: Failed to fetch" (#235). While
-    the script waits, the app counts as running, so a second click on the icon
-    does not open the browser again; the dashboard is at the usual address.
+    On a Mac (``launchd=True``) the server must not be a child of this script.
+    The system ends an app's leftover processes as soon as the app exits, so a
+    script that started the server and exited took the server down with it
+    (#235); and a script that waited for the server kept the app "running", so
+    macOS answered every later click on the icon with error -1712 and never
+    ran the script again. Started by launchd, the server belongs to no app:
+    the script opens the browser and exits, and each click runs it afresh.
     """
+    start = _START_LAUNCHD if launchd else _START_CHILD
+    gone = "" if launchd else _CHILD_GONE
+    wait = "" if launchd else _WAIT_CHILD
+    # launchd's own run of the script must not stop at "already up, open it".
+    unless_serving = '[ "$1" != "--serve" ] && ' if launchd else ""
     program = murmurent_program()
     who = (f'MURMURENT_USER="{user}"' if user else
            'MURMURENT_USER="$(head -1 "$HOME/.murmurent/user" 2>/dev/null | tr -d \'[:space:]\')"')
@@ -127,7 +161,7 @@ healthy() {{
   else return 2; fi
 }}
 
-if healthy; then {open_cmd} "$URL" >/dev/null 2>&1; exit 0; fi
+if {unless_serving}healthy; then {open_cmd} "$URL" >/dev/null 2>&1; exit 0; fi
 
 if [ ! -x "$PROGRAM" ]; then
   notify "Cannot find murmurent at $PROGRAM. Reinstall it, then run: murmurent launcher"
@@ -137,21 +171,14 @@ fi
 {who}
 export MURMURENT_USER
 mkdir -p "$HOME/.murmurent"
-nohup "$PROGRAM" dashboard --hifi --port "$PORT" > "$LOG" 2>&1 &
-SERVER=$!
-
+{start}
 for i in $(seq 1 30); do
   sleep 0.3
   if healthy; then
     {open_cmd} "$URL" >/dev/null 2>&1
-    # Stay alive until the server stops (Ctrl+C has no terminal here; the
-    # dashboard's stop button or `murmurent dashboard --stop` ends it). If
-    # this script exited now, the system would end the server with it.
-    wait "$SERVER"
-    exit 0
+{wait}    exit 0
   fi
-  kill -0 "$SERVER" 2>/dev/null || break
-done
+{gone}done
 notify "The dashboard did not start. Details are in ~/.murmurent/dashboard.log"
 exit 1
 """
@@ -175,6 +202,23 @@ _PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 """
+
+
+def _mac_job(script: Path) -> bytes:
+    """launchd's description of the server: run the launcher with --serve.
+
+    It is kept inside the app and not in ``~/Library/LaunchAgents``, where the
+    system would start the dashboard at every login. There is no ``KeepAlive``,
+    so a stopped dashboard stays stopped. ``AbandonProcessGroup`` leaves alone
+    whatever the dashboard itself started (an editor window, say) when it stops.
+    """
+    return plistlib.dumps({
+        "Label": MAC_JOB,
+        "ProgramArguments": ["/bin/zsh", "-l", str(script), "--serve"],
+        "RunAtLoad": True,
+        "ProcessType": "Interactive",
+        "AbandonProcessGroup": True,
+    })
 
 
 def _mac_icon(png: Path, resources: Path) -> bool:
@@ -212,8 +256,9 @@ def _create_mac(user: str) -> LauncherResult:
     script.write_text(_launcher_script(
         "#!/bin/zsh -l", "open",
         "osascript -e \"display notification \\\"$1\\\" with title \\\"Murmurent Dashboard\\\"\" "
-        ">/dev/null 2>&1 || true;", user), encoding="utf-8")
+        ">/dev/null 2>&1 || true;", user, launchd=True), encoding="utf-8")
     script.chmod(0o755)
+    (resources / f"{MAC_JOB}.plist").write_bytes(_mac_job(script))
     (app / "Contents" / "Info.plist").write_text(_PLIST, encoding="utf-8")
     (app / "Contents" / "PkgInfo").write_text("APPL????", encoding="utf-8")
     png = icon_source()
