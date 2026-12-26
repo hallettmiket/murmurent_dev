@@ -86,6 +86,7 @@ nav:
       - "Code work: the blacksmith, the inspector and shared code": code_work.md
       - "The skills (slash commands)": skills.md
       - Choosing an agent's version: agent_versions.md
+      - "Lab in the loop: bench work in cycles": lab_loop.md
       - How Murmurent remembers (the three tiers): memory.md
       - Your Obsidian vault:
           - Layout & what Murmurent touches: obsidian-usage.md
@@ -161,6 +162,7 @@ nav:
       - "EDID gap decisions": edid_gap_decisions.md
       - "Why the Conscience is not a persona": conscience_persona.md
       - "Repositories and projects: review and plan": repos_and_projects_plan.md
+      - "Lab in the loop: the build plan": lab_loop_plan.md
       - Architecture diagrams: diagrams.md
       - Versioning: versioning.md
       - Code style: style/code-style.md

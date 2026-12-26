@@ -50,6 +50,7 @@ memory and infrastructure on top, when you want it.
 | Wondering how the trust model works | [Membership IDs & the trust chain](identity.md) |
 | Packaging a paper or a thesis so an examiner can question it | [Paper packages and the thesis built from them](paper_package.md) |
 | Keeping a lab notebook, capturing photos and recordings into it, and reporting from it to a supervisor or the lab | [The lab notebook](lab_notebook.md) |
+| Running a project in cycles of bench work, with written job memos, checked result tables and a signature at each stage | [Lab in the loop](lab_loop.md) |
 | Looking for a command | [CLI manual](cli_manual.md) |
 | Posing a question that several members answer, with the judge combining their answers | [Project questions](project_questions.md) |
 

@@ -227,7 +227,7 @@ designated_members: [{designated}]
 involvement: {involvement}        # people_led, or shared (a statistical model named in the design interprets)
 self_accept: false            # true only when one researcher does the bench work and accepts it
 max_cycles: 3
-max_repeats: 1                # repeats of one memo without a recorded deviation
+max_repeats: 1                # repeats of a cycle in a row before one is a recorded deviation
 budget: ''
 stopping_rule: ''
 reference_set: reference_set.csv

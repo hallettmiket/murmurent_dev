@@ -1,0 +1,4 @@
+SYNTHETIC plate reader export. Invented numbers, not a real instrument file.
+plate SYNTHETIC_P1  read 2026-12-01  resazurin  ex 560 em 590
+B2 71  B3 34  C2 88  C3 55  D2 97  D3 93
+E1 100  E2 110  E3 90  F1 10  F2 12  F3 8
