@@ -188,6 +188,11 @@ def _require_open_cycle(loop: Loop, cycle: int, act: str) -> None:
     if wrong:
         raise LoopError(f"the returns of cycle {cycle} cannot be relied on as they stand, so "
                         f"there is no {act.split(' ', 1)[-1]} yet:\n  " + "\n  ".join(wrong))
+    changed = [why for m in _memo.memos_of(loop, cycle)
+               if not m.record.error and (why := _memo.not_as_signed(m))]
+    if changed:
+        raise LoopError(f"a memo of cycle {cycle} is not the memo that was signed, so there is "
+                        f"no {act.split(' ', 1)[-1]} yet:\n  " + "\n  ".join(changed))
     still = open_memos(loop, cycle)
     if still:
         raise LoopError(f"cycle {cycle} still has open memos: {', '.join(still)}. Each is "

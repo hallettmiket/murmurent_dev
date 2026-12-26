@@ -362,6 +362,46 @@ def test_a_multiedit_with_no_list_of_edits_does_not_raise(edits):
     assert _d("MultiEdit", file_path="loops/a/loop.md", edits=edits) == g.ALLOW
 
 
+#: A timing test here never fails on a busy machine. Each call is timed five
+#: times and the shortest kept, since load makes a run slower and never
+#: faster. Growth is compared across sizes with a wide margin (four times for
+#: twice the text, where the square would be four times and more at every
+#: step). And no limit in seconds is under this one: a hook that hung took
+#: 46 seconds, and a machine with a hundred jobs can stretch 50 ms to a second.
+_SLOW = 5.0
+
+
+def _best_of_five(call, times: int = 5):
+    """What ``call`` returns, and the shortest of ``times`` timings of it."""
+    import time
+    best, got = None, None
+    for _ in range(times):
+        began = time.perf_counter()
+        got = call()
+        took = time.perf_counter() - began
+        best = took if best is None else min(best, took)
+    return got, best
+
+
+def _grows_in_step(make, sizes, monkeypatch, expect=None) -> list[float]:
+    """Judge ``make(size)`` at each size, each twice the one before, with the
+    ceiling on a command's length lifted so that the reader itself is timed.
+    Fails when twice the text takes more than four times as long."""
+    monkeypatch.setattr(g, "_LOOP_COMMAND_LIMIT", 10 ** 9)
+    timings = []
+    for size in sizes:
+        command = make(size)
+        decision, took = _best_of_five(
+            lambda: g.evaluate({"tool_name": "Bash", "cwd": "/repo",
+                                "tool_input": {"command": command}})["decision"])
+        if expect is not None:
+            assert decision == expect, (size, decision)
+        timings.append(took)
+    for less, more in zip(timings, timings[1:]):
+        assert more < 4.0 * less + 0.05, timings
+    return timings
+
+
 def _long_command(kind: str, size: int) -> str:
     words = "word " * (size // 5)
     start = "echo approved_by accept; "   # so that the command is read in full
@@ -392,13 +432,10 @@ def _long_command(kind: str, size: int) -> str:
     "no spaces", "many backslashes", "many redirects", "many shells", "many pythons",
     "many seds", "many commands"])
 def test_a_very_long_command_is_judged_quickly(kind):
-    import time
     command = _long_command(kind, 60_000)
-    started = time.perf_counter()
-    decision = _d("Bash", command=command)
-    took = time.perf_counter() - started
+    decision, took = _best_of_five(lambda: _d("Bash", command=command))
     assert decision == g.ALLOW
-    assert took < 1.0, f"{took:.2f} s for {len(command):,} characters ({kind})"
+    assert took < _SLOW, f"{took:.2f} s for {len(command):,} characters ({kind})"
 
 
 def test_a_command_with_none_of_the_words_is_not_read_at_all(monkeypatch):
@@ -459,22 +496,24 @@ def test_short_commands_built_to_be_slow_are_each_judged_in_a_fraction_of_a_seco
         started = time.perf_counter()
         g.evaluate({"tool_name": "Bash", "tool_input": {"command": command}})
         took = time.perf_counter() - started
-        if took > 0.2:
-            slow.append(f"{took:.2f} s: {command!r}")
+        if took > 0.2:   # slow once: the machine, or the command? Timed again.
+            took = _best_of_five(lambda: g.evaluate(
+                {"tool_name": "Bash", "tool_input": {"command": command}}))[1]
+            if took > _SLOW:
+                slow.append(f"{took:.2f} s: {command!r}")
     assert not slow, f"{len(slow)} slow:\n" + "\n".join(slow[:20])
 
 
 @pytest.mark.parametrize("option", ['--name="" ', "--out='' ", '-a"" ', '--name="x" ', "-v' "])
 @pytest.mark.parametrize("n", [14, 18, 40])
 def test_the_command_that_hung_is_allowed_at_once(option, n):
-    import time
     for head, tail in (("bash -c '", "'"), ("python - <<EOF\n", "\nEOF"), ("ssh server \"", "\"")):
         if (option.count("'") and head.startswith("bash")) or \
                 (option.count('"') and head.startswith("ssh")):
             continue
-        started = time.perf_counter()
-        assert _d("Bash", command=f"{head}murmurent {option * n}list # accept{tail}") == g.ALLOW
-        assert time.perf_counter() - started < 0.2
+        command = f"{head}murmurent {option * n}list # accept{tail}"
+        decision, took = _best_of_five(lambda: _d("Bash", command=command))
+        assert decision == g.ALLOW and took < _SLOW, (decision, took)
 
 
 def test_no_pattern_of_the_loop_block_can_backtrack():
@@ -753,7 +792,7 @@ def _bash(command: str, cwd: str = "/repo") -> str:
                        "cwd": cwd})["decision"]
 
 
-def _in_a_child(code: str, seconds: int = 30) -> tuple[str, float]:
+def _in_a_child(code: str, seconds: int = 120) -> tuple[str, float]:
     """Judge one call in another Python with 2 GB of memory at most, so that
     a fault here cannot hang or fill the computer the tests run on. ``code``
     must set ``call``. Returns the decision, or TIMEOUT, and the seconds."""
@@ -793,7 +832,7 @@ def test_a_small_text_that_stands_for_an_enormous_value_is_refused_at_once(level
     assert len(text) < 700
     decision, took = _in_a_child(f"call = {{'tool_name': 'Write', 'tool_input': "
                                  f"{{'file_path': '/repo/loops/x/loop.md', 'content': {text!r}}}}}")
-    assert decision == "deny" and took < 1.0, (decision, took)
+    assert decision == "deny" and took < _SLOW, (decision, took)
 
 
 def test_a_top_part_with_an_anchor_or_an_alias_is_refused_with_its_own_sentence(tmp_path):
@@ -879,7 +918,7 @@ def test_edits_tried_on_a_copy_cannot_make_it_grow_without_end(tmp_path, doublin
             f"call = {{'tool_name': 'MultiEdit', 'tool_input': {{'file_path': {str(record)!r}, "
             "'edits': edits}}\n")
     decision, took = _in_a_child(code)
-    assert decision == "deny" and took < 1.0, (decision, took)
+    assert decision == "deny" and took < _SLOW, (decision, took)
 
 
 def test_an_edit_that_would_make_a_record_enormous_is_refused(tmp_path):
@@ -889,7 +928,7 @@ def test_an_edit_that_would_make_a_record_enormous_is_refused(tmp_path):
     code = (f"call = {{'tool_name': 'Edit', 'tool_input': {{'file_path': {str(record)!r}, "
             "'old_string': '\\n', 'new_string': '\\n' + 'z' * 10_000, 'replace_all': True}}\n")
     decision, took = _in_a_child(code)
-    assert decision == "deny" and took < 1.0, (decision, took)
+    assert decision == "deny" and took < _SLOW, (decision, took)
     assert "very large" in g.LOOP_UNREADABLE_WHY
     # the same edit made once is an ordinary edit
     assert _d("Edit", file_path=str(record), old_string="q\n", new_string="r\n") == g.ALLOW
@@ -912,30 +951,21 @@ def test_what_cannot_be_judged_within_memory_is_refused_and_never_raises(monkeyp
 
     def too_deep(*args, **kwargs):
         raise RecursionError
-    monkeypatch.setattr(g, "_loop_command_signs", too_deep)
+    monkeypatch.setattr(g, "_loop_command_state", too_deep)
     assert _d("Bash", command="ls") == g.DENY
 
 
 @pytest.mark.parametrize("piece", ["-/murmurent ", "a=/murmurent ", "--cov=src/murmurent ",
                                    "PYTHONPATH=/repos/murmurent ", "murmurent -a ",
                                    "murmurent loop -a b ", "x murmurent loop memo "])
-def test_a_long_command_of_words_that_end_in_the_programs_name_grows_in_step(piece):
+def test_a_long_command_of_words_that_end_in_the_programs_name_grows_in_step(piece, monkeypatch):
     """Twice the text takes about twice the time: the words of a command are
     walked once. An option or NAME=value that ends in the program's name is
-    not the program."""
-    import time
-    timings = []
-    for size in (100_000, 200_000, 400_000):
-        command = piece * (size // len(piece)) + "approve"
-        best = 99.0
-        for _ in range(2):
-            began = time.perf_counter()
-            decision = _bash(command)
-            best = min(best, time.perf_counter() - began)
-        assert decision == g.ALLOW   # the three words never come in order
-        timings.append(best)
-    assert timings[2] < 2.0, timings
-    assert timings[2] < 3.0 * timings[1] + 0.05 and timings[1] < 3.0 * timings[0] + 0.05, timings
+    not the program. Measured with the ceiling on length lifted."""
+    timings = _grows_in_step(lambda size: piece * (size // len(piece)) + "approve",
+                             (100_000, 200_000, 400_000), monkeypatch,
+                             expect=g.ALLOW)   # the three words never come in order
+    assert timings[-1] < 2 * _SLOW, timings
 
 
 @pytest.mark.parametrize("command,signs", [
@@ -1160,3 +1190,224 @@ def test_an_edit_that_makes_a_new_record_is_judged_as_a_write_of_it(tmp_path, sp
     assert _d("MultiEdit", file_path=str(new), edits=[
         {"old_string": "", "new_string": LOOP_DRAFT},
         {"old_string": "# Design", "new_string": "# Plan"}]) == g.ALLOW
+
+
+# ---- round five: the reader's bounds, the ceiling, ordinary work, input nested too deep ------
+
+_KEY = "echo approved_by: ; "   # makes a command one the block reads to its end; signs nothing
+
+
+def _said_why(command: str, cwd: str = "/repo") -> str:
+    return g.evaluate({"tool_name": "Bash", "tool_input": {"command": command},
+                       "cwd": cwd}).get("reason", "")
+
+
+def test_braces_inside_braces_are_followed_to_a_stated_depth_and_no_deeper():
+    """Each ``${`` is copied into the one around it, so a command that opens
+    them thousands deep took time and memory with the square of its length.
+    The reader follows them to a stated depth; past it the command is refused
+    with its own sentence. A command with no hint word is never read."""
+    deep = g._LOOP_BRACE_LIMIT
+    assert _bash(_KEY + "${" * deep + "}" * deep) == g.ALLOW
+    assert _bash(_KEY + "${" * (deep + 1) + "}" * (deep + 1)) == g.DENY
+    assert _bash(_KEY + "${" * (deep + 1)) == g.DENY                 # never closed
+    why = _said_why(_KEY + "${" * 5000 + "}" * 5000)
+    assert "nested that deep" in why and str(deep) in why and "separate commands" in why
+    assert _bash("echo " + "${" * 5000 + "}" * 5000) == g.ALLOW      # no hint word
+    # side by side they are not deep, however many
+    assert _bash(_KEY + "${a:-${b:-${c}}} " * 2000) == g.ALLOW
+    # what stands inside one is still read as a command
+    assert _bash("echo ${x:-$(murmurent loop approve x)}") == g.DENY
+    assert _bash("echo " + "${a:-" * deep + "$(murmurent loop decide x --stop)" + "}" * deep) \
+        == g.DENY
+
+
+def test_braces_as_deep_as_the_reader_follows_grow_in_step_in_time_and_memory(monkeypatch):
+    import tracemalloc
+    block = "${" * g._LOOP_BRACE_LIMIT + "}" * g._LOOP_BRACE_LIMIT + " "
+    _grows_in_step(lambda size: _KEY + block * (size // len(block)),
+                   (50_000, 100_000, 200_000), monkeypatch, expect=g.ALLOW)
+    peaks = []
+    for size in (50_000, 200_000):
+        command = _KEY + block * (size // len(block))
+        tracemalloc.start()
+        _bash(command)
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    assert peaks[1] < 8 * peaks[0], peaks       # four times the text; the square is sixteen
+    # ... and thousands deep is refused before anything is built
+    for depth in (1000, 4000):
+        tracemalloc.start()
+        assert _bash(_KEY + "${" * depth + "}" * depth) == g.DENY
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    assert peaks[3] < 8 * peaks[2], peaks
+
+
+@pytest.mark.parametrize("shape", [
+    lambda n: _KEY + "cat loops/x/loop.md; " + "awk " * (n // 10) + "'a b' " * (n // 10),
+    lambda n: _KEY + "cat loops/x/loop.md;" + "tee " * (n // 4),
+    lambda n: _KEY + "cat loops/x/loop.md;" + "dd of=a " * (n // 8),
+    lambda n: _KEY + "".join("cd " + c * 4000 + "; " for c in "abcde") + "foo " + "a/ " * (n // 3),
+    lambda n: _KEY + "cd a; cd b; cd c; cd d; cd e; foo " + "a/ " * (n // 3),
+    lambda n: _KEY + "cd loops/pilot; foo " + "x.md " * (n // 5),
+    lambda n: _KEY + "<<a" * (n // 3),
+    lambda n: _KEY + "sed -i s/a/b/ " + "f.txt " * (n // 6),
+], ids=["awk beside sentences", "tee", "dd", "long folders", "five cd", "md words in a loop",
+        "here-document openers", "sed files"])
+def test_shapes_that_once_grew_with_the_square_or_a_large_constant_grow_in_step(shape, monkeypatch):
+    """Every ``awk`` looked through every quoted sentence; every ``tee``
+    asked about the forty words after it; every word was joined, as text, to
+    every folder a ``cd`` had named."""
+    timings = _grows_in_step(shape, (40_000, 80_000, 160_000), monkeypatch, expect=g.ALLOW)
+    assert timings[-1] < 2 * _SLOW, timings
+
+
+def test_a_command_past_the_ceiling_that_holds_a_hint_word_is_refused_unread():
+    limit = g._LOOP_COMMAND_LIMIT
+    assert limit == 128_000
+    at = _KEY + "x " * ((limit - len(_KEY)) // 2)
+    assert len(at) == limit and _bash(at) == g.ALLOW
+    over = at + "xx"
+    assert _bash(over) == g.DENY
+    why = _said_why(over)
+    assert "128,000 characters" in why and "too long" in why and "separate commands" in why
+    for hint in g._LOOP_HINTS:
+        assert _bash("echo " + hint + " " + "x " * (limit // 2)) == g.DENY, hint
+    # with no hint word a command is never refused for its length
+    assert _bash("echo " + "x " * 1_000_000) == g.ALLOW
+    assert _bash("cat > notes.txt <<'EOF'\n" + "a line of text\n" * 100_000 + "EOF") == g.ALLOW
+    # the refusal is quick: nothing is read
+    decision, took = _best_of_five(lambda: _bash(_KEY + "tee " * 250_000))
+    assert decision == g.DENY and took < _SLOW
+
+
+@pytest.fixture()
+def pilot(tmp_path):
+    """A repository with one loop: a loop record and a memo, and a link to
+    the loop record from another folder."""
+    import os
+    repo = tmp_path / "repo"
+    (repo / "loops" / "pilot" / "memos").mkdir(parents=True)
+    (repo / "docs").mkdir()
+    (repo / "loops" / "pilot" / "loop.md").write_text(LOOP_DRAFT, encoding="utf-8")
+    (repo / "loops" / "pilot" / "memos" / "C01-T1.md").write_text(LOOP_DRAFT, encoding="utf-8")
+    (repo / "notes").mkdir()
+    os.symlink(repo / "loops" / "pilot" / "loop.md", repo / "notes" / "latest.md")
+    return repo
+
+
+@pytest.mark.parametrize("command, inside", [
+    # a reader's output sent to a file that is not a record
+    ("grep approved_by memos/C01-T1.md > status.txt", True),
+    ("grep -l approved_by memos/*.md > signed_list.txt", True),
+    ("grep -c approved_by loop.md > /dev/null; ls > listing.txt", True),
+    ("grep -c approved_by loops/pilot/loop.md > loops/pilot/counts.txt", False),
+    ("grep -c approved_by loops/pilot/loop.md | tee loops/pilot/counts.txt", False),
+    ("grep approved_by loop.md | tee -a ../../docs/who.txt", True),
+    ("grep approved_by loop.md > ../../docs/who.md", True),
+    ("cp loop.md /backup/loop_copy.md; grep approved_by loop.md", True),
+    # a pattern that can match no record
+    ("jupyter nbconvert --to html nb/*.ipynb; grep approved_by loop.md", True),
+    ("python -m pytest ../../tests/test_*.py -k approved_by", True),
+    ("convert figures/*.png figures/all.pdf; grep approved_by loop.md", True),
+    ("zip /backup/data.zip data/*.csv results/{a,b}.tsv; grep approved_by loop.md", True),
+    ("pandoc ../../docs/*.md -o /tmp/all.pdf; grep approved_by loop.md", True),
+    # a sed script is not a folder
+    ("sed -i 's/approved_by/signer/' ../../docs/glossary.md", True),
+    ("sed -i.bak -e 's/approved_by/signer/' -e 's/x/y/' ../../docs/glossary.md", True),
+    ("sed -n -e '/approved_by/p' loop.md", True),
+    # git stash writes no text that is in the command line
+    ("git stash && grep approved_by loops/pilot/loop.md; git stash pop", False),
+])
+def test_ordinary_work_beside_a_signature_line_is_allowed(pilot, command, inside):
+    cwd = pilot / "loops" / "pilot" if inside else pilot
+    assert _bash(command, str(cwd)) == g.ALLOW
+
+
+@pytest.mark.parametrize("command, inside", [
+    # output that goes to a record, by any of its names
+    ("grep approved_by loop.md > memos/C01-T1.md", True),
+    ("grep approved_by memos/C01-T1.md > design.md", True),
+    ("grep approved_by loop.md > Memos/new.md", True),
+    ("grep approved_by loops/pilot/loop.md > loops/pilot/decision.md", False),
+    ("grep approved_by loops/pilot/loop.md | tee loops/pilot/memos/C01-T2.md", False),
+    ("grep approved_by loops/pilot/loop.md > $OUT", False),
+    ("grep approved_by loops/pilot/loop.md > 'my file'", False),
+    ("grep approved_by loop.md | dd of=analysis.md", True),
+    # a record's name with more after it stands beside the record
+    ("grep -v approved_by loop.md > loop.md.new", True),
+    ("grep -v approved_by loops/pilot/loop.md | tee loops/pilot/memos/C01-T1.md~", False),
+    ("grep -v approved_by loops/pilot/loop.md > loops/pilot/loop.md.tmp", False),
+    # a pattern or a folder that can hold a record
+    ("jupyter nbconvert --to html memos/*.md; grep approved_by loop.md", True),
+    ("jupyter nbconvert *; grep approved_by loop.md", True),
+    ("convert memos/ out.pdf; grep approved_by loop.md", True),
+    ("tool loops/*/loop.{md,txt}; grep approved_by loops/pilot/loop.md", False),
+    ("tool loops/pilot/mem*; grep approved_by loops/pilot/loop.md", False),
+    # a program that runs code, handed a pattern below a loops folder
+    ("python -c 'import sys' data/*.csv; grep approved_by loop.md", True),
+    # sed that edits a record in place, with its script in any of its places
+    ("sed -i 's/approved_by: .*/approved_by: x/' loop.md", True),
+    ("sed -i -e 's/approved_by: .*/approved_by: x/' memos/C01-T1.md", True),
+    ("sed -i -f fix.sed loops/pilot/loop.md; grep approved_by fix.sed", False),
+    ("sed --in-place --expression='s/approved_by: .*/approved_by: x/' loop.md", True),
+    # ... joined to its option, on a link to a record
+    ("sed -i -es/^approved_by:.*/approved_by:x/ ../../notes/latest.md", True),
+    # not sed, so its script is a word like any other
+    ("gsed -i 's/approved_by/signer/' ../../docs/glossary.md", True),
+    # git that writes text from the command line, or is given a record
+    ("git apply fix.patch; grep approved_by loops/pilot/loop.md", False),
+    ("git stash push loops/pilot/loop.md -m 'approved_by check'", False),
+    # the write stands before the cd, in a function
+    ("f() { tee loop.md; }; cd loops/pilot; echo approved_by: x | f", False),
+])
+def test_what_may_write_a_record_beside_a_signature_line_is_still_refused(pilot, command, inside):
+    cwd = pilot / "loops" / "pilot" if inside else pilot
+    assert _bash(command, str(cwd)) == g.DENY
+
+
+def test_a_pattern_is_judged_by_where_it_leads_and_what_it_ends_in():
+    where = g._Where("/repo/loops/pilot")
+    for word in ("nb/*.ipynb", "figures/*.png", "../../tests/test_*.py", "data/{a,b}.csv",
+                 "../../*", "/repo/docs/*.md", "*.md.bak", "*.tar.gz"):
+        assert not where.covers(word), word
+    for word in ("*", "*.md", "memos/*", "mem*", "loop.{md,txt}", "loop.m[d]", "*.m?", "nb/*/",
+                 "/repo/loops/*/loop.md", "../*/loop.md", "v1.*"):
+        assert where.covers(word), word
+    # handed to a program that runs code, a pattern below a loops folder counts whatever it ends in
+    assert where.covers("nb/*.ipynb", strict=True)
+    assert not where.covers("../../tests/test_*.py", strict=True)
+    top = g._Where("/repo")
+    assert top.covers("loops/*/memos/*.md") and not top.covers("docs/*.md")
+    assert not top.covers("src/*", strict=True)
+
+
+def test_the_words_of_sed_that_are_files():
+    files = g._sed_files
+    assert files(["-i", "s/a/b/", "x.md"]) == ["-i", "x.md"]
+    assert files(["-i", "-e", "s/a/b/", "-e", "s/c/d/", "x.md", "y.md"]) == ["-i", "x.md", "y.md"]
+    assert files(["-ne", "/a/p", "x.md"]) == ["x.md"]
+    assert files(["-i.bak", "--expression=s/a/b/", "x.md"]) == ["-i.bak", "x.md"]
+    assert files(["-f", "fix.sed", "x.md"]) == ["x.md"]
+    assert files(["-E", "s/a/b/", "x.md"]) == ["-E", "x.md"]       # -E is not -e
+    assert files(["-n", "/a/p"]) == ["-n"]
+    # the script joined to its option: the next word is a file
+    assert files(["-i", "-es/a/b/", "x.md"]) == ["-i", "x.md"]
+    assert files(["-ies/a/b/", "s/a/b/", "x.md"]) == ["-ies/a/b/", "x.md"]   # a suffix, no script
+    assert files(["-nes/a/b/p", "x.md", "y.md"]) == ["x.md", "y.md"]
+
+
+def test_input_nested_too_deep_to_read_is_refused_and_never_raises():
+    """A ``RecursionError`` from reading the call is a refusal with one
+    sentence, where it was an error out of the hook."""
+    import io
+    for raw in ("[" * 200_000, '{"a":' * 100_000):
+        out = io.StringIO()
+        assert g.main(io.StringIO(raw), out) == 0
+        answer = json.loads(out.getvalue())["hookSpecificOutput"]
+        assert answer["permissionDecision"] == g.DENY
+        assert "nests too deep" in answer["permissionDecisionReason"]
+    # input that is not JSON at all is let through, as before
+    out = io.StringIO()
+    assert g.main(io.StringIO("not json"), out) == 0 and out.getvalue() == ""

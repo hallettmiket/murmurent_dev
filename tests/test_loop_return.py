@@ -1239,3 +1239,125 @@ def test_a_return_that_was_replaced_is_still_one_that_was_filed(world):
     again = ret.returns_of(memo(world, memo_id))[0]
     assert first.k == again.k == 1
     assert any("has no line in the memo's history" in s for s in ret.not_as_filed(again))
+
+
+# ---- a memo changed after it was signed stops what follows -----------------------------------
+
+_WHY_LINE = "SYNTHETIC line for why."
+
+
+def _change_memo_text(world, memo_id):
+    world.edit(memo_file(world, memo_id), _WHY_LINE, _WHY_LINE + " Changed after the result.")
+
+
+def _put_memo_text_back(world, memo_id):
+    world.edit(memo_file(world, memo_id), _WHY_LINE + " Changed after the result.", _WHY_LINE)
+
+
+def _correction(world, memo_id, replaces, n=2):
+    return world.run(
+        "return", memo_id, str(table_for(world, memo_id, "ok", name=f"SYNTHETIC_result_{n}.csv")),
+        "--original", str(original_file(world, f"SYNTHETIC_reader_export_{n}.txt")),
+        "--report", str(report_file(world)), "--supersedes", str(replaces),
+        "--reason", "SYNTHETIC: the earlier file was the wrong plate", user="bench")
+
+
+def test_a_memo_changed_after_its_result_stops_the_correction_the_acceptance_and_the_cycle(world):
+    """The memo's own text is changed once its result is back. A correction
+    is not a way round the memo's signature: it is refused at the door and
+    files nothing. The acceptance, both forms of the analysis and the decision
+    stop with the sentence ``loop check`` gives. Putting the text back lets
+    the cycle go on."""
+    from .loop_fixtures import write_analysis
+    signed_design(world)
+    memo_id = returned(world, "ok")
+    _change_memo_text(world, memo_id)
+    before = data_files(world)
+    assert lm.rested_on_changed(memo(world, memo_id)) is None
+    sentence = "its signature is changed since"
+    filed = _correction(world, memo_id, 1)
+    assert filed.exit_code != 0 and "nothing was filed" in filed.output
+    assert sentence in filed.output and "is not what was signed" in filed.output
+    assert data_files(world) == before and len(ret.returns_of(memo(world, memo_id))) == 1
+    for words in (("memo", "accept", memo_id), ("analyze", LOOP),
+                  ("analyze", LOOP, "--with-reading"),
+                  ("decide", LOOP, "--stop", "--reason", "SYNTHETIC: the stopping rule was met")):
+        out = world.run(*words, user="member")
+        assert out.exit_code != 0, words
+        assert sentence in out.output and memo_id in out.output, (words, out.output)
+    assert state(world, memo_id).state == lm.RETURNED
+    assert not (world.loop_dir / "cycle_01" / "decision.md").exists()
+    code, said = check_exit(world)
+    assert code != 0 and sentence in said
+    # the text put back: the signature holds again and everything goes on
+    _put_memo_text_back(world, memo_id)
+    assert lm.not_as_signed(memo(world, memo_id)) == ""
+    world.ok("memo", "accept", memo_id, user="member")
+    world.ok("analyze", LOOP, user="member")
+    write_analysis(world)
+    world.ok("analyze", LOOP, "--with-reading", user="member")
+    write_analysis(world, comparison=True)
+    world.ok("decide", LOOP, "--stop", "--reason", "SYNTHETIC: the stopping rule was met",
+             user="member")
+    assert check_exit(world)[0] == 0
+
+
+def test_a_memo_changed_after_its_result_was_accepted_stops_the_analysis_and_the_decision(world):
+    signed_design(world)
+    memo_id = returned(world, "ok")
+    world.ok("memo", "accept", memo_id, user="member")
+    _change_memo_text(world, memo_id)
+    for words in (("analyze", LOOP), ("decide", LOOP, "--stop", "--reason", "SYNTHETIC: met")):
+        out = world.run(*words, user="member")
+        assert out.exit_code != 0 and "is not the memo that was signed" in out.output, out.output
+        assert "its signature is changed since" in out.output
+    _put_memo_text_back(world, memo_id)
+    world.ok("analyze", LOOP, user="member")
+
+
+def test_a_changed_memo_is_told_apart_from_a_changed_format(world):
+    """The signature is one fingerprint of the memo, the format and the
+    design. Which of them changed is read off what the return recorded: only
+    a changed format (or design) leaves the correction route open."""
+    signed_design(world)
+    memo_id = returned(world, "ok")
+    _later_remark(world)
+    assert not state(world, memo_id).signed.valid
+    assert lm.rested_on_changed(memo(world, memo_id)) == ["format"]
+    assert lm.not_as_signed(memo(world, memo_id)) == ""
+    # the memo changed as well: the correction is refused, and so is the acceptance
+    _change_memo_text(world, memo_id)
+    assert lm.rested_on_changed(memo(world, memo_id)) is None
+    assert _correction(world, memo_id, 1).exit_code != 0
+    assert world.run("memo", "accept", memo_id, user="member").exit_code != 0
+    # the memo put back: only the format differs, and the correction goes through
+    _put_memo_text_back(world, memo_id)
+    assert _correction(world, memo_id, 1).exit_code == 0
+    world.ok("memo", "accept", memo_id, user="member")
+    assert check_exit(world)[0] == 0
+    world.ok("analyze", LOOP, user="member")
+
+
+def test_a_memo_whose_signed_parts_no_return_records_counts_as_changed(world):
+    """Where the two cannot be told apart: the fingerprint in the memo's
+    signature is not the one any return recorded (typed over by hand, or a
+    record from before returns recorded it). That is not excused."""
+    signed_design(world)
+    memo_id = returned(world, "ok")
+    stamped = str(memo(world, memo_id).meta["approved" + "_hash"])
+    world.edit(memo_file(world, memo_id), stamped, "0" * len(stamped))
+    assert ret.signed_parts_then(memo(world, memo_id)) is None
+    assert lm.rested_on_changed(memo(world, memo_id)) is None
+    assert "no return of it records what was" in lm.not_as_signed(memo(world, memo_id))
+    assert world.run("memo", "accept", memo_id, user="member").exit_code != 0
+    assert _correction(world, memo_id, 1).exit_code != 0
+
+
+def test_a_memo_in_progress_is_not_judged_by_the_rule_for_a_result_that_is_back(world):
+    signed_design(world)
+    memo_id = memo_to(world, "in progress")
+    _change_memo_text(world, memo_id)
+    assert lm.not_as_signed(memo(world, memo_id)) == ""      # ``loop return`` has its own refusal
+    out = world.run("return", memo_id, str(table_for(world, memo_id, "ok")),
+                    "--original", str(original_file(world)), user="bench")
+    assert out.exit_code != 0 and "signed again before a result is returned" in out.output

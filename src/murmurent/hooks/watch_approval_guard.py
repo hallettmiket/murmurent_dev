@@ -64,10 +64,20 @@ any folder:
   records, is refused unless its program is one of a short list that only
   read (``grep``, ``cat``, ``head``, ``diff``, a ``sed`` or ``awk`` that
   does not edit in place, ``git diff|log|show|grep|add|commit`` and the
-  like) and its output does not go into a record. The folder a command is
-  in is followed from the session's own through ``cd`` and ``pushd``; after
-  a ``cd`` that cannot be followed, a write is refused. Reading a record is
-  not refused, wherever the output goes.
+  like) and its output does not go into a record. A pattern that can match
+  no record is not one (``nb/*.ipynb``, ``../../tests/test_*.py``), and the
+  script of a ``sed`` is not a file. The folder a command is in is followed
+  from the session's own through ``cd`` and ``pushd``; after a ``cd`` that
+  cannot be followed, a write is refused. Reading a record is not refused,
+  and its output may go to any file that is not a record. A file named as a
+  record with more after the name (``loop.md.new``) counts as the record.
+- A ``Bash`` command that holds a word a sign-off could use (``approve``,
+  ``accept``, ``_by`` and a few more) and is longer than 128,000 characters,
+  or opens ``${`` inside ``${`` more than 16 deep. Such a command would have
+  to be read to its end, and the time that takes grows with its length. It
+  is refused unread, with its own sentence, which says to run the parts as
+  separate commands. A command with none of those words is never read and
+  never refused, whatever its length.
 - A record is the same record through a symbolic link and in other letter
   case (``Loops/x/Loop.md``).
 - A ``Bash`` command that runs ``murmurent loop approve``, ``murmurent loop
@@ -152,10 +162,15 @@ _APPROVES = re.compile(
 # substitutions and here-documents. What it returns is cut into simple
 # commands and words with ``str.split``, and the signing words, the stamp keys
 # and the paths of records are then looked for with plain loops over those
-# words. Each regular expression left here is one class of characters,
-# repeated or not, which cannot backtrack. A record that is written or edited
-# is read with the reader murmurent itself uses for records, and judged by
-# what that reader finds in it.
+# words: each word is asked about a bounded number of times, and a folder is
+# kept as a list of its parts and never joined to a word as text. Each regular
+# expression left here is one class of characters, repeated or not, which
+# cannot backtrack. So the time taken grows with the length of the command
+# and no faster, and two limits keep that time short: a command past
+# ``_LOOP_COMMAND_LIMIT`` characters is refused unread, and so is one that
+# nests ``${`` deeper than ``_LOOP_BRACE_LIMIT``. A record that is written or
+# edited is read with the reader murmurent itself uses for records, and
+# judged by what that reader finds in it.
 
 import datetime as _datetime  # noqa: E402
 import os as _os  # noqa: E402
@@ -175,6 +190,15 @@ LOOP_ALIAS_WHY = ("the top part of this record under loops/ (between the two `--
                   "uses a YAML anchor or alias (`&name`, `*name`). A loop's record does not "
                   "use them: a value written that way can stand for a sign-off line without "
                   "showing it. Write each value out in full. For the rest: " + LOOP_WHY)
+LOOP_LONG_WHY = ("this command is longer than {limit:,} characters and holds a word that a "
+                 "sign-off in a lab-in-the-loop project could use, so the hook would have to "
+                 "read it to its end, and it is too long for the hook to read in time. Run "
+                 "its parts as separate commands, and put a long text into a file with the "
+                 "Write tool")
+LOOP_DEEP_WHY = ("this command opens `${{` inside `${{` more than {limit} deep and holds a word "
+                 "that a sign-off in a lab-in-the-loop project could use. The hook does not "
+                 "read a command nested that deep. Write it without the nesting, or run its "
+                 "parts as separate commands")
 
 _LOOP_STAMP_KEYS = ("approved_by", "approved", "approved_hash")
 #: A loop's records: these four names, and every ``.md`` in these two folders,
@@ -198,6 +222,15 @@ _LOOP_DEPTH_LIMIT = 20
 #: reads it: brackets left open, and blanks at the start of a line.
 _LOOP_BRACKET_LIMIT = 100
 _LOOP_INDENT_LIMIT = 200
+#: A command longer than this that holds one of the hint words is refused
+#: unread: the time the reader takes grows with the length, and the hook has
+#: a few seconds. A command with no hint word is never read, whatever its
+#: length.
+_LOOP_COMMAND_LIMIT = 128_000
+#: How deep ``${`` may open inside ``${`` in a command. Each level is copied
+#: into the one around it, so the depth is bounded to keep the reading in
+#: step with the length.
+_LOOP_BRACE_LIMIT = 16
 #: The most edits one MultiEdit call may make to a record.
 _LOOP_EDIT_LIMIT = 200
 #: How many words of one command may be looked up on the disk (to follow a
@@ -280,6 +313,10 @@ _FIND_ACTS = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprin
                         "-fls", "-fprint0"))
 _WRITE_MODES = tuple(q + mode + q for q in "'\"" for mode in (
     "w", "a", "x", "wb", "ab", "xb", "wt", "at", "w+", "a+", "r+", "rb+", "r+b", "wb+", "w+b"))
+
+
+class _TooDeep(Exception):
+    """A command nests ``${`` deeper than the reader follows."""
 
 
 class _Frame:
@@ -386,10 +423,14 @@ def _read_shell(command: str) -> tuple[list[str], list[str], list[str]]:
     and a comment left out. ``said``: the quoted sentences, and the
     here-documents that are text for a file or a message. ``fed``: the
     here-documents handed to anything else (an interpreter, a shell). Every
-    character is looked at once, so the time taken grows with the length and
-    no faster.
+    character is looked at once. The one thing copied more than once is the
+    inside of a ``${ }``, into the level around it, so ``${`` inside ``${`` is
+    followed ``_LOOP_BRACE_LIMIT`` deep and no deeper (``_TooDeep`` is raised
+    past that). With that bound the time and the memory taken grow with the
+    length and no faster.
     """
     run: list[str] = []
+    braces = 0   # how many ``${`` are open
     said: list[str] = []
     fed: list[str] = []
     pending: list[tuple[str, bool, bool]] = []
@@ -442,6 +483,7 @@ def _read_shell(command: str) -> tuple[list[str], list[str], list[str]]:
                 # The end of a ``${ }``: one word, whatever stands in it.
                 # It is also read as a command: a newer shell runs ``${ cmd; }``.
                 stack.pop()
+                braces -= 1
                 inner = "".join(frame.chunks)
                 run.append(inner)
                 stack[-1].chunks.append(("${" + inner + "}").translate(_INERT_TABLE))
@@ -481,6 +523,9 @@ def _read_shell(command: str) -> tuple[list[str], list[str], list[str]]:
                 stack.append(_Frame("sub", command[i + 2:i + 3] == "("))
                 i += 2
             elif following == "{":
+                braces += 1
+                if braces > _LOOP_BRACE_LIMIT:
+                    raise _TooDeep
                 stack.append(_Frame("brace"))
                 i += 2
             elif following == '"':
@@ -733,13 +778,29 @@ def _record_parts(parts: list[str]) -> bool:
     """True when the parts of a path are a loop's record. Folder and file
     names are compared without regard to letter case: on a disk that ignores
     case ``Loops/x/Loop.md`` is the record itself."""
-    if len(parts) < 3:
-        return False
-    low = [part.lower() for part in parts]
-    if "loops" not in low[:-2]:
+    return _record_low([part.lower() for part in parts])
+
+
+def _record_low(low: list[str]) -> bool:
+    """``_record_parts`` for parts that are already in lower case."""
+    if len(low) < 3 or "loops" not in low[:-2]:
         return False
     return low[-1] in _LOOP_RECORD_NAMES or (
         low[-1].endswith(".md") and low[-2] in _LOOP_RECORD_FOLDERS)
+
+
+def _joined(base: list[str], more: list[str]) -> list[str]:
+    """The parts of a path that starts in ``base`` and goes on with ``more``.
+    Lists of parts, never one long text: a folder's name may be long, and a
+    command may hold many words to try against it."""
+    out = list(base)
+    for part in more:
+        if part == "..":
+            if out:
+                out.pop()
+        elif part not in ("", "."):
+            out.append(part)
+    return out
 
 
 def _resolved(path: str, cwd: str = "") -> str:
@@ -768,14 +829,18 @@ class _Where:
     """The folders a command line may be in as it runs: the one the session
     is in, and one more for each ``cd`` or ``pushd`` it makes. A file named
     without a folder is judged against each of them. ``lost`` is set when a
-    ``cd`` cannot be followed (a variable, a substitution, too many)."""
+    ``cd`` cannot be followed (a variable, a substitution, too many).
 
-    __slots__ = ("folders", "lost", "disk", "inside", "rooted")
+    ``budget`` is how many more times the disk may be asked, in a list of one
+    number so that two of these made for one command share it."""
 
-    def __init__(self, cwd: str) -> None:
+    __slots__ = ("folders", "low", "lost", "budget", "inside", "rooted")
+
+    def __init__(self, cwd: str, budget: list[int] | None = None) -> None:
         self.folders: list[list[str]] = []
+        self.low: list[list[str]] = []      # the same folders, in lower case
         self.lost = False
-        self.disk = _LOOP_DISK_LIMIT
+        self.budget = budget if budget is not None else [_LOOP_DISK_LIMIT]
         self.inside = False
         self.rooted = cwd.startswith("/")   # else a file's place on the disk is not known
         self._add(_path_parts(cwd))
@@ -790,7 +855,8 @@ class _Where:
             self.lost = True
             return
         self.folders.append(parts)
-        if "loops" in (part.lower() for part in parts):
+        self.low.append([part.lower() for part in parts])
+        if "loops" in self.low[-1]:
             self.inside = True
 
     def move(self, words: list[str]) -> None:
@@ -802,17 +868,17 @@ class _Where:
             return
         # From the latest folder, and from the first: a ``cd`` inside
         # brackets, or a ``popd``, leaves the command where it started.
+        more = _path_parts(target)
         for base in (self.folders[-1], self.folders[0]):
-            parts = _path_parts(target) if target.startswith(("/", "~")) \
-                else _path_parts("/".join(base + [target]))
-            self._add(parts)
+            self._add(more if target.startswith(("/", "~")) else _joined(
+                base, target.replace("\\", "/").split("/")))
 
     def _on_disk(self, parts: list[str]) -> list[str] | None:
         """Where the path with these parts leads on the disk, when it is
         there and leads somewhere else; a bounded number of times a command."""
-        if self.disk <= 0:
+        if self.budget[0] <= 0:
             return None
-        self.disk -= 1
+        self.budget[0] -= 1
         try:
             path = "/" + "/".join(parts)
             if len(path) > 4096 or "\x00" in path or not _os.path.lexists(path):
@@ -822,45 +888,71 @@ class _Where:
             return None
         return _path_parts(led) if led != path else None
 
-    def covers(self, word: str) -> bool:
+    def covers(self, word: str, strict: bool = False) -> bool:
         """True when ``word``, in a command, names a loop's record, a pattern
-        that could match one, or a folder that holds them."""
-        if "=" in word and self._covers(word.partition("=")[2]):   # --file=PATH, of=PATH
+        that could match one, or a folder that holds them. ``strict``: the
+        word is handed to a program that runs code, so a pattern below a
+        ``loops`` folder counts whatever it ends in."""
+        if "=" in word and self._covers(word.partition("=")[2], strict):   # --file=PATH, of=PATH
             return True
-        return not word.startswith("-") and self._covers(word)
+        return not word.startswith("-") and self._covers(word, strict)
 
-    def _covers(self, word: str) -> bool:
+    def _pattern(self, low: str, strict: bool) -> bool:
+        """A word with ``*``, ``?``, ``[`` or ``{`` in it. It cannot match a
+        record when what stands after its last such character is the end of
+        another kind of file's name (``nb/*.ipynb``, ``test_*.py``), or when
+        it leads out of every ``loops`` folder (``../../tests/*``)."""
+        more = low.replace("\\", "/").split("/")
+        if not strict and not low.endswith("/"):
+            last = more[-1]
+            ending = last[max(last.rfind(char) for char in "*?[]{}") + 1:]
+            if "." in ending and not ending.endswith(".md"):
+                return False
+        if low.startswith(("/", "~")):
+            return "loops" in _joined([], more)
+        return any("loops" in _joined(base, more) for base in self.low)
+
+    def _covers(self, word: str, strict: bool = False) -> bool:
         if not word or len(word) > 4096 or any(
                 c in word for c in ("$", "`", _SENTENCE, _REDIRECT)):
             return False
         low = word.lower()
-        last = low.rstrip("/").rsplit("/", 1)[-1]
         if any(char in low for char in _GLOB):
-            return self.inside or "loops" in low.split("/")
+            return self._pattern(low, strict)
+        last = low.rstrip("/").rsplit("/", 1)[-1]
         bare = "/" not in word and last not in (".", "..")
         folder_like = low.endswith("/") or last in (".", "..") or "." not in last
-        on_disk = self.disk > 0 and not word.startswith("~") and (
-            self.rooted or word.startswith("/"))
-        if not last.endswith(".md") and not (folder_like and not bare) and not on_disk:
-            return False   # in its text neither a record nor a folder, and no disk to ask
-        for base in self.folders:
-            parts = _path_parts(word) if word.startswith(("/", "~")) \
-                else _path_parts("/".join(base + [word]))
-            if _record_parts(parts):
-                return True
-            under = "loops" in (part.lower() for part in parts)
-            if under and folder_like and not bare:
-                return True
-            if not on_disk:
+        absolute = word.startswith(("/", "~"))
+        on_disk = not word.startswith("~") and (self.rooted or word.startswith("/"))
+        more = low.replace("\\", "/").split("/")
+        # In its text: a record or a folder of them. Only a word that could
+        # be one, in a command that is in or names a ``loops`` folder, is
+        # tried against the folders.
+        in_text = (last.endswith(".md") or (folder_like and not bare)) and (
+            self.inside or "loops" in more)
+        if not in_text and not (on_disk and self.budget[0] > 0):
+            return False
+        for n, base in enumerate([[]] if absolute else self.low):
+            parts = _joined(base, more)
+            under = "loops" in parts
+            if in_text:
+                if _record_low(parts):
+                    return True
+                if under and folder_like and not bare:
+                    return True
+            if not on_disk or self.budget[0] <= 0:
                 continue
-            led = self._on_disk(parts)
+            # The disk is asked about the path as it is written, not lowered.
+            real = _path_parts(word) if absolute else _joined(
+                self.folders[n], word.replace("\\", "/").split("/"))
+            led = self._on_disk(real)
             if led:   # a link: judged by where it leads
                 if _record_parts(led) or (
                         "loops" in (part.lower() for part in led) and "." not in led[-1]):
                     return True
             elif under and folder_like:
                 try:   # a bare word under loops/: a folder only if the disk says so
-                    if _os.path.isdir("/" + "/".join(parts)):
+                    if _os.path.isdir("/" + "/".join(real)):
                         return True
                 except (OSError, ValueError):
                     pass
@@ -926,28 +1018,112 @@ def _git_verb(rest: list[str]) -> str:
     return ""
 
 
+def _runs_code(base: str) -> bool:
+    """True for a program that runs code it is handed: a shell, Python,
+    another interpreter, ``xargs``, ``ssh`` and the like."""
+    return base in _TAKE_A_STRING or base in _HANDS_OVER or _is_python(base)
+
+
+def _sed_files(rest: list[str]) -> list[str]:
+    """The words after ``sed`` that are files, and not its script: the script
+    is what follows ``-e`` or ``-f`` (the next word, or the rest of the same
+    word), or else the first word that is not an option. A script such as
+    ``s/a/b/`` ends in a slash and is not a folder."""
+    out: list[str] = []
+    skip, script = False, False
+    for word in rest:
+        if skip:
+            skip = False
+        elif word in ("--expression", "--file"):
+            skip = script = True
+        elif word.startswith(("--expression=", "--file=")):
+            script = True
+        elif word.startswith("-") and not word.startswith("--") and len(word) > 1:
+            # One-letter options run together. ``i`` takes the rest as a
+            # suffix; ``e`` and ``f`` take the rest, or the next word.
+            for k, char in enumerate(word[1:], 1):
+                if char == "i":
+                    out.append(word)
+                    break
+                if char in "ef":
+                    script = True
+                    skip = k == len(word) - 1
+                    break
+            else:
+                out.append(word)
+        elif word.startswith("-") or word == _REDIRECT:
+            out.append(word)
+        elif not script:
+            script = True
+        else:
+            out.append(word)
+    return out
+
+
 def _names_and_writes(commands: list[list[str]], said: list[str], handed: list[str],
-                      cwd: str) -> bool:
-    """In a command line that names a stamp key: True when a simple command
-    names a loop's record and is not a program that only reads, or sends its
-    output into a record. The folder each command runs in is followed through
-    ``cd`` and ``pushd`` from the session's own; after a ``cd`` that cannot be
-    followed, anything that looks like a write is refused."""
-    where = _Where(cwd)
+                      cwd: str, named: bool) -> bool:
+    """In a command line that names a stamp key: True when it looks like it
+    writes a loop's record. Two rules, and either is enough.
+
+    The first, for a command line that names a record (``named``): a redirect,
+    ``tee``, a copy, ``dd`` or an editor whose target may be a record. The
+    target is judged against every folder the command line goes into,
+    wherever in the line the ``cd`` stands. The second, for any command line:
+    a simple command that names a record, or a pattern or folder that covers
+    records, and whose program is not one that only reads, or whose output
+    goes into a record. There the folder each command runs in is followed in
+    order through ``cd`` and ``pushd`` from the session's own; after a ``cd``
+    that cannot be followed, anything that looks like a write is refused.
+
+    Output sent to a file that is not a record is not a write of one, unless
+    the file is named as a record with more after its name (``loop.md.new``)."""
+    budget = [_LOOP_DISK_LIMIT]
+    where = _Where(cwd, budget)
+    said_writes = any(">" in text or "system" in text for text in said)
+    may_be = None
+    if named:
+        # Every folder the line goes into, and the folders it only names as
+        # the old rule read them, for a line that cannot be followed.
+        everywhere = _Where(cwd, budget)
+        literal = everywhere.inside
+        for words in commands:
+            base, at = _program(words)
+            if base in ("cd", "pushd"):
+                everywhere.move(words[at + 1:])
+            if len(words) > 1 and words[0] in ("cd", "pushd") \
+                    and "loops" in words[1].lower().split("/"):
+                literal = True
+        if everywhere.lost:
+            def may_be(word: str) -> bool:
+                return _under_loops(word, literal)
+        else:
+            def may_be(word: str) -> bool:
+                if not word or _SENTENCE in word or "$" in word or everywhere.covers(word):
+                    return True
+                # A record's name with more after it (``loop.md.new``) stands
+                # beside the record, one ``mv`` from it: judged as the record.
+                cut = word.lower().rfind(".md")
+                return cut != -1 and "/" not in word[cut:] and len(word) > cut + 3 \
+                    and everywhere.covers(word[:cut + 3])
     for words in commands:
         base, at = _program(words)
         rest = words[at + 1:]
+        if may_be is not None and _writes_record(words, said_writes, may_be):
+            return True
         if base in ("cd", "pushd"):
             where.move(rest)
             continue
-        if where.lost and _writes_record(words, said, True):
+        if where.lost and _writes_record(words, said_writes, _may_be_inside):
             return True
         targets = [rest[i + 1] for i, w in enumerate(rest[:-1]) if w == _REDIRECT]
         if any(not w.startswith(_DUPLICATE) and where.covers(w) for w in targets):
             return True
-        if not _only_reads(base, rest, where) and any(where.covers(w) for w in rest):
-            return True
-    return where.lost and any(_text_writes(text) for text in handed)
+        if not _only_reads(base, rest, where):
+            strict = _runs_code(base)
+            given = _sed_files(rest) if base == "sed" else rest
+            if any(where.covers(w, strict) for w in given):
+                return True
+    return (named or where.lost) and any(_text_writes(text) for text in handed)
 
 
 def _names_record(text: str, cwd: str) -> bool:
@@ -990,24 +1166,40 @@ def _under_loops(word: str, inside: bool) -> bool:
     return inside and not word.startswith(("/", "~"))
 
 
-def _writes_record(words: list[str], said: list[str], inside: bool) -> bool:
+def _may_be_inside(word: str) -> bool:
+    """``_under_loops`` for a command that went into a folder nobody can
+    name: any place not given from the top of the disk may be a record."""
+    return _under_loops(word, True)
+
+
+def _writes_record(words: list[str], said_writes: bool, may_be: Any) -> bool:
     """True when one simple command, in a command that names a record and a
-    stamp key, looks like it writes under ``loops/``. A redirect to a file
-    elsewhere, ``2>/dev/null``, ``2>&1``, ``grep``, a plain ``awk`` and a
-    copy out of the folder are reads."""
+    stamp key, looks like it writes a record. ``may_be(word)`` says whether a
+    place it writes to may be a record; ``said_writes``, whether a quoted
+    sentence of the command line holds ``>`` or ``system`` (an ``awk``
+    program that writes). A redirect to a file that is no record,
+    ``2>/dev/null``, ``2>&1``, ``grep``, a plain ``awk`` and a copy out of the
+    folder are reads. Each word is looked at once, with a bounded number of
+    the words after it."""
+    # A word within 39 of a ``tee`` or a ``dd`` before it is one it may write
+    # to. Kept as "up to which word", so that each word is asked about once
+    # however many ``tee`` stand before it.
+    tee_to = dd_to = -1
     for i, word in enumerate(words):
+        if i <= tee_to and not word.startswith("-") and may_be(word):
+            return True
+        if i <= dd_to and word.startswith("of=") and may_be(word[3:]):
+            return True
         base = _base(word)
         if word != _REDIRECT and base not in _MAY_WRITE:
             continue
         rest = words[i + 1:i + 40]
         if word == _REDIRECT:
             where = rest[0] if rest else ""
-            if not where.startswith(_DUPLICATE) and where != "/dev/null" \
-                    and _under_loops(where, inside):
+            if not where.startswith(_DUPLICATE) and where != "/dev/null" and may_be(where):
                 return True
         elif base == "tee":
-            if any(_under_loops(w, inside) for w in rest if not w.startswith("-")):
-                return True
+            tee_to = i + 39
         elif base in _COPIERS:
             named = []
             for w in rest:
@@ -1015,24 +1207,23 @@ def _writes_record(words: list[str], said: list[str], inside: bool) -> bool:
                     break
                 if not w.startswith("-"):
                     named.append(w)
-            if named and _under_loops(named[-1], inside):
+            if named and may_be(named[-1]):
                 return True
         elif base == "dd":
-            if any(w.startswith("of=") and _under_loops(w[3:], inside) for w in rest):
-                return True
+            dd_to = i + 39
         elif base in _EDITORS:
             return True
         elif base in ("sed", "perl"):
             if any(w.startswith("--in-place") or _flag_has(w, "i") for w in rest):
                 return True
         elif base in ("awk", "gawk", "mawk"):
-            if any(w in ("-i", "inplace") for w in rest) or \
-                    any(">" in text or "system" in text for text in said):
+            if said_writes or any(w in ("-i", "inplace") for w in rest):
                 return True
         elif base == "git":
-            verb = _git_verb(rest)
-            if verb in ("apply", "am") or (
-                    verb == "stash" and ("pop" in rest[:12] or "apply" in rest[:12])):
+            # ``git stash pop`` puts back what the work tree held before; like
+            # ``git checkout`` and ``git restore`` it writes no text that is
+            # in this command line.
+            if _git_verb(rest) in ("apply", "am"):
                 return True
     return False
 
@@ -1048,39 +1239,44 @@ def _text_writes(text: str) -> bool:
     return not _WRITE_WORDS.isdisjoint(_WORD_SPLIT.split(low))
 
 
-def _loop_command_signs(command: str, cwd: str = "") -> bool:
-    """True when a shell command would sign a loop's record: it runs a
-    signing command, hands one to something that runs it, calls the code
-    behind one from an inline script, or writes a stamp line into a record."""
+def _loop_command_state(command: str, cwd: str = "") -> str:
+    """What a shell command would do to a loop's signatures: ``signs`` when
+    it runs a signing command, hands one to something that runs it, calls the
+    code behind one from an inline script, or writes a stamp line into a
+    record; ``long`` or ``deep`` when it holds a hint word and is too long or
+    nests too deep to be read in time; else ""."""
     joined = command.replace("\\\n", "")
     lowered = joined.lower()
     bare = lowered.replace('"', "").replace("'", "")
     if not any(hint in bare for hint in _LOOP_HINTS):
-        return False
-    run, said, fed = _read_shell(command)
+        return ""
+    if len(command) > _LOOP_COMMAND_LIMIT:
+        return "long"
+    try:
+        run, said, fed = _read_shell(command)
+    except _TooDeep:
+        return "deep"
     commands = [words for text in run for part in _COMMAND_SPLIT.split(text)
                 if (words := part.split())]
     if any(_signs(words) for words in commands):
-        return True
+        return "signs"
     handed = fed + said if any(_hands_over(words) for words in commands) else fed
     if any(_names_signing(text) for text in handed):
-        return True
+        return "signs"
     if any(_runs_python(words) for words in commands):
         if _LOOP_SIGN_CODE.search(bare) or \
                 ("loop_return" in bare and _LOOP_ACCEPT_CODE.search(bare)) or \
                 ("loop_ops" in bare and _LOOP_STAMP_CODE.search(bare)):
-            return True
+            return "signs"
     if not _names_stamp_key(lowered):
-        return False
-    if _names_record(joined, cwd):
-        inside = "loops" in (part.lower() for part in _path_parts(cwd)) or any(
-            len(words) > 1 and words[0] in ("cd", "pushd")
-            and "loops" in words[1].lower().split("/") for words in commands)
-        if any(_writes_record(words, said, inside) for words in commands):
-            return True
-        if any(_text_writes(text) for text in handed):
-            return True
-    return _names_and_writes(commands, said, handed, cwd)
+        return ""
+    named = _names_record(joined, cwd)
+    return "signs" if _names_and_writes(commands, said, handed, cwd, named) else ""
+
+
+def _loop_command_signs(command: str, cwd: str = "") -> bool:
+    """True when a shell command would be refused by this block."""
+    return bool(_loop_command_state(command, cwd))
 
 
 class _Unlike:
@@ -1328,14 +1524,16 @@ def _evaluate_loop(tool: str, args: dict[str, Any], cwd: str = "") -> dict[str, 
             if _is_loop_record(path, cwd):
                 signs = _loop_edit_signs(tool, args, path, cwd)
         elif tool == "Bash":
-            signs = "signs" if _loop_command_signs(str(args.get("command") or ""), cwd) else ""
+            signs = _loop_command_state(str(args.get("command") or ""), cwd)
     except (MemoryError, RecursionError):
         # A call that cannot be judged within the memory there is: refused.
         signs = "unreadable"
     if not signs:
         return None
-    return {"decision": DENY, "reason": {"unreadable": LOOP_UNREADABLE_WHY,
-                                         "aliases": LOOP_ALIAS_WHY}.get(signs, LOOP_WHY)}
+    return {"decision": DENY, "reason": {
+        "unreadable": LOOP_UNREADABLE_WHY, "aliases": LOOP_ALIAS_WHY,
+        "long": LOOP_LONG_WHY.format(limit=_LOOP_COMMAND_LIMIT),
+        "deep": LOOP_DEEP_WHY.format(limit=_LOOP_BRACE_LIMIT)}.get(signs, LOOP_WHY)}
 
 
 # ---- end of the lab-in-the-loop block ----------------------------------------------------
@@ -1395,6 +1593,17 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
     try:
         call = json.loads(raw_text)
     except json.JSONDecodeError:
+        return 0
+    except RecursionError:
+        # Input nested too deep to read: refused, never an error out of the hook.
+        dst.write(json.dumps({
+            "hookSpecificOutput": {
+                "hookEventName": _event.event_name({}),
+                "permissionDecision": DENY,
+                "permissionDecisionReason": "the tool call given to the approval guard nests "
+                                            "too deep to be read, so it is refused",
+            },
+        }))
         return 0
     decision = evaluate(call if isinstance(call, dict) else {})
     if decision["decision"] == DENY:
