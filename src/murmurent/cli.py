@@ -3198,6 +3198,8 @@ from .commands.prospect_cmd import prospect_group as _prospect_group  # noqa: E4
 cli.add_command(_prospect_group)
 from .commands.lookout_cmd import lookout_group as _lookout_group  # noqa: E402
 cli.add_command(_lookout_group)
+from .commands.queue_cmd import queue_group as _queue_group  # noqa: E402
+cli.add_command(_queue_group)
 from .commands.bookworm_cmd import bookworm_group as _bookworm_group  # noqa: E402
 cli.add_command(_bookworm_group)
 from .commands.prompt_cmd import prompt_group as _prompt_group

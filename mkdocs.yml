@@ -104,6 +104,7 @@ nav:
               - 7 · Recall across all your notes: vault_vignettes/7_recall_across_tiers.md
       - Creating a project (in your lab): project_intra.md
       - "Paper and thesis packages (the Docent)": paper_package.md
+      - "The shared issue queue": issue_queue.md
       - Running long jobs: run_launcher.md
       - Running work on a compute cluster: cluster.md
       - The machines you can reach: machines.md
@@ -161,6 +162,7 @@ nav:
       - "EDID gap decisions": edid_gap_decisions.md
       - "Why the Conscience is not a persona": conscience_persona.md
       - "Repositories and projects: review and plan": repos_and_projects_plan.md
+      - "The shared issue queue: build plan": issue_queue_plan.md
       - Architecture diagrams: diagrams.md
       - Versioning: versioning.md
       - Code style: style/code-style.md
