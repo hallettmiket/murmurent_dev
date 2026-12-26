@@ -33,6 +33,8 @@ APP_NAME = "Murmurent Dashboard"
 PORT = 8770
 ICON_NAME = "murmurent_app_icon.png"
 LOCAL_ICON_NAME = "murmurent_local_model_icon.png"
+#: Models with a picture of their own, by how their name starts.
+MODEL_ICONS = {"inkling": "murmurent_inkling_icon.png"}
 MAC_JOB = "org.murmurent.dashboard.server"   # the server's name in launchd
 MAC_SUPPORT = "Library/Application Support/murmurent"   # under the home folder
 
@@ -430,7 +432,18 @@ def _local_paths(platform: str) -> dict[str, Path]:
                 "script": Path.home() / MAC_SUPPORT / "local_model.command"}
     d = _data_home()
     return {"icon": d / "applications" / "murmurent-local-model.desktop",
-            "script": d / "murmurent" / "murmurent-local-model.sh"}
+            "script": d / "murmurent" / "murmurent-local-model.sh",
+            "picture": d / "murmurent" / "murmurent-local-model.png"}
+
+
+def local_icon_source() -> Path | None:
+    """The picture for the model set up on this computer: its own when it has
+    one, else the ink drop every other model gets."""
+    from . import local_model as _lm
+
+    model = _lm.load()
+    own = next((f for start, f in MODEL_ICONS.items() if model and model.alias.lower().startswith(start)), None)
+    return (icon_source(own) if own else None) or icon_source(LOCAL_ICON_NAME)
 
 
 def _local_script(shebang: str) -> str:
@@ -469,10 +482,13 @@ def create_local_model(*, platform: str | None = None) -> LauncherResult:
     p["script"].chmod(0o755)
     if plat == LINUX:
         p["icon"].parent.mkdir(parents=True, exist_ok=True)
+        png = local_icon_source()
+        if png:
+            shutil.copyfile(png, p["picture"])
         p["icon"].write_text(
             "[Desktop Entry]\nType=Application\nVersion=1.0\n"
             f"Name={LOCAL_NAME}\nComment=OpenCode with the model on this computer\n"
-            f"Exec=\"{p['script']}\"\nIcon=utilities-terminal\nTerminal=true\nCategories=Development;\n",
+            f"Exec=\"{p['script']}\"\nIcon={p['picture'] if png else 'utilities-terminal'}\nTerminal=true\nCategories=Development;\n",
             encoding="utf-8")
         p["icon"].chmod(0o755)
         return LauncherResult(platform=plat, supported=True, present=True, location=p["icon"], files=list(p.values()))
@@ -490,7 +506,7 @@ def create_local_model(*, platform: str | None = None) -> LauncherResult:
         _PLIST.replace(APP_NAME, LOCAL_NAME).replace("org.murmurent.dashboard", "org.murmurent.localmodel"),
         encoding="utf-8")
     (app / "Contents" / "PkgInfo").write_text("APPL????", encoding="utf-8")
-    png = icon_source(LOCAL_ICON_NAME)
+    png = local_icon_source()
     has_icon = bool(png) and _mac_icon(png, resources)
     if shutil.which("xattr"):
         subprocess.run(["xattr", "-cr", str(app)], capture_output=True, check=False)

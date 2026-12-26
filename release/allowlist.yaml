@@ -54,6 +54,7 @@ ship:
   - assets/murmurent_app_icon.png
   - assets/murmurent_app_icon.py
   - assets/murmurent_local_model_icon.png
+  - assets/murmurent_inkling_icon.png   # chosen by the PI for the Inkling model; source and licence not yet recorded
   - assets/murmurent_local_model_icon.py
   - assets/murmurent_uniform_wordmark.html
 

@@ -774,14 +774,22 @@ def test_the_icon_opens_a_window_and_is_removed_whole(here, monkeypatch, plat) -
     assert L.remove_local_model(platform=plat).files and not script.exists() and not res.location.exists()
 
 
-def test_the_two_icons_have_different_pictures(here, monkeypatch) -> None:
-    used = []
+def test_inkling_has_its_own_picture_and_other_models_the_ink_drop(here, monkeypatch) -> None:
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    used: list[Path] = []
     monkeypatch.setattr(L, "_mac_icon", lambda png, resources: bool(used.append(png)) or True)
-    L.create_local_model(platform=L.MAC)
-    local, dashboard = used[0], L.icon_source()
-    assert local.is_file() and dashboard.is_file() and local.read_bytes() != dashboard.read_bytes()
+    L.create_local_model(platform=L.MAC)                       # nothing set up yet
+    for name in ("inkling-2-mini", "qwen3.8-9b"):
+        _model(here, alias=name)
+        L.create_local_model(platform=L.MAC)
+        entry = L.create_local_model(platform=L.LINUX)
+        picture = L._local_paths(L.LINUX)["picture"]
+        assert picture.read_bytes() == used[-1].read_bytes() and f"Icon={picture}" in entry.location.read_text()
+    assert [p.name for p in used] == [L.LOCAL_ICON_NAME, L.MODEL_ICONS["inkling"], L.LOCAL_ICON_NAME]
     listed = (Path(L.__file__).parents[3] / "pyproject.toml").read_text()
-    assert listed.count(f"assets/{local.name}") == 3      # in the wheel (from, to) and in the source package
+    pictures = {L.icon_source(n) for n in (L.ICON_NAME, L.LOCAL_ICON_NAME, *L.MODEL_ICONS.values())}
+    assert len({p.read_bytes() for p in pictures}) == 3
+    assert all(listed.count(f"assets/{p.name}") == 3 for p in pictures)     # in the wheel (from, to) and the source package
 
 
 def test_an_agent_that_was_called_may_call_one_more(here) -> None:
