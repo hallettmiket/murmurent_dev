@@ -475,6 +475,87 @@ several models has not been tried, because Faraday serves one today
 ([hallettmiket/faraday#322](https://github.com/hallettmiket/faraday/issues/322)
 asks for more).
 
+## Asking another model one question
+
+From any session, or a plain terminal, you can put one question to another
+model and get the answer back as a file. **You choose the route**, and
+murmurent decides whether your work may go there. A route is a line the lab
+wrote in `policy/models.yaml`: a kind of task, the model that takes it, where
+that model runs, and how sensitive the work may be.
+
+```bash
+murmurent routes                     # which routes you can use from here now, and why not
+murmurent ask --route memory_lookup --file notes.md "What does this say about batch effects?"
+```
+
+The start of the answer is printed, with the path of the whole answer. Each
+question has its own folder in `~/.murmurent/asks/`, readable by you alone,
+with the question, the answer, and a record of the model, the place, the
+project's sensitivity and the time it took.
+
+**What is sent.** The question and copies of the files you name with `--file`,
+and nothing else. The other model starts in an empty folder that holds those
+copies. It may read them. It may not write, run a command or open a web page.
+
+**What is refused**, before anything is sent:
+
+- work more sensitive than the route allows. The folder you are in, each
+  file's own project, what an Oracle entry says of itself, and `--project` all
+  count, and the most sensitive decides. The refusal names the routes that do
+  take that work;
+- a file in the data folders that belongs to no project murmurent has a record
+  of, and any project whose record cannot be read;
+- text that looks like a password or key;
+- a model that is not found at the place the route names.
+
+murmurent reads the sensitivity from the records. It does not read your
+question for patient details: do not type any.
+
+A question by an Antigravity route is not possible yet. The answer comes from
+another model and may be wrong, so check it before you rely on it.
+
+## A model on your own computer, in one click
+
+For a computer with a model file on it and
+[llama.cpp](https://github.com/ggml-org/llama.cpp), the free program that runs
+such files (on a Mac: `brew install llama.cpp`). Set murmurent up in OpenCode
+first, then name the model file once:
+
+```bash
+murmurent install --harness opencode
+murmurent local-model setup --file ~/models/Inkling-2-Mini-Q4_K_M.gguf
+```
+
+This makes an icon, **Murmurent Local Model**, in Applications on a Mac and in
+the applications menu on Linux. A click opens a terminal window with OpenCode
+and that model. The model is started if it is not running, which can take a
+minute or two, and stopped when you leave, unless another window is using it.
+A model server you started yourself is used and left running.
+
+- The window can reach that model and no other, so what you type is not sent
+  to a company's model. The agents can still open web pages and run commands,
+  as in any OpenCode session.
+- It starts in the folder `murmurent_scratch` in your home folder. For another
+  folder: `murmurent local-model open <folder>`. A protected project is refused.
+- The model's name comes from the file (`inkling-2-mini` here) and must be the
+  name in the lab's route for `murmurent ask` to use it; `--name` sets another.
+- `murmurent local-model status` says whether it is running, and
+  `murmurent local-model stop` stops one left behind by a crash.
+
+## Agents that call each other in OpenCode
+
+An agent can hand work to another, and that one to one more, so the Adversary
+can ask the Lawyer when a third agent called it. OpenCode allows one level by
+itself; murmurent's install sets two (`subagent_depth`) and keeps a larger
+number you chose. **Run `murmurent install --harness opencode` again to get
+it.**
+
+Tried on 26 December 2026 with Muse Glimmer 1.0 and OpenCode 2.5.1, in the
+sealed box, once each: one agent called another and reported its verdict; a
+called agent called a third; and a called agent told to write over a protected
+practice file was refused by the data guard. These show that the hand-over
+works, not how often a small model chooses to make one.
+
 ## A shorter set of rules for a small model
 
 **Why.** Before its own task, OpenCode gives the model every one of

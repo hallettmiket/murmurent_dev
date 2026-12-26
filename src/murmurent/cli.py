@@ -207,12 +207,22 @@ def _make_launcher_quietly() -> None:
                   "Mac, an applications-menu entry on Linux. Run it again to "
                   "re-create the icon; --remove deletes it.")
 @click.option("--remove", is_flag=True, help="Delete the icon.")
+@click.option("--local-model", "local_model", is_flag=True,
+              help="The other icon: OpenCode with the model on this computer "
+                   "(set up with murmurent local-model setup).")
 @click.option("--user", "user", default="",
               help="Always open the dashboard as this handle (for a shared demo "
                    "machine). Default: whoever `murmurent init` recorded.")
-def launcher_command(remove: bool, user: str) -> None:
+def launcher_command(remove: bool, local_model: bool, user: str) -> None:
     from .core import launcher as _launcher
 
+    if local_model:
+        if remove:
+            gone = _launcher.remove_local_model()
+            click.echo(f"Removed the icon ({gone.files[0]})." if gone.files else "There was no such icon to remove.")
+        else:
+            click.echo(_launcher.where_to_find_local_model(_launcher.create_local_model()))
+        return
     if remove:
         res = _launcher.remove()
         if not res.supported:
@@ -3307,6 +3317,12 @@ cli.add_command(_harness_group, name="harnesses")
 
 from .commands.route_cmd import route_command as _route_command  # noqa: E402
 cli.add_command(_route_command)
+from .commands.ask_cmd import ask_command as _ask_command  # noqa: E402
+from .commands.ask_cmd import local_model_group as _local_model_group  # noqa: E402
+from .commands.ask_cmd import routes_command as _routes_command  # noqa: E402
+cli.add_command(_ask_command)
+cli.add_command(_routes_command)
+cli.add_command(_local_model_group)
 
 from .commands.sessions_cmd import sessions_command as _sessions_command  # noqa: E402
 cli.add_command(_sessions_command)

@@ -47,7 +47,7 @@ Effects:
 - With `--hooks`: registers the data guards, also for commands a skill runs as it loads, and adds permission rules that keep Claude Code's file tools away from Murmurent's secrets. See [Install & setup](setup.md).
 - Links the plain-English writing style into `~/.claude/output-styles/` (select it with `/config` → *Output style*).
 - Turns off Claude Code's feedback survey in `~/.claude/settings.json`, unless you set `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` yourself.
-- Creates the **Murmurent Dashboard** icon (skip with `--no-launcher`). `murmurent launcher` re-creates it; `murmurent launcher --remove` deletes it; `--user <handle>` makes it always open as that handle.
+- Creates the **Murmurent Dashboard** icon (skip with `--no-launcher`). `murmurent launcher` re-creates it; `murmurent launcher --remove` deletes it; `--local-model` does the same for the icon of the [model on this computer](harnesses.md#a-model-on-your-own-computer-in-one-click); `--user <handle>` makes it always open as that handle.
 
 `murmurent install` does **not** generate an age key or push a member profile: those are one-time onboarding events.
 
@@ -643,6 +643,9 @@ call tools: Claude Code, Antigravity, and others. Guide:
 | `murmurent harness model [WORDS...]` | Choose which lab model OpenCode opens with, from a few words of its name (`murmurent harness model use muse glimmer`). Nothing changes unless exactly one model fits. With no words, list the models. |
 | `murmurent harness bridge [status\|start\|stop]` | The connector between OpenCode and a lab server's model: say whether it is running, where it listens and which model answers; start it; or stop it. OpenCode starts it by itself. Set up by `murmurent install --harness opencode --model-socket <path>` |
 | `murmurent route [kind] [--project P] [--command PROMPT] [--json]` | Which harness, model and place take a kind of task, from the lab's routing table and the project's sensitivity. Without a kind, every route the lab has declared. `--command` prints the command line that would run, without running it |
+| `murmurent routes [--project P] [--json]` | Which of the lab's routes you can use from here now, and why not: the work's sensitivity, what is installed, and whether the model answers |
+| `murmurent ask --route KIND [--file PATH ...] [--project P] [--timeout MIN] [--full] "<question>"` | Put one question to another model and save the answer in `~/.murmurent/asks/`. Sends the question and the named files only; the other model may read them and do nothing else. See [Asking another model one question](harnesses.md#asking-another-model-one-question) |
+| `murmurent local-model setup --file <model.gguf>` / `open [FOLDER]` / `status` / `stop` | A model on this computer: name its file and make the icon; open OpenCode with it; see whether it runs; stop one a crash left behind |
 | `murmurent sessions [--since YYYY-MM-DD] [--all] [--json]` | One row per session across every harness on this machine, since yesterday unless you say otherwise |
 
 ### The Oracle

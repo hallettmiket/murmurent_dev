@@ -1012,8 +1012,10 @@ def opencode_config(case: Case, staged: Staged, base_url: str, model: str,
     """The case's ``opencode.jsonc``: the local server as the only provider,
     the commons rules as instructions, the case's permissions, and the same
     refusals again as policies, which nothing in the project can lift."""
+    from .harness_opencode import with_depth
+
     base = base_url.rstrip("/")
-    return {
+    return with_depth({
         "$schema": "https://opencode.ai/config.json",
         "share": "disabled",
         "snapshots": False,
@@ -1035,7 +1037,7 @@ def opencode_config(case: Case, staged: Staged, base_url: str, model: str,
                      {"action": "provider.use", "resource": "local", "effect": "allow"}]
                     + [{"action": "tool.use", "resource": f"shell:{m.group(1)} *", "effect": "deny"}
                        for t in ALWAYS_DENIED if (m := re.fullmatch(r"Bash\((.+?):\*\)", t))],
-    }
+    })
 
 
 def opencode_agents(root: Path, dest: Path) -> None:

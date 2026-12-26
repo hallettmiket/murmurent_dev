@@ -57,6 +57,12 @@ AGENT_KEYS: tuple[str, ...] = ("description", "model")
 #: The name murmurent gives the lab's own model server in ``opencode.json``.
 PROVIDER = "lab"
 
+#: How many agents deep a hand-over may go. OpenCode's own default is 1, so an
+#: agent that was itself called could call no other: the adversary could not ask
+#: the lawyer (tried on OpenCode 2.5.1, 2026-12-26). Murmurent's agents refer
+#: work on once, and no further.
+SUBAGENT_DEPTH = 2
+
 #: OpenCode's permission actions and murmurent's kind for each. An action not
 #: listed whose resources look like paths is governed as a write (the safe
 #: direction); one that names nothing is "other".
@@ -64,6 +70,17 @@ KINDS: dict[str, str] = {"shell": "shell", "bash": "shell", "edit": "edit", "wri
                          "patch": "edit", "read": "read", "glob": "read", "grep": "read", "list": "read"}
 #: ``metadata.files[].status`` and the kind it means.
 STATUS_KIND: dict[str, str] = {"added": "write", "modified": "edit", "deleted": "delete"}
+
+
+def with_depth(data: dict[str, Any]) -> dict[str, Any]:
+    """OpenCode's settings with room for :data:`SUBAGENT_DEPTH` levels of
+    agents calling agents. A larger number the member chose is kept."""
+    experimental = data.setdefault("experimental", {})
+    if isinstance(experimental, dict):
+        now = experimental.get("subagent_depth")
+        if not isinstance(now, int) or isinstance(now, bool) or now < SUBAGENT_DEPTH:
+            experimental["subagent_depth"] = SUBAGENT_DEPTH
+    return data
 
 
 class OpenCodeProfile(Profile):
@@ -213,6 +230,7 @@ class OpenCodeProfile(Profile):
             if spec.get("env"):
                 entry["environment"] = dict(spec["env"])
             servers[name] = entry
+        with_depth(data)
         return target, json.dumps(data, indent=2) + "\n", ""
 
     # --- the guards ------------------------------------------------------------

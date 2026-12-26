@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -413,3 +414,108 @@ def where_to_find(result: LauncherResult) -> str:
                 "(search for \"murmurent\").")
     return ("There is no dashboard icon for this platform yet. "
             "Start the dashboard with: murmurent dashboard --hifi")
+
+
+# ---------------------------------------------------------------------------
+# A second icon: OpenCode with the model on this computer
+# ---------------------------------------------------------------------------
+
+LOCAL_NAME = "Murmurent Local Model"
+
+
+def _local_paths(platform: str) -> dict[str, Path]:
+    if platform == MAC:
+        return {"icon": Path.home() / "Applications" / f"{LOCAL_NAME}.app",
+                "script": Path.home() / MAC_SUPPORT / "local_model.command"}
+    d = _data_home()
+    return {"icon": d / "applications" / "murmurent-local-model.desktop",
+            "script": d / "murmurent" / "murmurent-local-model.sh"}
+
+
+def _local_script(shebang: str) -> str:
+    """What the icon's window runs. A window that closed at once on an error
+    would hide the reason, so it waits for a key."""
+    program = shlex.quote(str(murmurent_program()))
+    return f"""{shebang}
+# Written by `murmurent local-model setup`; run it again after moving or
+# reinstalling murmurent.
+PROGRAM={program}
+if [ ! -x "$PROGRAM" ]; then
+  echo "Cannot find murmurent at $PROGRAM. Reinstall it, then run: murmurent local-model setup"
+  STATUS=1
+else
+  "$PROGRAM" local-model open
+  STATUS=$?
+fi
+if [ "$STATUS" -ne 0 ]; then
+  printf 'Press Return to close this window. '
+  read -r _
+fi
+exit "$STATUS"
+"""
+
+
+def create_local_model(*, platform: str | None = None) -> LauncherResult:
+    """Write the icon that opens a terminal window with OpenCode and the model
+    on this computer, replacing any earlier one."""
+    plat = platform or current_platform()
+    if plat not in (MAC, LINUX):
+        return LauncherResult(platform=plat, supported=False, note="no icon on this platform yet")
+    p = _local_paths(plat)
+    p["script"].parent.mkdir(parents=True, exist_ok=True)
+    p["script"].write_text(_local_script("#!/bin/zsh -l" if plat == MAC else "#!/usr/bin/env -S bash -l"),
+                           encoding="utf-8")
+    p["script"].chmod(0o755)
+    if plat == LINUX:
+        p["icon"].parent.mkdir(parents=True, exist_ok=True)
+        p["icon"].write_text(
+            "[Desktop Entry]\nType=Application\nVersion=1.0\n"
+            f"Name={LOCAL_NAME}\nComment=OpenCode with the model on this computer\n"
+            f"Exec=\"{p['script']}\"\nIcon=utilities-terminal\nTerminal=true\nCategories=Development;\n",
+            encoding="utf-8")
+        p["icon"].chmod(0o755)
+        return LauncherResult(platform=plat, supported=True, present=True, location=p["icon"], files=list(p.values()))
+    app = p["icon"]
+    if app.exists():
+        shutil.rmtree(app)
+    macos, resources = app / "Contents" / "MacOS", app / "Contents" / "Resources"
+    macos.mkdir(parents=True)
+    resources.mkdir(parents=True)
+    # Terminal runs the script, so this app exits at once and every click works.
+    exe = macos / "murmurent-launcher"
+    exe.write_text(f"#!/bin/zsh\nexec open -a Terminal {shlex.quote(str(p['script']))}\n", encoding="utf-8")
+    exe.chmod(0o755)
+    (app / "Contents" / "Info.plist").write_text(
+        _PLIST.replace(APP_NAME, LOCAL_NAME).replace("org.murmurent.dashboard", "org.murmurent.localmodel"),
+        encoding="utf-8")
+    (app / "Contents" / "PkgInfo").write_text("APPL????", encoding="utf-8")
+    png = icon_source()
+    has_icon = bool(png) and _mac_icon(png, resources)
+    if shutil.which("xattr"):
+        subprocess.run(["xattr", "-cr", str(app)], capture_output=True, check=False)
+    return LauncherResult(platform=plat, supported=True, present=True, location=app, files=list(p.values()),
+                          note="" if has_icon else "made with the default icon")
+
+
+def remove_local_model(*, platform: str | None = None) -> LauncherResult:
+    """Delete exactly what :func:`create_local_model` writes."""
+    plat = platform or current_platform()
+    if plat not in (MAC, LINUX):
+        return LauncherResult(platform=plat, supported=False)
+    removed = []
+    for f in _local_paths(plat).values():
+        if f.is_dir():
+            shutil.rmtree(f)
+            removed.append(f)
+        elif f.is_file():
+            f.unlink()
+            removed.append(f)
+    return LauncherResult(platform=plat, supported=True, present=False, files=removed)
+
+
+def where_to_find_local_model(result: LauncherResult) -> str:
+    """One plain sentence telling the member where the icon is."""
+    if not result.supported:
+        return "There is no icon for this platform yet. Open it with: murmurent local-model open"
+    place = "Applications folder" if result.platform == MAC else "applications menu"
+    return f"The icon {LOCAL_NAME} is in your {place}. Or open it with: murmurent local-model open"
