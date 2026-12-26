@@ -502,6 +502,14 @@ work: that is step 2, which is still not built.
 
 ## The dashboard panel
 
+**Changed on 26 December 2026.** After its first use by a member the panel was
+rewritten in plain words. "Play" and "pause", which read as starting and
+stopping work, are now **Turn on** and **Turn off**. The lanes are named
+"Ready to work on", "Being worked on" and "Waiting for review" and are drawn
+only when the issues were read. A repository with several copies on a computer
+is listed once. The rest of this section describes the panel as first built,
+with its first wording.
+
 The design note for step 3, written before the code. The member asked for "an
 animated queue of issues with a play button on top, maybe with a selector for
 each project".

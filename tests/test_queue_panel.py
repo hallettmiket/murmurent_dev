@@ -388,7 +388,7 @@ def test_the_switch_writes_one_line_and_does_nothing_else(world):
     assert r.status_code == 200, r.text
     assert (folder / ".murmurent.yaml").read_text() == OFF + "queue: on\n"
     note = r.json()["note"]
-    assert "No session, agent or job was started" in note and "nothing was committed" in note
+    assert "no work was started" in note and "only in the copy" in note
     assert "reviewed pull request" in note
     # nothing was asked of GitHub, let alone written there: no label, no comment
     assert world.hubs.gh() == []
@@ -797,7 +797,9 @@ def test_the_page_shows_text_only_and_builds_its_own_links():
 
 def test_the_page_says_what_the_button_is_and_shows_commands_as_text():
     flat = " ".join(JSX.split())
-    assert "They start no session, no agent and no job." in flat
+    assert "Turning the queue on starts no work." in flat
+    assert '{on ? "Turn off" : "Turn on"}' in flat
+    assert not re.search(r"\b(play|pause)\b", flat, re.I)      # they read as "start work"
     assert "murmurent queue ready {\"<n>\"}" in flat          # shown, never run
     assert "{c.pick}" in flat
     assert "prefers-reduced-motion: reduce" in flat and "animation: none" in flat
@@ -811,6 +813,75 @@ def test_the_page_clashes_with_no_name_in_the_main_file_and_is_balanced():
     # a rough check only, not a parse: each kind of bracket closes as often as it opens
     for opened, closed in ("()", "[]", "{}"):
         assert JSX.count(opened) == JSX.count(closed), opened
+
+
+# ---- one repository, several folders --------------------------------------------------------
+
+def _copies(world, *markers, name="alpha_code"):
+    """The same repository in several folders; the first is a linked working folder."""
+    out = []
+    for i, marker in enumerate(markers):
+        folder, _ = world.repo(name if i == 1 else f"copy_{i}", marker=marker,
+                               slug=f"example-lab/{name}", project=None)
+        if i != 1:
+            (folder / ".git").write_text("gitdir: elsewhere\n")
+        else:
+            (folder / ".git").mkdir()
+        out.append(folder)
+    return out
+
+
+def test_a_repository_with_several_copies_is_listed_once(world):
+    linked, full, third = _copies(world, OFF, OFF, ON)
+    e = only(world.client().get("/api/queue/panel").json())
+    assert (e["repo"], e["path"], e["state"]) == ("alpha_code", str(full), "off")
+    assert sorted(e["other_copies"], key=lambda c: c["path"]) == [
+        {"path": str(linked), "on": False}, {"path": str(third), "on": True}]
+    assert world.hubs.gh() == []                       # the other copies ask GitHub nothing
+
+
+def test_two_repositories_with_one_name_stay_apart(world):
+    world.repo("a", marker=OFF, slug="lab-one/code", project=None)
+    world.repo("b", marker=OFF, slug="lab-two/code", project=None)
+    projects = world.client().get("/api/queue/panel").json()["projects"]
+    assert sorted(p["repos"][0]["repo"] for p in projects) == ["a", "b"]
+
+
+def test_one_protected_copy_makes_the_repository_protected(world):
+    _copies(world, OFF, OFF, OFF + "sensitivity: protected\n")
+    e = only(world.client().get("/api/queue/panel").json())
+    assert e["state"] == "protected" and set(e) == {"repo", "state", "reason"}
+    assert world.hubs.gh() == []
+
+
+def test_an_unreadable_copy_does_not_hide_the_others(world):
+    linked, full = _copies(world, OFF, OFF)
+    (linked / ".murmurent.yaml").write_bytes(b"\xff\xfe\x00 not text")
+    e = only(world.client().get("/api/queue/panel").json())
+    assert e["path"] == str(full) and [c["path"] for c in e["other_copies"]] == [str(linked)]
+
+
+def test_the_reasons_are_given_in_plain_words_and_the_queues_own_are_kept(world):
+    _, hub = world.repo("alpha_code")
+    hub.files[".murmurent.yaml"] = "murmurent: 1\n"
+    e = only(world.client().get("/api/queue/panel").json())
+    assert e["plain"][0].startswith("You turned the queue on in your copy.")
+    assert e["stops"][0].startswith("off:")
+    assert qp.plain_reasons([qp.OFF_REASON]) == []
+    assert qp.plain_reasons(["a reason nobody foresaw"]) == ["a reason nobody foresaw"]
+
+
+# ---- how the dashboard looks -----------------------------------------------------------------
+
+@pytest.mark.parametrize("page", sorted(p.name for p in PAGES.iterdir()
+                                        if p.suffix in (".html", ".jsx", ".js")
+                                        and "Wireframes" not in p.name))
+def test_every_page_uses_the_computers_own_font_at_a_readable_size(page):
+    text = (PAGES / page).read_text(encoding="utf-8")
+    for old in ("Garamond", "Courier Prime", "fonts.googleapis", "--serif", "font-smoothing"):
+        assert old not in text, old
+    sizes = re.findall(r"(?:font-size: *|fontSize: *)(\d+(?:\.\d+)?)(?!\w*em|\d*rem)", text)
+    assert all(float(s) >= 13 for s in sizes), sorted(set(sizes))
 
 
 # ---- the documents --------------------------------------------------------------------------

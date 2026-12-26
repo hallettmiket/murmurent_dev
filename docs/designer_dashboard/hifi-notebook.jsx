@@ -28,7 +28,7 @@ function NbHintPopup({ text }) {
       <button type="button" onClick={() => setOpen(o => !o)}
         style={{
           background:"none", border:"1px solid var(--rule-strong)", borderRadius:2,
-          padding:"2px 8px", cursor:"pointer", fontSize:11,
+          padding:"2px 8px", cursor:"pointer", fontSize:13,
           color:"var(--muted)", fontFamily:"var(--mono)", letterSpacing:0.3,
         }}>
         ⓘ where does this save?
@@ -38,15 +38,15 @@ function NbHintPopup({ text }) {
           position:"absolute", top:"calc(100% + 6px)", left:0, zIndex:60,
           background:"var(--card)", border:"1px solid var(--rule-strong)",
           borderRadius:2, padding:"10px 12px", width:360, maxWidth:"90vw",
-          fontSize:11, color:"var(--ink-2)",
+          fontSize:13, color:"var(--ink-2)",
           boxShadow:"0 4px 16px rgba(32,20,54,0.15)",
         }}>
           <div style={{marginBottom:6}}>
             <span className="muted" style={{display:"block", marginBottom:3,
-              fontSize:10, letterSpacing:1, textTransform:"uppercase"}}>
+              fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>
               path
             </span>
-            <code style={{wordBreak:"break-all", fontSize:10.5}}>{path}</code>
+            <code style={{wordBreak:"break-all", fontSize:13}}>{path}</code>
           </div>
           {note && (
             <div style={{color:"var(--muted)", borderTop:"1px solid var(--rule)", paddingTop:6}}>
@@ -107,7 +107,7 @@ function NbToday() {
       </div>
 
       {hidden && (
-        <p className="muted" style={{fontSize:12, fontStyle:"italic", margin:"0 0 8px"}}>
+        <p className="muted" style={{fontSize:13, fontStyle:"italic", margin:"0 0 8px"}}>
           Showing the last {MAX_LINES} lines or so. Open the file for the whole day.
         </p>
       )}
@@ -149,7 +149,7 @@ function NbRail() {
           <span className="d">{d.iso.slice(8)}</span>
           <span className="w">{d.weekday.toUpperCase()}</span>
           <span style={{flex:1}}></span>
-          <span style={{fontSize:10, color: d.is_today?"rgba(255,255,255,0.7)":"var(--muted-2)"}}>
+          <span style={{fontSize:13, color: d.is_today?"rgba(255,255,255,0.7)":"var(--muted-2)"}}>
             {d.has_entry ? `${d.word_count} w` : "—"}
           </span>
         </div>

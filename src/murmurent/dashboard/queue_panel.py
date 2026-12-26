@@ -64,10 +64,37 @@ STATE_ERROR = "error"            # GitHub, or the repository, could not be read
 OFF_REASON = ("off in this copy: its .murmurent.yaml does not turn the queue on. GitHub was "
               "not asked. The setting that counts is the one on the default branch, so pull "
               "first if this copy may be behind")
-SWITCH_NOTE = ("Written in .murmurent.yaml of this copy. No session, agent or job was started, "
-               "and nothing was committed or pushed. It takes effect for everyone once the "
-               "file is merged into the default branch through a reviewed pull request.")
-LABELS_NOTE = " The queue's labels are made by murmurent queue on in a terminal, not here."
+SWITCH_NOTE = ("This is saved only in the copy of the repository on this computer, and no work was "
+               "started. To make it count for everyone, commit .murmurent.yaml and have the change "
+               "merged through a reviewed pull request.")
+LABELS_NOTE = (" The first time, also type murmurent queue on in a terminal in that folder: it makes "
+               "the labels the queue needs on GitHub.")
+
+#: The queue's own reasons, in plain words for the page: the first line whose
+#: words all stand in a reason is shown instead of it. The reason as written
+#: stays one click away, under "Technical details".
+_PLAIN: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("off in this copy",), ""),       # the word "Off" beside the button says it
+    (("off:", "This copy says on"),
+     "You turned the queue on in your copy. It starts to work once that change is merged into the "
+     "main version on GitHub."),
+    (("off:",), "The queue is off in the main version on GitHub."),
+    (("the default branch", "has no .murmurent.yaml"),
+     "The main version on GitHub is not set up for murmurent yet."),
+    (("Nothing would make a second person look",),
+     "GitHub must first be set to require a review before anything is merged here. That rule is "
+     "missing, or could not be read."),
+    (("gh is not signed in",), "This computer is not signed in to GitHub."),
+    (("no write permission",), "Your GitHub account is not allowed to change this repository."),
+    (("GitHub could not be asked",), "GitHub could not be reached."),
+    (("not one repository on GitHub",), "This folder is not linked to one repository on GitHub."),
+    (("the repository is public and its work is restricted",),
+     "The repository is public but its work is restricted, so the queue does not run here."),
+    (("sensitivity restricted",),
+     "This is restricted work. The project's lead or the PI must allow the queue here first."),
+    (("sensitivity is unknown",),
+     "The lab's records could not be read, so murmurent cannot tell whether this is protected work."),
+)
 
 #: The address ``submit`` saved in this computer's own record of an issue.
 _PULL = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/(\d{1,9})")
@@ -120,6 +147,17 @@ def clean_reason(text: object) -> str:
     characters, with every character nobody can see shown as its number. Most
     are the queue's own words, but one can quote what ``gh`` printed."""
     return _cut(" ".join(_qt.plain(text).split()), REASON_MAX)
+
+
+def plain_reasons(stops: Iterable[str]) -> list[str]:
+    """The reasons the queue does not run, in plain words and each once. A
+    reason :data:`_PLAIN` does not know is shown as it is written."""
+    out: list[str] = []
+    for stop in stops:
+        said = next((words for keys, words in _PLAIN if all(k in stop for k in keys)), stop)
+        if said and said not in out:
+            out.append(said)
+    return out
 
 
 def _own_pull(repo: Path, number: int, owner: str, name: str) -> int | None:
@@ -329,7 +367,59 @@ def _entry(name: str, clone: dict, pool: list[Any] | None, pool_error: str,
         entry["notes"] = entry["notes"] + list(held[1].get("notes") or [])
         entry.update(asked_github=True, from_cache=fresh)
     entry["notes"] = entry["notes"] + list(entry.pop("list_notes", []) or [])
+    entry["plain"] = plain_reasons(entry["stops"])
     return project, bool(owners), entry
+
+
+# ---- one repository, several folders -----------------------------------------------------
+
+def _main_first(clone: dict) -> tuple[bool, bool, int, str]:
+    """Sorts the copies of one repository, the one to show first: a full copy
+    before a linked working folder (``git worktree``, whose ``.git`` is a
+    file), then the folder named after the repository, then the shortest path."""
+    path = Path(str(clone.get("path") or ""))
+    return ((path / ".git").is_file(), path.name != clone.get("_name"), len(str(path)), str(path))
+
+
+def one_of_each(clones: Iterable[tuple[str, dict]], runner: _q.Runner | None,
+                pool: list[Any] | None, pool_error: str) -> list[tuple[str, dict, list[dict]]]:
+    """``(name, the copy to show, the other copies)`` for each repository.
+
+    One repository can stand in several folders of a computer. They are the
+    same repository when their origin is the same address on GitHub; a folder
+    whose origin cannot be read stands alone. When any copy is protected work,
+    that copy is the one shown, so that the panel names the repository as
+    protected and says nothing more about it."""
+    groups: dict[str, list[tuple[str, dict]]] = {}
+    for name, clone in clones:
+        path = Path(str(clone.get("path") or ""))
+        slug = _slugs(path, runner)[2]
+        groups.setdefault(slug.casefold() or f"folder {path}", []).append(
+            (name, {**clone, "_slug": slug, "_name": slug.rpartition("/")[2] or path.name}))
+    out: list[tuple[str, dict, list[dict]]] = []
+    for copies in groups.values():
+        if len(copies) == 1:
+            out.append((*copies[0], []))
+            continue
+        copies.sort(key=lambda c: _main_first(c[1]))
+        shown, others = copies[0], []
+        for name, clone in copies:
+            repo = Path(str(clone["path"]))
+            try:
+                marker = read_marker(repo) or {}
+                setting = _q.parse_setting(marker.get("queue"))
+                verdict = _sensitivity(_repo.repo_name(repo), clone["_slug"], marker, setting,
+                                       pool, pool_error)
+            except Exception:  # noqa: BLE001 - one unreadable copy never hides the others
+                others.append({"path": str(repo), "on": False})
+                continue
+            if _sens.is_protected(verdict.tier):
+                shown, others = (name, clone), []
+                break
+            others.append({"path": str(repo), "on": setting.enabled is True})
+        out.append((shown[1]["_name"], shown[1],
+                    [o for o in others if o["path"] != str(shown[1]["path"])]))
+    return out
 
 
 # ---- the whole panel ----------------------------------------------------------------------
@@ -339,11 +429,12 @@ def panel(clones: Iterable[tuple[str, dict]], kept: dict[str, tuple[float, dict]
           moment: float | None = None) -> dict[str, Any]:
     """The panel's answer: the repositories in ``clones`` grouped by the
     project that lists them, a repository no project lists under its own
-    name. ``kept`` is where GitHub's answers stay between requests."""
+    name. A repository with several copies on this computer is listed once
+    (:func:`one_of_each`). ``kept`` is where GitHub's answers stay between requests."""
     moment = time.time() if moment is None else moment
     pool, pool_error = _records()
     groups: dict[str, dict[str, Any]] = {}
-    for name, clone in clones:
+    for name, clone, others in one_of_each(clones, runner, pool, pool_error):
         name = clean_name(name)
         try:
             project, listed, entry = _entry(name, clone, pool, pool_error, kept, refresh, runner,
@@ -353,6 +444,8 @@ def panel(clones: Iterable[tuple[str, dict]], kept: dict[str, tuple[float, dict]
             entry = {"repo": name, "state": STATE_ERROR, **_empty_lanes(),
                      "error": f"this repository could not be read ({exc.__class__.__name__})"}
             entry.pop("list_notes", None)
+        if others and entry["state"] != STATE_PROTECTED:
+            entry["other_copies"] = others
         group = groups.setdefault(project, {"project": project, "listed": False, "repos": []})
         group["listed"] = group["listed"] or listed
         group["repos"].append(entry)
@@ -429,7 +522,7 @@ def register(app: FastAPI, local_ready_clones: Clones, *, runner: _q.Runner | No
             raise HTTPException(status_code=404, detail=clean_reason(
                 f"{repo.name} has no {_q.MARKER_FILENAME} of its own"))
         if body.on:
-            # The page offers no play button for protected work, and the
+            # The page offers no turn on button for protected work, and the
             # route does not rely on the page: it refuses too. Work whose
             # sensitivity cannot be read might be protected, so it is refused
             # as well. Turning the queue off is always allowed.

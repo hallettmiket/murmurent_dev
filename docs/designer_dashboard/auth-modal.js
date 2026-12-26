@@ -44,16 +44,16 @@
         '<h2 style="margin:0 0 6px;font-size:18px;">Dashboard login</h2>' +
         '<p style="margin:0 0 16px;color:#555;font-size:13px;">This centre requires the ' +
         'dashboard secret to make changes.</p>' +
-        '<label style="display:block;font-size:12px;color:#333;margin-bottom:4px;">Handle</label>' +
+        '<label style="display:block;font-size:13px;color:#333;margin-bottom:4px;">Handle</label>' +
         '<input id="wgm-h" autocomplete="username" style="width:100%;box-sizing:border-box;padding:8px;' +
         'margin-bottom:12px;border:1px solid #ccc;border-radius:6px;">' +
-        '<label style="display:block;font-size:12px;color:#333;margin-bottom:4px;">Dashboard secret</label>' +
+        '<label style="display:block;font-size:13px;color:#333;margin-bottom:4px;">Dashboard secret</label>' +
         '<input id="wgm-s" type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;' +
         'padding:8px;margin-bottom:8px;border:1px solid #ccc;border-radius:6px;">' +
-        '<div id="wgm-e" style="color:#b23a2b;font-size:12px;min-height:16px;margin-bottom:10px;"></div>' +
+        '<div id="wgm-e" style="color:#b23a2b;font-size:13px;min-height:16px;margin-bottom:10px;"></div>' +
         '<button id="wgm-b" style="width:100%;padding:9px;background:#5b3fa0;color:#fff;border:none;' +
         'border-radius:6px;font-size:14px;cursor:pointer;">Log in</button>' +
-        '<div style="text-align:center;margin-top:8px;"><a href="#" id="wgm-c" style="font-size:12px;' +
+        '<div style="text-align:center;margin-top:8px;"><a href="#" id="wgm-c" style="font-size:13px;' +
         'color:#888;">cancel</a></div>' +
         "</div>";
       document.body.appendChild(overlay);
