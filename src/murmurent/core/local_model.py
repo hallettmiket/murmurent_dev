@@ -224,7 +224,8 @@ def is_mine(port: int) -> bool:
                 owners += [row[7] for row in (line.split() for line in wide.read_text().splitlines()[1:])
                            if row[3] == "0A" and row[1].endswith(f":{port:04X}")]
             return bool(owners) and set(owners) == {str(os.getuid())}
-        r = subprocess.run(["lsof", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fu"], capture_output=True,
+        # A window opened by an icon may not have /usr/sbin, where a Mac keeps lsof.
+        r = subprocess.run([shutil.which("lsof") or "/usr/sbin/lsof", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fu"], capture_output=True,
                            text=True, timeout=15, check=False)
     except (OSError, subprocess.SubprocessError, IndexError):
         return False
@@ -233,12 +234,25 @@ def is_mine(port: int) -> bool:
     return owners == {str(os.getuid())}
 
 
-def serving(model: LocalModel) -> list[str] | None:
-    """The names of the models the port serves, or None when it does not answer."""
+def serving(model: LocalModel, key: str = "") -> list[str] | None:
+    """The names of the models the port serves, or None when it does not answer
+    or refuses. A server murmurent started tells only those who send its key."""
     try:
-        return [plain(m["id"]) for m in _mb.served_models(url=model.url, timeout=5.0)]
+        return [plain(m["id"]) for m in _mb.served_models(url=model.url, timeout=5.0, key=key)]
     except _mb.BridgeError:
         return None
+
+
+def serving_now(model: LocalModel) -> list[str] | None:
+    """:func:`serving`, with the key when the server is the one murmurent
+    started. Reads the shared state and changes nothing."""
+    try:
+        server = json.loads((Path.home() / ".murmurent" / "local_model" / "state.json").read_text(encoding="utf-8"))["server"]
+        ours = _alive(server) and (server.get("alias"), server.get("port")) == (model.alias, model.port)
+        key = str(server.get("key") or "") if ours and is_mine(model.port) else ""
+    except (OSError, ValueError, KeyError, TypeError):
+        key = ""
+    return serving(model, key)
 
 
 def _tail(lines: int = 6) -> str:
@@ -323,17 +337,22 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
         state["users"].append(me)
     try:
         end = time.monotonic() + wait
-        while model.alias not in (serving(model) or []):
+        key = str((server or {}).get("key") or "")
+        while True:
+            if _mb.port_open(model.port):
+                # Before the key is sent: another account's program may have been faster to the port.
+                if not is_mine(model.port) and _mb.port_open(model.port):
+                    raise LocalModelError(f"port {model.port} was taken by a program of another account, so nothing was "
+                                          "sent to it. Choose another port with: murmurent local-model setup")
+                if model.alias in (serving(model, key) or []):
+                    break
             if server is not None and not _alive(server):
                 raise LocalModelError(f"the model server stopped before it was ready. Its last lines:\n{_tail()}")
             if time.monotonic() > end:
                 raise LocalModelError(f"the model server did not answer within {wait:.0f} seconds. "
                                       f"Its record is {log_path()}")
             time.sleep(0.5)
-        if not is_mine(model.port):      # another account's, faster to the port than ours
-            raise LocalModelError(f"port {model.port} was taken by a program of another account, so nothing was sent "
-                                  "to it. Choose another port with: murmurent local-model setup")
-        yield str((server or {}).get("key") or "local")
+        yield key or "local"
     finally:
         with _undisturbed(), _locked() as state:
             state["users"] = [u for u in state["users"] if u.get("n") != me["n"]]

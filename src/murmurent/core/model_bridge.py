@@ -406,9 +406,11 @@ class _UnixConnection(http.client.HTTPConnection):
         self.sock = s
 
 
-def served_models(*, socket_path: str = "", url: str = "", timeout: float = 10.0) -> list[dict[str, Any]]:
+def served_models(*, socket_path: str = "", url: str = "", timeout: float = 10.0,
+                  key: str = "") -> list[dict[str, Any]]:
     """The models a server offers, each ``{"id": ..., "context": ...}`` (context
-    is 0 when the server does not say). Raises :class:`BridgeError` with the
+    is 0 when the server does not say). ``key`` is sent with the request, for a
+    server that answers only those who know it. Raises :class:`BridgeError` with the
     reason when the server does not answer."""
     try:
         if socket_path:
@@ -423,7 +425,7 @@ def served_models(*, socket_path: str = "", url: str = "", timeout: float = 10.0
             conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=timeout)
             base = parts.path.rstrip("/")
             path = (base if base.endswith("/v1") else base + "/v1") + "/models"
-        conn.request("GET", path, headers={"Connection": "close"})
+        conn.request("GET", path, headers={"Connection": "close", **({"Authorization": f"Bearer {key}"} if key else {})})
         resp = conn.getresponse()
         body = resp.read(4 * 1024 * 1024)
         conn.close()
