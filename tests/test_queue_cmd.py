@@ -316,3 +316,124 @@ def test_release_works_when_the_queue_is_stopped(hub):
     hub.rules = []
     assert run("renew", "42").exit_code == 1
     assert run("release", "42").exit_code == 0
+
+
+# ---- submit -------------------------------------------------------------------------------
+
+def test_help_lists_submit_and_its_names_flag(hub):
+    assert "submit" in run("--help").output
+    assert "--yes-names" in run("submit", "--help").output
+
+
+def _worked(hub, repo):
+    hub.add(42)
+    hub.stamp(42)
+    assert run("pick", "42").exit_code == 0
+    tree = repo / ".claude" / "worktrees" / "issue-42"
+    commit(tree, "src/table.py", "ROWS = 'samples'\n", "Add the table\n\nApproach: one row "
+                                                       "per sample.")
+    return tree
+
+
+def _nothing_went_out(hub, repo):
+    return hub.pulls == [] and not git(repo.parent / "origin.git", "branch", "--list",
+                                       "queue/*").strip()
+
+
+def test_submit_with_no_terminal_and_no_flag_stops_before_the_push(hub, repo, monkeypatch):
+    _worked(hub, repo)
+    monkeypatch.setattr(queue_cmd, "_at_terminal", lambda: False)
+    stopped = run("submit", "42", "--tests", "1 passed, 0 failed", input="y\n")
+    assert stopped.exit_code == 1 and "--yes-names" in stopped.output
+    assert "Test <test@example.invalid>" in stopped.output
+    assert _nothing_went_out(hub, repo)
+
+
+def test_submit_asks_about_the_names_at_a_terminal(hub, repo):
+    tree = _worked(hub, repo)
+    no = run("submit", "42", input="n\n")
+    assert no.exit_code == 1 and "You did not agree" in no.output
+    assert "Push the branch with these names?" in no.output and _nothing_went_out(hub, repo)
+    yes = run("submit", "42", input="y\n")
+    assert yes.exit_code == 0, yes.output
+    assert git(repo.parent / "origin.git", "rev-parse", "queue/issue-42") == git(
+        tree, "rev-parse", "HEAD")
+
+
+def test_what_github_sent_cannot_move_the_cursor_of_the_terminal(hub, repo):
+    hub.add(42, title="Add\x1b[2J a table\u202e", body="Clear\x1b[1A it\x07.")
+    hub.stamp(42)
+    for args in (("list",), ("show", "42"), ("pick", "42")):
+        done = run(*args)
+        assert "\x1b" not in done.output and "\u202e" not in done.output, args
+        assert "\x07" not in done.output, args
+    assert "<U+001B>[2J" in run("list").output
+
+
+def test_submit_from_the_command_line(hub, repo):
+    tree = _worked(hub, repo)
+    done = run("submit", "42", "--tests", "1 passed, 0 failed", "--yes-names")
+    assert done.exit_code == 0, done.output
+    assert done.output.index("Test <test@example.invalid>") < done.output.index("Report of")
+    assert "Report of the shared issue queue, issue 42: NEEDS REVIEW." in done.output
+    assert "Tests after   1 passed, 0 failed   (as reported by the session)" in done.output
+    assert "Draft pull request: https://github.com/o/n/pull/57" in done.output
+    assert "Slack: not posted (a test)" in done.output
+    assert "Test <test@example.invalid>" in done.output          # who the commits are signed as
+    assert git(repo.parent / "origin.git", "rev-parse", "queue/issue-42") == git(
+        tree, "rev-parse", "HEAD")
+    shown = run("show", "42")
+    assert "Report of the shared issue queue, issue 42: NEEDS REVIEW." in shown.output
+    again = run("submit", "42")
+    assert again.exit_code == 0 and "already carries this run's result" in again.output
+    assert len(hub.pulls) == 1
+
+
+def test_submit_dry_run_changes_nothing(hub, repo):
+    _worked(hub, repo)
+    writes = len(hub.writes())
+    done = run("submit", "42", "--dry-run")
+    assert done.exit_code == 0, done.output
+    assert "to the branch queue/issue-42 of o/n" in done.output
+    assert "Test <test@example.invalid>" in done.output
+    assert "Nothing was changed." in done.output
+    assert len(hub.writes()) == writes and hub.pulls == []
+
+
+def test_submit_exits_1_when_the_push_check_stops_the_branch(hub, repo):
+    tree = _worked(hub, repo)
+    commit(tree, "pyproject.toml", "[project]\n", "Change the packaging")
+    dry = run("submit", "42", "--dry-run")
+    assert dry.exit_code == 1 and "pyproject.toml" in dry.output
+    done = run("submit", "42")
+    assert done.exit_code == 1
+    assert "issue 42: NEEDS PERSON." in done.output and "Nothing was pushed" in done.output
+    assert hub.pulls == []
+
+
+def test_submit_json_has_the_report_s_fields(hub, repo):
+    _worked(hub, repo)
+    done = run("submit", "42", "--json", "--unsure", "The column name", "--yes-names")
+    assert done.exit_code == 0, done.output
+    assert "Test <test@example.invalid>" in done.stderr       # the names, not in the JSON
+    data = json.loads(done.stdout)
+    assert data["issue"] == 42 and data["result"] == "NEEDS REVIEW"
+    assert data["unsure"] == "The column name" and data["pushed"] is True
+    assert data["pull_request"].endswith("/pull/57")
+    assert set(data) >= {"mode", "stamped_text", "base_head", "changed", "test_files",
+                         "tests_before", "tests_after", "push_check", "model_time", "inspector",
+                         "security_guard"}
+
+
+def test_submit_needs_person_exits_0_and_says_what_happens_next(hub, repo):
+    _worked(hub, repo)
+    done = run("submit", "42", "--needs-person", "NA or blank for missing values?")
+    assert done.exit_code == 0, done.output
+    assert "Question for a person: NA or blank for missing values?" in done.output
+    assert "stamps it ready" in done.output
+
+
+def test_submit_refuses_free_text_with_a_path(hub, repo):
+    _worked(hub, repo)
+    done = run("submit", "42", "--tests", "see /tmp/out.log")
+    assert done.exit_code == 1 and "file path" in done.output

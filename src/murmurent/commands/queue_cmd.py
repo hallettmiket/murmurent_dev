@@ -391,3 +391,71 @@ def clean_cmd(issue: int, discard: bool) -> None:
             _echo(line)
     except _lr.ReportError as exc:
         raise _fail(exc) from exc
+
+
+@queue_group.command("submit", help="Finish a picked issue: read the claim again, check "
+                                    "every commit on the branch, push it, open a draft pull "
+                                    "request, and post the report. A branch the check stops "
+                                    "is not pushed. Safe to run again after a failure.")
+@click.argument("issue", type=click.IntRange(min=1))
+@click.option("--tests", default="",
+              help="What the tests said, in one line, such as \"41 passed, 0 failed\". The "
+                   "report marks it as reported by the session.")
+@click.option("--unsure", default="", help="One line on what the session is not sure about.")
+@click.option("--needs-person", "needs_person", default="",
+              help="End the run with a question only a person can answer. Nothing is pushed.")
+@click.option("--failed", default="",
+              help="End the run saying why it could not be done. Nothing is pushed.")
+@click.option("--dry-run", "dry_run", is_flag=True,
+              help="Show what would be pushed and posted, and change nothing.")
+@click.option("--yes-names", "yes_names", is_flag=True,
+              help="Say yes to the names and addresses the commits carry, which become public "
+                   "with the push. Without it submit shows them and asks at the terminal; "
+                   "with no terminal and no flag it stops. --dry-run shows them first.")
+@click.option("--json", "as_json", is_flag=True, help="Print the report's fields for a program.")
+def submit_cmd(issue: int, tests: str, unsure: str, needs_person: str, failed: str,
+               dry_run: bool, yes_names: bool, as_json: bool) -> None:
+    here = _Here()
+
+    def agree(names: list[str]) -> bool | None:
+        """Show the names the commits carry, before anything is pushed."""
+        _echo("The commits on the branch carry these names and addresses. They become "
+                   "public when the branch is pushed:", err=as_json)
+        for name in names:
+            _echo(f"  {_plain(name)}", err=as_json)
+        if yes_names:
+            return True
+        if not _at_terminal():
+            return None
+        return bool(click.confirm("Push the branch with these names?", default=False,
+                                  err=as_json))
+
+    try:
+        done = _q.submit(here.owner, here.name, issue, repo_path=here.repo, tests=tests,
+                         unsure=unsure, needs_person=needs_person, failed=failed,
+                         dry_run=dry_run, confirm=agree)
+    except _lr.ReportError as exc:
+        raise _fail(exc) from exc
+    asked = bool(needs_person or failed)
+    stopped = done.result != _q.RESULT_REVIEW and not asked
+    if as_json:
+        _echo(json.dumps(done.to_dict(), indent=1, ensure_ascii=False))
+        raise SystemExit(1 if stopped else 0)
+    for line in done.lines:
+        _echo(line)
+    if not done.dry_run:
+        _echo("")
+        _echo(done.report.comment())
+        _echo("")
+        if done.pull_request:
+            _echo(f"Draft pull request: {done.pull_request}")
+        if done.result == _q.RESULT_REVIEW:
+            _echo("A different person reviews and merges it, and asks the inspector "
+                       f"first. murmurent queue clean {issue} removes the worktree.")
+        elif stopped:
+            _echo(f"#{issue} now waits for a person. Nothing was pushed: the work is "
+                       "still in the worktree, for a person to look at.")
+        else:
+            _echo(f"#{issue} now waits for a person. To queue it again, a person writes "
+                       "the answer into the issue's text and stamps it ready.")
+    raise SystemExit(1 if stopped else 0)

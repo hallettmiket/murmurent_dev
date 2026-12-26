@@ -1,0 +1,569 @@
+# The shared issue queue
+
+A project member who has time to spare can let their own Claude Code session
+work on an issue that a project member has marked ready. The work is done in a
+separate copy of the repository and comes back as a **draft pull request** (a
+proposed change that cannot be merged until someone marks it ready) with a
+short standard report. A different person reviews it. The queue never merges
+anything.
+
+There is no queue server. The queue is the issues on GitHub: four labels and
+four kinds of comment. Each computer reads them and decides for itself.
+
+This page describes what is built today, which is the part a member drives by
+hand. The reasons behind each choice, and the steps not built yet, are in the
+[build plan](issue_queue_plan.md).
+
+## What it protects against, and what it does not
+
+Read this before relying on it.
+
+- **The work is done in your own Claude Code session, with your GitHub
+  access.** Murmurent cannot take that access away. The queue is a set of
+  commands that follow a convention, and a guard hook (a check Claude Code
+  runs before a tool call) that refuses the plain ways a session could break
+  the convention. Like every hook in murmurent, it stops an agent's mistake.
+  It does not stop a session that sets out to get round it, and it is not a
+  security perimeter (see "What the guard hook does not stop").
+- **The wall is on GitHub.** The default branch must require a pull request
+  with an approving review, and the member whose session did the work does not
+  approve it. `murmurent queue status` checks for that rule and stops without
+  it.
+- **What a stamp proves.** A ready stamp says that an account with write
+  permission looked at exactly this title and text. It does not prove the task
+  is a good idea, and it does not make the text safe: the session is told the
+  text is someone else's words and describes a task, and nothing more.
+- **What the push check proves.** Before a branch is pushed, every commit on
+  it is read for secrets, for this computer's own names, and for changes to
+  the files that decide what runs on other people's computers. It reads text.
+  It does not run the code, and it does not judge whether the change is right.
+  That is the reviewer's job, with the inspector.
+- **What nothing here stops.** A session that ignores its instructions can
+  still run `git push` or `gh` itself, because it has your access. A person at
+  a plain terminal can do anything. A program a session writes and runs is not
+  seen by the hook. A session can also change files outside its worktree,
+  among them the copy of murmurent that the check itself runs from, when
+  murmurent is installed from a folder the session can write to. A session
+  that sets out to can also post a ready stamp itself, because a stamp is a
+  comment and the session has your access to GitHub. The review rule on
+  GitHub is what stands between any of these and the default branch. Signing
+  each stamp with the member's murmurent identity key would close the forged
+  stamp. That is not built.
+- **Every write to GitHub has so far been tried only against a stand-in.** The
+  first real run, on a test repository with a review rule, has not been done.
+
+## Before you start
+
+Run this in the repository:
+
+```
+murmurent queue status
+```
+
+It answers `RUN` or `STOP`, with every reason. It answers `RUN` only when all
+of these hold:
+
+1. The repository's `.murmurent.yaml` **on the default branch on GitHub** says
+   `queue: on`. A switch in your local copy that is not merged does nothing.
+2. The default branch requires a pull request with at least one approving
+   review before merging.
+3. The repository's sensitivity is `standard`: the most sensitive of its own
+   marker and of every project that lists it. `protected` is always refused.
+   A project record that cannot be read, or a computer with no lab records,
+   counts as a stop, never as `standard`.
+4. The repository is not both public and above `standard`.
+5. `gh` (GitHub's command-line program) is signed in as an account with write
+   permission on the repository.
+
+One thing `status` cannot always see: a classic branch protection rule can be
+read only by an administrator of the repository. For anyone else GitHub
+answers "not found", and `status` then stops and says so. A ruleset (the newer
+kind of rule, under Settings, Rules) is readable by every member, so use a
+ruleset for the review rule.
+
+## Turning the queue on
+
+```
+murmurent queue on
+```
+
+This writes `queue: on` into `.murmurent.yaml` in your copy, keeping the
+file's comments, and creates the four labels on GitHub. It takes effect when
+the file is merged into the default branch through a reviewed pull request.
+`murmurent queue off` writes `queue: off` the same way.
+
+The setting can also be a block:
+
+```yaml
+queue:
+  enabled: on
+  needs_person_paths: ["exp/shared/", "*.sql"]
+  review_not_enforced_ok_by: '@pi'
+  sensitive_ok_by: '@pi'
+```
+
+- `needs_person_paths`: more paths that stop a push until a person has looked
+  (see "What stops a push").
+- `review_not_enforced_ok_by`: lets the queue run without a review rule on the
+  default branch. `status` prints a warning on every run. Use it only on a
+  repository where review is kept by habit and the PI has agreed.
+- `sensitive_ok_by`: lets the queue run in a `restricted` repository. It must
+  name the project's lead or the lab's PI, and is checked against the lab's
+  records.
+
+## Marking an issue ready
+
+Only a person does this, in a terminal:
+
+```
+murmurent queue ready 42
+```
+
+For each issue it:
+
+1. Refuses a title or text that holds characters a person cannot see, or that
+   is longer than 20,000 characters. `--long` lifts the length limit only.
+   The characters refused are: control characters other than a new line and a
+   tab, every character Unicode marks as ignorable when text is shown
+   (zero-width characters, direction overrides, variation selectors, tag
+   characters and the like), private-use characters, and every code point
+   Unicode has not assigned.
+2. Prints the title and text as plain characters, exactly as a session would
+   be given them. Parts the website hides are printed and marked
+   `[hidden on the website]`: HTML comments, collapsed sections, `script`,
+   `style` and `template` blocks, a comment written as a link definition, the
+   title inside a link, and the text that stands in for an image. Every link
+   and image is listed, among them links defined on a line of their own and
+   mail addresses. They are not followed and are not part of what you approve.
+3. Asks `Mark ready? [y/N]`.
+4. Posts the stamp: a comment holding the date and a fingerprint of exactly
+   the title and text it showed, and adds the label `mm-ready`.
+
+The fingerprint is the SHA-256 (a fixed-length summary that changes when any
+character changes) of the title and text. **Any later edit to the issue
+undoes the stamp.** Stamp it again after reading the new text.
+
+The queue is for small, well-described issues. A stamp approves the task. It
+is not the design note that shared code needs; the session writes that, and
+the reviewer reads it at the top of the pull request.
+
+A stamp counts only when:
+
+- GitHub says its author has write or admin permission on the repository;
+- the comment was never edited;
+- its hidden line stands in the comment's ordinary text. A line inside a code
+  block (fenced or indented) is an example and counts for nothing, and
+  neither does a hidden line longer than 2,000 characters;
+- where the lab's roster knows the GitHub usernames of the project's members,
+  its author is one of them. Where the roster does not know the stamper's
+  username, the stamp is accepted on GitHub's write permission alone and
+  `list` says so beside the issue.
+
+## Seeing the queue
+
+```
+murmurent queue list
+murmurent queue show 42
+```
+
+`list` shows the issues under five headings: ready, claimed (and until when),
+needs review, needs a person, and not ready. An issue with no valid stamp is
+shown by its number and the reason only. Its title is an outsider's text and
+is not shown to a session. Both commands only read. `--json` prints the same
+facts for a program.
+
+`list` finds an open issue in three ways: it carries one of the four labels;
+or a comment with a queue marker was posted or changed on it in the last 30
+days; or this computer has a record of picking it. So an issue whose label
+was taken off by hand still shows. What `list` does not find is an open issue
+with no label whose last queue comment is older than 30 days and that this
+computer never picked. `murmurent queue show <issue>` reads any issue by its
+number.
+
+Words that came from GitHub are printed with every character a person cannot
+see replaced by its number, such as `<U+001B>`, so that an issue's text
+cannot move the cursor or hide a line on your terminal.
+
+The comments are the record, and the labels only mirror them. If GitHub fails
+between a comment and its label, `list` says the labels are out of step, and
+the next command that changes the issue (`ready`, `pick`, `renew`, `release`
+or `submit`) sets them right.
+
+## Taking an issue
+
+```
+murmurent queue pick 42
+```
+
+`pick` checks that the queue may run, that the issue is ready, and that no
+folder or branch for it already exists. Then it:
+
+1. Fetches the default branch and notes its commit.
+2. Posts a **claim**: a comment that holds the issue for four hours
+   (`--lease 2h` sets another length, at most 24 hours). It then reads every
+   comment back. The earliest claim that has not run out wins, by GitHub's own
+   clock and GitHub's own order of comments, so two computers that claim at
+   once agree on one holder. The one that lost gives its claim back and says
+   the issue is held.
+3. Makes a **worktree** (a second working copy of the same repository) at
+   `<repository>/.claude/worktrees/issue-42`, on a new branch
+   `queue/issue-42` cut from the fetched commit.
+4. Prints the brief for the session.
+
+The brief holds the stamped title and text between two lines that carry a
+random token, with the statement that everything between them was written by
+someone else and describes a task. It also holds the shared-code rules, how to
+run the tests against this copy, and the commands that finish.
+
+A claim that is not renewed runs out by itself, and the issue returns to the
+queue. To keep it longer, or to give it back at once:
+
+```
+murmurent queue renew 42 --lease 4h
+murmurent queue release 42
+```
+
+Three rules keep one holder:
+
+- Every claim has its own random id. A renewal names the claim it renews, so
+  only the clone that holds the issue can extend it. The same GitHub account
+  picking on a second computer does not take the issue over: the earlier
+  claim holds, and the second computer is told the issue is held by this
+  same account from elsewhere.
+- A release or a result ends a claim only when it was posted by the account
+  that holds it. A claim's id is visible in its comment, so naming it proves
+  nothing.
+- A result that names no claim at all (written by hand, or its claim comment
+  was deleted) ends nobody's claim, but the issue is not ready again until a
+  person stamps it.
+
+## Doing the work
+
+Work in the worktree, on its branch. Three things matter:
+
+- **Write the design note as the body of your first commit message**: the
+  approach, and the alternatives rejected. `submit` puts it at the top of the
+  pull request, where the reviewer reads it before the change.
+- **Run the tests against this copy.** A package installed in editable mode
+  from the main copy is imported from the main copy whatever folder you stand
+  in, so a bare `pytest` can test the main copy and pass while the worktree is
+  broken. The brief gives the commands for the repository at hand. For
+  murmurent itself: `uv run --extra dev pytest -q` from inside the worktree.
+- **Commit, and do not push.** `submit` pushes after its checks.
+
+## Finishing
+
+```
+murmurent queue submit 42 --tests "41 passed, 0 failed" --dry-run
+murmurent queue submit 42 --tests "41 passed, 0 failed"
+```
+
+Run it with `--dry-run` first. It shows everything that would be pushed and
+posted, and the names the commits carry, and changes nothing on GitHub. A
+submission that the push check stops ends the run, so it is worth looking
+first.
+
+Run `submit` with your usual `murmurent` command, not with one started from
+the worktree (such as `uv run murmurent` inside it). It refuses to run when
+murmurent itself is loaded from the copy it is about to check, because the
+branch could then have changed the check.
+
+`submit` does these in order:
+
+1. **Reads the claim again.** Still this clone's: it goes on. Run out and
+   nobody else's: it claims the issue again. Held by another account, or by
+   your own account from another computer: it stops, and your work stays in
+   the worktree.
+2. **Refuses a branch that is not ready to go**: changes that are not
+   committed, a branch with no commit, a branch that does not descend from the
+   commit noted at the pick, or a push that would go to another repository.
+   Nothing is posted; fix it and run `submit` again.
+3. **Runs the push check** on every commit of the branch and on the whole
+   difference from the default branch (see below).
+4. **Shows the names and addresses the commits carry, and waits for your
+   yes.** They become public with the branch. At a terminal it asks
+   `Push the branch with these names? [y/N]`. With `--yes-names` it prints
+   them and goes on; that flag is your statement that you have read them, so
+   read them in the `--dry-run` first. With no terminal and no flag it stops
+   and nothing is pushed. If one is an address you do not publish, change the
+   commits and submit again.
+5. **Pushes the one commit the check read**, to the branch `queue/issue-42`
+   and nowhere else. Never forced: if that branch on GitHub already holds
+   someone else's commits, the push fails and so does `submit`. A commit that
+   lands on the branch after the check is not pushed, and `submit` says so.
+6. **Opens a draft pull request** that names the issue without closing it.
+7. **Posts the report** on the pull request and on the issue, sets the label
+   `mm-needs-review`, and posts one line to the project's Slack channel.
+
+It can be run again after any failure. Each part first looks for its own
+earlier result, so nothing is posted twice.
+
+**The push uses none of the clone's own push settings.** A session can change
+a clone's git settings with one command, so the queue's push names the commit
+and the branch itself, takes no tag and no submodule with it, and runs none of
+the clone's git hooks (programs git runs at a push), because a branch or a
+session can supply one. This means a pre-push hook of your own does not run
+for this push either. The push check has already read every commit. The check
+and the push also read the real commits when `git replace` has been used to
+show one commit in place of another on this computer.
+
+**The pull request's description** holds one thing a session wrote: the
+design note, which is the body of the branch's first commit message. Before
+it is posted, every file path, web address, `@`, the wording of the issue's
+title, the project's name and this computer's own names are taken out of it,
+and `[removed]` stands where each was. A number such as `#12` or `GH-12`
+becomes "issue 12", so the note cannot link or close another issue. The
+subjects of the commits are not repeated in the description: GitHub lists the
+commits on the pull request itself, and they are public with the branch.
+
+### What stops a push
+
+**A person takes it from here (result `NEEDS PERSON`)** when the branch
+touches a file that decides what runs on other people's computers:
+
+- settings of GitHub, of agent programs and of editors, in any folder:
+  `.github/`, `.claude/`, `.agents/`, `.cursor/`, `.vscode/`,
+  `.devcontainer/`, `.mcp.json`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`;
+- git's own files and hooks, in any folder: `.gitignore`, `.gitattributes`,
+  `.gitmodules`, `.githooks/`, `.husky/`, `.pre-commit-config.yaml`, and
+  `hooks/` at the top;
+- what is installed and what a test run or a shell loads without asking, in
+  any folder: `pyproject.toml`, `uv.lock`, `setup.py`, `setup.cfg`,
+  `requirements*.txt`, `environment.yml`, `package.json`, `Makefile`,
+  `Dockerfile*`, `conftest.py`, `pytest.ini`, `tox.ini`, `noxfile.py`,
+  `sitecustomize.py`, `usercustomize.py`, `.envrc`, `.Rprofile`, and
+  `requirements/` and `tests/__init__.py` at the top;
+- murmurent's own: `.murmurent.yaml`, `mkdocs.yml`, `overrides/`, `scripts/`,
+  `agents/`, `rules/`, `skills/`, `output_styles/`, `templates/`, `release/`,
+  `src/murmurent/hooks/`, `src/murmurent/mcp/`,
+  `src/murmurent/core/harness_*.py`;
+- the queue's own code and checks: `src/murmurent/core/issue_queue.py`,
+  `queue_gate.py`, `queue_text.py` and `secret_scan.py` there,
+  `src/murmurent/commands/queue_cmd.py`, and `install_cmd.py`, which installs
+  the hooks;
+- the repository's own `needs_person_paths`;
+- **any file the branch makes executable**, new or old. A change of that kind
+  adds no line, so it would otherwise show as an empty change.
+
+A file that was touched in one commit and put back in a later one still
+counts. The comparison ignores capital letters.
+
+**The run fails (result `FAILED`)** when the branch holds any of:
+
+- a symbolic link or a submodule;
+- a new file with binary content in any commit, also when a later commit
+  removes it or the same bytes were in the branch before under another name;
+- a file over 1 MB in any commit;
+- a path under the data root, or in a folder named `immutable`,
+  `append_only`, `raw` or `refined`;
+- a file with a secret-shaped name, such as `.env` or a key file;
+- a path that the default branch's `.gitignore` ignores;
+- a merge commit;
+- a line that silences the secret scan;
+- anything the secret scan finds, in an added line or a commit message;
+- this computer's home folder, login name, host name, murmurent handle or
+  data root, in an added line or a commit message;
+- a host name of this computer in the name or address a commit is signed
+  with.
+
+A scan that could not finish also fails the run. It never counts as a pass.
+
+The list of paths, the `queue:` settings and the `.gitignore` are read from
+the default branch on GitHub, never from the worktree, so a branch cannot
+loosen the check that judges it. Only the `.gitignore` at the top of the
+repository is used.
+
+In both cases nothing is pushed. The report on the issue gives counts only.
+The paths and the findings are printed on your own terminal, and nowhere
+else. The work stays in the worktree for a person to look at.
+
+A short login name that is also an ordinary word (`tim`, say) will stop a
+branch that uses the word. That is the safe direction; a person then pushes
+the branch by hand.
+
+### When only a person can decide, or it cannot be done
+
+```
+murmurent queue submit 42 --needs-person "Should missing values be NA or blank?"
+murmurent queue submit 42 --failed "The writer has no place for extra columns"
+```
+
+Either one posts the question or the reason with the report on the issue,
+sets the label `mm-needs-person`, and pushes nothing.
+
+A person answers by **writing the answer into the issue's text** and stamping
+the issue ready again. Comments are never given to a session. Before the issue
+is picked again on the same computer, remove the old worktree with
+`murmurent queue clean 42 --discard`. The earlier work is not carried over:
+`--discard` removes commits that were never pushed, so push the old branch by
+hand first if you want to keep it.
+
+### The report
+
+```
+Issue         42
+Result        NEEDS REVIEW
+Mode          picked by hand
+Stamped text  fingerprint 3f9a…c2e1, unchanged since it was stamped
+Base → head   d37866e → 8c1f0aa
+Changed       3 files, +84 −12, on branch queue/issue-42
+Test files    1 changed, 0 deleted
+Tests before  not recorded
+Tests after   41 passed, 0 failed   (as reported by the session)
+Push check    7 commits read; 0 sensitive paths; nothing skipped
+Model, time   not recorded
+Inspector     not run: ask the inspector before merging
+Security guard not run
+Unsure about  Column name for missing values
+```
+
+- `Result` is `NEEDS REVIEW`, `NEEDS PERSON` or `FAILED`.
+- A value murmurent did not measure reads "not recorded". The tests line is
+  what the session said, and is marked so. Nothing here ran the tests.
+- There is no "run by" line: the pull request's author is the account that
+  ran it.
+- Nothing the queue posts carries a murmurent handle, an `@`, a path, a web
+  address, a host name, the issue's title or the project's name. On a public
+  repository every post is public and notifies everyone who watches it. The
+  commits themselves are not a post of the queue: their messages are read for
+  secrets and for this computer's names, and are otherwise public as written.
+- The free text (`--tests`, `--unsure`, `--needs-person`, `--failed`) is one
+  line each, at most 200 characters. It is refused if it holds a path, a web
+  address, an `@`, a character a person cannot see, something that looks like
+  a secret, or one of this computer's own names. The test is wide on purpose:
+  **any slash or backslash** reads as a path, so `3/4 passed` and `and/or`
+  are refused (write "3 of 4 passed"), and so does `$HOME` or `~name`; any
+  name with a dot and letters after it (`bit.ly`, `results.csv`), a number
+  like `10.0.0.1` and `host:8080` read as an address.
+- `--json` prints the same fields for a program.
+
+## Reviewing a queued pull request
+
+The reviewer is a different person from the member whose session did the
+work.
+
+1. Read the design note at the top of the description. If the first commit
+   had no body, the description says there is no design note. Ask for one.
+2. Read the report. Check that the stamped text is unchanged, and how many
+   test files were changed or deleted.
+3. Ask the [inspector](agents.md#inspector) to test the change, as
+   [Code work](code_work.md) describes for all shared code.
+4. Mark the pull request ready and merge it, or send it back.
+
+The pull request says `Refs #42`, which links the issue without closing it.
+Close the issue yourself when the work is merged.
+
+## Cleaning up
+
+```
+murmurent queue clean 42
+```
+
+This removes the issue's worktree and its local branch. It refuses while the
+issue is still claimed on this computer, and while the worktree holds changes
+that were never committed or commits that were never pushed. `--discard`
+removes them anyway.
+
+## The record on your computer
+
+Each picked issue leaves a small file at
+`~/.murmurent/queue/<repository>-<hash of its path>/<issue>.json`, readable by
+you alone: the claim, the branch, the worktree, the commit it started from,
+and after `submit` the report. `murmurent queue show 42` prints it. `submit`
+needs it, so an issue is submitted from the computer and the clone that
+picked it.
+
+## The guard hook
+
+`murmurent install --hooks` installs a guard that refuses two things inside a
+Claude Code session:
+
+- a Bash command that holds the words of `murmurent queue ready` anywhere in
+  it. Marking an issue ready is a person's act;
+- any Bash command, Write or Edit whose text holds the queue's marker written
+  out (the word murmurent-queue joined to a colon), so that a session does
+  not write a stamp, a claim or a result by hand.
+
+A session that is refused stops and tells you. It does not try another way.
+
+A quoted sentence that only mentions the ready command is allowed: a commit
+message, a search pattern, a line of an issue comment. Three cases are
+refused although they only mention it, because the hook cannot tell them
+from a command:
+
+- the words with no quote marks round them;
+- the words in a here-document (text handed to a command between `<<EOF` and
+  `EOF`) that is not itself inside quote marks. A here-document is a script
+  as often as it is a message;
+- the words in quotes, in a command that also uses something that runs the
+  text it is handed: `bash -c`, `ssh`, `script`, `expect`, `tmux`, `xargs`,
+  `eval`, `find -exec`, `python -c`, or a pipe into a shell.
+
+To write such text, use the Write tool, or put the sentence in quotes in a
+command of its own.
+
+### What the guard hook does not stop
+
+The hook reads the text of a tool call. It stops a mistake. **A session that
+sets out to forge a stamp can**, and nothing that reads text will change
+that:
+
+- A command can be spelt so that its text does not hold the words: through a
+  variable, a pair of empty quote marks in the middle of a word, an encoding,
+  or a program written to a file and then run.
+- The marker can be put together from two pieces: by the shell, by an escape
+  in a JSON file, or by two edits of the same file.
+- A comment posted through a connector's own tool (a GitHub connector, say) is
+  not seen at all. The hook is installed for Bash, Write and Edit.
+- The hook does not see what a program does once a session has started it.
+
+The wall is the review rule on the default branch: whatever a session
+stamps, picks and pushes still arrives as a draft pull request that a
+different person must approve. The step that would close the forged stamp
+itself is to sign each stamp with the member's murmurent identity key, so
+that a stamp is checked against a key the session does not hold. That is not
+built.
+
+## Known limits
+
+- `list` does not find an unlabelled issue whose last queue comment is older
+  than 30 days, unless this computer picked it (see "Seeing the queue").
+- The free-text test refuses ordinary phrases that hold a slash or a dotted
+  name. That is the safe direction.
+- The hidden-text marks and the list of links follow the common ways GitHub
+  hides or links text. They are an aid to the person reading, not a proof
+  that nothing is hidden; the fingerprint covers every character either way.
+- The names on the commits are shown and agreed to, not checked against any
+  list. A session can pass `--yes-names` itself; the brief tells it not to,
+  and the names are in the `--dry-run` for you to read first.
+- A session can change the clone's git settings between the push check and
+  the push. The push names its commit and branch and ignores the settings it
+  knows of, and checks where `origin` points a moment before it pushes. It
+  cannot rule out a setting git adds later.
+- A pre-push hook of your own does not run for the queue's push.
+
+## What is not built yet
+
+- A skill that takes an issue and works it without being told each step.
+- `murmurent queue play`, which would start sessions without a person, with
+  no means to push or to talk to GitHub. It has its own plan and audit to
+  come.
+- Limits on how much a run may use, and the `STOPPED AT LIMIT` result.
+- A panel on the dashboard, and running on a timer.
+- Listing across repositories, and assigning the issue to the member's
+  account.
+
+## The commands
+
+| Command | What it does |
+|---|---|
+| `murmurent queue status [path]` | `RUN` or `STOP`, and every reason. Exits 0 or 1. |
+| `murmurent queue on` / `off` | Writes the switch into `.murmurent.yaml`; `on` also creates the labels. |
+| `murmurent queue list [--json]` | The queue, by state. Reads only. |
+| `murmurent queue ready <issue>... [--long]` | A person marks issues ready. Terminal only. |
+| `murmurent queue show <issue> [--json]` | One issue's state, and its report if this computer picked it. |
+| `murmurent queue pick <issue> [--lease 4h]` | Claims the issue, makes the worktree, prints the brief. |
+| `murmurent queue renew <issue> [--lease 4h]` | Holds the issue longer. |
+| `murmurent queue release <issue>` | Gives the issue back at once. |
+| `murmurent queue submit <issue> [--tests "..."] [--unsure "..."] [--needs-person "..."] [--failed "..."] [--dry-run] [--yes-names] [--json]` | The push check, your yes to the names on the commits, the push, the draft pull request, the report. Exits 1 when the check stops the branch or the names are not agreed to. |
+| `murmurent queue clean <issue> [--discard]` | Removes the worktree and the local branch. |

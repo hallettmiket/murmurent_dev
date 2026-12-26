@@ -1995,3 +1995,488 @@ def clean(repo_path: Path | str, number: int, *, discard: bool = False,
         _update_record(repo, number, env, state="cleaned" if record.get("state") in (
             STATE_CLAIMED, "released") else record.get("state"), worktree="")
     return lines or [f"nothing to remove for #{number}"]
+
+
+# ---- the report -----------------------------------------------------------------------------
+
+MODE_BY_HAND = "picked by hand"
+INSPECTOR_NOT_RUN = "not run: ask the inspector before merging"
+GUARD_NOT_RUN = "not run"
+NOTHING_STATED = "nothing stated"
+AS_REPORTED = "   (as reported by the session)"
+REPORT_HEADING = "Report of the shared issue queue"
+RECLAIM_MINUTES = 30
+_NOTE_MAX = 4000
+_REPORT_ROWS: tuple[tuple[str, str], ...] = (
+    ("Issue", "issue"), ("Result", "result"), ("Mode", "mode"),
+    ("Stamped text", "stamped_text"), ("Base → head", "base_head"), ("Changed", "changed"),
+    ("Test files", "test_files"), ("Tests before", "tests_before"),
+    ("Tests after", "tests_after"), ("Push check", "push_check"),
+    ("Model, time", "model_time"), ("Inspector", "inspector"),
+    ("Security guard", "security_guard"), ("Unsure about", "unsure"))
+_FINISHED = {RESULT_REVIEW: STATE_REVIEW, RESULT_PERSON: STATE_PERSON, RESULT_FAILED: "failed",
+             RESULT_LIMIT: "stopped_at_limit"}
+
+
+@dataclass
+class RunReport:
+    """The standard report of one run. A value murmurent did not measure
+    reads "not recorded". It carries no handle, no ``@``, no path, no host
+    name, and neither the issue's title nor the project's name: the pull
+    request's author is the account that ran it."""
+
+    issue: int
+    result: str
+    mode: str = MODE_BY_HAND
+    stamped_text: str = NOT_RECORDED
+    base_head: str = NOT_RECORDED
+    changed: str = NOT_RECORDED
+    test_files: str = NOT_RECORDED
+    tests_before: str = NOT_RECORDED
+    tests_after: str = NOT_RECORDED
+    push_check: str = NOT_RECORDED
+    model_time: str = NOT_RECORDED
+    inspector: str = INSPECTOR_NOT_RUN
+    security_guard: str = GUARD_NOT_RUN
+    unsure: str = NOTHING_STATED
+    note: str = ""       # the question for a person, or why the run failed
+
+    def rows(self) -> list[tuple[str, str]]:
+        return [(label, str(getattr(self, key))) for label, key in _REPORT_ROWS]
+
+    def text(self) -> str:
+        return "\n".join(f"{label:<13} {value}" for label, value in self.rows())
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {key: getattr(self, key) for _, key in _REPORT_ROWS}
+        out["note"] = self.note
+        return out
+
+    def comment(self) -> str:
+        """The report as it is posted: a heading, the note, the table."""
+        head = f"{REPORT_HEADING}, issue {self.issue}: {self.result}."
+        return "\n".join([head, *([self.note] if self.note else []), "", "```text",
+                          self.text(), "```"])
+
+
+@dataclass
+class Submitted:
+    """What ``submit`` did, or with ``dry_run`` what it would do."""
+
+    report: RunReport
+    dry_run: bool = False
+    already: bool = False
+    pushed: bool = False
+    pull_request: str = ""
+    lines: list[str] = field(default_factory=list)
+
+    @property
+    def result(self) -> str:
+        return self.report.result
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.report.to_dict(), "dry_run": self.dry_run, "already": self.already,
+                "pushed": self.pushed, "pull_request": self.pull_request,
+                "lines": list(self.lines)}
+
+
+# ---- submit: the checks, the push, the draft pull request, the report -----------------------
+
+_CLOSES = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[\s:]*(?:[\w.-]+/[\w.-]+)?#\d+", re.I)
+_TRAILER = re.compile(r"^\s*(?:co-authored-by|signed-off-by)\s*:", re.I)
+
+
+def _push_slugs(worktree: Path, runner: Runner | None = None) -> list[str]:
+    """``owner/name`` of every place a push from this worktree would go."""
+    text = _git(["remote", "get-url", "--push", "--all", "origin"], worktree, runner,
+                check=False)
+    out = []
+    for line in text.splitlines():
+        found = _SLUG.search(line.strip())
+        out.append(f"{found.group(1)}/{found.group(2)}" if found else "")
+    return out
+
+
+#: Settings for the queue's own push, whatever the clone's configuration
+#: says. No hook of the clone runs (a branch can supply one); nothing is
+#: pushed that was not named; no tag and no submodule follows.
+PUSH_SETTINGS: dict[str, str] = {
+    "core.hooksPath": os.devnull,
+    "push.default": "nothing",
+    "push.followTags": "false",
+    "push.recurseSubmodules": "no",
+    "push.autoSetupRemote": "false",
+    "remote.origin.mirror": "false",
+}
+NO_DESIGN_NOTE = ("The first commit message has no body, so there is no design note. Ask for "
+                  "the approach and the alternatives rejected before reviewing the change.")
+REMOVED_NOTE = (f"Where the note reads {_qt.REMOVED}, the queue took something out before "
+                "posting: a file path, an address, a name, or the wording of the issue's title.")
+
+
+def push_checked(worktree: Path, sha: str, branch: str, runner: Runner | None = None) -> None:
+    """Push one commit, the one the push check read, to the branch of the
+    same name on ``origin``. Never forced: where the branch on GitHub holds
+    other commits, git refuses and so does this. The clone's settings for
+    where and what to push are not used, and none of its hooks runs."""
+    if not re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
+        raise QueueError("the push check named no commit, so nothing was pushed")
+    seen = _git(["config", "--get", "core.hooksPath"], worktree, runner, check=False,
+                settings=PUSH_SETTINGS).strip()
+    if seen != PUSH_SETTINGS["core.hooksPath"]:
+        raise QueueError("this git does not take settings for one command (it is older than "
+                         "version 2.31), so the queue cannot push safely. Nothing was pushed")
+    _git(["push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "origin",
+          f"{sha}:refs/heads/{branch}"], worktree, runner, timeout=600, settings=PUSH_SETTINGS)
+
+
+def pull_request_text(number: int, messages: list[str], *, title: str = "",
+                      names: tuple[str, ...] | list[str] = (),
+                      local: dict[str, list[str]] | None = None) -> tuple[str, str]:
+    """The title and description of the draft pull request.
+
+    The only words in it that a session wrote are the design note: the body
+    of the branch's first commit message, where the brief asked for it. The
+    note goes through :func:`queue_text.scrub`, which takes out every path,
+    address, ``@``, the issue's ``title``, the project ``names`` and this
+    computer's own names, and leaves ``[removed]`` where each was. Commit
+    subjects are not repeated: they are on the pull request's own list of
+    commits. The issue is named without a closing word, and the note cannot
+    name another issue in a form GitHub links or closes."""
+    heading = f"Shared issue queue: issue #{int(number)}"
+    first = messages[0] if messages else ""
+    _, _, note = first.partition("\n")
+    note = "\n".join(x for x in note.splitlines() if not _TRAILER.match(x))
+    note = _qt.scrub(note, title=title, names=names, local=local, limit=_NOTE_MAX)
+    body = ["## Design note", "", note or NO_DESIGN_NOTE]
+    if _qt.REMOVED in note:
+        body += ["", REMOVED_NOTE]
+    body += ["", f"Refs #{int(number)}", "",
+             "Opened as a draft by the shared issue queue (murmurent queue submit). A "
+             "different person reviews and merges it, and asks the inspector first. The "
+             "report follows as a comment."]
+    return heading, "\n".join(body)
+
+
+def _find_pull(owner: str, name: str, branch: str,
+               runner: Runner | None = None) -> dict[str, Any] | None:
+    head = urllib.parse.quote(f"{owner}:{branch}", safe=":/")
+    found = _api(f"repos/{owner}/{name}/pulls?head={head}&state=all&per_page=100", runner) or []
+    for pull in found if isinstance(found, list) else []:
+        # GitHub ignores a head it cannot read and answers with every pull request.
+        if isinstance(pull, dict) and (pull.get("head") or {}).get("ref") == branch:
+            return pull
+    return None
+
+
+def _open_draft(owner: str, name: str, *, branch: str, base: str, title: str, body: str,
+                runner: Runner | None = None) -> dict[str, Any]:
+    try:
+        made = _api(f"repos/{owner}/{name}/pulls", runner, method="POST",
+                    body={"title": title, "head": branch, "base": base, "body": body,
+                          "draft": True})
+    except GhError as exc:
+        if exc.status == 422 and "draft" in (exc.body or "").lower():
+            raise QueueError(
+                f"{owner}/{name} has no draft pull requests on its GitHub plan, so none was "
+                f"opened. The branch {branch} is pushed. A person opens the pull request by "
+                "hand, or the repository moves to a plan with drafts") from None
+        raise
+    if not isinstance(made, dict) or not isinstance(made.get("number"), int):
+        raise QueueError("the pull request could not be confirmed; look at the repository "
+                         "before trying again, in case it was opened")
+    return made
+
+
+def _slack_line(number: int, result: str, pull: int | None) -> str:
+    text = f"Shared issue queue: issue #{number}, {result}."
+    if result == RESULT_REVIEW and pull:
+        return text + f" Draft pull request #{pull} waits for a different person's review."
+    if result == RESULT_PERSON:
+        return text + " A person's decision is needed; see the issue."
+    return text + " See the issue."
+
+
+def _post_note(text: str, repo: Path, env: dict | None = None) -> str:
+    from . import slack_routing
+
+    _, _, detail = slack_routing.post_note(text, start=repo, env=env)
+    return detail
+
+
+def submit(owner: str, name: str, number: int, *, repo_path: Path | str, tests: str = "",
+           unsure: str = "", needs_person: str = "", failed: str = "", dry_run: bool = False,
+           runner: Runner | None = None, env: dict | None = None,
+           projects: list[Any] | None = None,
+           note: Callable[[str], str] | None = None,
+           confirm: Callable[[list[str]], bool | None] | None = None) -> Submitted:
+    """Finish a picked issue. In order: read the claim again; refuse a
+    branch that is not ready to go; run the push check; show the names the
+    commits carry and wait for a yes; push the commit that was checked; open
+    a draft pull request; post the report on it and a result on the issue;
+    set the labels; post one line to Slack.
+
+    ``confirm`` is handed the names and addresses the commits carry, which
+    become public with the push. It answers True to go on, False for no, and
+    None when nobody could be asked. Without a True nothing is pushed.
+
+    It can be run again after any failure: each part first looks for its own
+    earlier result. ``needs_person`` and ``failed`` end the run with a
+    question or a reason, and push nothing. ``dry_run`` reads everything,
+    prints what would be done, and changes nothing but this clone's copy of
+    the default branch's tip.
+    """
+    from . import queue_gate as _gate
+    from . import repo as _repo
+
+    number = int(number)
+    if needs_person and failed:
+        raise QueueError("give --needs-person or --failed, not both")
+    local = _qt.local_words(env)
+    problems: list[str] = []
+    for what, text in (("--tests", tests), ("--unsure", unsure),
+                       ("--needs-person", needs_person), ("--failed", failed)):
+        if text:
+            problems += _qt.free_text_problems(text, what=what, local=local)
+    if problems:
+        raise QueueError("not submitted: " + "; ".join(problems))
+
+    repo = main_checkout(repo_path, runner)
+    d = decide(repo, owner, name, runner=runner, env=env, projects=projects)
+    if not d.run or d.facts is None:
+        raise QueueError(f"not submitted: the queue is stopped in {owner}/{name}. "
+                         f"{d.headline()}")
+    record = read_record(repo, number, env)
+    if record is None:
+        raise QueueError(f"this clone has no record of picking #{number}. Submit is run on "
+                         "the computer, and in the clone, that picked the issue")
+    if str(record.get("repository") or "").casefold() != f"{owner}/{name}".casefold():
+        raise QueueError(f"the record of #{number} is for another repository "
+                         f"({record.get('repository')})")
+    roster = load_roster(_repo.repo_name(repo), env, projects, github=f"{owner}/{name}")
+    now = d.facts.now
+    issue = read_issue(owner, name, number, now=now, roster=roster, runner=runner)
+    lines = [f"WARNING: {w}" for w in d.warnings]
+    note = note or (lambda text: _post_note(text, repo, env))
+
+    def tell_slack(report: RunReport, pull: int | None) -> None:
+        if (read_record(repo, number, env) or {}).get("note_posted"):
+            return
+        try:
+            text = _slack_line(number, report.result, pull)
+            _check_public(text, env)
+            lines.append("Slack: " + str(note(text)))
+            _update_record(repo, number, env, note_posted=True)
+        except Exception as exc:  # noqa: BLE001 - a note that fails never undoes a submit
+            lines.append(f"Slack: not posted ({exc.__class__.__name__}: {exc})")
+
+    # An earlier run of this command may already have posted the result.
+    mine = str(record.get("claim_id") or "")
+    earlier = next((m for m in issue.marks if m.kind == KIND_RESULT and mine
+                    and m.data.get("id") == mine and m.data.get("result") in RESULTS), None)
+    if earlier is not None:
+        saved = record.get("report") if isinstance(record.get("report"), dict) else {}
+        fields = {key: saved[key] for _, key in _REPORT_ROWS if key in saved}
+        fields.update(issue=number, result=str(earlier.data.get("result")))
+        report = RunReport(**fields, note=str(saved.get("note") or ""))
+        lines.append(f"#{number} already carries this run's result ({report.result}); "
+                     "nothing is posted twice.")
+        pull_url = str(record.get("pull_request") or "")
+        if not dry_run:
+            if record.get("state") == STATE_CLAIMED:
+                _update_record(repo, number, env, state=_FINISHED[report.result],
+                               finished_at=iso(now), report=report.to_dict(),
+                               report_text=report.comment())
+            lines += _resync(owner, name, number, now=now, roster=roster, runner=runner)
+            found = re.search(r"/pull/(\d+)$", pull_url)
+            tell_slack(report, int(found.group(1)) if found else None)
+        return Submitted(report=report, dry_run=dry_run, already=True, pull_request=pull_url,
+                         lines=lines)
+
+    # 1. The claim, read again.
+    holder = issue.claim
+    if holder is not None and holder.login.casefold() != d.login.casefold():
+        raise ClaimLost(f"not submitted: #{number} is now held by another account until "
+                        f"{short_when(holder.expires_at)}. Your claim ran out; the work is "
+                        "still in your worktree")
+    if holder is not None and mine and holder.id != mine:
+        raise ClaimLost(f"not submitted: #{number} is held by this same account, but from "
+                        "another computer or a later pick, until "
+                        f"{short_when(holder.expires_at)}. The claim this clone made ran out; "
+                        "the work is still in your worktree")
+    if holder is None:
+        if issue.state != STATE_READY:
+            raise QueueError(f"not submitted: the claim on #{number} ran out and it cannot be "
+                             f"claimed again: {issue.reason}")
+        if dry_run:
+            lines.append("The claim ran out and nobody else holds the issue: submit would "
+                         "claim it again.")
+        else:
+            holder = claim_issue(owner, name, number, lease_minutes=RECLAIM_MINUTES,
+                                 runner=runner, env=env)
+            _update_record(repo, number, env, claim_id=holder.id,
+                           claimed_at=iso(holder.claimed_at),
+                           expires_at=iso(holder.expires_at), state=STATE_CLAIMED)
+            lines.append("The claim had run out and nobody else held the issue, so it was "
+                         "claimed again.")
+    claim_id = holder.id if holder is not None else mine
+
+    stamped = str(record.get("fingerprint") or "")
+    same = bool(stamped) and issue.fingerprint == stamped
+    report = RunReport(
+        issue=number, result=RESULT_REVIEW,
+        stamped_text=f"fingerprint {_qt.short_fingerprint(stamped)}, "
+                     + ("unchanged since it was stamped" if same
+                        else "CHANGED since it was stamped"),
+        tests_after=(tests + AS_REPORTED) if tests else NOT_RECORDED,
+        unsure=unsure or NOTHING_STATED)
+    if not same:
+        lines.append("WARNING: the issue's title or text changed after it was stamped. The "
+                     "report says so.")
+    worktree = Path(str(record.get("worktree") or ""))
+    branch = str(record.get("branch") or branch_name(number))
+    base = str(record.get("base") or "")
+    have_tree = bool(record.get("worktree")) and worktree.is_dir()
+
+    def finish(pull: dict[str, Any] | None = None, pushed: bool = False) -> Submitted:
+        """Post the result on the issue, save the record, set the labels,
+        tell Slack."""
+        body = report.comment()
+        _check_public(body, env)
+        pull_url = str((pull or {}).get("html_url") or "")
+        if dry_run:
+            lines.extend(["", "Would post this report on the issue, with a result that ends "
+                              "the claim:", "", body, "", "Nothing was changed."])
+            return Submitted(report=report, dry_run=True, lines=lines)
+        post_comment(owner, name, number, body + "\n\n"
+                     + marker(KIND_RESULT, id=claim_id, result=report.result),
+                     runner=runner, env=env)
+        _update_record(repo, number, env, state=_FINISHED[report.result], finished_at=iso(now),
+                       pull_request=pull_url, report=report.to_dict(), report_text=body)
+        lines.extend(_resync(owner, name, number, now=now, roster=roster, runner=runner))
+        tell_slack(report, (pull or {}).get("number"))
+        return Submitted(report=report, pushed=pushed, pull_request=pull_url, lines=lines)
+
+    # The session asked for a person, or gave up: nothing is pushed.
+    if needs_person or failed:
+        report.result = RESULT_PERSON if needs_person else RESULT_FAILED
+        report.note = ("Question for a person: " + needs_person) if needs_person else (
+            "Why it failed: " + failed)
+        report.push_check = "not run: nothing was pushed"
+        head = _git(["rev-parse", "--verify", "HEAD^{commit}"], worktree, runner,
+                    check=False).strip() if have_tree else ""
+        if base and head:
+            report.base_head = f"{base[:7]} → {head[:7]}"
+        return finish()
+
+    # 2. A branch that is not ready to go is refused; nothing is posted.
+    if not have_tree:
+        raise QueueError(f"the worktree of #{number} is gone, so there is nothing to submit "
+                         f"(it was at {record.get('worktree') or 'no recorded folder'})")
+    if _git(["rev-parse", "--abbrev-ref", "HEAD"], worktree, runner).strip() != branch:
+        raise QueueError(f"{worktree} is not on the branch {branch} that the pick made")
+    dirty = _git(["status", "--porcelain"], worktree, runner).splitlines()
+    if dirty:
+        raise QueueError(f"{len(dirty)} change(s) in {worktree} are not committed. Commit "
+                         "them or remove them, then submit again")
+    if not base or not _git_ok(["merge-base", "--is-ancestor", base, "HEAD"], worktree, runner):
+        raise QueueError(f"the branch {branch} does not descend from the commit recorded at "
+                         "the pick, so it is not the work that was picked")
+    if _git(["rev-list", "--count", f"{base}..HEAD"], worktree, runner).strip() in ("", "0"):
+        raise QueueError(f"the branch {branch} holds no commit, so there is nothing to submit. "
+                         "--needs-person or --failed says why; release gives the issue back")
+    slugs = _push_slugs(worktree, runner)
+    if not slugs or any(s.casefold() != f"{owner}/{name}".casefold() for s in slugs):
+        raise QueueError(f"a push from {worktree} would not go to {owner}/{name}, the "
+                         "repository the issue belongs to")
+
+    # 3. The push check, against the freshly fetched default branch.
+    default = d.facts.default_branch
+    _git(["fetch", "--quiet", "origin", default], worktree, runner, timeout=300)
+    tip = _git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], worktree, runner).strip()
+    gitignore = default_branch_file(owner, name, ".gitignore", default, runner)
+    try:
+        checked = _gate.check(worktree, tip=tip, extra_paths=d.settings.needs_person_paths,
+                              gitignore=gitignore, env=env)
+    except _gate.GateRefused as exc:
+        raise QueueError(f"not submitted: {exc}") from None
+    files = checked.files_changed
+    if checked.base and checked.head:
+        report.base_head = f"{checked.base[:7]} → {checked.head[:7]}"
+    report.changed = (f"{files} file{'' if files == 1 else 's'}, +{checked.insertions} "
+                      f"−{checked.deletions}, on branch {branch}")
+    report.test_files = f"{checked.tests_changed} changed, {checked.tests_deleted} deleted"
+    report.push_check = checked.summary()
+    lines.extend(checked.local_lines(names=dry_run or bool(checked.result)))
+    if any(_CLOSES.search(m) for m in checked.messages):
+        lines.append("WARNING: a commit message holds a closing word beside an issue number "
+                     "(such as \"fixes #12\"). GitHub closes that issue when the branch is "
+                     "merged.")
+    if checked.result:
+        report.result = checked.result
+        if checked.result == RESULT_PERSON:
+            count = len(checked.sensitive)
+            report.note = (f"The change touches {count} file{'' if count == 1 else 's'} that "
+                           "decide what runs on other people's computers, so the branch was "
+                           "not pushed. The member who ran it has the list and takes it from "
+                           "here.")
+        else:
+            report.note = ("The push check stopped the branch, so it was not pushed. The "
+                           "details are on the computer that ran it.")
+        return finish()
+
+    # 4 to 6. Push, open the draft pull request, post the report.
+    try:
+        pool = _records(env) if projects is None else list(projects)
+        owners = [str(p.name) for p in owning(pool, _repo.repo_name(repo),
+                                              github=f"{owner}/{name}")]
+    except Exception as exc:  # noqa: BLE001 - unreadable records never loosen what is posted
+        raise QueueError("not submitted: the project records could not be read "
+                         f"({exc.__class__.__name__})") from None
+    title, text = pull_request_text(number, checked.messages, title=issue.title, names=owners,
+                                    local=local)
+    _check_public(title + "\n" + text, env)
+    _check_public(report.comment(), env)
+    if dry_run:
+        lines.extend(["", f"Would push the commit {checked.head[:7]} to the branch {branch} "
+                          f"of {owner}/{name}, and open a draft pull request into {default}:",
+                      "", f"  {title}", "", *[f"  {x}" for x in text.splitlines()], "",
+                      "Would post the report on the pull request too."])
+        report.note = "A draft pull request is open: (its number)."
+        return finish()
+    # The names go public with the branch: a person says yes first.
+    agreed = confirm(list(checked.identities)) if confirm is not None else None
+    if agreed is not True:
+        shown = "; ".join(checked.identities) or "none could be read"
+        raise QueueError(
+            f"nothing was pushed. The commits on {branch} carry these names and addresses, "
+            f"which become public with the push: {shown}. "
+            + ("You did not agree to them. Change them in the commits, then submit again"
+               if agreed is False else
+               "Nobody could be asked whether that is right. Run submit at a terminal and "
+               "answer yes, or add --yes-names once you have read them"))
+    slugs = _push_slugs(worktree, runner)
+    if not slugs or any(s.casefold() != f"{owner}/{name}".casefold() for s in slugs):
+        raise QueueError(f"a push from {worktree} would not go to {owner}/{name}, the "
+                         "repository the issue belongs to")
+    push_checked(worktree, checked.head, branch, runner)
+    if _git(["rev-parse", "--verify", "HEAD^{commit}"], worktree, runner,
+            check=False).strip() != checked.head:
+        lines.append("WARNING: the branch gained a commit after the push check read it. That "
+                     "commit was not pushed.")
+    pull = _find_pull(owner, name, branch, runner)
+    if pull is not None and str(pull.get("state") or "").lower() != "open":
+        raise QueueError(f"a pull request for {branch} already exists and is closed "
+                         f"({pull.get('html_url')}). A person decides what happens to it")
+    if pull is None:
+        pull = _open_draft(owner, name, branch=branch, base=default, title=title, body=text,
+                           runner=runner)
+    pull_number = int(pull["number"])
+    _update_record(repo, number, env, pull_request=str(pull.get("html_url") or ""))
+    posted = any(c.login.casefold() == d.login.casefold() and c.body.startswith(REPORT_HEADING)
+                 for c in fetch_comments(owner, name, pull_number, runner))
+    if not posted:
+        post_comment(owner, name, pull_number, report.comment(), runner=runner, env=env)
+    report.note = f"A draft pull request is open: #{pull_number}."
+    return finish(pull, pushed=True)
