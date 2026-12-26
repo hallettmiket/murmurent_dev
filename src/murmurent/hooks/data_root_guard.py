@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-from . import _event, _shell
+from . import _event, _follow, _shell
 
 ALLOW, DENY, ASK = "allow", "deny", "ask"
 
@@ -76,7 +76,7 @@ POLICY: dict[str, dict[str, str]] = {
 
 REMOVE_COMMANDS: frozenset[str] = frozenset({"rm", "rmdir", "shred", "unlink"})
 MODIFY_COMMANDS: frozenset[str] = frozenset({"truncate", "dd", "chmod", "chown", "chgrp"})
-COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
+COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "scp", "install"})
 
 _REDIRECT = re.compile(r"(?P<op>>>?|\|\s*tee\b(?:\s+-a)?)\s+['\"]?(?P<path>[^\s'\"]+)")
 
@@ -89,6 +89,12 @@ _REDIRECT = re.compile(r"(?P<op>>>?|\|\s*tee\b(?:\s+-a)?)\s+['\"]?(?P<path>[^\s'
 def data_root() -> Path | None:
     env = os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT")
     return Path(env).expanduser() if env else None
+
+
+def _left_alone() -> tuple[str, ...]:
+    """The folders of the data root in which this guard refuses nothing."""
+    root = data_root()
+    return tuple(str(root / f) for f in sorted(OWN_HOOK_FOLDERS | MODIFIABLE_FOLDERS)) if root else ()
 
 
 def tier_of(candidate: str) -> str:
@@ -262,6 +268,13 @@ _WHY = {
 
 
 def evaluate(call: dict[str, Any]) -> dict[str, Any]:
+    """The decision for a call, as typed and with its paths in full
+    (:mod:`_follow`), whichever is stricter."""
+    root = data_root()
+    return _judge(call) if root is None else _follow.strictest(_judge, call, lambda: [str(root)], free=_left_alone(), new_files=True)
+
+
+def _judge(call: dict[str, Any]) -> dict[str, Any]:
     """``{"decision": allow|deny|ask, "reason": ...}``. The strictest
     operation in the call decides: a deny beats an ask beats an allow."""
     worst, reason = ALLOW, ""
@@ -287,14 +300,16 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
         command = args.get("command", "")
         judge(_command_operations(command), "")
         judge(_inner_operations(command), "", _INNER)
+        if call.get(_follow.SPELLED_OUT):
+            return {"decision": worst, "reason": reason} if worst != ALLOW else {"decision": ALLOW}
         # The same rules for a stretch of the command that runs on another
         # machine whose data root is declared (ssh, scp, rsync); such a
         # command may itself be handed to a shell here (``bash -c "ssh
         # server '...'"``), so each such text is looked through too.
         inner = _shell.inner_commands(command)
         roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
-        for host, root, view in (found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
-                                 for found in remote_paths.views(text)):
+        for host, root, view in (*(found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                   for found in remote_paths.views(text)), *_follow.far_views(command, roots)):
             with remote_paths.on_host(host, root):
                 judge(_command_operations(view), f"{host}:")
                 judge(_inner_operations(view), f"{host}:", _INNER)

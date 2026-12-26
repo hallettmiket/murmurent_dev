@@ -42,7 +42,7 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-from . import _event, _shell
+from . import _event, _follow, _shell
 
 DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 IMMUTABLE_SUBDIR = "immutable"
@@ -50,7 +50,7 @@ LEGACY_IMMUTABLE_SUBDIR = "raw"
 DESTRUCTIVE_COMMANDS: frozenset[str] = frozenset(
     {"rm", "mv", "tee", "dd", "chmod", "chown", "chgrp", "truncate", "shred", "unlink", "rmdir"}
 )
-COPY_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
+COPY_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "scp", "install"})
 WRITE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "NotebookEdit"})
 
 
@@ -246,7 +246,13 @@ def _segment_targets_raw(tokens: list[str]) -> str:
 
 
 def evaluate(call: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate a tool-call payload and return the decision dict.
+    """The decision for a call, as typed and with its paths in full
+    (:mod:`_follow`), whichever is stricter."""
+    return _follow.strictest(_judge, call, lambda: list(_raw_prefixes()))
+
+
+def _judge(call: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate a tool-call payload as written and return the decision dict.
 
     Decision shape mirrors the CC hook contract:
         {"decision": "deny", "reason": "..."}
@@ -272,6 +278,8 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
                 "decision": "deny",
                 "reason": f"immutable data is read-only by lab policy; {reason}",
             }
+        if call.get(_follow.SPELLED_OUT):
+            return {"decision": "allow"}
         # The same rule for a stretch of the command that runs on another
         # machine whose data root is declared (ssh, scp, rsync).
         from . import remote_paths
@@ -279,8 +287,8 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
         # (``bash -c "ssh server '...'"``): each such text is looked through too.
         inner = _shell.inner_commands(command)
         roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
-        for host, root, view in (found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
-                                 for found in remote_paths.views(text)):
+        for host, root, view in (*(found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                   for found in remote_paths.views(text)), *_follow.far_views(command, roots)):
             with remote_paths.on_host(host, root):
                 violated, reason = _bash_targets_raw(view)
             if violated:
