@@ -106,11 +106,22 @@ def _charter(repo: Path) -> dict[str, Any]:
         raise TierUnknown(f"{path} could not be read, so how sensitive this work is is unknown") from exc
 
 
+def as_text(raw: bytes) -> str:
+    """A file's text whatever it was saved as: UTF-8, or the two-byte form
+    (UTF-16) some Windows programs write. A stray byte becomes a mark."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace")
+    head = raw[:4000]
+    if len(head) > 3 and head.count(0) > len(head) // 4:      # no mark at the start: every other byte is empty
+        return raw.decode("utf-16-le" if head[1::2].count(0) >= head[::2].count(0) else "utf-16-be", errors="replace")
+    return raw.decode("utf-8", errors="replace")
+
+
 def said_of_itself(raw: bytes) -> list[str]:
     """Every ``sensitivity:`` in a file's heading block (between its two
     ``---`` lines), as an Oracle entry has. Read without YAML, so that a
     block with a mistake in it, or a stray byte, still counts."""
-    text = raw.decode("utf-8", errors="replace").lstrip("\ufeff \t\r\n")
+    text = as_text(raw).lstrip("\ufeff \t\r\n")
     if not text.startswith("---"):
         return []
     end = re.search(r"^(?:---|\.\.\.)\s*$", text[3:], re.MULTILINE)

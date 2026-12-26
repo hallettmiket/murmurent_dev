@@ -37,7 +37,7 @@ from . import model_bridge as _mb
 from . import route_policy as _rp
 from . import sensitivity as _sens
 from .local_model import plain
-from .work_tier import Tier, TierUnknown, work_tier
+from .work_tier import Tier, TierUnknown, as_text, work_tier
 
 DEFAULT_TIMEOUT = 1800            # a model on a laptop has taken 12 minutes
 MAX_FILES = 50
@@ -178,6 +178,14 @@ class Result:
         return self.folder / "answer.md"
 
 
+def quiet(say: Any) -> Any:
+    """``say`` for progress only: a window that is gone is no reason to fail."""
+    def tell(text: str) -> None:
+        with contextlib.suppress(OSError, ValueError):
+            say(text)
+    return tell
+
+
 def summary(answer: str, limit: int = 600) -> str:
     """The start of an answer: its headline, and the rest as far as it fits."""
     text = answer.strip()
@@ -218,12 +226,22 @@ def _read_files(names: list[str], folder: Path) -> list[tuple[Path, bytes]]:
     return out
 
 
+def _short(name: str, most: int = 200) -> str:
+    """A file name that still fits when a number is put before it."""
+    if len(os.fsencode(name)) <= most:
+        return name
+    stem, dot, ending = name.rpartition(".")
+    ending = dot + ending if stem and len(ending) < 20 else ""
+    keep = os.fsencode(stem if ending else name)[: most - len(os.fsencode(ending))]
+    return keep.decode("utf-8", errors="ignore") + ending
+
+
 def _refuse_secrets(question: str, files: list[tuple[Path, bytes]]) -> None:
     from .secret_scan import scan_text
 
     hits = scan_text(question, "the question")
     for f, raw in files:
-        hits += scan_text(raw.decode("utf-8", errors="replace"), f.name)
+        hits += scan_text(as_text(raw), f.name)
     if hits:
         where = ", ".join(dict.fromkeys(f"{h.path} line {h.line}" for h in hits))
         raise AskError(f"this looks like it holds a password or key ({where}). Take it out and ask again. "
@@ -306,14 +324,15 @@ def _run(cmd: list[str], cwd: Path, env: dict[str, str], question: str, timeout:
                     break
                 time.sleep(0.2)
         finally:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(proc.pid, signal.SIGTERM if proc.poll() is None else signal.SIGKILL)
-            try:
-                proc.wait(10)
-            except subprocess.TimeoutExpired:
+            if proc.poll() is None:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+                    os.killpg(proc.pid, signal.SIGTERM)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(10)
+            # Then whatever is left of what it started, the deaf included.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
         if why:
             raise AskError(why)
         out.seek(0)
@@ -346,10 +365,13 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     Raises :class:`AskError` with the reason when it is not sent or fails."""
     from .agent_eval import parse_claude_json, parse_opencode_json
 
+    say = quiet(say)
     if os.environ.get(INSIDE):
         raise AskError("a model that was itself asked by murmurent cannot ask another one")
     if not question.strip():
         raise AskError("there is no question")
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in question):
+        raise AskError("the question holds bytes that are not text (UTF-8). Save it as UTF-8 and ask again")
     folder = (folder or Path.cwd()).resolve()
     policy = policy or _rp.load_routes()
     route = policy.routes.get(kind)
@@ -383,7 +405,7 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     began = time.monotonic()
     # Beside the answer, not in /tmp: Claude Code reads instructions from every
     # folder above the one it runs in, and anyone can write one in /tmp.
-    with _lm.stopping_cleanly(), tempfile.TemporaryDirectory(prefix=".working_", dir=saved) as tmp:
+    with _lm.stopping_cleanly(ctrl_c=True), tempfile.TemporaryDirectory(prefix=".working_", dir=saved) as tmp:
         desk, private = Path(tmp).resolve() / "desk", Path(tmp).resolve() / "private"
         desk.mkdir()
         private.mkdir(mode=0o700)
@@ -393,7 +415,7 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
                 (desk / "files").mkdir()
                 labels = []
                 for i, (f, raw) in enumerate(named, 1):
-                    label = f"files/{i:02d}_{f.name}"
+                    label = f"files/{i:02d}_{_short(f.name)}"
                     (desk / label).write_bytes(raw)
                     labels.append(label)
                 sent += "\n\nThe files for this question are in the current folder:\n" + "\n".join(
@@ -408,7 +430,10 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
                 say(f"Asking {route.model} at {target.where}. This can take several minutes.")
                 code, out, err = _run(_command(route, target, private), desk,
                                       _environment(route, target, key, private), sent, timeout)
-            reply = (parse_claude_json if route.harness == "claude_code" else parse_opencode_json)(out)
+            try:
+                reply = (parse_claude_json if route.harness == "claude_code" else parse_opencode_json)(out)
+            except (RecursionError, AttributeError, TypeError, ValueError, KeyError) as exc:
+                raise AskError(f"what {route.model} sent back could not be read") from exc
             answer = plain(str(reply.get("result") or "")).strip()
             if reply.get("is_error") or code != 0 or not answer:
                 why = plain(str(reply.get("subtype") or err.strip()[-300:] or "it gave no answer"))

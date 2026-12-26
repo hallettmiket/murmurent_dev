@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -58,6 +59,9 @@ class LocalModel:
     port: int = DEFAULT_PORT
     context: int = DEFAULT_CONTEXT
     program: str = PROGRAM
+    #: Where OpenCode was at setup. A window opened by an icon may not have
+    #: the folder of programs that a terminal has.
+    opencode: str = ""
     args: list[str] = field(default_factory=list)
 
     @property
@@ -96,7 +100,7 @@ def load() -> LocalModel | None:
         args = raw.get("args")
         return LocalModel(file=str(raw["file"]), alias=str(raw["alias"]), port=int(raw.get("port") or DEFAULT_PORT),
                           context=int(raw.get("context") or DEFAULT_CONTEXT),
-                          program=str(raw.get("program") or PROGRAM),
+                          program=str(raw.get("program") or PROGRAM), opencode=str(raw.get("opencode") or ""),
                           args=[str(a) for a in args] if isinstance(args, list) else [])
     except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
         return None
@@ -134,7 +138,8 @@ def set_up(file: str, *, alias: str = "", port: int = DEFAULT_PORT, context: int
     name = alias or alias_for(path)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
         raise LocalModelError(f"{name!r} cannot be a model name: use letters, digits, dots and dashes")
-    model = LocalModel(file=str(path), alias=name, port=port, context=context, program=os.path.abspath(found))
+    model = LocalModel(file=str(path), alias=name, port=port, context=context, program=os.path.abspath(found),
+                       opencode=os.path.abspath(shutil.which("opencode") or "") if shutil.which("opencode") else "")
     save(model)
     return model
 
@@ -199,7 +204,8 @@ def _locked() -> Iterator[dict[str, Any]]:
 
 def plain(text: str) -> str:
     """Text from another program with nothing in it that could steer a terminal."""
-    return "".join(c for c in text if c in "\n\t" or (c.isprintable() and c not in "\u2028\u2029"))
+    # Zs is every kind of space on a line, the one that does not break included.
+    return "".join(c for c in text if c in "\n\t" or c.isprintable() or unicodedata.category(c) == "Zs")
 
 
 def is_mine(port: int) -> bool:
@@ -328,13 +334,15 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
                                   "to it. Choose another port with: murmurent local-model setup")
         yield str((server or {}).get("key") or "local")
     finally:
-        with _locked() as state:
+        with _undisturbed(), _locked() as state:
             state["users"] = [u for u in state["users"] if u.get("n") != me["n"]]
             left = state.get("server")
             if left and not state["users"]:
-                say(f"Stopping the model {left.get('alias')}.")
                 _stop(left)
                 state.pop("server", None)
+                # Last, and allowed to fail: the window may be gone already.
+                with contextlib.suppress(OSError, ValueError):
+                    say(f"Stopped the model {left.get('alias')}.")
 
 
 def stop() -> str:
@@ -427,17 +435,40 @@ def _share_other_settings(base: Path) -> None:
                     (base / ".config" / entry.name).symlink_to(entry)
 
 
+#: Closing the window, and being told to stop. Windows has no SIGHUP.
+_LEAVE = tuple(getattr(signal, n) for n in ("SIGHUP", "SIGTERM") if hasattr(signal, n))
+
+
 @contextlib.contextmanager
-def stopping_cleanly() -> Iterator[None]:
+def _undisturbed() -> Iterator[None]:
+    """A second stop signal does not cut the cleaning up short."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    before = {s: signal.signal(s, signal.SIG_IGN) for s in (*_LEAVE, signal.SIGINT)}
+    try:
+        yield
+    finally:
+        for s, h in before.items():
+            signal.signal(s, h)
+
+
+@contextlib.contextmanager
+def stopping_cleanly(*, ctrl_c: bool = False) -> Iterator[None]:
     """Closing the window, or being told to stop, ends the ``with`` block as an
-    error does, so what was started is stopped too."""
+    error does, so what was started is stopped too. The first signal counts;
+    later ones wait for the cleaning up. ``ctrl_c`` treats Ctrl+C the same."""
+    which = (*_LEAVE, signal.SIGINT) if ctrl_c else _LEAVE
+
     def leave(signum: int, _frame: Any) -> None:
-        raise SystemExit(128 + signum)
+        for s in which:
+            signal.signal(s, signal.SIG_IGN)
+        raise KeyboardInterrupt if signum == signal.SIGINT else SystemExit(128 + signum)
 
     if threading.current_thread() is not threading.main_thread():
         yield
         return
-    before = {s: signal.signal(s, leave) for s in (signal.SIGHUP, signal.SIGTERM)}
+    before = {s: signal.signal(s, leave) for s in which}
     try:
         yield
     finally:
@@ -460,7 +491,7 @@ def open_session(folder: Path | None = None, *, say: Any = print) -> int:
     if model is None:
         raise LocalModelError("no model is set up on this computer; run: "
                               "murmurent local-model setup --file <the .gguf model file>")
-    program = shutil.which(BINARY)
+    program = shutil.which(BINARY) or (model.opencode if os.access(model.opencode, os.X_OK) else None)
     if program is None:
         raise LocalModelError("OpenCode is not installed on this computer (https://opencode.ai)")
     where = Path(folder).expanduser().resolve() if folder else scratch_folder()

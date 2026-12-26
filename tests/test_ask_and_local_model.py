@@ -516,6 +516,72 @@ def test_routes_says_yes_or_no_with_the_reason(here, monkeypatch) -> None:
     assert "No project was found here, so this work is taken as standard" in text and "laptop" in text
 
 
+# --- what the inspector found (2026-12-26) -----------------------------------
+
+
+def test_the_model_stops_when_the_window_is_already_gone(here) -> None:
+    m = _model(here)
+
+    def gone(_text: str) -> None:
+        raise OSError(5, "Input/output error")
+
+    with M.in_use(m):
+        pass
+    with pytest.raises(OSError), M.in_use(m, say=gone):      # said before it starts
+        pass
+    assert M.serving(m) is None
+    A.ask("laptop", "q", policy=_policy(), say=gone)
+    assert M.serving(m) is None
+
+
+def test_an_answer_keeps_every_kind_of_space_and_no_control() -> None:
+    assert M.plain("10\u00a0000, p\u2009=\u202f0.05\x1b[2J\u202e\r") == "10\u00a0000, p\u2009=\u202f0.05[2J"
+
+
+def test_a_child_that_ignores_the_stop_signal_is_stopped_too(here) -> None:
+    pid = here.tmp / "pid"
+    child = f"import signal,time,os; signal.signal(15, signal.SIG_IGN); open({str(pid)!r},'w').write(str(os.getpid())); time.sleep(60)"
+    code = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(60)"
+    with pytest.raises(A.AskError, match="no answer within"):
+        A._run([sys.executable, "-c", code], here.work, dict(os.environ), "", 2)
+    time.sleep(0.2)
+    assert not M._born(int(pid.read_text()))
+
+
+@pytest.mark.parametrize("how", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_a_two_byte_text_file_is_read_like_any_other(here, how) -> None:
+    f = here.work / "n.md"
+    f.write_bytes("---\ntitle: x\nsensitivity: protected\n---\nx\n".encode(how))
+    assert _tier(here.work, f) == "protected"
+    f.write_bytes(("-----BEGIN " + "RSA PRIVATE KEY-----\n").encode(how))
+    with pytest.raises(A.AskError, match="password or key"):
+        A._refuse_secrets("q", [(f, f.read_bytes())])
+
+
+def test_odd_input_is_answered_plainly(here, monkeypatch) -> None:
+    _model(here)
+    monkeypatch.setattr(P, "load_routes", lambda *a, **k: _policy())
+    run = CliRunner()
+    r = run.invoke(cli, ["ask", "--route", "laptop"], input="caf\u00e9 ?".encode("latin-1"))
+    assert r.exit_code == 1 and "UTF-8" in r.output
+    r = run.invoke(cli, ["ask", "--route", "laptop", "caf\udce9"])
+    assert r.exit_code == 1 and "UTF-8" in r.output
+    long = here.work / ("n" * 250 + ".csv")
+    long.write_text("1\n")
+    A.ask("laptop", "q", files=[str(long)], policy=_policy())
+    [name] = here.seen()["files"]
+    assert name.endswith("n.csv") and len(name) < 215
+    monkeypatch.setattr(A, "_run", lambda *a: (0, '{"type": "text", "part": ["x"]}\n', ""))
+    with pytest.raises(A.AskError, match="could not be read|did not answer"):
+        A.ask("laptop", "q", policy=_policy())
+
+
+def test_the_icons_window_finds_opencode_where_setup_did(here, monkeypatch) -> None:
+    _model(here)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert M.open_session(say=lambda _t: None) == 0
+
+
 # --- the icon, and agents calling agents ------------------------------------
 
 

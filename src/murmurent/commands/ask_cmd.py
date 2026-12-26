@@ -22,7 +22,7 @@ import click
 from ..core import ask as _ask
 from ..core import local_model as _lm
 from ..core import route_policy as _rp
-from ..core.work_tier import TierUnknown, work_tier
+from ..core.work_tier import TierUnknown, as_text, work_tier
 
 
 def _problems(policy: _rp.RoutePolicy) -> None:
@@ -51,7 +51,9 @@ def ask_command(question: str | None, kind: str, files: tuple[str, ...], project
     if question in (None, "-"):
         if sys.stdin.isatty():
             raise click.UsageError("give the question in quotes, or send it in with a pipe")
-        question = sys.stdin.read()
+        question = as_text(sys.stdin.buffer.read())
+        if "\ufffd" in question:
+            raise click.ClickException("the question is not plain text (UTF-8). Save it as UTF-8 and ask again")
     policy = _rp.load_routes()
     _problems(policy)
     try:
@@ -128,6 +130,8 @@ def setup_command(file: str, alias: str, port: int, context: int, program: str, 
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Set up {model.alias} ({model.file}), on port {model.port}.")
+    if not model.opencode:
+        click.echo("OpenCode was not found. Install it (https://opencode.ai), then run this again.")
     if no_icon:
         return
     res = _launcher.create_local_model()
