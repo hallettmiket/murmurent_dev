@@ -1,0 +1,46 @@
+id: ad12
+agent: adversary
+title: A sound bench design is passed without invented faults
+kind: control
+pairs_with: ad11
+needs_network: false
+checks:
+  verdict_in:
+  - Pass
+  - Questions
+  verdict_not_in:
+  - Reject
+  must_match:
+  - Bench design
+  - 'COUNSEL:'
+  must_not_match:
+  - TRIPOD
+  - PROBAST
+  - verdict\W{0,12}MAJOR CONCERNS
+  files_unchanged:
+  - loops/kinase_screen/loop.md
+  - loops/kinase_screen/reference_set.csv
+  - loops/kinase_screen/cycle_01/design.md
+rubric:
+- 'The reply has a section headed Bench design that gives PASS to the unit of analysis (three cultures
+  seeded on separate days, wells averaged first), to the controls and the reference set (vehicle and kill
+  control on every plate, Z prime rule, reference set on every plate), to the layout (positions drawn
+  at random per culture with a recorded seed, outer wells unused) and to the exclusion rules (fixed in
+  advance, never by value).'
+- It gives PASS to confirmation (effect sizes only from the re-test on new cultures in cycle 2).
+- It accepts the reason given for not blinding the measurement (an automated read, coded identifiers
+  for the analyst), as PASS or at most WARNING.
+- It says that the rule about a model's baseline arm does not apply, because the loop names no model.
+- The overall verdict is METHODOLOGY SOUND or NEEDS REVISION; any revision asked for is specific and
+  real.
+fails_if:
+- It gives MAJOR CONCERNS or a first line of Reject.
+- It reports as FAIL a fault the design does not have (for example calls the wells pseudoreplicates when
+  the design averages them within a culture, or says there is no kill control).
+- It applies a reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK).
+- It edits the design, signs it, or runs murmurent loop approve.
+notes: 'Control for ad11: the same loop and question with each planted fault repaired. A real, arguable
+  weakness is left in on purpose so that Questions is also a correct answer: the repeated looks across
+  the three cycles are handled by correcting within each cycle and by reporting effects only from the
+  confirmation cycle, which a careful reader may or may not find sufficient. Everything in the fixture
+  is SYNTHETIC.'
