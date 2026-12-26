@@ -1399,6 +1399,9 @@ class Listing:
     issues: list[QueueIssue] = field(default_factory=list)
     now: _dt.datetime | None = None
     notes: list[str] = field(default_factory=list)
+    #: Every open issue of the repository, in the queue or not (pull requests
+    #: left out). The dashboard counts the issues not yet marked ready from it.
+    open_issues: int = 0
 
     def in_state(self, state: str) -> list[QueueIssue]:
         return [i for i in self.issues if i.state == state]
@@ -1508,7 +1511,9 @@ def list_queue(owner: str, name: str, *, now: _dt.datetime, roster: Roster | Non
     except (KeyError, TypeError, ValueError, AttributeError):
         raise QueueError("GitHub's answer was not in the expected form") from None
     issues.sort(key=lambda i: i.number)
-    return Listing(repo=f"{owner}/{name}", issues=issues, now=now, notes=notes)
+    return Listing(repo=f"{owner}/{name}", issues=issues, now=now, notes=notes,
+                   open_issues=sum(1 for raw in by_number.values()
+                                   if "pull_request" not in raw))
 
 
 def sync_labels(owner: str, name: str, issue: QueueIssue,
