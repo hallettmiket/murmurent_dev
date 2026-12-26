@@ -231,8 +231,42 @@ Experiments follow the lab project structure: `exp/<integer>_<slug>/` in the pro
 | `murmurent experiment new --project <project> --name <slug> [--output-tier append_only\|modifiable]` | Scaffold `exp/<next-int>_<slug>/` with `README.md`, `run_all.py` skeleton, `notebook.md` template; create `$MURMURENT_DATA_ROOT/immutable/<project>/<exp>/` and the output folder in the chosen tier (`append_only/` by default, `modifiable/` for working data that may change; the repository's `.murmurent.yaml` may set `output_tier:` as its default); open `notebook.md` in Obsidian |
 | `murmurent experiment list [--project <project>]` | List experiments and their `status` |
 | `murmurent experiment status <project> <slug> --set <state>` | Update the `status` field on a notebook entry |
-| `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. |
+| `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. **A file already filed is never replaced**, in either folder: the same name with the same content is left alone and reported; the same name with different content is refused for that file, the rest are still filed, and the command exits 1. To file a new version, give it a new name ending in the next number (`plate.csv`, then `plate_2.csv`). Two files in `<source>` with one name (in different sub-folders) would land on the same name, so both are refused; `--dry-run` warns of this. |
 | `murmurent experiment attach <project> <slug> <file>` | Place a documentation file (photo of paper notebook page, sketch) into the appropriate subfolder; downsamples camera photos; never used for data files |
+
+### Lab in the loop
+
+A **loop** is one question worked in cycles of design, make, test and analyze.
+Bench work is asked for in a written **job memo** and comes back as a table in
+an **assay format**, a file that says which columns, units and controls a
+result must hold. Full page: [Lab in the loop](lab_loop.md). The four commands
+marked **terminal** sign a record: they show what is being signed, ask, and
+refuse when no person is at a terminal to answer. Every command takes
+`--repo PATH` (default: the repository the current folder is in).
+
+| Command | Effect |
+|---|---|
+| `murmurent assay list [--json]` | The assay formats this project can use, with version and source: the project (`loops/assay_formats/`), the lab's records, or murmurent (`plate_viability`, `qpcr`, `binding`). A file that looks like a format and is not read as one (`.yml`, capital letters, a link that leads nowhere, a folder) is listed as "not read", and the command exits 1 |
+| `murmurent assay show <name> [--header] [--json]` | What a result table for that assay must hold; `--header` prints the first line of a blank table |
+| `murmurent assay new <name>` | Start a format in `loops/assay_formats/<name>.yaml` as a commented file to edit; never replaces one |
+| `murmurent assay check <table.csv> --assay <name> [--memo ID] [--samples CSV] [--json]` | Check a table against a format. Prints `OK`, `OK WITH FLAGS`, `FAILED RUN` or `NOT ACCEPTED`, a verdict for each plate, every problem and every flag. Exits 0, 0, 3, 1. Changes nothing. In a protected project, or one whose sensitivity is not on record, it prints nothing a row holds |
+| `murmurent loop new <loop> [--project P] [--kind hypothesis\|selection] [--question T] [--designated @h ...] [--involvement people_led\|shared]` | Start a loop: `loops/<loop>/loop.md`, an empty reference set, and cycle 1 with its experiment folder `exp/<n>_<loop>_c01/`. Needs the data root and a project record with a sensitivity. Refuses `model_driven`, which is not built |
+| `murmurent loop approve [<loop>]` | **Terminal.** The project's lead signs the loop record |
+| `murmurent loop design [<loop>]` | Start the current cycle's `design.md` from the template and print which agent to ask for what |
+| `murmurent loop audited [<loop>] --verdict <line> --report <file>` | Record the adversary's audit of the design as it stands: the verdict line, a copy of the report, the fingerprint of what was audited. A design changed afterwards needs a new audit |
+| `murmurent loop approve [<loop>] --design [--reason T]` | **Terminal.** A designated member signs the design. Signing again after a first return is recorded as an amendment and needs `--reason` |
+| `murmurent loop memo new [<loop>] --stage make\|test --assay <name> --assign <who> [--to member\|lab\|core\|remote_lab] [--due D] [--protocol PATH] [--reagent R ...] [--agreement T] [--request-id ID] [--predictions F] [--repeat-of ID]` | Write a draft memo (`C01-T1`: cycle 1, first test memo) and its sample list. Needs a signed design |
+| `murmurent loop memo list [<loop>] [--cycle N] [--json]`, `murmurent loop memo show <memo>` | The memos of a cycle and the state of each; one memo with its signature, history and the first line of the table to send back |
+| `murmurent loop memo counsel <memo> --verdict <line>` | Record the lawyer's verdict on what a memo sends out of the project |
+| `murmurent loop approve [<loop>] --memo <memo>` | **Terminal.** A designated member signs the memo; the lead, for work that leaves the project |
+| `murmurent loop memo send <memo>` | Signed to sent. Compares the memo's reagents with the lab's stock by name. Work leaving the project needs its agreement, counsel and the lead's signature first |
+| `murmurent loop memo agree\|start <memo>`, `murmurent loop memo propose <memo> --change T --reason T`, `murmurent loop memo decline <memo> --reason T` | The person the memo is for agrees, starts, proposes a change to the protocol, or declines |
+| `murmurent loop return <memo> [<table.csv>] [--original PATH ...] [--report FILE] [--supersedes K --reason T]` | File what came back, where the data root is: originals to `immutable/<project>/<exp>/<memo>/return_<k>/`; the table, the two parts of the report and a manifest to the same path under `append_only/`. **Nothing already filed is ever replaced**; a corrected file is a new numbered return that names the one it replaces (`--supersedes`). A table that is not UTF-8 text, and a link among the originals, are refused before anything is filed. The table is checked; exits 0 for `OK` and `OK WITH FLAGS`, 3 for `FAILED RUN`, 1 for `NOT ACCEPTED`, and the files are filed whatever the verdict |
+| `murmurent loop memo accept <memo> [--close-failed \| --admit-despite-failure] [--reason T]` | **Terminal.** A designated member who did not do the work signs the return: accepted, closed as a failed run (kept out of the primary analysis), or a failed run admitted as a recorded deviation by a second designated member with a written reason |
+| `murmurent loop analyze [<loop>] [--with-reading]` | Build the next **context pack**: one numbered folder under `append_only/`, never overwritten, holding the question, the signed design, every memo and return of the cycle with its final state, each admitted table and the first part of each report. `--with-reading` builds a second pack that adds the researchers' reading, after the primary analysis is written. Starts no agent and no model |
+| `murmurent loop decide [<loop>] --next\|--repeat\|--stop --reason T [--outcome complete\|failed\|inconclusive]` | **Terminal.** End the cycle: writes and signs `decision.md`, writes a pointer under `decisions/`, sets the notebook's `status`, and opens the next cycle unless stopping. What would stop the next cycle from opening is asked before anything is signed; if the command signs and then stops, running it again opens the cycle and signs nothing twice |
+| `murmurent loop status [<loop>] [--json]` | Where each loop stands: cycle, stage, what is signed, who it waits on. Worked out from the records each time |
+| `murmurent loop check [<loop>] [--json]` | Check every record against its rules: what is missing, what is unsigned, which signature a later change has undone. Where the data root can be reached, each filed table is checked again against its assay format and compared with what its manifest and its memo's history say. Exits 1 on a problem. Changes nothing |
 
 ### Lab notebook
 
@@ -766,6 +800,27 @@ Computed SHA-256 checksums.
 Set $MURMURENT_DATA_ROOT/immutable/brca_imaging/3_titration/ to chmod a-w (read-only).
 Updated immutable_data and checksums in exp/3_titration/notebook.md.
 ```
+
+Running it again on the same folder copies nothing and says so: a file that is
+already filed is never replaced. If a file of the same name has changed, it is
+refused with a line such as the one below, the other files are still filed,
+and the command exits 1:
+
+```
+NOT COPIED: 1 files. Nothing already filed was replaced.
+  plate.csv: a different file of this name is already filed at
+  $MURMURENT_DATA_ROOT/immutable/brca_imaging/3_titration/plate.csv. It was not
+  replaced. If this is a new version, give it a new name ending in the next
+  number (plate_2.csv) and ingest again.
+```
+
+If an ingest is stopped part-way (Ctrl-C, a closed terminal, a full disk), run
+it again: files that were finished are left alone and the rest are filed. A
+file being copied has a working name that starts with a dot and ends in
+`.partial-` and some letters, and gets its real name only once the whole copy
+has been checked. If the program was killed, the terminal was closed or the
+computer went down mid-copy, such a working file may be left behind. It is not
+a filed copy, a later ingest ignores it, and it may be removed.
 
 ### Reagent check before tomorrow's experiment
 

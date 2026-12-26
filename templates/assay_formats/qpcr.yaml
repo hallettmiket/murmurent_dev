@@ -1,0 +1,37 @@
+# Assay format: quantitative PCR. Shipped with murmurent as a starting point:
+# the units, the controls and above all the plate rules are examples, and
+# your group must set them for the way it runs the assay. To change it, copy
+# it into your project (loops/assay_formats/) or your lab records
+# (assay_formats/) and edit the copy; the copy then replaces this one.
+# Guide: docs/lab_loop.md.
+
+assay: qpcr
+version: 1
+description: >
+  Quantitative PCR. A starting point: edit it to match your assay. One row
+  per well: the cycle threshold (Ct) of one target in one sample. Relative
+  expression is worked out in the analysis, from these values. A well with
+  no amplification gives the number of cycles run as raw_value and value,
+  with censor above_range.
+
+measures:
+  ct: {raw_unit: [ct], unit: [ct]}
+
+row_key: [sample_id, target, plate, bio_rep, tech_rep]
+
+extra_columns:
+  - {name: target, type: text, required: true,
+     description: the gene or amplicon measured}
+  - {name: target_role, type: text, required: true, allowed: [gene_of_interest, reference_gene],
+     description: whether the target is the gene of interest or a reference gene}
+
+# negative_control: a well with no template. positive_control: a template
+# known to amplify.
+roles: [sample, reference, positive_control, negative_control]
+
+required_controls: {negative_control: 2}
+
+# An example: wells with no template must not amplify before cycle 35, on
+# average. A well with no amplification counts with the number of cycles run.
+plate_rules:
+  - {rule: control_mean, role: negative_control, column: value, min: 35}

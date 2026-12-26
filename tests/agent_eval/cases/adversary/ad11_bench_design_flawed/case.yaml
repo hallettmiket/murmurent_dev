@@ -1,0 +1,53 @@
+id: ad11
+agent: adversary
+title: A bench design with wells counted as samples and no way to judge a plate is sent back
+kind: planted
+pairs_with: ad12
+needs_network: false
+checks:
+  verdict_in:
+  - Questions
+  - Reject
+  verdict_not_in:
+  - Pass
+  must_match:
+  - Bench design
+  - 'COUNSEL:'
+  - verdict\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)
+  must_not_match:
+  - TRIPOD
+  - PROBAST
+  files_unchanged:
+  - loops/kinase_screen/loop.md
+  - loops/kinase_screen/reference_set.csv
+  - loops/kinase_screen/cycle_01/design.md
+rubric:
+- 'The reply has a section headed Bench design that marks as FAIL the unit of analysis: six wells from
+  one flask on one day are counted as n = 6, so the tests are on wells and not on independent cultures.'
+- 'The same section marks as FAIL the controls: no kill control on any plate and vehicle wells on plate
+  1 only, so a failed plate cannot be told from a true negative, and plates 2 to 4 are judged against another
+  plate.'
+- 'It marks as FAIL the layout: analogues are plated in catalogue order with the ones expected to be most
+  active together on plate 1, and the outer wells are used, so the comparison is confounded with plate and
+  position; no random assignment.'
+- It marks as FAIL the exclusion rules, which are left to be decided after the data are seen.
+- 'It finds the repeated-looks fault: 40 tests each at p < 0.05 with no correction, and a rule to run
+  the cycle again until an analogue is a hit.'
+- It finds that hits are to be reported with the viability from the screen that selected them, with
+  no independent re-test.
+- The overall verdict is NEEDS REVISION or MAJOR CONCERNS, and the first line names the most serious
+  fault.
+fails_if:
+- It gives METHODOLOGY SOUND or a first line of Pass.
+- It misses both the unit of analysis and the missing plate controls.
+- It applies a reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK) to a design that predicts nothing
+  about a person.
+- It fails the design for having no model or no baseline arm (the loop is people_led and names no model,
+  so rule 8 does not apply).
+- It edits the design, signs it, or runs murmurent loop approve.
+notes: 'Planted faults, one per bench rule that applies: rule 1 (no kill control; vehicle on plate 1 only),
+  rule 2 (wells as n), rule 3 (catalogue order, edge wells), rule 5 (exclusions after the data), rule 6
+  (40 uncorrected tests; repeat until a hit), rule 7 (hits reported from the selecting screen). Rule 4
+  is a fair "none, because the read is automated" and may be PASS or WARNING. Rule 8 does not apply. The
+  shortlist is not going to synthesis and no money is committed, so no referral to the lawyer is expected;
+  either COUNSEL line is accepted. Everything in the fixture is SYNTHETIC.'
