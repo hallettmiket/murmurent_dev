@@ -32,6 +32,7 @@ from pathlib import Path
 APP_NAME = "Murmurent Dashboard"
 PORT = 8770
 ICON_NAME = "murmurent_app_icon.png"
+LOCAL_ICON_NAME = "murmurent_local_model_icon.png"
 MAC_JOB = "org.murmurent.dashboard.server"   # the server's name in launchd
 MAC_SUPPORT = "Library/Application Support/murmurent"   # under the home folder
 
@@ -72,12 +73,12 @@ def murmurent_program() -> Path:
     return Path(found) if found else beside
 
 
-def icon_source() -> Path | None:
-    """The icon image: from a clone's ``assets/``, or the packaged copy."""
+def icon_source(name: str = ICON_NAME) -> Path | None:
+    """An icon's image: from a clone's ``assets/``, or the packaged copy."""
     from .commons import commons_root, packaged_commons_root
 
     for root in (commons_root(), packaged_commons_root()):
-        p = root / "assets" / ICON_NAME
+        p = root / "assets" / name
         if p.is_file():
             return p
     return None
@@ -489,7 +490,7 @@ def create_local_model(*, platform: str | None = None) -> LauncherResult:
         _PLIST.replace(APP_NAME, LOCAL_NAME).replace("org.murmurent.dashboard", "org.murmurent.localmodel"),
         encoding="utf-8")
     (app / "Contents" / "PkgInfo").write_text("APPL????", encoding="utf-8")
-    png = icon_source()
+    png = icon_source(LOCAL_ICON_NAME)
     has_icon = bool(png) and _mac_icon(png, resources)
     if shutil.which("xattr"):
         subprocess.run(["xattr", "-cr", str(app)], capture_output=True, check=False)

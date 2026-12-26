@@ -132,6 +132,7 @@ exclude = ["rules/local", "rules/local/**"]
 # The dashboard icon's image, read by core/launcher.py (#156). Without it a
 # PyPI install made the icon with a generic picture, or could not make it at all.
 "assets/murmurent_app_icon.png" = "murmurent/commons/assets/murmurent_app_icon.png"
+"assets/murmurent_local_model_icon.png" = "murmurent/commons/assets/murmurent_local_model_icon.png"
 # The dashboard's pages and its logo animation. Without them an installed
 # release's dashboard showed only "static dir not found" (2026.10.1).
 "docs/designer_dashboard" = "murmurent/commons/dashboard"
@@ -153,6 +154,7 @@ include = [
     "templates",
     "output_styles",
     "assets/murmurent_app_icon.png",
+    "assets/murmurent_local_model_icon.png",
     "assets/murmurent_uniform_wordmark.html",
     "scripts",
     "docs",
