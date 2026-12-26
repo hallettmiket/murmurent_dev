@@ -774,6 +774,16 @@ def test_the_icon_opens_a_window_and_is_removed_whole(here, monkeypatch, plat) -
     assert L.remove_local_model(platform=plat).files and not script.exists() and not res.location.exists()
 
 
+def test_the_two_icons_have_different_pictures(here, monkeypatch) -> None:
+    used = []
+    monkeypatch.setattr(L, "_mac_icon", lambda png, resources: bool(used.append(png)) or True)
+    L.create_local_model(platform=L.MAC)
+    local, dashboard = used[0], L.icon_source()
+    assert local.is_file() and dashboard.is_file() and local.read_bytes() != dashboard.read_bytes()
+    listed = (Path(L.__file__).parents[3] / "pyproject.toml").read_text()
+    assert listed.count(f"assets/{local.name}") == 3      # in the wheel (from, to) and in the source package
+
+
 def test_an_agent_that_was_called_may_call_one_more(here) -> None:
     assert SUBAGENT_DEPTH == 2
     assert with_depth({})["experimental"]["subagent_depth"] == 2
