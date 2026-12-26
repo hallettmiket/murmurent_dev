@@ -54,6 +54,21 @@ _ACTIVE_HOST = ""
 #: Replaceable in tests: ``(host, path) -> bool``.
 REMOTE_EXISTS: Callable[[str, str], bool] | None = None
 
+#: What a host has answered while one call is judged, so that it is asked once
+#: about a file however many ways of writing the command are judged.
+_ANSWERS: dict[tuple[str, str], bool] = {}
+
+
+def forget() -> None:
+    """Start on a new call: a file may have come or gone since the last one."""
+    _ANSWERS.clear()
+
+
+def _ask(host: str, path: str) -> bool:
+    if (host, path) not in _ANSWERS:
+        _ANSWERS[host, path] = (REMOTE_EXISTS or _ssh_exists)(host, path)
+    return _ANSWERS[host, path]
+
 
 # ---------------------------------------------------------------------------
 # Which hosts have a declared data root
@@ -225,12 +240,11 @@ def exists(path: str) -> bool:
     """Does ``path`` exist as a file where the guard is currently judging:
     on the active host over ssh, else on this machine (file or symlink)."""
     if _ACTIVE_HOST:
-        checker = REMOTE_EXISTS or _ssh_exists
-        return checker(_ACTIVE_HOST, path)
+        return _ask(_ACTIVE_HOST, path)
     try:
         p = Path(path).expanduser()
         return p.is_file() or p.is_symlink()
-    except OSError:
+    except (OSError, ValueError):       # ValueError: no name that a disk could hold
         return False
 
 
@@ -240,9 +254,8 @@ def present(path: str) -> bool:
     about a folder too, for a command aimed at a folder that holds a governed
     one. A host that does not answer counts as holding it."""
     if _ACTIVE_HOST:
-        checker = REMOTE_EXISTS or _ssh_exists
-        return checker(_ACTIVE_HOST, path)
+        return _ask(_ACTIVE_HOST, path)
     try:
         return os.path.lexists(os.path.expanduser(path))
-    except OSError:
+    except (OSError, ValueError):       # ValueError: no name that a disk could hold
         return False
