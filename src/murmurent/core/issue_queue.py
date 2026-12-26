@@ -1,0 +1,1551 @@
+"""
+Purpose: The shared issue queue, step 1 (``murmurent queue``). A project
+         member who has time to spare lets their own Claude Code session work
+         on issues a project member has marked ready. There is no queue
+         server: the queue is the issues on GitHub, a label and four kinds of
+         comment. Each computer reads them and decides for itself.
+
+         The comments are the record; the labels only mirror them. A comment
+         counts when it holds one hidden line (a "marker") and GitHub says
+         its author has write permission on the repository and it was never
+         edited. The four kinds:
+         - ready:   a person's stamp on the exact title and text (a
+                    fingerprint). An edit undoes it.
+         - claim:   one account holds the issue until GitHub's time for that
+                    comment plus the lease.
+         - release: the holder gives it back.
+         - result:  the run ended (needs review, needs a person, failed,
+                    stopped at a limit). It ends readiness until a person
+                    stamps the issue again.
+
+         This module also decides whether a repository may be queued at all
+         (:func:`decide`, behind ``murmurent queue status``).
+Author: Timothy Wu (with Claude Code)
+Date: 2026-12-25
+Input: A repository on GitHub (owner/name), read and written through a
+       signed-in ``gh`` command over REST only (the other interface, GraphQL,
+       is refused on some machines); the local clone; the lab's project
+       records for the sensitivity and the roster.
+Output: :class:`QueueIssue` records with a state and the reason;
+        :class:`Decision` (RUN or STOP, with every reason); :class:`Claim`;
+        :class:`RunReport`; one small JSON record per picked issue under
+        ``~/.murmurent/queue/<repository>-<hash of its path>/``, readable by
+        its owner alone.
+Usage: murmurent queue status | on | off | list | ready 42 | show 42
+       murmurent queue pick 42 | renew 42 | release 42 | clean 42
+       murmurent queue submit 42 --tests "41 passed, 0 failed"
+       Guide: docs/issue_queue.md. Plan: docs/issue_queue_plan.md.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as _dt
+import email.utils
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import subprocess
+import time
+import urllib.parse
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import yaml
+
+from . import lookout_reports as _lr
+from . import queue_text as _qt
+
+log = logging.getLogger(__name__)
+
+LABEL_READY = "mm-ready"
+LABEL_CLAIMED = "mm-claimed"
+LABEL_REVIEW = "mm-needs-review"
+LABEL_PERSON = "mm-needs-person"
+QUEUE_LABELS: tuple[str, ...] = (LABEL_READY, LABEL_CLAIMED, LABEL_REVIEW, LABEL_PERSON)
+#: Colour and description for each label ``murmurent queue on`` creates.
+LABEL_LOOKS: dict[str, tuple[str, str]] = {
+    LABEL_READY: ("0e8a16", "Shared issue queue: a project member marked this ready"),
+    LABEL_CLAIMED: ("fbca04", "Shared issue queue: a member's session is working on this"),
+    LABEL_REVIEW: ("1d76db", "Shared issue queue: a draft pull request waits for review"),
+    LABEL_PERSON: ("d93f0b", "Shared issue queue: a person's answer is needed"),
+}
+
+#: The marker line starts with this word and a colon. The two are joined here
+#: and nowhere else in murmurent's files, because the guard hook
+#: (hooks/watch_approval_guard.py) refuses any tool call whose text holds the
+#: joined form: a session must not write a stamp, a claim or a result by hand.
+MARKER_WORD = "murmurent-queue"
+MARKER_PREFIX = MARKER_WORD + ":"
+_MARKER_LINE = re.compile(
+    r"^[ \t]*<!--[ \t]*" + re.escape(MARKER_PREFIX) + r"[ \t]*(\{.*\})[ \t]*-->[ \t]*$", re.M)
+MARKER_MAX = 2000
+KIND_READY, KIND_CLAIM, KIND_RELEASE, KIND_RESULT = "ready", "claim", "release", "result"
+KINDS = (KIND_READY, KIND_CLAIM, KIND_RELEASE, KIND_RESULT)
+
+RESULT_REVIEW = "NEEDS REVIEW"
+RESULT_PERSON = "NEEDS PERSON"
+RESULT_FAILED = "FAILED"
+RESULT_LIMIT = "STOPPED AT LIMIT"
+RESULTS: tuple[str, ...] = (RESULT_REVIEW, RESULT_PERSON, RESULT_FAILED, RESULT_LIMIT)
+
+STATE_READY = "ready"
+STATE_CLAIMED = "claimed"
+STATE_REVIEW = "needs_review"
+STATE_PERSON = "needs_person"
+STATE_NOT_READY = "not_ready"
+STATES: tuple[str, ...] = (STATE_READY, STATE_CLAIMED, STATE_REVIEW, STATE_PERSON,
+                           STATE_NOT_READY)
+
+DEFAULT_LEASE_MINUTES = 4 * 60
+MAX_LEASE_MINUTES = 24 * 60
+_MIN_LEASE_MINUTES = 1
+#: After writing a claim, wait this long before reading the claims back, so
+#: that a claim another computer wrote a moment earlier is in GitHub's answer.
+SETTLE_SECONDS = 2.0
+#: How many times to read back before giving up on seeing our own claim.
+_READ_BACKS = 3
+
+NOT_RECORDED = "not recorded"
+QUEUE_SUBDIR = "queue"
+BRANCH_PREFIX = "queue/issue-"
+WORKTREE_PARTS = (".claude", "worktrees")
+MARKER_FILENAME = ".murmurent.yaml"
+_WRITE_PERMISSIONS = frozenset({"admin", "write"})
+_LOGIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_SAFE_WORD = re.compile(r"[^A-Za-z0-9_.-]")
+_SLUG = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.I)
+
+Runner = Callable[..., Any]
+
+
+class QueueError(_lr.ReportError):
+    """The queue could not do what was asked; the message says why."""
+
+
+class GhError(QueueError):
+    """GitHub, or the ``gh`` command, refused a request."""
+
+    def __init__(self, message: str, *, status: int | None = None, body: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.body = body
+
+
+class ClaimLost(QueueError):
+    """Another account holds the issue."""
+
+
+# ---- small helpers ------------------------------------------------------------------------
+
+def parse_when(text: object) -> _dt.datetime | None:
+    """A GitHub timestamp (``2026-12-25T16:08:05Z``) as a time, or None."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        moment = _dt.datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=_dt.timezone.utc)
+
+
+def iso(moment: _dt.datetime | None) -> str:
+    if moment is None:
+        return ""
+    return moment.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def short_when(moment: _dt.datetime | None) -> str:
+    """A time for a person to read, always in UTC so two members read the same."""
+    if moment is None:
+        return "unknown"
+    return moment.astimezone(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def clean_word(text: object) -> str:
+    """A name reduced to letters, digits, ``_ . -``."""
+    return _SAFE_WORD.sub("", str(text or "").strip().lstrip("@"))[:64]
+
+
+def _gh(args: list[str], runner: Runner | None = None, data: str | None = None) -> str:
+    """Run ``gh`` and return what it printed. ``data`` goes to its standard
+    input, which is how every request body is sent (``--input -``), so that
+    nothing in a body is ever read as a command-line option or a file name."""
+    runner = runner or subprocess.run
+    extra = {"input": data} if data is not None else {}
+    try:
+        r = runner(["gh", *args], capture_output=True, text=True, timeout=60, **extra)
+    except FileNotFoundError:
+        raise GhError("the gh command is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise GhError("gh did not answer within a minute") from None
+    except OSError as exc:
+        raise GhError(f"gh could not be run ({exc.__class__.__name__}: {exc})") from None
+    if r.returncode != 0:
+        lines = (r.stderr or "").strip().splitlines()
+        last = lines[-1] if lines else "no message"
+        found = re.search(r"\(HTTP (\d{3})\)", r.stderr or "")
+        raise GhError("gh failed: " + last, status=int(found.group(1)) if found else None,
+                      body=r.stdout or "")
+    return r.stdout or ""
+
+
+def _api(path: str, runner: Runner | None = None, *, method: str | None = None,
+         body: dict[str, Any] | None = None, every_page: bool = False) -> Any:
+    """One request to GitHub's REST interface through ``gh api``."""
+    args = ["api", path]
+    if every_page:
+        args.append("--paginate")
+    if method:
+        args += ["--method", method]
+    data = None
+    if body is not None:
+        args += ["--input", "-"]
+        data = json.dumps(body)
+    text = (_gh(args, runner, data) or "").strip()
+    if not text:
+        return None
+    try:
+        if not every_page:
+            return json.loads(text)
+        # Several pages come as several lists, one after another or already joined.
+        out: list[Any] = []
+        at, decoder = 0, json.JSONDecoder()
+        while at < len(text):
+            value, at = decoder.raw_decode(text, at)
+            out += value if isinstance(value, list) else [value]
+            while at < len(text) and text[at].isspace():
+                at += 1
+        return out
+    except ValueError:
+        raise QueueError(f"GitHub's answer for {path.split('?')[0]} could not be read") from None
+
+
+def _missing(exc: Exception) -> bool:
+    return getattr(exc, "status", None) == 404 or bool(
+        re.search(r"HTTP 404|not found", str(exc), re.I))
+
+
+def _git_env(settings: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment of every git call. ``git replace`` shows one commit
+    in place of another on this computer only, and a push sends the real
+    one; with this set, what is read is what would be sent.
+
+    ``settings`` are git settings for this one call. They are handed over in
+    the environment, where they win over the clone's own configuration
+    files, and no file is changed."""
+    env = {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
+    if settings:
+        try:
+            start = max(0, int(env.get("GIT_CONFIG_COUNT", "0") or 0))
+        except ValueError:
+            start = 0
+        for n, (key, value) in enumerate(settings.items(), start):
+            env[f"GIT_CONFIG_KEY_{n}"] = key
+            env[f"GIT_CONFIG_VALUE_{n}"] = value
+        env["GIT_CONFIG_COUNT"] = str(start + len(settings))
+    return env
+
+
+def _git(args: list[str], cwd: Path | str | None, runner: Runner | None = None,
+         *, check: bool = True, timeout: int = 180,
+         settings: dict[str, str] | None = None) -> str:
+    runner = runner or subprocess.run
+    try:
+        r = runner(["git", *args], capture_output=True, text=True, timeout=timeout,
+                   cwd=str(cwd) if cwd else None, env=_git_env(settings))
+    except FileNotFoundError:
+        raise QueueError("the git command is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise QueueError(f"git {args[0]} did not finish in time") from None
+    except OSError as exc:
+        raise QueueError(f"git could not be run ({exc.__class__.__name__}: {exc})") from None
+    if check and r.returncode != 0:
+        msg = (r.stderr or "").strip().splitlines()
+        raise QueueError(f"git {args[0]} failed: " + (msg[-1] if msg else "no message"))
+    return (r.stdout or "") if r.returncode == 0 else ""
+
+
+def main_checkout(start: Path | str, runner: Runner | None = None) -> Path:
+    """The repository's main working copy, also when ``start`` is inside one
+    of its worktrees (separate working copies of the same repository)."""
+    text = _git(["worktree", "list", "--porcelain"], start, runner)
+    for line in text.splitlines():
+        if line.startswith("worktree "):
+            return Path(line[len("worktree "):].strip())
+    raise QueueError(f"{start} is not inside a git repository")
+
+
+# ---- what GitHub says about the repository ------------------------------------------------
+
+@dataclass
+class RepoFacts:
+    """One repository as GitHub describes it to the signed-in account."""
+
+    owner: str
+    name: str
+    default_branch: str
+    public: bool
+    can_push: bool
+    now: _dt.datetime          # the time on GitHub's answer, not this computer's
+
+
+def repo_facts(owner: str, name: str, runner: Runner | None = None) -> RepoFacts:
+    """Read the repository, and with it the time by GitHub's clock."""
+    text = _gh(["api", "-i", f"repos/{owner}/{name}"], runner)
+    head, _, rest = text.replace("\r\n", "\n").partition("\n\n")
+    now = None
+    for line in head.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip().lower() == "date":
+            try:
+                now = email.utils.parsedate_to_datetime(value.strip())
+            except (TypeError, ValueError):
+                now = None
+    try:
+        data = json.loads(rest)
+    except ValueError:
+        raise QueueError(f"GitHub's answer for {owner}/{name} could not be read") from None
+    if now is None:
+        raise QueueError("GitHub's answer carried no date, so no claim can be timed")
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_dt.timezone.utc)
+    if not isinstance(data, dict) or not isinstance(data.get("default_branch"), str):
+        raise QueueError(f"GitHub's answer for {owner}/{name} was not in the expected form")
+    perms = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
+    private = data.get("private")
+    return RepoFacts(owner=owner, name=name, default_branch=data["default_branch"],
+                     # Unknown counts as public: the stricter reading.
+                     public=not (private is True),
+                     can_push=perms.get("push") is True, now=now)
+
+
+def my_login(runner: Runner | None = None) -> str:
+    """The GitHub account ``gh`` is signed in as."""
+    found = _api("user", runner)
+    login = found.get("login") if isinstance(found, dict) else None
+    if not isinstance(login, str) or not _LOGIN.match(login):
+        raise QueueError("GitHub did not say which account gh is signed in as")
+    return login
+
+
+def default_branch_file(owner: str, name: str, path: str, branch: str,
+                        runner: Runner | None = None) -> str | None:
+    """A file's text as it stands on ``branch`` on GitHub, or None when the
+    branch has no such file. Never read from a local copy: a setting that is
+    not merged does nothing."""
+    ref = urllib.parse.quote(branch, safe="")
+    try:
+        found = _api(f"repos/{owner}/{name}/contents/{urllib.parse.quote(path)}?ref={ref}",
+                     runner)
+    except GhError as exc:
+        if _missing(exc):
+            return None
+        raise
+    if not isinstance(found, dict) or found.get("type") != "file":
+        raise QueueError(f"{path} on {branch} is not an ordinary file")
+    if found.get("encoding") != "base64" or not isinstance(found.get("content"), str):
+        raise QueueError(f"GitHub did not send the text of {path}")
+    try:
+        return base64.b64decode(found["content"]).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        raise QueueError(f"{path} on {branch} could not be read as text") from None
+
+
+def review_rule(owner: str, name: str, branch: str,
+                runner: Runner | None = None) -> tuple[bool, str]:
+    """Whether ``branch`` requires a pull request with an approving review.
+
+    Returns ``(enforced, how)``. Looks at rulesets first, which any member may
+    read, then at a branch protection rule, whose details GitHub shows only to
+    an administrator. A rule that cannot be read is not counted.
+    """
+    ref = urllib.parse.quote(branch, safe="")
+    rules = _api(f"repos/{owner}/{name}/rules/branches/{ref}", runner, every_page=True) or []
+    for rule in rules if isinstance(rules, list) else []:
+        if not isinstance(rule, dict) or rule.get("type") != "pull_request":
+            continue
+        params = rule.get("parameters") if isinstance(rule.get("parameters"), dict) else {}
+        count = params.get("required_approving_review_count")
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 1:
+            return True, "a ruleset requires a pull request with an approving review"
+    try:
+        found = _api(f"repos/{owner}/{name}/branches/{ref}/protection", runner)
+    except GhError as exc:
+        if not _missing(exc) and exc.status != 403:
+            raise
+        found = None
+    if isinstance(found, dict):
+        reviews = found.get("required_pull_request_reviews")
+        count = reviews.get("required_approving_review_count") if isinstance(reviews, dict) else 0
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 1:
+            return True, "a branch protection rule requires an approving review"
+        return False, (f"the branch protection rule on {branch} does not require an "
+                       "approving review")
+    summary = _api(f"repos/{owner}/{name}/branches/{ref}", runner)
+    if isinstance(summary, dict) and summary.get("protected") is True:
+        return False, (f"{branch} is protected, but GitHub shows the rule's details only to "
+                       "an administrator, so this account cannot confirm that it requires "
+                       "a review. A ruleset can be read by every member")
+    return False, f"{branch} has no rule that requires a pull request with an approving review"
+
+
+# ---- the queue: block of .murmurent.yaml --------------------------------------------------
+
+@dataclass
+class Settings:
+    """The ``queue:`` setting of a repository's ``.murmurent.yaml``."""
+
+    enabled: bool | None = None
+    sensitive_ok_by: str = ""
+    review_not_enforced_ok_by: str = ""
+    needs_person_paths: tuple[str, ...] = ()
+    problems: list[str] = field(default_factory=list)
+
+
+_SETTING_FIELDS = ("enabled", "sensitive_ok_by", "review_not_enforced_ok_by",
+                   "needs_person_paths")
+
+
+def parse_setting(raw: Any) -> Settings:
+    """Read a marker's ``queue:`` value: ``on`` / ``off`` (or true/false), or
+    a block ``{enabled: on, sensitive_ok_by: '@pi', review_not_enforced_ok_by:
+    '@pi', needs_person_paths: [...]}``. Anything not understood is reported
+    in ``problems`` and counts as not set. Unset means off."""
+    from .watch import _word
+
+    out = Settings()
+    if raw is None:
+        return out
+    flag = _word(raw)
+    if flag is not None:
+        out.enabled = flag
+        return out
+    if not isinstance(raw, dict):
+        out.problems.append(f"queue: {raw!r} is not on, off or a block; ignored")
+        return out
+    if "enabled" in raw:
+        out.enabled = _word(raw.get("enabled"))
+        if out.enabled is None:
+            out.problems.append(f"queue.enabled: {raw.get('enabled')!r} is not on or off; "
+                                "ignored")
+    for key in ("sensitive_ok_by", "review_not_enforced_ok_by"):
+        value = raw.get(key)
+        if value is None:
+            continue
+        if isinstance(value, str) and clean_word(value):
+            setattr(out, key, "@" + clean_word(value))
+        else:
+            out.problems.append(f"queue.{key}: {value!r} is not a handle; ignored")
+    paths = raw.get("needs_person_paths")
+    if paths is not None:
+        if isinstance(paths, list) and all(isinstance(p, str) and p.strip() for p in paths):
+            out.needs_person_paths = tuple(p.strip() for p in paths)
+        else:
+            out.problems.append("queue.needs_person_paths is not a list of paths; ignored")
+    unknown = sorted(str(k) for k in set(raw) - set(_SETTING_FIELDS))
+    if unknown:
+        out.problems.append(f"queue: unknown field(s) {', '.join(unknown)}; ignored")
+    return out
+
+
+def _read_yaml(text: str) -> dict[str, Any]:
+    data = yaml.safe_load(text)
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("not a list of settings")
+    return data
+
+
+def _switched(text: str, on: bool) -> str:
+    """``text`` (a ``.murmurent.yaml``) with the queue's switch set, every
+    other line and every comment left as the person wrote it."""
+    word = "on" if on else "off"
+    lines = text.splitlines(keepends=True)
+    top = re.compile(r"^queue[ \t]*:(.*?)(\s*#.*)?(\r?\n)?$")
+    for at, line in enumerate(lines):
+        found = top.match(line)
+        if not found:
+            continue
+        value, comment, end = found.group(1).strip(), found.group(2) or "", found.group(3) or ""
+        if value.startswith("{"):                      # queue: {enabled: off, ...}
+            inner = value[1:].rstrip("}").strip()
+            if re.search(r"\benabled[ \t]*:", inner):
+                inner = re.sub(r"\benabled[ \t]*:[ \t]*[^,}]*", f"enabled: {word}", inner, count=1)
+            else:
+                inner = f"enabled: {word}" + (f", {inner}" if inner else "")
+            lines[at] = f"queue: {{{inner}}}{comment}{end}"
+            return "".join(lines)
+        if value:                                       # queue: on
+            lines[at] = f"queue: {word}{comment}{end}"
+            return "".join(lines)
+        block_end, indent = at + 1, "  "                # a block on the lines below
+        while block_end < len(lines) and (not lines[block_end].strip()
+                                          or lines[block_end][0] in " \t"):
+            block_end += 1
+        for inside in range(at + 1, block_end):
+            here = re.match(r"^([ \t]+)enabled[ \t]*:(.*?)(\s*#.*)?(\r?\n)?$", lines[inside])
+            if here:
+                lines[inside] = (f"{here.group(1)}enabled: {word}{here.group(3) or ''}"
+                                 f"{here.group(4) or ''}")
+                return "".join(lines)
+            first = re.match(r"^([ \t]+)\S", lines[inside])
+            if first and indent == "  ":
+                indent = first.group(1)
+        lines.insert(at + 1, f"{indent}enabled: {word}\n")
+        return "".join(lines)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return text + f"queue: {word}\n"
+
+
+def set_switch(repo: Path | str, on: bool) -> Path:
+    """Write the queue's switch into the repository's ``.murmurent.yaml``,
+    keeping the file's comments and layout. The change does nothing until it
+    is merged into the default branch on GitHub, which is where every
+    computer reads the setting from."""
+    target = Path(repo).expanduser() / MARKER_FILENAME
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise QueueError(f"{target} is a link, not a file; not written")
+    if not target.is_file():
+        raise QueueError(f"{Path(repo).name} has no {MARKER_FILENAME}; make it murmurent-ready "
+                         "first (murmurent repo adopt)")
+    before = target.read_text(encoding="utf-8")
+    try:
+        old = _read_yaml(before)
+    except (yaml.YAMLError, ValueError):
+        raise QueueError(f"{target} could not be read as settings; not written") from None
+    if "queue" in old and not re.search(r"^queue[ \t]*:", before, re.M):
+        # Written in a way the line-by-line change would not find (a quoted
+        # key, say): appending a second queue: line would leave two.
+        raise QueueError(f"the queue: setting in {target} is laid out in a way this command "
+                         f"cannot change safely; set it to {'on' if on else 'off'} by hand")
+    after = _switched(before, on)
+    try:
+        new = _read_yaml(after)
+    except (yaml.YAMLError, ValueError):
+        new = None
+    rest_same = new is not None and (
+        {k: v for k, v in new.items() if k != "queue"}
+        == {k: v for k, v in old.items() if k != "queue"})
+    if not rest_same or parse_setting(new.get("queue")).enabled is not on:
+        raise QueueError(f"the queue: setting in {target} is laid out in a way this command "
+                         f"cannot change safely; set it to {'on' if on else 'off'} by hand")
+    if isinstance(old.get("queue"), dict) and isinstance(new.get("queue"), dict):
+        kept = {k: v for k, v in new["queue"].items() if k != "enabled"}
+        if kept != {k: v for k, v in old["queue"].items() if k != "enabled"}:
+            raise QueueError(f"the queue: block in {target} could not be changed without "
+                             "touching its other lines; set enabled by hand")
+    target.write_text(after, encoding="utf-8")
+    return target
+
+
+def ensure_labels(owner: str, name: str, runner: Runner | None = None) -> list[str]:
+    """Create the queue's labels in the repository where they are missing.
+    Returns one line per label saying what happened."""
+    try:
+        found = _api(f"repos/{owner}/{name}/labels?per_page=100", runner, every_page=True) or []
+    except GhError as exc:
+        return [f"the labels could not be read ({exc})"]
+    have = {str(x.get("name") or "").casefold() for x in found if isinstance(x, dict)}
+    notes: list[str] = []
+    for label in QUEUE_LABELS:
+        if label in have:
+            notes.append(f"label {label}: already there")
+            continue
+        colour, about = LABEL_LOOKS[label]
+        try:
+            _api(f"repos/{owner}/{name}/labels", runner, method="POST",
+                 body={"name": label, "color": colour, "description": about})
+            notes.append(f"label {label}: created")
+        except GhError as exc:
+            notes.append(f"label {label}: could not be created ({exc})")
+    return notes
+
+
+# ---- sensitivity, from the lab's records --------------------------------------------------
+
+def _records(env: dict | None = None) -> list[Any]:
+    """Every project record, or an error. Unlike the everyday reader this one
+    does not skip a record it cannot read: an unreadable record might be the
+    one that says protected."""
+    from . import cert_projects as _cp
+
+    folder = _cp.registry_dir(env)
+    if not folder.is_dir():
+        raise QueueError("this computer has no lab records, so the repository's sensitivity "
+                         "is unknown")
+    out = []
+    for path in sorted(folder.glob("*.md")):
+        try:
+            _heading_block(path.read_bytes().decode("utf-8"))
+            out.append(_cp._parse(path))
+        except Exception as exc:  # noqa: BLE001 - any unreadable record stops the queue
+            why = str(exc) if isinstance(exc, QueueError) else exc.__class__.__name__
+            raise QueueError(f"the project record {path.name} could not be read ({why}), so "
+                             "the repository's sensitivity is unknown") from None
+    return out
+
+
+def _heading_block(text: str) -> dict[str, Any]:
+    """A record's heading block (the settings between its two ``---``
+    lines). A record that is empty, or has lost the block, says neither which
+    repositories it covers nor how sensitive they are, so it is an error
+    here and never an empty answer."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    if not lines or lines[0].strip() != "---":
+        raise QueueError("it has no heading block")
+    try:
+        end = next(n for n, line in enumerate(lines[1:], 1) if line.strip() == "---")
+    except StopIteration:
+        raise QueueError("its heading block is never closed") from None
+    data = yaml.safe_load("\n".join(lines[1:end]))
+    if not isinstance(data, dict) or not data:
+        raise QueueError("its heading block is empty")
+    return data
+
+
+def _slug_of(address: object) -> str:
+    found = _SLUG.search(str(address or "").strip())
+    return f"{found.group(1)}/{found.group(2)}".casefold() if found else ""
+
+
+def owning(pool: list[Any], repo_names: str | tuple[str, ...] | list[str],
+           github: str = "") -> list[Any]:
+    """The projects that list a repository. A record may know it by the
+    name of the clone's folder, by its name on GitHub, or by its address: a
+    clone kept in a folder of another name is still the same repository."""
+    names = [repo_names] if isinstance(repo_names, str) else list(repo_names)
+    want = {n.strip().casefold() for n in names if n and n.strip()}
+    slug = github.strip().casefold()
+    if slug:
+        want.add(slug.rsplit("/", 1)[-1])
+    out = []
+    for project in pool:
+        addresses = [getattr(project, "github_repo", ""), getattr(project, "remote_url", "")]
+        hit = False
+        for ref in getattr(project, "repos", ()) or ():
+            hit = hit or (ref.name or "").strip().casefold() in want
+            addresses.append(getattr(ref, "remote_url", ""))
+        if slug and not hit:
+            hit = any(slug in (_slug_of(a), str(a or "").strip().casefold())
+                      for a in addresses if a)
+        if hit:
+            out.append(project)
+    return out
+
+
+def _bare(handle: object) -> str:
+    return str(handle or "").strip().lstrip("@").casefold()
+
+
+def _may_allow(project: Any, env: dict | None = None) -> set[str]:
+    """Who may allow a restricted project onto the queue: its lead and its
+    lab's PI, from the records."""
+    names = {_bare(getattr(project, "lead", ""))}
+    try:
+        from . import registrar as _reg
+        names.add(_bare(_reg.group_pi(str(project.lab), env=env)))
+    except Exception:  # noqa: BLE001 - no registry on this computer
+        pass
+    try:
+        from . import lab as _lab
+        config = _lab.load_lab_config()
+        if _bare(config.lab) == _bare(project.lab):
+            names.add(_bare(config.pi))
+    except Exception:  # noqa: BLE001 - no lab settings on this computer
+        pass
+    return {n for n in names if n}
+
+
+@dataclass
+class Sensitivity:
+    tier: str = "unknown"
+    projects: list[str] = field(default_factory=list)
+    stops: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+def sensitivity_of(repo_name: str | tuple[str, ...], marker_tiers: list[str],
+                   settings: Settings, *, public: bool, env: dict | None = None,
+                   projects: list[Any] | None = None, github: str = "") -> Sensitivity:
+    """The most sensitive of the marker's tier and of EVERY project that
+    lists the repository, and whether the queue may run at that tier.
+
+    ``protected`` never. ``restricted`` only when ``queue.sensitive_ok_by``
+    names the lead of each restricted project or its lab's PI, as the records
+    have them, and never in a public repository. Records that cannot be read,
+    or a computer with none, stop the queue: the answer is never "standard"
+    by default.
+    """
+    from . import sensitivity as _sens
+    from .project_unit import most_sensitive
+
+    out = Sensitivity()
+    try:
+        pool = _records(env) if projects is None else list(projects)
+    except QueueError as exc:
+        out.stops.append(str(exc))
+        return out
+    except Exception as exc:  # noqa: BLE001
+        out.stops.append(f"the lab records could not be read ({exc.__class__.__name__}), so "
+                         "the repository's sensitivity is unknown")
+        return out
+    owners = owning(pool, repo_name, github)
+    out.projects = [p.name for p in owners]
+    tiers = [_sens.normalize(t) for t in marker_tiers if t]
+    tiers += [_sens.normalize(p.sensitivity) for p in owners]
+    if any(not _sens.is_valid(t) for t in tiers):
+        out.stops.append("a sensitivity in the records is not one murmurent knows, so the "
+                         "repository's sensitivity is unknown")
+        return out
+    out.tier = most_sensitive(tiers) if tiers else "standard"
+    listed = (f"project {', '.join(out.projects)}" if out.projects
+              else "no project lists this repository; judged by its own .murmurent.yaml")
+    if _sens.is_protected(out.tier):
+        out.stops.append(f"sensitivity protected ({listed}): the queue never runs on "
+                         "protected work")
+        return out
+    if out.tier == "restricted":
+        if public:
+            out.stops.append("the repository is public and its work is restricted: what the "
+                             "queue posts would be public")
+            return out
+        ok_by = _bare(settings.sensitive_ok_by)
+        allowed: set[str] | None = None
+        for project in owners:
+            if _sens.normalize(project.sensitivity) != "restricted":
+                continue
+            names = _may_allow(project, env)
+            allowed = names if allowed is None else allowed & names
+        if allowed is None:          # restricted by the marker alone
+            allowed = set()
+            for project in owners:
+                allowed |= _may_allow(project, env)
+        if not ok_by:
+            out.stops.append(f"sensitivity restricted ({listed}): the project's lead or the "
+                             "lab's PI allows the queue with queue.sensitive_ok_by in "
+                             f"{MARKER_FILENAME}")
+        elif ok_by not in allowed:
+            out.stops.append(f"sensitivity restricted ({listed}): queue.sensitive_ok_by names "
+                             f"@{ok_by}, who is not the project's lead or the lab's PI in "
+                             "the records")
+        else:
+            out.reasons.append(f"sensitivity restricted ({listed}); allowed by @{ok_by}")
+        return out
+    out.reasons.append(f"sensitivity standard ({listed})")
+    return out
+
+
+# ---- status: may this repository be queued at all -----------------------------------------
+
+@dataclass
+class Decision:
+    """RUN or STOP for one repository, with every reason."""
+
+    run: bool = False
+    stops: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    settings: Settings = field(default_factory=Settings)
+    facts: RepoFacts | None = None
+    login: str = ""
+    sensitivity: str = "unknown"
+
+    def headline(self) -> str:
+        if self.run:
+            return "RUN"
+        return f"STOP: {self.stops[0] if self.stops else 'turned off'}"
+
+
+def decide(repo: Path | str, owner: str, name: str, *, runner: Runner | None = None,
+           env: dict | None = None, projects: list[Any] | None = None) -> Decision:
+    """Whether the queue may run in a repository, and every reason why not.
+
+    Everything that decides is read from GitHub or from the lab's records,
+    never from the local copy alone: the ``queue:`` setting on the DEFAULT
+    BRANCH, the review rule on that branch, the repository's sensitivity
+    across every project that lists it, and the signed-in account's own
+    permission. Anything that cannot be read counts against running.
+    """
+    from . import repo as _repo
+    from .repo_ready import read_marker
+
+    d = Decision()
+    repo = Path(repo).expanduser()
+    try:
+        d.facts = repo_facts(owner, name, runner)
+    except _lr.ReportError as exc:
+        d.stops.append(f"GitHub could not be asked about {owner}/{name} ({exc})")
+        return d
+    facts = d.facts
+    try:
+        d.login = my_login(runner)
+    except _lr.ReportError as exc:
+        d.stops.append(f"gh is not signed in to an account GitHub names ({exc})")
+    if not facts.can_push:
+        d.stops.append(f"the account gh is signed in as has no write permission on "
+                       f"{owner}/{name}")
+    elif d.login:
+        d.reasons.append("gh is signed in with write permission")
+
+    remote: dict[str, Any] = {}
+    try:
+        text = default_branch_file(owner, name, MARKER_FILENAME, facts.default_branch, runner)
+        if text is None:
+            d.stops.append(f"the default branch ({facts.default_branch}) has no "
+                           f"{MARKER_FILENAME}")
+        else:
+            remote = _read_yaml(text)
+    except (yaml.YAMLError, ValueError):
+        d.stops.append(f"{MARKER_FILENAME} on the default branch could not be read as settings")
+    except _lr.ReportError as exc:
+        d.stops.append(f"{MARKER_FILENAME} on the default branch could not be read ({exc})")
+    d.settings = parse_setting(remote.get("queue"))
+    d.problems += d.settings.problems
+    local = read_marker(repo) or {}
+    if d.settings.enabled is True:
+        d.reasons.append(f"on: {MARKER_FILENAME} on the default branch says so")
+    elif not any("default branch" in s for s in d.stops):
+        said = "says off" if d.settings.enabled is False else "does not turn the queue on"
+        hint = ""
+        if parse_setting(local.get("queue")).enabled is True:
+            hint = (". This copy says on, but a setting that is not merged into "
+                    f"{facts.default_branch} does nothing")
+        d.stops.append(f"off: {MARKER_FILENAME} on the default branch {said} "
+                       f"(murmurent queue on, then a reviewed pull request){hint}")
+
+    try:
+        enforced, how = review_rule(owner, name, facts.default_branch, runner)
+    except _lr.ReportError as exc:
+        enforced = False
+        how = f"the review rule on {facts.default_branch} could not be read ({exc})"
+    if enforced:
+        d.reasons.append(how)
+    elif d.settings.review_not_enforced_ok_by:
+        d.warnings.append(f"NO REVIEW RULE: {how}. Allowed by "
+                          f"{d.settings.review_not_enforced_ok_by} "
+                          "(queue.review_not_enforced_ok_by); nothing on GitHub stops work "
+                          "from being merged unreviewed")
+    else:
+        d.stops.append(f"{how}. Nothing would make a second person look at the queue's work")
+
+    tiers = [str(m.get("sensitivity")) for m in (remote, local) if m.get("sensitivity")]
+    verdict = sensitivity_of(_repo.repo_name(repo), tiers, d.settings, public=facts.public,
+                             env=env, projects=projects, github=f"{owner}/{name}")
+    d.sensitivity = verdict.tier
+    d.stops += verdict.stops
+    d.reasons += verdict.reasons
+    d.run = not d.stops
+    return d
+
+
+# ---- markers ------------------------------------------------------------------------------
+
+def marker(kind: str, **values: Any) -> str:
+    """The hidden line a queue comment carries. It never holds a name, a
+    handle or an ``@``: who made it is the comment's author, which GitHub
+    records."""
+    if kind not in KINDS:
+        raise QueueError(f"no such kind of marker: {kind!r}")
+    data = json.dumps({"v": 1, "kind": kind, **values}, sort_keys=True,
+                      separators=(",", ":"), ensure_ascii=True)
+    data = data.replace("--", "\\u002d\\u002d").replace(">", "\\u003e").replace("<", "\\u003c")
+    return f"<!-- {MARKER_PREFIX} {data} -->"
+
+
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_INDENTED = re.compile(r"^(?: {4,}|\t)")
+
+
+def _outside_code(body: str) -> str:
+    """A comment's text without its code blocks, fenced or indented. A line
+    inside one is shown to the reader, not hidden: it is someone showing a
+    marker, not a marker. A fence that is never closed runs to the end, as
+    it does on the website."""
+    kept: list[str] = []
+    fence = ""
+    for line in body.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        found = _FENCE.match(line)
+        if fence:
+            if found and found.group(1)[0] == fence[0] and len(found.group(1)) >= len(fence) \
+                    and not line.strip().strip(fence[0]):
+                fence = ""
+            continue
+        if found:
+            fence = found.group(1)
+            continue
+        if _INDENTED.match(line):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def marker_text(body: object) -> str | None:
+    """The JSON text of the one marker line a comment holds, not yet read,
+    or None. A comment with two is ambiguous and holds none; so does one
+    whose marker line is longer than :data:`MARKER_MAX` characters (no real
+    marker comes near it)."""
+    text = str(body or "")
+    if MARKER_WORD not in text:
+        return None
+    found = _MARKER_LINE.findall(_outside_code(text))
+    if len(found) != 1 or len(found[0]) > MARKER_MAX:
+        return None
+    return found[0]
+
+
+def read_marker_line(body: object) -> dict[str, Any] | None:
+    """The marker a comment holds, or None. Anything that cannot be read as
+    one small JSON object is not a marker; it is never an error, because
+    every queue command reads every comment of an issue, an outsider's
+    included."""
+    text = marker_text(body)
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError, MemoryError):
+        return None
+    if not isinstance(data, dict) or data.get("v") != 1 or data.get("kind") not in KINDS:
+        return None
+    return data
+
+
+@dataclass
+class Comment:
+    id: int
+    at: _dt.datetime
+    edited: bool
+    login: str
+    body: str
+    url: str = ""
+
+
+def fetch_comments(owner: str, name: str, number: int,
+                   runner: Runner | None = None) -> list[Comment]:
+    """EVERY comment on an issue, in the order GitHub received them (it
+    numbers them in that order). Every page is read, so a flood of comments
+    cannot hide one."""
+    found = _api(f"repos/{owner}/{name}/issues/{int(number)}/comments?per_page=100", runner,
+                 every_page=True) or []
+    out: list[Comment] = []
+    for c in _lr._expect(found, list, "the comments"):
+        if not isinstance(c, dict) or not isinstance(c.get("id"), int):
+            raise QueueError("GitHub's answer for the comments was not in the expected form")
+        made = parse_when(c.get("created_at"))
+        if made is None:
+            raise QueueError("GitHub's answer for the comments was not in the expected form")
+        user = c.get("user") if isinstance(c.get("user"), dict) else {}
+        out.append(Comment(
+            id=c["id"], at=made,
+            # No time of last change counts as edited: the stricter reading.
+            edited=c.get("updated_at") != c.get("created_at") or not c.get("updated_at"),
+            login=str(user.get("login") or ""), body=str(c.get("body") or ""),
+            url=str(c.get("html_url") or "")))
+    out.sort(key=lambda c: c.id)
+    return out
+
+
+class Permissions:
+    """Asks GitHub, once per account, whether it has write or admin
+    permission on the repository. The word GitHub prints beside a comment
+    ("member", "collaborator") is not used: on an organisation's repository
+    it can say "member" of someone who cannot write."""
+
+    def __init__(self, owner: str, name: str, runner: Runner | None = None) -> None:
+        self.owner, self.name, self.runner = owner, name, runner
+        self._known: dict[str, bool] = {}
+
+    def __call__(self, login: str) -> bool:
+        key = login.casefold()
+        if key in self._known:
+            return self._known[key]
+        if not _LOGIN.match(login):         # a bot, a deleted account: never trusted
+            self._known[key] = False
+            return False
+        try:
+            found = _api(f"repos/{self.owner}/{self.name}/collaborators/{login}/permission",
+                         self.runner)
+        except GhError as exc:
+            if not _missing(exc):
+                raise
+            found = None
+        level = found.get("permission") if isinstance(found, dict) else None
+        self._known[key] = level in _WRITE_PERMISSIONS
+        return self._known[key]
+
+
+@dataclass
+class Mark:
+    """One marker that counts."""
+
+    kind: str
+    data: dict[str, Any]
+    comment_id: int
+    at: _dt.datetime
+    login: str
+    url: str = ""
+
+
+def trusted_marks(comments: list[Comment],
+                  can_write: Callable[[str], bool]) -> tuple[list[Mark], list[str]]:
+    """The markers that count, oldest first, and a note for each kind that
+    was set aside. A marker counts only when its comment was never edited and
+    GitHub says its author has write or admin permission. Those that do not
+    are discarded here, before anything picks "the newest"."""
+    marks: list[Mark] = []
+    edited = outsiders = 0
+    for c in sorted(comments, key=lambda c: c.id):
+        # Who wrote it is settled before its JSON is read at all.
+        if marker_text(c.body) is None:
+            continue
+        if c.edited:
+            edited += 1
+            continue
+        if not can_write(c.login):
+            outsiders += 1
+            continue
+        data = read_marker_line(c.body)
+        if data is None:
+            continue
+        marks.append(Mark(kind=data["kind"], data=data, comment_id=c.id, at=c.at,
+                          login=c.login, url=c.url))
+    notes = []
+    if edited:
+        notes.append(f"{edited} queue comment(s) were edited after they were posted and do "
+                     "not count")
+    if outsiders:
+        notes.append(f"{outsiders} queue comment(s) are from an account without write "
+                     "permission and do not count")
+    return marks, notes
+
+
+# ---- the roster ---------------------------------------------------------------------------
+
+@dataclass
+class Roster:
+    """The GitHub usernames of the project's members, as far as the lab's
+    roster knows them."""
+
+    members: frozenset[str] = frozenset()     # usernames of project members, lower case
+    others: frozenset[str] = frozenset()      # usernames the roster knows who are not members
+    complete: bool = False                    # every project member's username is known
+    known: bool = False                       # the records could be read at all
+
+
+def load_roster(repo_name: str, env: dict | None = None,
+                projects: list[Any] | None = None, github: str = "") -> Roster:
+    try:
+        from . import cert_provision as _prov
+        pool = _records(env) if projects is None else list(projects)
+        owners = owning(pool, repo_name, github)
+        if not owners:
+            return Roster()
+        handles = {_bare(h) for p in owners for h in [*p.members, p.lead] if _bare(h)}
+        everyone = {h: str(login).casefold()
+                    for h, login in _prov.member_github_map(None, env=env).items() if login}
+        named = {h: str(login).casefold()
+                 for h, login in _prov.member_github_map(sorted(handles), env=env).items()
+                 if login}
+        members = frozenset(named.values())
+        return Roster(members=members, others=frozenset(everyone.values()) - members,
+                      complete=bool(handles) and handles <= set(named), known=True)
+    except Exception:  # noqa: BLE001 - no roster means GitHub's permission decides alone
+        return Roster()
+
+
+def roster_verdict(roster: Roster, login: str) -> tuple[bool, str]:
+    """Whether a ready stamp by ``login`` counts, and a note to show beside
+    the issue when it counted on GitHub's write permission alone."""
+    who = login.casefold()
+    if who in roster.members:
+        return True, ""
+    if not roster.known:
+        return True, "stamped by an account the roster could not be asked about"
+    if who in roster.others or roster.complete:
+        return False, ""
+    return True, "stamped by an account whose GitHub username the roster does not know"
+
+
+# ---- claims -------------------------------------------------------------------------------
+
+@dataclass
+class Claim:
+    """Which account holds an issue, and until when. The times are GitHub's."""
+
+    id: str
+    login: str
+    claimed_at: _dt.datetime
+    expires_at: _dt.datetime
+    comment_id: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "claimed_at": iso(self.claimed_at),
+                "expires_at": iso(self.expires_at)}
+
+
+def _lease_minutes(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value != value or value <= 0:      # NaN or nonsense
+        return None
+    return int(min(max(value, _MIN_LEASE_MINUTES), MAX_LEASE_MINUTES))
+
+
+def walk_claims(marks: list[Mark],
+                now: _dt.datetime) -> tuple[Claim | None, list[Mark]]:
+    """Read the markers in the order GitHub received them. Returns the claim
+    that holds the issue at ``now`` (None when it is free) and the results
+    that count.
+
+    A claim takes the issue when nobody holds it or the holder's time ran
+    out before this claim arrived. While a claim holds, a second claim wins
+    only as a renewal: posted by the holding account AND naming the claim it
+    renews (``renews``). So the same account on two computers ends with one
+    holder, the earlier comment. Any other claim lost the race.
+
+    A release or a result frees the issue only when the account that posted
+    it is the account whose claim it names. A claim id is public in its
+    comment; naming it proves nothing. A result that names another
+    account's claim, or a claim that lost the race, counts for nothing. A
+    result that names no claim at all (written by hand, or its claim comment
+    was deleted) frees nothing but still counts as a result: the issue is
+    not ready again until a person stamps it.
+
+    A claim expires at GitHub's time for its comment plus its lease, at most
+    :data:`MAX_LEASE_MINUTES`; a time written in a comment, or this
+    computer's clock, is never used.
+    """
+    holder: Claim | None = None
+    owner_of: dict[str, str] = {}          # claim id -> the account whose claim it was
+    seen: set[str] = set()                 # every claim id, the losers' included
+    results: list[Mark] = []
+    for m in sorted(marks, key=lambda m: m.comment_id):
+        claim_id = m.data.get("id")
+        if not isinstance(claim_id, str) or not claim_id:
+            continue
+        who = m.login.casefold()
+        if m.kind == KIND_CLAIM:
+            lease = _lease_minutes(m.data.get("lease_min"))
+            if lease is None or claim_id in seen:
+                continue
+            seen.add(claim_id)
+            free = holder is None or holder.expires_at <= m.at
+            renewal = (holder is not None and who == holder.login.casefold()
+                       and m.data.get("renews") == holder.id)
+            if free or renewal:
+                holder = Claim(id=claim_id, login=m.login, claimed_at=m.at,
+                               expires_at=m.at + _dt.timedelta(minutes=lease),
+                               comment_id=m.comment_id)
+                owner_of[claim_id] = who
+        elif m.kind in (KIND_RELEASE, KIND_RESULT):
+            by_owner = owner_of.get(claim_id) == who
+            unclaimed = claim_id not in seen and m.kind == KIND_RESULT
+            if not by_owner and not unclaimed:
+                continue
+            if m.kind == KIND_RESULT and m.data.get("result") in RESULTS:
+                results.append(m)
+            if by_owner and holder is not None and claim_id == holder.id:
+                holder = None
+    if holder is not None and holder.expires_at <= now:
+        holder = None
+    return holder, results
+
+
+def current_claim(marks: list[Mark], now: _dt.datetime) -> Claim | None:
+    """The claim that holds the issue at ``now``, or None when it is free."""
+    return walk_claims(marks, now)[0]
+
+
+# ---- reading the queue --------------------------------------------------------------------
+
+@dataclass
+class QueueIssue:
+    """One issue as the queue sees it. ``title`` and ``text`` are filled only
+    when a valid stamp covers them: until then they are an outsider's words,
+    and are not shown to a session."""
+
+    number: int
+    state: str
+    reason: str
+    url: str = ""
+    title: str = ""
+    text: str = ""
+    fingerprint: str = ""
+    stamp: Mark | None = None
+    stamp_note: str = ""
+    claim: Claim | None = None
+    result: str = ""
+    labels: tuple[str, ...] = ()
+    marks: list[Mark] = field(default_factory=list)
+
+    @property
+    def labels_wanted(self) -> tuple[str, ...]:
+        """The queue labels this state should show. A label mirrors the
+        comments and never decides anything."""
+        return {STATE_READY: (LABEL_READY,), STATE_CLAIMED: (LABEL_CLAIMED,),
+                STATE_REVIEW: (LABEL_REVIEW,), STATE_PERSON: (LABEL_PERSON,)}.get(
+            self.state, tuple(x for x in self.labels if x == LABEL_READY))
+
+    @property
+    def labels_in_step(self) -> bool:
+        have = {x for x in self.labels if x in QUEUE_LABELS}
+        return have == set(self.labels_wanted)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "number": self.number, "state": self.state, "reason": self.reason,
+            "url": self.url, "result": self.result,
+            "claim": self.claim.to_dict() if self.claim else None,
+            "labels_in_step": self.labels_in_step,
+        }
+        if self.title:
+            out.update({"title": self.title, "fingerprint": self.fingerprint,
+                        "stamped_at": iso(self.stamp.at) if self.stamp else "",
+                        "stamp_note": self.stamp_note})
+        return out
+
+
+def _label_names(issue: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(x.get("name") if isinstance(x, dict) else x or "")
+                 for x in issue.get("labels") or [])
+
+
+def evaluate(raw: dict[str, Any], comments: list[Comment], can_write: Callable[[str], bool],
+             now: _dt.datetime, roster: Roster | None = None) -> QueueIssue:
+    """Decide one open issue's state from its comments.
+
+    Ready needs all of: a ready stamp that counts, whose fingerprint matches
+    the title and text as they are now, and no result newer than that stamp.
+    """
+    number = int(raw["number"])
+    title, text = _qt.normalise(raw.get("title")), _qt.normalise(raw.get("body"))
+    current = _qt.fingerprint(title, text)
+    marks, notes = trusted_marks(comments, can_write)
+    roster = roster or Roster()
+    stamp, stamp_note, refused = None, "", 0
+    for m in marks:
+        if m.kind != KIND_READY or not isinstance(m.data.get("sha256"), str):
+            continue
+        ok, note = roster_verdict(roster, m.login)
+        if not ok:
+            refused += 1
+            continue
+        stamp, stamp_note = m, note
+    if refused:
+        notes.append(f"{refused} ready stamp(s) are from an account that is not a project "
+                     "member in the lab's roster and do not count")
+    claim, results = walk_claims(marks, now)
+    last = results[-1] if results else None
+    ended = last is not None and (stamp is None or last.comment_id > stamp.comment_id)
+    matches = stamp is not None and stamp.data.get("sha256") == current
+    issue = QueueIssue(number=number, state=STATE_NOT_READY, reason="",
+                       url=str(raw.get("html_url") or ""), fingerprint=current, stamp=stamp,
+                       stamp_note=stamp_note, claim=claim, labels=_label_names(raw),
+                       marks=marks)
+    if matches:
+        issue.title, issue.text = title, text
+    if claim is not None:
+        issue.state = STATE_CLAIMED
+        issue.reason = f"claimed until {short_when(claim.expires_at)}"
+        if not matches:
+            issue.reason += "; its text changed after it was stamped"
+    elif ended:
+        issue.result = str(last.data.get("result"))
+        if issue.result == RESULT_REVIEW:
+            issue.state, issue.reason = STATE_REVIEW, "a draft pull request waits for review"
+        else:
+            issue.state = STATE_PERSON
+            issue.reason = {RESULT_PERSON: "a question waits for a person's answer",
+                            RESULT_FAILED: "the run failed; a person decides what happens next",
+                            RESULT_LIMIT: "the run stopped at a limit; a person decides what "
+                                          "happens next"}[issue.result]
+    elif stamp is None:
+        issue.reason = "; ".join(notes) if notes else "no project member has stamped it ready"
+    elif not matches:
+        issue.reason = "its title or text changed after it was stamped; stamp it again"
+    else:
+        issue.state = STATE_READY
+        issue.reason = f"stamped ready on {short_when(stamp.at)}"
+    return issue
+
+
+@dataclass
+class Listing:
+    repo: str
+    issues: list[QueueIssue] = field(default_factory=list)
+    now: _dt.datetime | None = None
+    notes: list[str] = field(default_factory=list)
+
+    def in_state(self, state: str) -> list[QueueIssue]:
+        return [i for i in self.issues if i.state == state]
+
+
+def fetch_issue(owner: str, name: str, number: int, runner: Runner | None = None) -> dict:
+    try:
+        found = _api(f"repos/{owner}/{name}/issues/{int(number)}", runner)
+    except GhError as exc:
+        if _missing(exc):
+            raise QueueError(f"{owner}/{name} has no issue #{number}") from None
+        raise
+    if not isinstance(found, dict) or found.get("number") != int(number):
+        raise QueueError(f"GitHub's answer for #{number} was not in the expected form")
+    return found
+
+
+def read_issue(owner: str, name: str, number: int, *, now: _dt.datetime,
+               can_write: Callable[[str], bool] | None = None, roster: Roster | None = None,
+               runner: Runner | None = None) -> QueueIssue:
+    """One issue's place in the queue. Refuses a closed issue and a pull
+    request, which are never in it."""
+    raw = fetch_issue(owner, name, number, runner)
+    if "pull_request" in raw:
+        raise QueueError(f"#{number} is a pull request, not an issue")
+    if str(raw.get("state") or "").lower() != "open":
+        raise QueueError(f"#{number} is closed")
+    comments = fetch_comments(owner, name, number, runner)
+    return evaluate(raw, comments, can_write or Permissions(owner, name, runner), now, roster)
+
+
+LIST_WINDOW_DAYS = 30
+LIST_EXTRA_MAX = 50
+
+
+def recorded_numbers(repo: Path | str, env: dict[str, str] | None = None) -> list[int]:
+    """The issues this clone has a local record of (it picked them)."""
+    try:
+        return sorted(int(f.stem) for f in record_dir(repo, env).glob("*.json")
+                      if f.stem.isdigit())
+    except OSError:
+        return []
+
+
+def _marked_lately(owner: str, name: str, now: _dt.datetime, can_write: Callable[[str], bool],
+                   runner: Runner | None = None) -> set[int]:
+    """Issues with a queue comment, from an account with write permission,
+    made in the last :data:`LIST_WINDOW_DAYS` days. One request for the
+    repository's recent comments, every page of it."""
+    since = urllib.parse.quote(iso(now - _dt.timedelta(days=LIST_WINDOW_DAYS)), safe="")
+    found = _api(f"repos/{owner}/{name}/issues/comments?since={since}&per_page=100", runner,
+                 every_page=True) or []
+    out: set[int] = set()
+    for c in found if isinstance(found, list) else []:
+        if not isinstance(c, dict) or marker_text(c.get("body")) is None:
+            continue
+        tail = str(c.get("issue_url") or "").rstrip("/").rsplit("/", 1)[-1]
+        user = c.get("user") if isinstance(c.get("user"), dict) else {}
+        if tail.isdigit() and can_write(str(user.get("login") or "")):
+            out.add(int(tail))
+    return out
+
+
+def list_queue(owner: str, name: str, *, now: _dt.datetime, roster: Roster | None = None,
+               runner: Runner | None = None, also: tuple[int, ...] | list[int] = ()) -> Listing:
+    """The queue, by number: every open issue that carries a queue label,
+    and every open issue that carries a queue comment that counts but has
+    lost its label, or never got it. The second kind is found from the
+    repository's comments of the last :data:`LIST_WINDOW_DAYS` days and from
+    ``also`` (the issues this clone has a record of). An unlabelled issue
+    whose queue comments are all older than that, and that this clone never
+    picked, is not found here; ``show`` reads any issue directly."""
+    found = _api(f"repos/{owner}/{name}/issues?state=open&per_page=100", runner,
+                 every_page=True) or []
+    can_write = Permissions(owner, name, runner)
+    issues: list[QueueIssue] = []
+    notes: list[str] = []
+    by_number: dict[int, dict[str, Any]] = {}
+    try:
+        for raw in _lr._expect(found, list, "the issues"):
+            if not isinstance(raw, dict):
+                continue
+            by_number[int(raw["number"])] = raw
+            if "pull_request" in raw or not set(_label_names(raw)) & set(QUEUE_LABELS):
+                continue
+            comments = fetch_comments(owner, name, int(raw["number"]), runner)
+            issues.append(evaluate(raw, comments, can_write, now, roster))
+        shown = {i.number for i in issues}
+        try:
+            extra = _marked_lately(owner, name, now, can_write, runner)
+        except _lr.ReportError as exc:
+            extra = set()
+            notes.append(f"issues that lost their label could not be looked for ({exc})")
+        # Only open issues can be in the queue, and the list above named them all.
+        wanted = sorted(((extra | {int(n) for n in also}) & set(by_number)) - shown)
+        if len(wanted) > LIST_EXTRA_MAX:
+            notes.append(f"{len(wanted) - LIST_EXTRA_MAX} more issue(s) carry queue comments "
+                         "and no label, and were not read")
+        for number in wanted[:LIST_EXTRA_MAX]:
+            raw = by_number[number]
+            if "pull_request" in raw:
+                continue
+            issue = evaluate(raw, fetch_comments(owner, name, number, runner), can_write, now,
+                             roster)
+            if issue.marks:
+                issues.append(issue)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise QueueError("GitHub's answer was not in the expected form") from None
+    issues.sort(key=lambda i: i.number)
+    return Listing(repo=f"{owner}/{name}", issues=issues, now=now, notes=notes)
+
+
+def sync_labels(owner: str, name: str, issue: QueueIssue,
+                runner: Runner | None = None) -> list[str]:
+    """Make an issue's queue labels match its state. A label that cannot be
+    set is reported, never fatal: the comments are the record."""
+    notes: list[str] = []
+    have = {x for x in issue.labels if x in QUEUE_LABELS}
+    want = set(issue.labels_wanted)
+    for label in sorted(want - have):
+        try:
+            _api(f"repos/{owner}/{name}/issues/{issue.number}/labels", runner, method="POST",
+                 body={"labels": [label]})
+        except GhError as exc:
+            notes.append(f"the label {label} could not be added to #{issue.number} ({exc})")
+    for label in sorted(have - want):
+        try:
+            _api(f"repos/{owner}/{name}/issues/{issue.number}/labels/{label}", runner,
+                 method="DELETE")
+        except GhError as exc:
+            if not _missing(exc):
+                notes.append(f"the label {label} could not be taken off #{issue.number} "
+                             f"({exc})")
+    issue.labels = tuple(x for x in issue.labels if x not in QUEUE_LABELS) + tuple(sorted(want))
+    return notes
+
+
+def _check_public(text: str, env: dict | None = None) -> None:
+    """Refuse to post ``text`` when it carries this computer's own names or
+    an ``@``. Everything the queue posts is public on a public repository."""
+    found = _qt.local_found(text, _qt.local_words(env))
+    if "@" in text:
+        found.append("an @")
+    if found:
+        raise QueueError("not posted: the text for GitHub holds " + " and ".join(found))
+
+
+def post_comment(owner: str, name: str, number: int, body: str, *,
+                 runner: Runner | None = None, env: dict | None = None) -> Comment:
+    _check_public(body, env)
+    made = _api(f"repos/{owner}/{name}/issues/{int(number)}/comments", runner, method="POST",
+                body={"body": body})
+    when = parse_when(made.get("created_at")) if isinstance(made, dict) else None
+    if not isinstance(made, dict) or not isinstance(made.get("id"), int) or when is None:
+        raise QueueError(f"the comment on #{number} could not be confirmed; look at the issue "
+                         "before trying again, in case it was made")
+    return Comment(id=made["id"], at=when, edited=False, login="", body=body,
+                   url=str(made.get("html_url") or ""))
+
+
+# ---- ready: a person's stamp --------------------------------------------------------------
+
+@dataclass
+class ReadyView:
+    """What ``murmurent queue ready`` shows a person before it asks."""
+
+    number: int
+    fingerprint: str
+    shown: _qt.Shown
+    problems: list[str] = field(default_factory=list)
+    already: bool = False             # a stamp of this account already covers this text
+    issue: QueueIssue | None = None
+
+
+def ready_view(owner: str, name: str, number: int, *, now: _dt.datetime, login: str,
+               long_ok: bool = False, roster: Roster | None = None,
+               runner: Runner | None = None) -> ReadyView:
+    raw = fetch_issue(owner, name, number, runner)
+    if "pull_request" in raw:
+        raise QueueError(f"#{number} is a pull request, not an issue")
+    if str(raw.get("state") or "").lower() != "open":
+        raise QueueError(f"#{number} is closed")
+    title, text = _qt.normalise(raw.get("title")), _qt.normalise(raw.get("body"))
+    issue = evaluate(raw, fetch_comments(owner, name, number, runner),
+                     Permissions(owner, name, runner), now, roster)
+    return ReadyView(number=int(number), fingerprint=_qt.fingerprint(title, text),
+                     shown=_qt.show(title, text),
+                     problems=_qt.text_problems(title, text, long_ok=long_ok),
+                     already=issue.state == STATE_READY, issue=issue)
+
+
+def post_stamp(owner: str, name: str, view: ReadyView, *, today: _dt.date,
+               runner: Runner | None = None, env: dict | None = None) -> list[str]:
+    """Post the ready stamp for exactly what ``view`` showed, and the label.
+    Returns notes for the person. Called only after a person said yes at a
+    terminal."""
+    if view.problems:
+        raise QueueError(f"#{view.number} cannot be marked ready: " + "; ".join(view.problems))
+    issue = view.issue
+    if issue is None:
+        raise QueueError("the issue was not read")
+    if issue.state == STATE_CLAIMED:
+        raise QueueError(f"#{view.number} is claimed; it cannot be stamped until the claim "
+                         "ends")
+    notes: list[str] = []
+    if not view.already:
+        made = post_comment(
+            owner, name, view.number,
+            "Marked ready for the shared issue queue. The stamp covers the title and text "
+            "exactly as they were when it was made: an edit undoes it.\n\n"
+            + marker(KIND_READY, date=today.isoformat(), sha256=view.fingerprint),
+            runner=runner, env=env)
+        issue.state, issue.stamp = STATE_READY, Mark(
+            KIND_READY, {"sha256": view.fingerprint}, made.id, made.at, "", made.url)
+    else:
+        notes.append(f"#{view.number} already carries a stamp for this text; none was added")
+    notes += sync_labels(owner, name, issue, runner)
+    return notes
+
+
+# ---- the local record of a picked issue ---------------------------------------------------
+
+def queue_home(env: dict[str, str] | None = None) -> Path:
+    env = os.environ if env is None else env
+    home = Path(env.get("MURMURENT_HOME") or (Path.home() / ".murmurent")).expanduser()
+    return home / QUEUE_SUBDIR
+
+
+def record_dir(repo: Path | str, env: dict[str, str] | None = None) -> Path:
+    """``~/.murmurent/queue/<repository>-<hash of its path>``: one folder per
+    clone, so two clones of one repository never share a record."""
+    repo = Path(repo).expanduser().resolve()
+    digest = hashlib.sha256(str(repo).encode("utf-8")).hexdigest()[:12]
+    return queue_home(env) / f"{clean_word(repo.name) or 'repository'}-{digest}"
+
+
+def record_path(repo: Path | str, number: int, env: dict[str, str] | None = None) -> Path:
+    return record_dir(repo, env) / f"{int(number)}.json"
+
+
+def write_record(repo: Path | str, record: dict[str, Any],
+                 env: dict[str, str] | None = None) -> Path:
+    target = record_path(repo, int(record["number"]), env)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(target.parent, 0o700)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    os.replace(tmp, target)
+    return target
+
+
+def read_record(repo: Path | str, number: int,
+                env: dict[str, str] | None = None) -> dict[str, Any] | None:
+    try:
+        data = json.loads(record_path(repo, number, env).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def report_text(record: dict[str, Any]) -> str:
+    """The report saved with a finished run, or "" while it is still open."""
+    text = record.get("report_text")
+    return text if isinstance(text, str) else ""

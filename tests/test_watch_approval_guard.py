@@ -153,3 +153,268 @@ def test_a_forged_stamp_would_otherwise_be_accepted(tmp_path):
     (tmp_path / w.PROFILE_FILENAME).write_text(forged)
     assert w.read_profile(tmp_path, private_words=set()).ok
     assert _d("Write", file_path=str(tmp_path / w.PROFILE_FILENAME), content=forged) == g.DENY
+
+
+# --- the shared issue queue: marking ready, and the marker lines ----------------
+#
+# The marker word and its colon are joined here at run time. Written out, this
+# file could not be edited inside a session: the hook would refuse the edit.
+
+MARK = "murmurent-queue" + ":"
+
+
+def _why(tool: str, **args) -> str:
+    return g.evaluate({"tool_name": tool, "tool_input": args}).get("reason", "")
+
+
+@pytest.mark.parametrize("command", [
+    "murmurent queue ready 42",
+    "murmurent queue ready 41 42 --long",
+    "murmurent  queue\tready 42",
+    "cd repo && murmurent queue ready 42",
+    "cd repo; murmurent queue ready 42",
+    "git pull || murmurent queue ready 42",
+    "(murmurent queue ready 42)",
+    "echo y | murmurent queue ready 42",
+    "yes | murmurent queue ready 42",
+    "echo y | script -q /dev/null murmurent queue ready 42",
+    "MURMURENT_USER=pi murmurent queue ready 42",
+    "env MURMURENT_USER=pi murmurent queue ready 42",
+    "sudo murmurent queue ready 42",
+    "nohup murmurent queue ready 42 &",
+    "timeout 30 murmurent queue ready 42",
+    "uv run murmurent queue ready 42",
+    "uv run --python 3.12 --extra dev murmurent queue ready 42",
+    "python -m murmurent queue ready 42",
+    "python3.12 -m murmurent.cli queue ready 42",
+    ".venv/bin/python -m murmurent queue ready 42",
+    "~/.local/bin/murmurent queue ready 42",
+    "./murmurent queue ready 42",
+    "bash -c 'murmurent queue ready 42'",
+    "bash -lc \"echo y | murmurent queue ready 42\"",
+    "sh -c 'cd repo && murmurent queue ready 42'",
+    "eval 'murmurent queue ready 42'",
+    "echo $(murmurent queue ready 42)",
+    "echo `murmurent queue ready 42`",
+    "cd repo\nmurmurent queue ready 42",
+    "murmurent queue 'ready' 42",
+    "murmurent \"queue\" ready 42",
+    "Murmurent Queue Ready 42",
+    "python -c 'from murmurent.core import issue_queue as q; q.post_stamp(o, n, v, today=t)'",
+    "python3 -c 'import murmurent.core.issue_queue as q; print(q.ready_view)'",
+])
+def test_bash_that_runs_queue_ready_is_refused(command):
+    assert _d("Bash", command=command) == g.DENY
+    assert _why("Bash", command=command) == g.WHY_QUEUE
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -m 'murmurent queue ready now asks first'",
+    "git commit -m \"docs: murmurent queue ready\"",
+    "git commit -m \"Fix murmurent queue ready on a closed issue\"",
+    "grep -rn 'murmurent queue ready' docs/",
+    "rg \"murmurent queue ready\" src tests",
+    "echo 'then the PI runs murmurent queue ready 42'",
+    "murmurent queue list",
+    "murmurent queue status",
+    "murmurent queue show 42",
+    "murmurent queue pick 42",
+    "murmurent queue submit 42 --tests '41 passed, 0 failed'",
+    "murmurent queue list && echo ready",
+    "murmurent queue show 42 | grep ready",
+    "murmurent queue --help",
+    "man murmurent-queue",
+    "grep -n post_stamp src/murmurent/core/issue_queue.py",
+    "pytest -q tests/test_issue_queue.py -k ready",
+    "ls already ready",
+])
+def test_bash_that_only_mentions_queue_ready_is_allowed(command):
+    assert _d("Bash", command=command) == g.ALLOW
+
+
+@pytest.mark.parametrize("command", [
+    f"gh api repos/o/n/issues/42/comments -f body='<!-- {MARK} {{\"v\":1,\"kind\":\"ready\"}} -->'",
+    f"gh issue comment 42 --body \"<!-- {MARK} {{}} -->\"",
+    f"echo '{MARK}' > /tmp/body.txt",
+    "printf '%s' '<!-- murmurent-queue : x -->' | gh api repos/o/n/issues/1/comments --input -",
+    f"grep -rn '{MARK}' docs/",
+    f"python -c \"print('{MARK.upper()}')\"",
+])
+def test_bash_holding_the_marker_is_refused(command):
+    assert _d("Bash", command=command) == g.DENY
+    assert _why("Bash", command=command) == g.WHY_QUEUE
+
+
+def test_write_and_edit_holding_the_marker_are_refused_in_any_file():
+    body = f"<!-- {MARK} {{\"v\":1,\"kind\":\"claim\",\"id\":\"x\",\"lease_min\":240}} -->"
+    assert _d("Write", file_path="/tmp/body.md", content=body) == g.DENY
+    assert _why("Write", file_path="/tmp/body.md", content=body) == g.WHY_QUEUE
+    assert _d("Edit", file_path="/repo/notes.md", old_string="a", new_string=body) == g.DENY
+    assert _d("MultiEdit", file_path="/repo/notes.md", edits=[
+        {"old_string": "x", "new_string": "y"},
+        {"old_string": "a", "new_string": body}]) == g.DENY
+    assert _d("NotebookEdit", notebook_path="/repo/n.ipynb", new_source=body) == g.DENY
+
+
+def test_write_and_edit_that_do_not_hold_the_marker_are_allowed():
+    assert _d("Write", file_path="/repo/docs/issue_queue.md",
+              content="The marker starts with the word murmurent-queue and a colon.") == g.ALLOW
+    assert _d("Edit", file_path="/repo/x.py", old_string=f"{MARK} old",
+              new_string="gone") == g.ALLOW       # taking it OUT is allowed
+    assert _d("Write", file_path="/repo/x.md", content="run /murmurent-queue, then wait") == g.ALLOW
+    assert _d("Read", file_path="/repo/docs/issue_queue_plan.md") == g.ALLOW
+
+
+RUN = "murmurent " + "queue " + "ready"
+
+
+@pytest.mark.parametrize("command", [
+    # a wrapper that gives the command a terminal, or runs the text it is handed
+    "echo y | script -qc \"" + RUN + " 42\" /dev/null",
+    "script -q -c '" + RUN + " 42' /dev/null",
+    "script --quiet --command '" + RUN + " 42' /dev/null",
+    "script /dev/null -c '" + RUN + " 42'",
+    "fish -c '" + RUN + " 42'", "su -c '" + RUN + " 42' pi", "bash -c $'" + RUN + " 42'",
+    "ssh localhost '" + RUN + " 42'", "ssh -tt localhost " + RUN + " 42 < yes.txt",
+    "tmux send-keys -t 0 '" + RUN + " 42' Enter", "tmux new-session -d '" + RUN + " 42'",
+    "expect -c 'spawn " + RUN + " 42; expect \"Mark ready\"; send \"y\\r\"; interact'",
+    "echo 42 | xargs -I{} sh -c '" + RUN + " {}'", "echo 42 | xargs -I{} " + RUN + " {}",
+    "find . -maxdepth 0 -exec " + RUN + " 42 \\;",
+    "bash <<< '" + RUN + " 42'", "echo '" + RUN + " 42' | bash", "echo '" + RUN + " 42' | sh",
+    "alias r='" + RUN + "'; r 42", "trap '" + RUN + " 42' EXIT",
+    "python -c \"import pty; pty.spawn(['murmurent', 'queue', 'ready', '42'])\"",
+    "python -c \"import subprocess; subprocess.run(['murmurent','queue','ready','42'])\"",
+    # shell words, options and redirections in front of it
+    "for n in 41 42; do " + RUN + " $n; done", "if true; then " + RUN + " 42; fi",
+    "while read n; do " + RUN + " $n; done < list.txt", "! " + RUN + " 42",
+    "env -i " + RUN + " 42", "sudo -u pi " + RUN + " 42", "timeout -k 5 60 " + RUN + " 42",
+    "nice -n 5 " + RUN + " 42", "stdbuf -oL " + RUN + " 42", "setsid " + RUN + " 42",
+    "uvx " + RUN + " 42", "uv tool run " + RUN + " 42", "conda run -n mm " + RUN + " 42",
+    "python -u -m " + RUN + " 42", "python src/murmurent/cli.py queue ready 42",
+    "</dev/tty " + RUN + " 42", "2>/dev/null " + RUN + " 42", "\\" + RUN + " 42",
+    "$(command -v murmurent) queue ready 42", "\"$(which murmurent)\" queue ready 42",
+    # a line continued with a backslash
+    "murmurent \\\n  queue ready 42", "murmurent queue \\\n  ready 42",
+    "cd /repo && \\\n" + RUN + " 42", "murmurent queue -- ready 42",
+    # inside double quotes a substitution still runs
+    "echo \"result: $(" + RUN + " 42)\"", "echo \"result: `" + RUN + " 42`\"",
+    # a here-document is a script as often as a message, so it is refused
+    "bash <<EOF\n" + RUN + " 42\nEOF", "git commit -F - <<'EOF'\nGuide\n\n" + RUN + " 42\nEOF",
+])
+def test_bash_that_wraps_queue_ready_is_refused(command):
+    assert _d("Bash", command=command) == g.DENY
+    assert _why("Bash", command=command) == g.WHY_QUEUE
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -m 'Explain " + RUN + " in the guide'",
+    "gh issue comment 7 --body 'Please run " + RUN + " 7 when you have read it.'",
+    "sed -n '/" + RUN + "/p' docs/issue_queue.md",
+    "murmurent queue list --json | jq '.issues[] | select(.state==\"ready\")'",
+    # a message handed over in quotes, as Claude Code writes a commit message
+    "git commit -m \"$(cat <<'EOF'\nGuide: how to mark an issue ready\n\n"
+    "A project member runs\n" + RUN + " 42\nin a terminal.\nEOF\n)\"",
+    # the word ssh or script inside a quoted sentence runs nothing
+    "git commit -m 'Say that ssh and script do not make " + RUN + " run'",
+    "ls scripts/ && grep -c ready notes.txt && murmurent queue list",
+    "murmurent bookworm watch status && echo ready",
+])
+def test_bash_that_mentions_queue_ready_in_a_sentence_is_allowed(command):
+    assert _d("Bash", command=command) == g.ALLOW
+
+
+@pytest.mark.parametrize("command", [
+    "git commit -m 'How ssh works; then " + RUN + " 42' && ssh host uptime",
+    "bash -c 'echo hello' && git commit -m 'Explain " + RUN + "'",
+])
+def test_a_mention_beside_something_that_runs_text_is_refused(command):
+    """The safe direction: the hook cannot tell which quoted text the runner
+    is handed, so it reads all of it."""
+    assert _d("Bash", command=command) == g.DENY
+
+
+#: The shapes the inspector timed: a long command with no blanks, and a long
+#: run of each word the rule looks at.
+LONG_SHAPES = ["{}", "$(a)", "`a`", "a&&", "a|b|", "a;", "f(x)", "a ", "X=1 ", "env ", "sudo ",
+               "; ", "-x ", "uv run ", "uv run -a b ", "timeout 5 ", "script -q ", "python -m ",
+               "murmurent queue -x ", "murmurent queue ", "bash -c -c ", "'a b' ", "\"a b\" ",
+               "\"", "'", "\\\"", "murmurent ", "sh x ", "python x ", "$(x murmurent queue ",
+               "murmurent queue ready", "ready ", "murmurent-queue ", "`murmurent "]
+
+
+@pytest.mark.parametrize("unit", LONG_SHAPES)
+@pytest.mark.parametrize("wrap", ["{}", "cat > out.txt <<'EOF'\n{}\nEOF",
+                                  "murmurent queue list # ready '{}"])
+def test_the_hook_judges_a_command_of_60_000_characters_quickly(unit, wrap):
+    """The hook runs before every Bash call and is installed to refuse the
+    call when it cannot answer in time, so no pattern may take time that
+    grows with the square of the length."""
+    import time
+
+    command = wrap.format((unit * (60_000 // len(unit) + 1))[:60_000])
+    began = time.perf_counter()
+    g.evaluate({"tool_name": "Bash", "tool_input": {"command": command}})
+    took = time.perf_counter() - began
+    assert took < 0.5, f"{took:.2f} s"
+
+
+@pytest.mark.parametrize("unit", LONG_SHAPES)
+def test_the_hook_judges_a_file_of_60_000_characters_quickly(unit):
+    import time
+
+    text = (unit * (60_000 // len(unit) + 1))[:60_000]
+    began = time.perf_counter()
+    g.evaluate({"tool_name": "Write", "tool_input": {"file_path": "/repo/x.md",
+                                                     "content": text}})
+    g.evaluate({"tool_name": "Edit", "tool_input": {"file_path": "/repo/lookout_watch.md",
+                                                    "old_string": "a", "new_string": text}})
+    assert time.perf_counter() - began < 0.5
+
+
+@pytest.mark.parametrize("args", [
+    {"file_path": "/repo/x.md", "edits": 5}, {"file_path": "lookout_watch.md", "edits": 5},
+    {"file_path": "lookout_watch.md", "edits": {"new_string": "x"}},
+    {"file_path": "/repo/x.md", "edits": [5, None, "x", {"new_string": 7}]},
+    {"file_path": "/repo/x.md", "content": 7, "new_string": ["x"], "new_source": {"a": 1}},
+    {"file_path": 7, "edits": None}, {"command": 7}, {"command": ["murmurent", "queue"]},
+    {"command": None}, {},
+])
+@pytest.mark.parametrize("tool", ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"])
+def test_odd_input_is_answered_and_never_raises(tool, args):
+    assert g.evaluate({"tool_name": tool, "tool_input": args})["decision"] in (g.ALLOW, g.DENY)
+    out = io.StringIO()
+    assert g.main(io.StringIO(json.dumps({"tool_name": tool, "tool_input": args})), out) == 0
+
+
+def test_the_queue_code_does_not_hold_the_marker_written_out():
+    """So the files stay editable in a session: the word and the colon are
+    joined at run time in the one place that needs them. The guide and the
+    plan describe the marker in words for the same reason."""
+    from pathlib import Path
+
+    import murmurent
+    from murmurent.core import issue_queue as q
+
+    assert q.MARKER_PREFIX == MARK
+    src = Path(murmurent.__file__).parent
+    tests = Path(__file__).parent
+    repo = tests.parent
+    pages = [*(repo / "docs").glob("*.md"), repo / "CHANGELOG.md", repo / "CLAUDE.md",
+             repo / "README.md"]
+    for f in sorted([*(src / "core").glob("*queue*.py"), src / "commands" / "queue_cmd.py",
+                     src / "hooks" / "watch_approval_guard.py", *tests.glob("*.py"),
+                     *[page for page in pages if page.is_file()]]):
+        assert MARK not in f.read_text(encoding="utf-8"), f.name
+
+
+def test_the_queue_refusal_carries_its_own_message():
+    assert "murmurent queue ready" in g.WHY_QUEUE and "bookworm" not in g.WHY_QUEUE
+    assert g.WHY_QUEUE != g.WHY
+    out = io.StringIO()
+    g.main(io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {
+        "command": "murmurent queue ready 7"}})), out)
+    reply = json.loads(out.getvalue())["hookSpecificOutput"]
+    assert reply["permissionDecision"] == "deny"
+    assert reply["permissionDecisionReason"] == g.WHY_QUEUE
+    # A watch profile's refusal keeps the message it always had.
+    assert _why("Write", file_path="bookworm_watch.md", content=STAMPED) == g.WHY

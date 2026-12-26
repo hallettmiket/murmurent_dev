@@ -30,6 +30,30 @@ What is refused, in any folder:
 - A ``Bash`` command that runs the approve command, or names the functions
   that compute or write the stamp.
 
+The same hook keeps two acts of the shared issue queue (``murmurent queue``,
+docs/issue_queue.md) a person's or the program's, with its own message:
+
+- A ``Bash`` command that holds the words of ``murmurent queue ready``, the
+  command with which a project member marks an issue ready for a session to
+  work on, anywhere in it. A quoted sentence that only mentions the words (a
+  commit message, a search pattern) is set aside first, unless the command
+  hands its quoted text to something that runs it: a shell given a command
+  as text, ``ssh``, ``script``, ``expect``, ``tmux``, ``xargs``, ``eval``,
+  inline Python, a pipe into a shell.
+- Any ``Bash``, ``Write`` or ``Edit`` whose text holds the queue's marker
+  word followed by a colon. That is the start of the hidden line by which the
+  queue recognises a stamp, a claim and a result on GitHub, so a session
+  cannot write one by mistake. Murmurent's own commands write it from
+  Python, which this hook does not see.
+
+Both stop a mistake and nothing more. A command spelt so that its text does
+not hold the words (a variable, a pair of empty quotes, an encoding), a
+marker put together from two pieces, and a comment posted through a
+connector's own tool all pass, because no reading of text can see them. What
+keeps a forged stamp from reaching the default branch is the review rule on
+that branch, not this hook (docs/issue_queue.md, "What the guard hook does
+not stop").
+
 What is allowed: reading a profile, saving a draft whose stamp lines are
 empty, editing a goal or a search (which undoes an approval, by design),
 ``git add``, ``git commit`` and ``git mv`` of the file.
@@ -62,6 +86,135 @@ WHY = ("the approval lines of a watch profile are written only by a person, with
        "`murmurent bookworm watch approve` or `murmurent lookout approve` in a terminal; "
        "an agent may draft or edit the rest with the Write or Edit tool, those three "
        "lines left empty")
+
+WHY_QUEUE = ("in the shared issue queue, marking an issue ready is a person's act: a "
+             "project member runs `murmurent queue ready <issue>` in a terminal, after "
+             "reading the text a session will be given. The hidden marker lines on GitHub "
+             "(a ready stamp, a claim, a release, a result) are written only by the "
+             "`murmurent queue` commands, never by hand. Stop and tell the member; do not "
+             "make the same change another way. If the command only mentions the words, put "
+             "them inside a quoted sentence, or write the text to a file with the Write tool")
+
+# ---- the shared issue queue (docs/issue_queue.md) ----------------------------------------
+# A self-contained block: nothing else in this file reads these names. Every
+# pattern here starts at a fixed word and reads a bounded stretch after it, so
+# a command of any length is judged in time that grows in step with it.
+
+#: The queue's marker word. A plain test for it comes before any pattern.
+_QUEUE_WORD = "murmurent-" + "queue"
+#: The start of a queue marker line. Written so that this file does not itself
+#: hold the joined form, and stays editable inside a session.
+_QUEUE_MARKER = re.compile(re.escape(_QUEUE_WORD) + r"[ \t]*:", re.I)
+#: What may stand between two words of a command: blanks, a line continued
+#: with a backslash, quote marks around a single word, and the brackets and
+#: commas of a list of words in inline code.
+_QUEUE_GAP = r"""[\s"'\\),\[\]]+"""
+_QUEUE_READY_WORDS = (r"murmurent(?:\.cli|/cli\.py)?" + _QUEUE_GAP + "queue" + _QUEUE_GAP
+                      + r"""(?:-[^\s"']{0,40}""" + _QUEUE_GAP + r")*ready\b")
+#: The ready command's words, anywhere.
+_QUEUE_READY = re.compile(_QUEUE_READY_WORDS, re.I)
+#: The same as the first words of a command substitution, which runs even
+#: inside double quotes. It does not look past the end of the line, so a
+#: message handed over through ``$(cat <<'EOF' ...)`` is still a mention.
+_QUEUE_READY_SUBSTITUTED = re.compile(
+    r"""(?:\$\(|`)[ \t]*(?:[^\s`$()'"]{1,80}[ \t]+){0,6}?""" + _QUEUE_READY_WORDS, re.I)
+#: The next character that starts a quoted string or escapes one.
+_QUEUE_QUOTE_OR_ESCAPE = re.compile(r"""[\\'"]""")
+#: A double-quoted string from its opening mark to its closing one.
+_QUEUE_DOUBLE = re.compile(r'''"[^"\\]*(?:\\.[^"\\]*)*"''', re.S)
+#: Something that runs the text it is handed, so that its quoted text is a
+#: command and not a mention. Looked for outside the quoted sentences.
+_QUEUE_RUNS_TEXT = re.compile(
+    r"""(?:^|[\s;&|(/])(?:
+            (?:ba|z|da|k|fi|c|tc)?sh\b[^|;&\n]{0,200}?\s-[A-Za-z]*c\b      # a shell handed a string
+          | (?:python[0-9.]*|perl|ruby|node)\b[^|;&\n]{0,200}?\s-[A-Za-z]*[ce]\b   # inline code
+          | (?:su|runuser|script|expect|ssh|tmux|screen|xargs|parallel|eval|alias|trap|flock)\s
+        )
+      | \s-(?:exec|execdir|ok)\s                                       # find ... -exec
+      | <<<                                                           # a here-string
+      | \|[ \t]*&?[ \t]*(?:sudo[ \t]+)?(?:ba|z|da|k|fi|c|tc)?sh\b        # a pipe into a shell
+    """, re.X | re.I)
+#: The Python behind the ready command, named in a command that runs Python.
+_QUEUE_STAMP_CODE = re.compile(r"\b(?:post_stamp|ready_view)\b")
+
+
+def _queue_outside_sentences(command: str) -> str:
+    """``command`` with every quoted sentence replaced by a blank. A quoted
+    string with a blank in it is a sentence: a message, a pattern, a line of
+    text. A quoted single word is kept, and so is everything after a quote
+    mark that is never closed. Read in one pass from left to right, so the
+    time grows in step with the length whatever the text holds."""
+    out: list[str] = []
+    at, end = 0, len(command)
+    while at < end:
+        found = _QUEUE_QUOTE_OR_ESCAPE.search(command, at)
+        if found is None:
+            break
+        start = found.start()
+        out.append(command[at:start])
+        if command[start] == "\\":                 # an escaped character, outside quotes
+            out.append(command[start:start + 2])
+            at = start + 2
+            continue
+        if command[start] == "'":
+            close = command.find("'", start + 1)
+            stop = close + 1 if close >= 0 else -1
+        else:
+            closed = _QUEUE_DOUBLE.match(command, start)
+            stop = closed.end() if closed else -1
+        if stop < 0:                               # never closed: keep the rest as it is
+            at = start
+            break
+        piece = command[start:stop]
+        out.append(" " if any(ch.isspace() for ch in piece) else piece)
+        at = stop
+    out.append(command[at:])
+    return "".join(out)
+
+
+def _runs_queue_ready(command: str) -> bool:
+    """True when ``command`` holds the ready command's words where a shell
+    would run them. The words inside a quoted sentence are a mention, unless
+    the command hands its quoted text to something that runs it."""
+    low = command.casefold()
+    if "murmurent" not in low or "queue" not in low or "ready" not in low:
+        return False
+    if _QUEUE_READY_SUBSTITUTED.search(command):
+        return True
+    outside = _queue_outside_sentences(command)
+    return bool(_QUEUE_READY.search(command if _QUEUE_RUNS_TEXT.search(outside) else outside))
+
+
+def _holds_queue_marker(text: object) -> bool:
+    if not isinstance(text, str) or _QUEUE_WORD not in text.casefold():
+        return False
+    return bool(_QUEUE_MARKER.search(text))
+
+
+def _queue_refusal(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """The refusal for the shared issue queue, or None when the call is not
+    its business."""
+    if tool == "Bash":
+        command = args.get("command")
+        if not isinstance(command, str):
+            return None
+        if _holds_queue_marker(command) or _runs_queue_ready(command):
+            return {"decision": DENY, "reason": WHY_QUEUE}
+        if "python" in command.casefold() and _QUEUE_STAMP_CODE.search(command):
+            return {"decision": DENY, "reason": WHY_QUEUE}
+        return None
+    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        texts = [args.get(key) for key in ("content", "new_string", "new_source")]
+        edits = args.get("edits")
+        for e in edits if isinstance(edits, (list, tuple)) else ():
+            if isinstance(e, dict):
+                texts.append(e.get("new_string"))
+        if any(_holds_queue_marker(text) for text in texts):
+            return {"decision": DENY, "reason": WHY_QUEUE}
+    return None
+
+
+# ---- end of the shared issue queue block --------------------------------------------------
 
 #: A stamp line with something in it. ``approved_by: ''`` (a draft) passes.
 _FILLED_STAMP = re.compile(
@@ -99,6 +252,10 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(args, dict):
         return {"decision": ALLOW}
 
+    queue = _queue_refusal(tool, args)
+    if queue is not None:
+        return queue
+
     if tool == "Write":
         if _is_profile(args.get("file_path") or "") and \
                 _FILLED_STAMP.search(str(args.get("content") or "")):
@@ -110,7 +267,8 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
         if not _is_profile(target):
             return {"decision": ALLOW}
         new = [str(args.get("new_string") or ""), str(args.get("new_source") or "")]
-        for e in args.get("edits") or []:
+        edits = args.get("edits")
+        for e in edits if isinstance(edits, (list, tuple, str)) else ():
             if isinstance(e, dict):
                 new.append(str(e.get("new_string") or ""))
         if any(_FILLED_STAMP.search(text) for text in new):
