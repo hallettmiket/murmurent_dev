@@ -8473,6 +8473,17 @@ function App() {
           <QuestionsPanel questions={D.questions} span="c-12" />
         </div>
 
+        {/* Lab in the loop: each loop's cycle, its four stages and its memos
+            (hifi-loop.jsx). Read-only. Draws nothing when no repository on
+            this computer has a loop. The check on the name keeps the page
+            opening when a dashboard started before an update does not serve
+            that file yet. */}
+        {typeof LoopBoard !== "undefined" && (
+          <div className="grid" style={{marginBottom:14}}>
+            <LoopBoard span="c-12" />
+          </div>
+        )}
+
         {/* Core services browse + my bookings (Phase 3e of cores rollout).
             Hidden when no cores are registered. Every member sees both
             the cross-core catalog and their own live + (toggleable)

@@ -2523,6 +2523,10 @@ def create_app() -> FastAPI:
         _lookout_reports_cache.update(at=now, data=data)
         return {**data, "from_cache": False}
 
+    # The lab-in-the-loop board: two read-only routes, in their own file.
+    from . import loop_board as _loop_board
+    _loop_board.register(app, _local_ready_clones)
+
     @app.get("/api/inventory/repos")
     def get_inventory(
         refresh: bool = Query(False, description="Run a fresh scan instead of returning the cached report."),
@@ -8718,6 +8722,7 @@ def create_app() -> FastAPI:
         # The hi-fi HTML loads its sibling JSX files via relative paths
         # (``<script src="hifi-data.jsx">`` etc.). Serve them at root so the
         # browser's relative resolution finds them without rewriting the HTML.
+        _register_static_alias(app, "hifi-loop.jsx", STATIC_DIR / "hifi-loop.jsx")
         for asset in ("hifi-data.jsx", "hifi-notebook.jsx", "hifi-app.jsx"):
             _register_static_alias(app, asset, STATIC_DIR / asset)
 
