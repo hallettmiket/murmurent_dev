@@ -230,6 +230,10 @@ What the panel leaves out or changes:
   submitted the issue. Otherwise it links to the issue, whose page on GitHub
   shows the pull request that names it.
 - A protected project is named with that reason and nothing else.
+- The play button cannot turn the queue on for protected work, or for a
+  repository whose sensitivity cannot be read because the lab's records
+  cannot be read. The page shows no button for protected work, and the server
+  refuses the request too. Pause is always allowed.
 
 **When GitHub is asked.** Only for a repository whose own copy turns the
 queue on. For a repository that is off in your copy the panel says "off" and

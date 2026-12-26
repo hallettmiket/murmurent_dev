@@ -203,6 +203,28 @@ def _ask_github(repo: Path, repo_name: str, owner: str, name: str, pool: list[An
     return out
 
 
+def _records() -> tuple[list[Any] | None, str]:
+    """The lab's project records, read strictly, or ``None`` and why not."""
+    try:
+        return list(_q._records()), ""
+    except _q.QueueError as exc:
+        return None, str(exc)
+    except Exception as exc:  # noqa: BLE001
+        return None, (f"the lab records could not be read ({exc.__class__.__name__}"
+                      "), so the repository's sensitivity is unknown")
+
+
+def _sensitivity(repo_name: str, slug: str, marker: dict, setting: _q.Settings,
+                 pool: list[Any] | None, pool_error: str) -> _q.Sensitivity:
+    """How sensitive the work in one repository is, as the queue itself
+    works it out, from files on this computer only. Records that cannot be
+    read give ``unknown``, which the panel treats as possibly protected."""
+    if pool is None:
+        return _q.Sensitivity(stops=[pool_error])
+    tiers = [str(marker.get("sensitivity"))] if marker.get("sensitivity") else []
+    return _q.sensitivity_of(repo_name, tiers, setting, public=False, projects=pool, github=slug)
+
+
 def _entry(name: str, clone: dict, pool: list[Any] | None, pool_error: str,
            kept: dict[str, tuple[float, dict]], refresh: bool, runner: _q.Runner | None,
            moment: float) -> tuple[str, bool, dict[str, Any]]:
@@ -226,12 +248,7 @@ def _entry(name: str, clone: dict, pool: list[Any] | None, pool_error: str,
 
     marker = read_marker(repo) or {}
     setting = _q.parse_setting(marker.get("queue"))
-    if pool is None:
-        verdict = _q.Sensitivity(stops=[pool_error])
-    else:
-        tiers = [str(marker.get("sensitivity"))] if marker.get("sensitivity") else []
-        verdict = _q.sensitivity_of(repo_name, tiers, setting, public=False, projects=pool,
-                                    github=slug)
+    verdict = _sensitivity(repo_name, slug, marker, setting, pool, pool_error)
     if _sens.is_protected(verdict.tier):
         reason = verdict.stops[0] if verdict.stops else "the queue never runs on protected work"
         return project, bool(owners), {"repo": name, "state": STATE_PROTECTED,
@@ -277,14 +294,7 @@ def panel(clones: Iterable[tuple[str, dict]], kept: dict[str, tuple[float, dict]
     project that lists them, a repository no project lists under its own
     name. ``kept`` is where GitHub's answers stay between requests."""
     moment = time.time() if moment is None else moment
-    pool: list[Any] | None
-    try:
-        pool, pool_error = list(_q._records()), ""
-    except _q.QueueError as exc:
-        pool, pool_error = None, str(exc)
-    except Exception as exc:  # noqa: BLE001
-        pool, pool_error = None, (f"the lab records could not be read ({exc.__class__.__name__}"
-                                  "), so the repository's sensitivity is unknown")
+    pool, pool_error = _records()
     groups: dict[str, dict[str, Any]] = {}
     for name, clone in clones:
         name = str(name or "")
@@ -360,6 +370,24 @@ def register(app: FastAPI, local_ready_clones: Clones, *, runner: _q.Runner | No
         if marker.is_symlink() or not marker.is_file():
             raise HTTPException(status_code=404,
                                 detail=f"{repo.name} has no {_q.MARKER_FILENAME} of its own")
+        if body.on:
+            # The page offers no play button for protected work, and the
+            # route does not rely on the page: it refuses too. Work whose
+            # sensitivity cannot be read might be protected, so it is refused
+            # as well. Turning the queue off is always allowed.
+            repo_name = _repo.repo_name(repo)
+            try:
+                slug = "/".join(_q.origin_slug(repo, runner))
+            except _lr.ReportError:
+                slug = ""
+            found = read_marker(repo) or {}
+            pool, pool_error = _records()
+            verdict = _sensitivity(repo_name, slug, found, _q.parse_setting(found.get("queue")),
+                                   pool, pool_error)
+            if _sens.is_protected(verdict.tier) or verdict.tier == "unknown":
+                why = verdict.stops[0] if verdict.stops else "the queue never runs on protected work"
+                raise HTTPException(status_code=409, detail=clean_reason(
+                    f"not turned on from the dashboard: {why}"))
         try:
             _q.set_switch(repo, body.on)
         except _q.QueueError as exc:

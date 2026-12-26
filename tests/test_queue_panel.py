@@ -395,6 +395,36 @@ def test_the_switch_writes_one_line_and_does_nothing_else(world):
     assert only(client.get("/api/queue/panel").json())["state"] == "off"
 
 
+@pytest.mark.parametrize("tier", ["protected", "clinical"])
+def test_the_switch_does_not_turn_the_queue_on_for_protected_work(world, tier):
+    folder, _ = world.repo("patient_code", marker=OFF, project="patient_project",
+                           sensitivity=tier)
+    client = world.client()
+    r = client.post("/api/queue/switch", json={"path": str(folder), "on": True})
+    assert r.status_code == 409, r.text
+    assert "not turned on from the dashboard" in r.json()["detail"]
+    assert (folder / ".murmurent.yaml").read_text() == OFF          # nothing was written
+    assert world.hubs.gh() == []
+    # turning it off is always allowed
+    r = client.post("/api/queue/switch", json={"path": str(folder), "on": False})
+    assert r.status_code == 200, r.text
+    assert (folder / ".murmurent.yaml").read_text() == OFF + "queue: off\n"
+
+
+def test_the_switch_does_not_turn_the_queue_on_when_the_records_cannot_be_read(
+        world, monkeypatch):
+    folder, _ = world.repo("alpha_code", marker=OFF)
+
+    def broken(env=None):
+        raise q.QueueError("the project record x.md could not be read (ValueError), so the "
+                           "repository's sensitivity is unknown")
+    monkeypatch.setattr(q, "_records", broken)
+    r = world.client().post("/api/queue/switch", json={"path": str(folder), "on": True})
+    assert r.status_code == 409, r.text
+    assert "sensitivity is unknown" in r.json()["detail"]
+    assert (folder / ".murmurent.yaml").read_text() == OFF
+
+
 def test_the_switch_drops_the_kept_copy_for_that_repository(world):
     folder, hub = world.repo("alpha_code")
     client = world.client()
