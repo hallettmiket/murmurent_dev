@@ -25,6 +25,7 @@ from murmurent.cli import cli
 from murmurent.core import ask as A
 from murmurent.core import launcher as L
 from murmurent.core import local_model as M
+from murmurent.core import model_bridge as _mb
 from murmurent.core import repo as R
 from murmurent.core import route_policy as P
 from murmurent.core import work_tier as W
@@ -34,6 +35,7 @@ SERVER = '''#!{py}
 import http.server, json, os, sys, time
 a = sys.argv
 port, alias = int(a[a.index("--port") + 1]), a[a.index("--alias") + 1]
+key = os.environ.get("LLAMA_API_KEY", "")
 if "--die" in a:
     print("cannot load the model"); sys.exit(3)
 if "--stop-soon" in a:
@@ -42,6 +44,9 @@ if "--stop-soon" in a:
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *x): pass
     def do_GET(self):
+        # As llama-server 1.1.1 does: with a key set, the list of models needs it too.
+        if key and self.headers.get("Authorization") != "Bearer " + key:
+            self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers(); return
         body = json.dumps({{"data": [{{"id": alias}}]}}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 time.sleep(0.3)
@@ -82,6 +87,7 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setenv("MURMURENT_LAB_MGMT_REPO", str(tmp_path / "lab"))
     (tmp_path / "lab" / "cert_projects").mkdir(parents=True)
     monkeypatch.delenv(A.INSIDE, raising=False)
+    monkeypatch.delenv("LLAMA_API_KEY", raising=False)
     monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
     seen, mode = tmp_path / "seen.json", tmp_path / "mode"
     for name, text in (("llama-server", SERVER), ("opencode", OPENCODE)):
@@ -154,14 +160,76 @@ def test_setup_leaves_a_broken_settings_file_alone(here) -> None:
 def test_the_server_starts_for_the_first_user_and_stops_after_the_last(here) -> None:
     m = _model(here)
     with M.in_use(m) as key:
-        assert len(key) > 20 and M.serving(m) == ["inkling-2-mini"]
+        assert len(key) > 20 and M.serving_now(m) == ["inkling-2-mini"]
         with M.in_use(m) as again:
             assert again == key
-        assert M.serving(m) == ["inkling-2-mini"]      # one user is left
+        assert M.serving_now(m) == ["inkling-2-mini"]      # one user is left
         with pytest.raises(M.LocalModelError, match="session"):
             M.stop()
-    assert M.serving(m) is None
+    assert not _mb.port_open(m.port)
     assert (here.home / ".murmurent/local_model/state.json").stat().st_mode & 0o077 == 0
+
+
+def test_the_list_of_models_is_asked_for_with_the_servers_key(here, monkeypatch) -> None:
+    """llama-server 1.1.1 refuses the list without the key; the check then
+    waited five minutes for a model that was ready (2026-12-26)."""
+    m = _model(here)
+    with M.in_use(m, wait=20.0) as key:
+        assert M.serving(m) is None and M.serving(m, "wrong") is None
+        assert M.serving(m, key) == ["inkling-2-mini"]
+        assert "inkling-2-mini: running" in CliRunner().invoke(cli, ["local-model", "status"]).output
+    assert "inkling-2-mini: not running" in CliRunner().invoke(cli, ["local-model", "status"]).output
+
+
+@pytest.mark.parametrize("text", ['{"server": {"pid": 1e999, "born": "y"}}', "[" * 200000, "[]", "{", '{"server": 3}'],
+                         ids=["huge", "deep", "list", "cut", "number"])
+def test_status_survives_a_damaged_record(here, text) -> None:
+    m = _model(here)
+    (M._folder() / "state.json").write_text(text)
+    assert M.serving_now(m) is None
+    r = CliRunner().invoke(cli, ["local-model", "status"])
+    assert r.exit_code == 0 and "not running" in r.output
+
+
+def _record(m: M.LocalModel, **kw) -> None:
+    me = {"pid": os.getpid(), "born": M._born(os.getpid()), "key": "k", "alias": m.alias, "port": m.port, **kw}
+    (M._folder() / "state.json").write_text(json.dumps({"server": me}))
+
+
+def test_status_with_a_damaged_key_and_with_a_model_still_loading(here, monkeypatch) -> None:
+    m = _model(here)
+    monkeypatch.setattr(M, "is_mine", lambda port: True)
+    for key in ("a\nb", "k"):
+        _record(m, key=key)
+        r = CliRunner().invoke(cli, ["local-model", "status"])
+        assert r.exit_code == 0 and "starting, not ready yet" in r.output
+
+
+def test_a_server_that_names_another_model_is_said_at_once(here) -> None:
+    m = _model(here)
+    text = Path(m.program).read_text().replace('"id": alias', '"id": "other"')
+    Path(m.program).write_text(text)
+    with pytest.raises(M.LocalModelError, match="calls its model other"), M.in_use(m, wait=20.0):
+        pass
+    assert not _mb.port_open(m.port)
+
+
+def test_one_failed_look_at_the_port_does_not_stop_a_start(here, monkeypatch) -> None:
+    m, looks, real = _model(here), [], M.is_mine
+    monkeypatch.setattr(M, "is_mine", lambda port: (looks.append(1), len(looks) != 1 and real(port))[1])
+    with M.in_use(m, wait=20.0):
+        assert len(looks) > 1
+
+
+def test_the_key_is_not_sent_to_another_accounts_program(here, monkeypatch) -> None:
+    m = _model(here)
+    keys: list[str] = []
+    asked = M.serving
+    monkeypatch.setattr(M, "serving", lambda model, key="": keys.append(key) or asked(model, key))
+    monkeypatch.setattr(M, "is_mine", lambda port: False)
+    with pytest.raises(M.LocalModelError, match="taken by a program of another account"), M.in_use(m, wait=20.0):
+        pass
+    assert not any(keys) and not _mb.port_open(m.port)
 
 
 def test_a_server_a_person_started_is_left_running(here) -> None:
@@ -206,10 +274,10 @@ def test_a_server_left_by_a_crash_is_taken_over_and_stopped(here) -> None:
             "c = M.in_use(M.load()); c.__enter__(); os._exit(9)")
     env = {**os.environ, "PYTHONPATH": str(Path(M.__file__).parents[2])}
     subprocess.run([sys.executable, "-c", code], env=env, check=False)
-    assert M.serving(m) == ["inkling-2-mini"]
+    assert M.serving_now(m) == ["inkling-2-mini"]
     with M.in_use(m):
         pass
-    assert M.serving(m) is None
+    assert not _mb.port_open(m.port)
 
 
 def test_open_uses_only_this_computer_and_stops_the_server(here) -> None:
@@ -220,7 +288,7 @@ def test_open_uses_only_this_computer_and_stops_the_server(here) -> None:
     c = seen["config"]
     assert c["model"] == "this_computer/inkling-2-mini" and list(c["providers"]) == ["this_computer"]
     assert c["policies"][0] == {"action": "provider.use", "resource": "*", "effect": "deny"}
-    assert "OPENCODE_CONFIG_PROJECT_DISABLE" in seen["env"] and M.serving(m) is None
+    assert "OPENCODE_CONFIG_PROJECT_DISABLE" in seen["env"] and not _mb.port_open(m.port)
 
 
 def test_open_refuses_a_protected_project_and_its_data(here) -> None:
@@ -457,7 +525,7 @@ def test_being_told_to_stop_leaves_nothing_running(here) -> None:
     assert here.seen_file.exists()
     p.terminate()
     p.communicate(timeout=30)
-    assert M.serving(m) is None
+    assert not _mb.port_open(m.port)
     left = subprocess.run(["pgrep", "-f", str(here.bin / "opencode")], capture_output=True, text=True, check=False)
     assert left.stdout == ""
     assert not list((here.home / ".murmurent" / "asks").rglob(".working_*"))
@@ -474,7 +542,7 @@ def test_a_failed_question_is_recorded_and_the_server_stopped(here, setup, why) 
         A.ask("laptop", "q", policy=_policy(), timeout=2)
     [folder] = [d for d in (here.home / ".murmurent/asks").iterdir() if d.is_dir()]
     assert json.loads((folder / "record.json").read_text())["status"] == "failed"
-    assert not (folder / "answer.md").exists() and M.serving(m) is None
+    assert not (folder / "answer.md").exists() and not _mb.port_open(m.port)
 
 
 def test_ask_refuses_a_key_a_folder_an_unknown_route_and_a_second_hop(here, monkeypatch) -> None:
@@ -537,9 +605,9 @@ def test_the_model_stops_when_the_window_is_already_gone(here) -> None:
         pass
     with pytest.raises(OSError), M.in_use(m, say=gone):      # said before it starts
         pass
-    assert M.serving(m) is None
+    assert not _mb.port_open(m.port)
     A.ask("laptop", "q", policy=_policy(), say=gone)
-    assert M.serving(m) is None
+    assert not _mb.port_open(m.port)
 
 
 def test_an_answer_keeps_every_kind_of_space_and_no_control() -> None:
