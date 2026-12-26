@@ -204,10 +204,11 @@ def _secret_shaped(path: str) -> bool:
 
 def _run(args: list[str], cwd: Path, *, data: bytes | None = None, timeout: int = 120,
          ok: tuple[int, ...] = (0,)) -> bytes:
-    # The same surroundings as every other git command of the queue: no
-    # ``GIT_`` variable left behind by a hook or a shell, no hook and no
-    # file-watching program of the clone, and the real commits where `git
-    # replace` shows others (a push sends the real ones).
+    # The same surroundings as every other git command of the queue
+    # (issue_queue.GIT_SETTINGS): no ``GIT_`` variable left behind by a hook
+    # or a shell, the whole list of settings the queue switches off, the
+    # member's own ssh program, no fetching of a missing file, and the real
+    # commits where `git replace` shows others (a push sends the real ones).
     from .issue_queue import _git_env   # here, because issue_queue imports this module
 
     env = _git_env()
@@ -342,11 +343,23 @@ def check(worktree: Path | str, *, tip: str, extra_paths: tuple[str, ...] | list
             "not with one started from this copy")
     result = GateResult()
     local = _qt.local_words(env) if local is None else local
+    from . import issue_queue as _queue   # here, because issue_queue imports this module
+
     try:
+        try:
+            # A clone holding only part of the files is read without
+            # fetching what it lacks; a git that cannot promise that is not
+            # used on one.
+            _queue.refuse_lazy_fetch(worktree)
+        except _queue.QueueError as exc:
+            raise _Unfinished(str(exc)) from None
         _check(worktree, tip, tuple(extra_paths), gitignore, local, env, result)
     except _Unfinished as exc:
         result.unfinished = True
-        result.failures.append(Finding("the scan could not finish", str(exc)))
+        said = str(exc)
+        if "--filter" not in said and _queue.is_partial(worktree):
+            said += ". " + _queue.PARTIAL_CLONE
+        result.failures.append(Finding("the scan could not finish", said))
     return result
 
 

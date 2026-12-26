@@ -124,12 +124,31 @@ _SAFE_WORD = re.compile(r"[^A-Za-z0-9_.-]")
 #: Nothing else is GitHub's: not another computer whose path ends in
 #: ``github.com/owner/name``, not a folder on this computer, not an address
 #: with a name and an ``@`` before the computer's name, not ``ext::``.
-_GITHUB_ADDRESS = re.compile(
-    r"(https://github\.com/|git@github\.com:|ssh://git@github\.com/"
-    r"|ssh://git@ssh\.github\.com:443/)"
-    r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?", re.I)
-ADDRESS_FORMS = ("https://github.com/OWNER/NAME.git, git@github.com:OWNER/NAME.git or "
-                 "ssh://git@github.com/OWNER/NAME.git")
+#:
+#: These four are written out here and nowhere else. The address the queue
+#: fetches from and pushes to is put together from one of them, never from
+#: text that came out of an address.
+GITHUB_PREFIXES = ("https://github.com/", "git@github.com:", "ssh://git@github.com/",
+                   "ssh://git@ssh.github.com:443/")
+#: What follows the prefix: an owner and a name, in the letters GitHub
+#: allows, with or without ``.git``. ``re.ASCII`` and no ``re.I``: under
+#: ``re.I`` alone a few letters outside ASCII (a dotless i, a long s) match
+#: an ASCII letter.
+_OWNER_NAME = re.compile(
+    r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?", re.ASCII)
+ADDRESS_FORMS = ("https://github.com/OWNER/NAME.git, git@github.com:OWNER/NAME.git, "
+                 "ssh://git@github.com/OWNER/NAME.git or "
+                 "ssh://git@ssh.github.com:443/OWNER/NAME.git")
+#: An address as a PROJECT RECORD may hold it. Records are written by people
+#: and by ``git remote get-url``, so this reader is wider than the one
+#: above: a user name in front, ``http://``, ``git://``, ``ssh://`` with no
+#: user, ``www.``, a port, or no scheme at all. It decides only which
+#: project a clone belongs to, never where the queue fetches or pushes.
+_RECORD_ADDRESS = re.compile(
+    r"(?:(?:https?|git|ssh|git\+ssh)://)?(?:[a-z0-9._~%+-]+(?::[!-.0-?a-~]*)?@)?"
+    r"(?:www\.|ssh\.)?github\.com(?::[0-9]{1,5})?[:/]+([^/\s:@]+)/([^/\s:@]+?)(?:\.git)?/?",
+    re.ASCII)
+_PLAIN_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}", re.ASCII)
 
 Runner = Callable[..., Any]
 
@@ -241,15 +260,45 @@ def _missing(exc: Exception) -> bool:
         re.search(r"HTTP 404|not found", str(exc), re.I))
 
 
+def _plain(text: str) -> bool:
+    """True when every character is a printable ASCII character and none is
+    a blank. Checked before anything else reads an address."""
+    return bool(text) and all("!" <= ch <= "~" for ch in text)
+
+
 def github_address(address: object) -> tuple[str, str, str] | None:
     """``(address, owner, name)`` when ``address`` is one of the forms GitHub
-    gives a repository, read whole; None for anything else. The address
-    returned is put together again from the three parts that were read."""
-    found = _GITHUB_ADDRESS.fullmatch(str(address or "").strip("\r\n"))
-    if found is None or found.group(3) in (".", ".."):
+    gives a repository, read whole; None for anything else.
+
+    An address holding a character outside printable ASCII is refused
+    first. The start is then compared with the four prefixes written out in
+    ``GITHUB_PREFIXES``, after its ASCII letters are made lower case, and
+    the address returned is that prefix from the code followed by the owner
+    and the name that were read."""
+    text = address if isinstance(address, str) else ""
+    if not _plain(text):
         return None
-    owner, name = found.group(2), found.group(3)
-    return f"{found.group(1).lower()}{owner}/{name}.git", owner, name
+    for prefix in GITHUB_PREFIXES:
+        if text[:len(prefix)].lower() != prefix:      # ASCII only, so lower() is exact
+            continue
+        found = _OWNER_NAME.fullmatch(text, len(prefix))
+        if found is None or found.group(2) in (".", ".."):
+            return None
+        return f"{prefix}{found.group(1)}/{found.group(2)}.git", found.group(1), found.group(2)
+    return None
+
+
+def _address_for(like: str, owner: str, name: str) -> str:
+    """GitHub's address of ``owner/name`` in the same form as ``like`` (an
+    address ``github_address`` returned): the prefix from the code, then the
+    owner and the name that were checked. Refused when the two do not read
+    back as that repository."""
+    prefix = next((p for p in GITHUB_PREFIXES if like.startswith(p)), "")
+    back = github_address(f"{prefix}{owner}/{name}.git") if prefix else None
+    if back is None or (back[1], back[2]) != (owner, name):
+        raise QueueError(f"{owner}/{name} is not a name the queue can put into an address "
+                         "on GitHub")
+    return back[0]
 
 
 #: The ``GIT_`` variables of the member's own surroundings that the queue's
@@ -260,32 +309,178 @@ def github_address(address: object) -> tuple[str, str, str] | None:
 #: environment, push options) changes nothing the queue does.
 _GIT_KEPT = frozenset({"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
                        "GIT_ASKPASS", "GIT_TERMINAL_PROMPT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"})
-#: Settings for every git command the queue runs, whatever the clone's own
-#: configuration says: none of its hooks runs (a branch can supply one where
-#: the clone keeps its hooks in the repository), and no program it names for
-#: watching files runs.
+#: Settings handed to EVERY git command the queue runs in or against a
+#: clone, whatever the clone's own configuration says: the fetch, the push,
+#: and every command that only reads (the push check included). This is the
+#: whole list of what the queue switches off. git has no switch to ignore a
+#: clone's settings altogether, so a setting that is not here still applies
+#: (docs/issue_queue.md, "Known limits"). ``core.sshCommand`` is added to
+#: these for each command, from the member's own settings (``_git_env``).
 GIT_SETTINGS: dict[str, str] = {
+    # None of the clone's hooks runs; a branch can supply one where the
+    # clone keeps its hooks inside the repository.
     "core.hooksPath": os.devnull,
+    # No program the clone names for watching files.
     "core.fsmonitor": "false",
+    # No tidying after a command, so no program the clone names for the
+    # tidying to ask (gc.recentObjectsHook) and none of its hooks.
+    "gc.auto": "0",
+    "maintenance.auto": "false",
+    # A signed commit is not handed to the program the clone names for
+    # checking signatures (gpg.program) when commits are read.
+    "log.showSignature": "false",
+    # No program the clone names to list what a borrowed store holds. With
+    # an empty value git says it cannot run it and goes on without the list.
+    "core.alternateRefsCommand": "",
+    # Nothing is fetched or checked out inside a submodule.
+    "fetch.recurseSubmodules": "false",
+    "submodule.recurse": "false",
+    # No address that names a program to run (ext::).
+    "protocol.ext.allow": "never",
 }
 
 
+def _file_stamp(path: str) -> tuple[int, int]:
+    try:
+        found = os.stat(path)
+    except OSError:
+        return (0, 0)
+    return (found.st_mtime_ns, found.st_size)
+
+
+_SSH_SEEN: dict[tuple, str] = {}
+
+
+def _own_ssh_command() -> str:
+    """The program the member's OWN settings name for ssh, or plain ``ssh``.
+
+    The two places that are the member's own are asked one by one: their
+    settings file (``git config --global``), then the computer's
+    (``--system``). Each is asked from a folder outside any repository, and
+    the answer ends at a NUL, so a line break inside a value cannot pass for
+    the end of it. No listing that holds a clone's values is ever read: a
+    clone can write a value that looks like a line from another place."""
+    home = os.environ.get("HOME", "")
+    spot = (home, os.environ.get("XDG_CONFIG_HOME", ""), os.environ.get("GIT_CONFIG_GLOBAL", ""),
+            os.environ.get("GIT_CONFIG_SYSTEM", ""), os.environ.get("GIT_CONFIG_NOSYSTEM", ""))
+    key = (spot, _file_stamp(os.path.join(home, ".gitconfig")),
+           _file_stamp(os.path.join(spot[1] or os.path.join(home, ".config"), "git", "config")),
+           _file_stamp(spot[2]), _file_stamp(spot[3] or "/etc/gitconfig"))
+    if key in _SSH_SEEN:
+        return _SSH_SEEN[key]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in _GIT_KEPT}
+    value = ""
+    for scope in ("--global", "--system"):
+        try:
+            done = subprocess.run(
+                ["git", "config", scope, "-z", "--get", "core.sshCommand"],
+                capture_output=True, text=True, timeout=30, cwd=os.path.abspath(os.sep),
+                env=env)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0 and isinstance(done.stdout, str):
+            value = done.stdout.split("\0", 1)[0].strip()
+            if value:
+                break
+    if len(_SSH_SEEN) > 64:
+        _SSH_SEEN.clear()
+    _SSH_SEEN[key] = value or "ssh"
+    return _SSH_SEEN[key]
+
+
 def _git_env(settings: dict[str, str] | None = None) -> dict[str, str]:
-    """The environment of every git call. ``git replace`` shows one commit
-    in place of another on this computer only, and a push sends the real
-    one; with this set, what is read is what would be sent.
+    """The environment of every git call of the queue.
+
+    ``git replace`` shows one commit in place of another on this computer
+    only, and a push sends the real one; with ``GIT_NO_REPLACE_OBJECTS``
+    set, what is read is what would be sent. ``GIT_NO_LAZY_FETCH`` tells git
+    not to fetch a file that a clone holding only part of the files is
+    missing: a command that needs one stops, and the queue says so.
 
     ``settings`` are git settings for this one call, on top of
-    ``GIT_SETTINGS``. They are handed over in the environment, where they
-    win over every configuration file, and no file is changed."""
+    ``GIT_SETTINGS`` and the member's own ssh program. They are handed over
+    in the environment, where they win over every configuration file, and
+    no file is changed."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in _GIT_KEPT}
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    given = {**GIT_SETTINGS, **(settings or {})}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    given = {**GIT_SETTINGS, "core.sshCommand": _own_ssh_command(), **(settings or {})}
     for n, (key, value) in enumerate(given.items()):
         env[f"GIT_CONFIG_KEY_{n}"] = key
         env[f"GIT_CONFIG_VALUE_{n}"] = value
     env["GIT_CONFIG_COUNT"] = str(len(given))
     return env
+
+
+#: What the queue adds to git's message when a command fails in a clone that
+#: holds only part of the repository's files.
+PARTIAL_CLONE = ("This clone holds only part of the repository's files (it was made with "
+                 "--filter), and the queue does not fetch a missing file for you. Fetch the "
+                 "missing files yourself in the clone, or use a clone made without --filter, "
+                 "and run the command again")
+
+
+def is_partial(repo: Path | str, runner: Runner | None = None) -> bool:
+    """True for a clone that holds only part of the repository's files."""
+    try:
+        done = (runner or subprocess.run)(
+            ["git", "config", "--name-only", "--get-regexp",
+             r"^(extensions\.partialclone|remote\..*\.promisor)$"],
+            capture_output=True, text=True, timeout=30, cwd=str(repo), env=_git_env())
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and bool((done.stdout or "").strip())
+
+
+_LAZY_OFF: dict[str, bool] = {}
+
+
+def lazy_fetch_can_be_off() -> bool:
+    """Whether this git obeys ``GIT_NO_LAZY_FETCH`` (version 2.45, and the
+    patched releases of older lines; a version number does not settle it,
+    because distributions carry the patch under an older number). Tried
+    once: an empty repository is told that a folder is where its missing
+    files come from, and that fetching from it runs a program that writes a
+    file. Asking for a missing file then shows whether git went to fetch."""
+    if "answer" in _LAZY_OFF:
+        return _LAZY_OFF["answer"]
+    answer = False
+    try:
+        with tempfile.TemporaryDirectory(prefix="murmurent_queue_try_") as folder:
+            there = Path(folder)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                       GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+
+            def run(*args: str) -> int:
+                return subprocess.run(["git", *args], cwd=folder, capture_output=True,
+                                      timeout=30, env=env).returncode
+
+            went = there / "went"
+            if run("init", "--quiet", "repo") == 0:
+                for key, value in (("core.repositoryformatversion", "1"),
+                                   ("extensions.partialclone", "origin"),
+                                   ("remote.origin.url", str(there / "nowhere")),
+                                   ("remote.origin.promisor", "true"),
+                                   ("remote.origin.uploadpack", f"touch '{went}';")):
+                    run("-C", "repo", "config", key, value)
+                run("-C", "repo", "cat-file", "-e", "1234567890abcdef1234567890abcdef12345678")
+                answer = not went.exists()
+    except (OSError, subprocess.SubprocessError):
+        answer = False
+    _LAZY_OFF["answer"] = answer
+    return answer
+
+
+def refuse_lazy_fetch(repo: Path | str, runner: Runner | None = None) -> None:
+    """Stop in a clone that holds only part of the files when this git
+    cannot be told not to fetch the missing ones."""
+    if is_partial(repo, runner) and not lazy_fetch_can_be_off():
+        raise QueueError("this clone holds only part of the repository's files (it was made "
+                         "with --filter), and this git cannot be told not to fetch a missing "
+                         "file while it reads (it does not know GIT_NO_LAZY_FETCH; version "
+                         "2.45 does). The queue does not run in such a clone with this git. "
+                         "Use a clone made without --filter, or a newer git")
 
 
 def _git(args: list[str], cwd: Path | str | None, runner: Runner | None = None,
@@ -303,7 +498,10 @@ def _git(args: list[str], cwd: Path | str | None, runner: Runner | None = None,
         raise QueueError(f"git could not be run ({exc.__class__.__name__}: {exc})") from None
     if check and r.returncode != 0:
         msg = (r.stderr or "").strip().splitlines()
-        raise QueueError(f"git {args[0]} failed: " + (msg[-1] if msg else "no message"))
+        said = f"git {args[0]} failed: " + (msg[-1] if msg else "no message")
+        if cwd and args[0] not in ("init", "config") and is_partial(cwd):
+            said += ". " + PARTIAL_CLONE
+        raise QueueError(said)
     return (r.stdout or "") if r.returncode == 0 else ""
 
 
@@ -314,7 +512,7 @@ def _addresses(repo: Path | str, runner: Runner | None, *, push: bool,
     None for an address that is not GitHub's."""
     text = _git(["remote", "get-url", *(["--push"] if push else []), "--all", remote], repo,
                 runner, check=False)
-    return [github_address(line) for line in text.splitlines() if line.strip()]
+    return [github_address(line) for line in text.split("\n") if line]
 
 
 def origin_slug(repo: Path | str, runner: Runner | None = None) -> tuple[str, str]:
@@ -332,20 +530,6 @@ def origin_slug(repo: Path | str, runner: Runner | None = None) -> tuple[str, st
     return first[1], first[2]
 
 
-def _own_ssh_command(repo: Path | str, runner: Runner | None) -> str:
-    """The program the member's OWN settings name for ssh (their settings
-    file, or the computer's), or plain ``ssh``. What the clone's or the
-    worktree's settings say is left out."""
-    text = _git(["config", "--show-scope", "--get-all", "core.sshCommand"], repo, runner,
-                check=False)
-    value = ""
-    for line in text.splitlines():
-        scope, tab, rest = line.partition("\t")
-        if tab and scope in ("system", "global") and rest.strip():
-            value = rest.strip()
-    return value or "ssh"
-
-
 def fetch_checked(repo: Path | str, branch: str, owner: str, name: str,
                   runner: Runner | None = None) -> str:
     """Fetch ``branch`` of ``owner/name`` from GitHub and return its newest
@@ -356,7 +540,8 @@ def fetch_checked(repo: Path | str, branch: str, owner: str, name: str,
     from the owner and the name, and not ``origin``: what the clone has set
     for ``origin`` (a program to ask for on the other side, a helper
     program) does not apply to it. The program that makes an ssh connection
-    is the one the member's own settings name, not one the clone names."""
+    is the one the member's own settings name, not one the clone names, as
+    for every git command of the queue (``GIT_SETTINGS``)."""
     found = _addresses(repo, runner, push=False)
     want = f"{owner}/{name}".casefold()
     if not found or any(a is None or f"{a[1]}/{a[2]}".casefold() != want for a in found):
@@ -366,7 +551,8 @@ def fetch_checked(repo: Path | str, branch: str, owner: str, name: str,
                          "origin shows what it is now)")
     first = found[0]
     assert first is not None
-    address = first[0]
+    address = _address_for(first[0], owner, name)
+    refuse_lazy_fetch(repo, runner)
     # Settings can be filed under an address as under a name, and a
     # rewriting rule may match the address written out in full.
     keys = _git(["config", "--name-only", "--get-regexp", r"^remote\."], repo, runner,
@@ -374,15 +560,14 @@ def fetch_checked(repo: Path | str, branch: str, owner: str, name: str,
     if any(key.startswith(f"remote.{address}.") for key in keys.splitlines()):
         raise QueueError(f"this clone has settings of its own for the address {address}, so "
                          "the queue does not fetch from it")
-    final = github_address(_git(["ls-remote", "--get-url", address], repo, runner,
-                                check=False).strip())
+    said = _git(["ls-remote", "--get-url", address], repo, runner, check=False)
+    final = github_address(said[:-1] if said.endswith("\n") else said)
     if final is None or f"{final[1]}/{final[2]}".casefold() != want:
         raise QueueError(f"a git setting rewrites {address} into an address that is not "
                          f"{owner}/{name} on GitHub (a url.<address>.insteadOf rule), so the "
                          "queue does not fetch from it")
     _git(["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", address, branch], repo,
-         runner, timeout=300, settings={"core.sshCommand": _own_ssh_command(repo, runner),
-                                        "fetch.recurseSubmodules": "false"})
+         runner, timeout=300)
     return _git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], repo, runner).strip()
 
 
@@ -726,9 +911,42 @@ def _heading_block(text: str) -> dict[str, Any]:
     return data
 
 
+def _record_slug(address: object) -> str | None:
+    """``owner/name``, lower case, of an address as a project record holds
+    it; an empty string for no address; None for one that cannot be read.
+
+    Read with the wider reader, ``_RECORD_ADDRESS``: records hold the older
+    forms the queue refuses as an ``origin``. A plain ``owner/name`` is
+    read too. ASCII only: an address with any other character is not read."""
+    text = str(address or "").strip()
+    if not text:
+        return ""
+    if not _plain(text):
+        return None
+    text = text.lower()
+    found = _RECORD_ADDRESS.fullmatch(text)
+    if found is not None:
+        return f"{found.group(1)}/{found.group(2)}"
+    return text if _PLAIN_SLUG.fullmatch(text) else None
+
+
 def _slug_of(address: object) -> str:
-    found = github_address(str(address or "").strip())
-    return f"{found[1]}/{found[2]}".casefold() if found else ""
+    return _record_slug(address) or ""
+
+
+def _record_addresses(project: Any) -> list[Any]:
+    out = [getattr(project, "github_repo", ""), getattr(project, "remote_url", "")]
+    out += [getattr(ref, "remote_url", "") for ref in getattr(project, "repos", ()) or ()]
+    return [a for a in out if a]
+
+
+def _wanted(repo_names: str | tuple[str, ...] | list[str], github: str) -> tuple[set[str], str]:
+    names = [repo_names] if isinstance(repo_names, str) else list(repo_names)
+    want = {n.strip().casefold() for n in names if n and n.strip()}
+    slug = github.strip().casefold()
+    if slug:
+        want.add(slug.rsplit("/", 1)[-1])
+    return want, slug
 
 
 def owning(pool: list[Any], repo_names: str | tuple[str, ...] | list[str],
@@ -736,23 +954,39 @@ def owning(pool: list[Any], repo_names: str | tuple[str, ...] | list[str],
     """The projects that list a repository. A record may know it by the
     name of the clone's folder, by its name on GitHub, or by its address: a
     clone kept in a folder of another name is still the same repository."""
-    names = [repo_names] if isinstance(repo_names, str) else list(repo_names)
-    want = {n.strip().casefold() for n in names if n and n.strip()}
-    slug = github.strip().casefold()
-    if slug:
-        want.add(slug.rsplit("/", 1)[-1])
+    want, slug = _wanted(repo_names, github)
     out = []
     for project in pool:
-        addresses = [getattr(project, "github_repo", ""), getattr(project, "remote_url", "")]
-        hit = False
-        for ref in getattr(project, "repos", ()) or ():
-            hit = hit or (ref.name or "").strip().casefold() in want
-            addresses.append(getattr(ref, "remote_url", ""))
+        hit = any((ref.name or "").strip().casefold() in want
+                  for ref in getattr(project, "repos", ()) or ())
         if slug and not hit:
-            hit = any(slug in (_slug_of(a), str(a or "").strip().casefold())
-                      for a in addresses if a)
+            hit = any(slug == _record_slug(a) for a in _record_addresses(project))
         if hit:
             out.append(project)
+    return out
+
+
+def unread_owners(pool: list[Any], repo_names: str | tuple[str, ...] | list[str],
+                  github: str = "") -> list[Any]:
+    """The projects that MAY list the repository, by an address the queue
+    cannot read: the address ends in the repository's name or the folder's,
+    and nothing else in the record settles it. Such a project is not counted
+    as an owner, and the queue stops rather than answer without it."""
+    want, slug = _wanted(repo_names, github)
+    owners = owning(pool, repo_names, github)
+    out = []
+    for project in pool:
+        if any(project is found for found in owners):
+            continue
+        for address in _record_addresses(project):
+            if _record_slug(address) is not None:
+                continue
+            last = re.split(r"[/:\\]", str(address).strip().rstrip("/"))[-1].casefold()
+            if last.endswith(".git"):
+                last = last[:-4]
+            if last in want:
+                out.append(project)
+                break
     return out
 
 
@@ -814,6 +1048,14 @@ def sensitivity_of(repo_name: str | tuple[str, ...], marker_tiers: list[str],
         return out
     owners = owning(pool, repo_name, github)
     out.projects = [p.name for p in owners]
+    unread = unread_owners(pool, repo_name, github)
+    if unread:
+        names = ", ".join(_qt.plain(str(p.name)) for p in unread)
+        out.stops.append(f"the record of project {names} gives a repository address the "
+                         "queue cannot read, and it may be this repository, so its "
+                         "sensitivity is unknown. Write the address in the record as "
+                         "https://github.com/OWNER/NAME.git")
+        return out
     tiers = [_sens.normalize(t) for t in marker_tiers if t]
     tiers += [_sens.normalize(p.sensitivity) for p in owners]
     if any(not _sens.is_valid(t) for t in tiers):
@@ -2264,7 +2506,8 @@ def push_checked(worktree: Path, sha: str, branch: str, runner: Runner | None = 
                          ". Nothing was pushed")
     first = found[0]
     assert first is not None
-    address = first[0]
+    given = slug.split("/", 1) if slug.count("/") == 1 else [first[1], first[2]]
+    address = _address_for(first[0], given[0], given[1])
     kind = _git(["rev-parse", "--show-object-format"], worktree, runner, check=False).strip()
     objects = _git(["rev-parse", "--path-format=absolute", "--git-path", "objects"], worktree,
                    runner).strip()

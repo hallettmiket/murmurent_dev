@@ -69,8 +69,9 @@ of these hold:
    review before merging.
 3. The repository's sensitivity is `standard`: the most sensitive of its own
    marker and of every project that lists it. `protected` is always refused.
-   A project record that cannot be read, or a computer with no lab records,
-   counts as a stop, never as `standard`.
+   A project record that cannot be read, a record whose repository address
+   cannot be read and may be this repository, or a computer with no lab
+   records, counts as a stop, never as `standard`.
 4. The repository is not both public and above `standard`.
 5. `gh` (GitHub's command-line program) is signed in as an account with write
    permission on the repository.
@@ -356,18 +357,27 @@ branch could then have changed the check.
 It can be run again after any failure. Each part first looks for its own
 earlier result, so nothing is posted twice.
 
-**The push uses nothing your clone has set.** A session can change a clone's
-git settings with one command, and a setting can name a program for git to
-run or another place to push to. So the push is not made from the clone. It
-is made from a new, empty repository in a temporary folder, which borrows the
-clone's commits and has one address: GitHub's own address of the repository,
-put together from the owner and the name that were checked. Nothing the clone
-or its worktree has set applies to that push: no git hook (a program git runs
-at a push), no other address, no rule that rewrites an address, no program
-for the ssh connection, for passwords or for watching files, no rule for what
-to push. The push names the commit and the branch itself and takes no tag and
-no submodule with it. A pre-push hook of your own does not run for this push
-either; the push check has already read every commit.
+**What the queue guarantees about the push.** Two things, and no more:
+
+1. What is pushed is the commit the push check read, and nothing else.
+2. It goes to GitHub's own address of the repository, an address the queue
+   builds itself.
+
+It does not promise that no setting of a clone can run a program. git has no
+switch that makes it ignore a clone's settings, so the queue switches off the
+ones listed below and no others. This matters less than it sounds: a session
+that can write a clone's settings can already run any program as you, with or
+without the queue. It is a limit of step 1, and "Known limits" says what is
+still taken from the clone.
+
+**How the push is made.** Not from the clone. It is made from a new, empty
+repository in a temporary folder, which borrows the clone's commits and has
+one address: GitHub's own, put together from one of four beginnings written
+in the queue's code and the owner and name that were checked. No text out of
+the clone's address goes into it. The push names the commit and the branch
+itself, takes no tag and no submodule with it, and runs no git hook (a
+program git runs at a push), your own pre-push hook included; the push check
+has already read every commit.
 
 Your own settings still apply, as they do to any push of yours: the file in
 your home folder (`~/.gitconfig`) and the computer's. That is where your
@@ -385,44 +395,75 @@ ssh://git@github.com/OWNER/NAME.git
 ssh://git@ssh.github.com:443/OWNER/NAME.git
 ```
 
-The `.git` at the end may be missing. Anything else is not GitHub's: another
-computer whose path ends in `github.com/OWNER/NAME`, a folder on this
-computer, `http://`, an address with a name in front of `@github.com` over
-https, a short name from your ssh settings in place of `github.com`. Every
-address of `origin` has to be one of these and name the same repository, for
-a fetch and for a push, or no queue command runs in the clone.
+The `.git` at the end may be missing, and capital letters are read as small
+ones. Anything else is not GitHub's: another computer whose path ends in
+`github.com/OWNER/NAME`, a folder on this computer, `http://`, an address
+with a name in front of `@github.com` over https, a short name from your ssh
+settings in place of `github.com`. An address holding any character outside
+plain ASCII (the letters, digits and signs of an English keyboard) is refused
+before anything else reads it, so a host spelt with a look-alike letter, a
+dotless i say, is not taken for GitHub. Every address of `origin` has to be
+one of the four forms and name the same repository, for a fetch and for a
+push, or no queue command runs in the clone; the message lists the four.
 `git remote get-url --all origin` shows what it is now, and
 `git remote set-url origin <address>` changes it.
 
-**The queue's other git commands** (the fetch, and the reading of commits and
-changes) do run in your clone. Each of them runs with these differences from
-a git command you would type:
+**The queue's git commands.** Every git command the queue runs in or against
+your clone, the fetch, the push and the ones that only read (the push check
+among them), gets the same fixed list, whatever the clone's settings say:
 
-- none of the clone's git hooks runs;
-- no program the clone names for watching files runs (`core.fsmonitor`);
-- none of the `GIT_` variables left in the shell is passed on, apart from the
-  ones that say where your own settings file is, how a password is asked for
-  and which certificates are trusted. `GIT_SSH_COMMAND` is one of those left
-  out. If you rely on it to reach GitHub, put the same text in your own
-  settings instead: `git config --global core.sshCommand "<the command>"`;
-- the real commits are read where `git replace` shows one commit in place of
-  another on this computer.
+| What is switched off | The setting |
+|---|---|
+| the clone's git hooks | `core.hooksPath` pointed at nothing |
+| a program the clone names for watching files | `core.fsmonitor=false` |
+| tidying after a command, and the program a clone can name for it to ask | `gc.auto=0`, `maintenance.auto=false` |
+| handing a signed commit to the clone's signature program when commits are read | `log.showSignature=false` |
+| a program the clone names to list a borrowed store of commits | `core.alternateRefsCommand` emptied |
+| fetching or checking out inside a submodule | `fetch.recurseSubmodules=false`, `submodule.recurse=false` |
+| an address that names a program to run (`ext::`) | `protocol.ext.allow=never` |
+| the clone's program for the ssh connection | `core.sshCommand` set to your own (below) |
+| fetching a file the clone does not hold, while reading | `GIT_NO_LAZY_FETCH=1` |
+| one commit shown in place of another by `git replace` | `GIT_NO_REPLACE_OBJECTS=1` |
 
-The fetch has two more. It names GitHub's address itself and not `origin`, so
-that what the clone has set for `origin` (a program to ask for on the other
-side, a helper program) does not apply to it. And the program that makes the
-ssh connection is the one your own settings name (`core.sshCommand` in your
-home folder's file, or plain `ssh`), not one the clone names. The clone's
-value is not simply emptied, because git cannot connect at all with an empty
-one, and members with two accounts on GitHub name their key there.
+Also, none of the `GIT_` variables left in the shell is passed on, apart from
+the ones that say where your own settings file is, how a password is asked
+for and which certificates are trusted. `GIT_SSH_COMMAND` is one of those
+left out. If you rely on it to reach GitHub, put the same text in your own
+settings instead: `git config --global core.sshCommand "<the command>"`.
 
-What the fetch and the reading commands still take from the clone: a
-password helper or a proxy set in the clone itself (`credential.helper` and
-the `http.` settings), a rule that rewrites an address (the queue reads the
-address after the rewriting and stops when it is no longer GitHub's own), a
-program the clone names to convert a kind of file, and anything a later
-version of git adds. Each of those runs only if someone wrote it into the
-clone's settings. For the push none of them applies.
+The program for the ssh connection is the one your own settings name, or
+plain `ssh`. The queue asks git for it in two places only, your settings file
+and then the computer's, each from outside any repository, and never reads a
+listing that holds the clone's values. The clone's value is not simply
+emptied, because git cannot connect at all with an empty one, and members
+with two accounts on GitHub name their key in their own settings.
+
+The fetch names GitHub's address itself and not `origin`, so that what the
+clone has set for `origin` (a program to ask for on the other side, a helper
+program) does not apply to it. Two things follow that you may notice:
+
+- **`origin/<default branch>` does not move.** The queue notes the fetched
+  commit for its own use and leaves your clone's picture of `origin` as your
+  last `git fetch` left it. The "ahead" and "behind" counts that `git status`
+  shows for your own branches stay as they were until you fetch yourself.
+- **A rule that rewrites an address** (`url.<x>.insteadOf`) still applies, so
+  the queue reads the address after the rewriting, with the same reader, and
+  stops when it is no longer GitHub's own.
+
+**A clone that holds only part of the files** (made with `--filter`). The
+queue does not fetch a missing file for you, because that fetch would run
+under the clone's own settings for `origin`. A command that needs a missing
+file stops and says so. Fetch the files yourself in the clone, or use a clone
+made without `--filter`, and run the command again. A git that cannot be told
+not to fetch is not used on such a clone at all. git has to know
+`GIT_NO_LAZY_FETCH` for that: version 2.45 does, and so do older versions
+that carry the same fix, such as the 2.43.0 that Ubuntu ships. The queue does
+not go by the number; it finds out by trying once.
+
+**Files kept with Git LFS** (large-file storage). LFS uploads a file's
+content through a pre-push hook, and the queue's push runs no hook. A pull
+request made by the queue for a branch that adds such files will hold the
+small pointer files with no content behind them. Push such a branch yourself.
 
 **The pull request's description** holds one thing a session wrote: the
 design note, which is the body of the branch's first commit message. Before
@@ -622,13 +663,29 @@ The hook also reads, as commands of their own:
   `fish` and others, by name or by path, also behind `env` or `sudo`);
   `eval`, `source` and `.`; `ssh`, `su`, `sg`, `script`, `expect`, `tmux`,
   `screen`, `watch`, `at`, `parallel`, `flock`, `alias`, `trap`; a language
-  given code on the command line (`python -c`, `perl -e`, `node -e`) or left
-  to read its code (`python -`, a here-document); `env -S` and `sudo -s`; a
-  git alias, `git rebase --exec`, `git bisect run`, `git submodule foreach`;
+  given code on the command line (`python -c`, `perl -e`, `node -e`,
+  `Rscript -e`, `R -e`) or left to read its code (`python -`, a
+  here-document); `env -S` and `sudo -s`; a git alias, `git rebase --exec`,
+  `git bisect run`, `git submodule foreach`;
 - a here-document or a here-string (`<<<`) that a runner reads;
 - everything in front of a pipe into a runner, back to the start of the
   command, because what is piped may have been put in a variable or a
-  function on an earlier line.
+  function on an earlier line. Output sent into a runner through `>( )`, as
+  in `tee >(bash)`, counts as such a pipe.
+
+A runner is found behind a word that only starts another command: `nice`,
+`timeout 60`, `stdbuf -oL`, `setsid`, `nohup`, `sudo`, `env` and the like,
+with the word's own options and its number. The list of those words is the
+one the data guards use (`_WRAPPERS` in `src/murmurent/hooks/_shell.py`), and
+a test fails when the two lists differ.
+
+In code that something runs, the hook also refuses the program's name
+followed, anywhere later, by the other two words side by side. That is how
+code names them when it calls murmurent's own entry point with a list of
+words (`cli(['queue', 'ready', '42'])`).
+
+Inside `${ }` a blank ends no word and a `#` begins no comment, and `$"..."`
+is read as `"..."`, as a shell reads them.
 
 **What is allowed.** A quoted sentence that only mentions the ready command,
 in a command that runs none of its text: a commit message, a search pattern,
@@ -645,7 +702,10 @@ command without more than a reading of text. Each is the safe direction:
 - the words with no quote marks round them (`echo murmurent queue ready`);
 - a mention inside the text a runner is handed
   (`ssh server 'git log --grep "..."'`, `bash -c '...'`);
-- a mention anywhere in a command line that later pipes into a shell;
+- a mention anywhere in a command line that later pipes into a shell, or
+  sends output into one through `>( )`;
+- inside text a runner is handed, the program's name with the other two
+  words side by side anywhere after it, even with other words between;
 - a mention in a here-document that a shell or a bare `python` reads;
 - a mention in the same simple command as a word that is a runner's name,
   unless the command is one that never runs its arguments (`git`, `gh`,
@@ -659,12 +719,15 @@ command without more than a reading of text. Each is the safe direction:
 To write such text, use the Write tool, or put the sentence in quotes in a
 command of its own.
 
-**The hook always answers, and quickly.** It runs before every Bash, Write
-and Edit call, and a call it does not answer is refused. The reading is one
-pass whose time grows in step with the length of the command, and the queue's
-part holds no pattern that can be matched in more than one way. A test builds
-several thousand awkward commands and requires each answer in a fraction of a
-second.
+**The queue's part of the hook always answers, and quickly.** The hook runs
+before every Bash, Write and Edit call, and a call it does not answer is
+refused. The queue's reading is one pass whose time grows in step with the
+length of the command, and the queue's part holds no pattern that can be
+matched in more than one way. A test builds several thousand awkward commands
+and requires each answer in a fraction of a second. This is claimed for the
+queue's part only. The older part of the same hook, which guards the watch
+profiles, has a pattern that takes seconds on a command of 25,000 characters
+that names a profile; it was there before the queue and is not changed here.
 
 ### What the guard hook does not stop
 
@@ -677,6 +740,10 @@ that:
   pattern the shell fills in (`rea{d,}y`), words joined inside inline code
   (`'re' + 'ady'`), an encoding, or words handed over in pieces
   (`echo ready | xargs murmurent queue`).
+- Code can call murmurent's own entry point in ways no reading of text
+  settles: the two words built in a variable, taken from a file, or passed
+  to a function of the queue by another name. The plain form, the program's
+  name and then the two words side by side in a list, is refused.
 - A program can be written to a file and then run. The hook does not read
   files.
 - A program that is not on the runner list can run text in its own way:
@@ -719,23 +786,36 @@ built.
   address forms (see "Finishing"). A clone that reaches GitHub through a
   short name from your ssh settings, or with a user name in an https
   address, has to be given one of those addresses first.
+- A project record may give a repository's address in an older form (a user
+  name in front, `http://`, no scheme); those are read. A record whose
+  address cannot be read at all, and which ends in this repository's name or
+  its folder's, stops the queue with the project's name, because the project
+  may be protected. Write the address in the record in the first form above.
 - `GIT_SSH_COMMAND` in your shell is not used by the queue. Put the command
   in your own git settings (`git config --global core.sshCommand ...`).
-- The push runs no hook, so files kept with Git LFS (large-file storage,
-  which uploads through a pre-push hook) are not uploaded by `submit`. A
-  branch that adds such files needs a person to push it.
+- A pull request made by the queue holds Git LFS pointer files with no
+  content behind them (see "Finishing"). A pre-push hook of your own does
+  not run for the queue's push either.
+- The fetch does not move `origin/<default branch>` in your clone.
 - The push is made from a new repository that borrows the clone's commits.
   This was tried with an ordinary clone, a shallow one (`--depth`) and one
-  that holds only part of the files (`--filter`), and each pushed. In a clone
-  of the last kind git may still refuse a push that needs a file the clone
-  never fetched; `submit` then stops with git's message and nothing is
-  pushed.
-- The clone's own settings are not used for the push. For the fetch and for
-  reading commits, the queue switches off the settings it knows can run a
-  program (hooks, a file watcher, an ssh program, what is set for `origin`),
-  and "Finishing" lists what it leaves alone. It cannot rule out a setting
-  git adds later.
-- A pre-push hook of your own does not run for the queue's push.
+  that holds only part of the files (`--filter`), and each pushed.
+- **What is still taken from the clone or from your shell** by the queue's
+  git commands, because git offers no way to ignore a clone's settings and
+  the queue switches off only the list in "Finishing": a password helper
+  (`credential.helper`) and a program that asks for a password
+  (`core.askPass`, `GIT_ASKPASS`); a proxy and the other `http.` settings,
+  `http.sslVerify` and `GIT_SSL_CAINFO` among them; a program the clone
+  names to convert a kind of file when it is checked out; a rule that
+  rewrites an address (read and checked, as above); the place of your own
+  settings file (`GIT_CONFIG_GLOBAL`); and any setting a later version of
+  git adds. Each runs or applies only if someone wrote it into the clone's
+  settings or the shell, and a session that can do that can already run a
+  program as you. What is pushed and where it goes do not depend on any of
+  them.
+- The route over https has not been tried against a real server, only the
+  route over ssh against a stand-in. Every write to GitHub has so far been
+  tried only against a stand-in.
 
 ## What is not built yet
 

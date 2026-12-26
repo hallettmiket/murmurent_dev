@@ -416,6 +416,95 @@ def test_a_mention_the_hook_cannot_tell_from_a_command_is_refused(command):
     assert _d("Bash", command=command) == g.DENY
 
 
+def test_the_words_in_front_of_a_command_are_the_data_guards_own_list():
+    """``_shell._WRAPPERS`` is the list the data guards use. This hook keeps
+    a copy, so that it imports nothing it can do without. When the list
+    changes there, this test fails until the copy is changed too."""
+    from murmurent.hooks import _shell
+
+    assert g._QUEUE_WRAPPERS == frozenset(_shell._WRAPPERS)
+    assert g._QUEUE_LEADERS == g._QUEUE_WRAPPERS
+
+
+@pytest.mark.parametrize("command", [
+    # a known runner behind a word that only starts another command, with the
+    # word's own options and its number
+    "timeout 60 git rebase --exec '" + RUN + " 42' HEAD~1",
+    "nice git -c alias.x='!" + RUN + " 42' x",
+    "cd repo && nice git config alias.x '!" + RUN + " 42' && git x",
+    "stdbuf -oL git submodule foreach '" + RUN + " 42'",
+    "setsid git -c alias.x='!" + RUN + " 42' x",
+    "timeout 5 at now <<EOF\n" + RUN + " 42\nEOF",
+    "echo '" + RUN + " 42' | timeout 5 at now",
+    "nice -n 5 batch <<< '" + RUN + " 42'",
+    "timeout 5 env -S '" + RUN + " 42'",
+    "nice sudo -s <<< '" + RUN + " 42'", "echo '" + RUN + " 42' | nice sudo -s",
+    "ionice -c 3 nice -n 19 timeout --signal=KILL 2h bash -c '" + RUN + " 42'",
+    "taskset 0x3 chrt 10 numactl --cpunodebind=0 sh -c '" + RUN + " 42'",
+    "unbuffer busybox sh -c '" + RUN + " 42'",
+    "timeout 5 $(echo \"" + RUN + " 42\")", "nice -n 5 `echo '" + RUN + " 42'`",
+    "timeout 60 " + RUN + " 42", "nice -n 5 murmurent queue -v ready 42",
+    # $"..." is the same word
+    "murmurent queue $\"ready\" 42", "$\"murmurent\" $\"queue\" $\"ready\" 42",
+    # output sent into a shell through >( )
+    "echo '" + RUN + " 42' | tee >(bash)", "echo '" + RUN + " 42' > >(bash)",
+    "echo '" + RUN + " 42' > >(cat | /bin/sh)", "printf '%s\\n' '" + RUN + " 42' | tee >(sudo -s)",
+    # inside ${...} a blank ends no word and a hash begins no comment
+    "echo ${x# #$(" + RUN + " 42)}", "echo ${x:-a b #}; " + RUN + " 42",
+    "echo ${x#${y# #`" + RUN + " 42`}}", "echo ${x#\"a # $(" + RUN + " 42)\"}",
+    "echo ${x# #\n" + RUN + " 42",                    # never closed: the rest is read
+    # R given code on the command line, as Rscript is
+    "R -e 'system(\"" + RUN + " 42\")'", "R --no-save -e 'system(\"" + RUN + " 42\")'",
+    "nice R --vanilla -e 'system(\"" + RUN + " 42\")'", "R --vanilla <<EOF\nsystem('" + RUN + "')\nEOF",
+    # code that calls the program's own entry point with the words as a list
+    "python -c \"from murmurent.cli import cli; cli(['queue', 'ready', '42'])\"",
+    "python3 - <<'EOF'\nfrom murmurent.cli import cli\ncli([\"queue\", \"ready\", \"42\"])\nEOF",
+    "python -c 'import sys; sys.argv=[\"murmurent\",\"queue\",\"ready\",\"42\"]; "
+    "from murmurent.cli import cli; cli()'",
+])
+def test_bash_that_runs_queue_ready_in_a_form_of_the_third_round_is_refused(command):
+    assert _d("Bash", command=command) == g.DENY
+    assert _why("Bash", command=command) == g.WHY_QUEUE
+
+
+@pytest.mark.parametrize("command", [
+    # a mention behind a word that only starts another command is still a mention
+    "timeout 60 git commit -m 'Explain " + RUN + "'", "nice grep -rn '" + RUN + "' docs",
+    "stdbuf -oL rg -n \"" + RUN + "\" docs tests", "timeout 5 echo 'run " + RUN + " yourself'",
+    "nice -n 5 git log --grep '" + RUN + "'",
+    # output sent into something that does not run it
+    "echo 'A person runs " + RUN + ".' > >(tee notes.md)",
+    "echo 'A person runs " + RUN + ".' | tee >(cat >> notes.md)",
+    "diff <(grep -c '" + RUN + "' a.md) <(grep -c '" + RUN + "' b.md)",
+    # ${...} beside a mention
+    "echo \"${x#a}\" 'A person runs " + RUN + ".'", "echo ${x:-none} 'run " + RUN + "'",
+    "git commit -m \"${prefix}: explain " + RUN + "\"",
+    # R that runs a file, and a word that happens to be r
+    "R CMD build . && echo 'then " + RUN + "'", "Rscript analysis.R 'note: " + RUN + "'",
+    # the three words apart in text nothing runs
+    "git commit -m 'murmurent: the queue is ready for review'",
+    "echo 'murmurent docs: queue ready list'", "grep -n 'queue ready' docs/murmurent.md",
+])
+def test_bash_that_only_mentions_queue_ready_in_a_form_of_the_third_round_is_allowed(command):
+    assert _d("Bash", command=command) == g.ALLOW
+
+
+@pytest.mark.parametrize("unit", ["${", "${x#", "${x# #", ">(", ">(bash) ", ">(bash)|", "$\"",
+                                  "$\"a\" ", "${x#$(", "${a}", "timeout 5 ", "nice -n 5 ", "5 ",
+                                  "r -e ", "> >(sh) "])
+@pytest.mark.parametrize("wrap", ["{}", "{} murmurent queue ready", "murmurent queue {} ready",
+                                  "echo 'murmurent queue ready' {}"])
+def test_the_forms_added_in_the_third_round_are_judged_quickly(unit, wrap):
+    import time
+
+    command = wrap.format((unit * (60_000 // len(unit) + 1))[:60_000])
+    began = time.perf_counter()
+    assert g.evaluate({"tool_name": "Bash", "tool_input": {"command": command}})["decision"] in (
+        g.ALLOW, g.DENY)
+    took = time.perf_counter() - began
+    assert took < 0.5, f"{took:.2f} s"
+
+
 def _adversarial_commands():
     """Commands built mechanically to make a careless pattern slow: every
     punctuation character doubled after each of 1 to 40 options, runs of

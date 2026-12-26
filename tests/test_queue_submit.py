@@ -184,14 +184,22 @@ def test_the_push_names_the_checked_commit_and_is_never_forced(hub, clone, env):
                                   "--recurse-submodules=no", q.PUSH_REMOTE,
                                   f"{head}:refs/heads/queue/issue-42"]
     settings = given_settings(hub.envs[at_call])
-    assert settings == q.PUSH_SETTINGS and settings["core.hooksPath"] == os.devnull
+    assert settings == {**q.PUSH_SETTINGS, "core.sshCommand": q._own_ssh_command()}
+    assert settings["core.hooksPath"] == os.devnull
     assert settings["push.default"] == "nothing" and settings["core.fsmonitor"] == "false"
     assert hub.envs[at_call]["GIT_NO_REPLACE_OBJECTS"] == "1"
+    seen = 0
     for call, given in zip(hub.calls, hub.envs):
         if call[0] == "git":
+            # every git command of the queue, reading ones included, gets the
+            # whole list, the member's own ssh program and no lazy fetching
             assert given and given.get("GIT_NO_REPLACE_OBJECTS") == "1"
+            assert given.get("GIT_NO_LAZY_FETCH") == "1"
             now = given_settings(given)
-            assert now["core.hooksPath"] == os.devnull and now["core.fsmonitor"] == "false"
+            assert q.GIT_SETTINGS.items() <= now.items()
+            assert now["core.sshCommand"] == q._own_ssh_command()
+            seen += 1
+    assert seen > 10
 
 
 def given_settings(given):
@@ -232,7 +240,7 @@ def test_the_push_is_made_from_a_new_repository_with_one_address(hub, clone, env
 
 @pytest.mark.parametrize("given, address", [
     ("https://github.com/o/n", "https://github.com/o/n.git"),
-    ("https://github.com/O/N.git/", "https://github.com/O/N.git"),
+    ("https://github.com/O/N.git/", "https://github.com/o/n.git"),   # the names that were checked
     ("ssh://git@github.com/o/n.git", "ssh://git@github.com/o/n.git"),
     ("ssh://git@ssh.github.com:443/o/n.git", "ssh://git@ssh.github.com:443/o/n.git"),
     ("GIT@GitHub.com:o/n", "git@github.com:o/n.git"),
@@ -420,7 +428,8 @@ def test_git_variables_left_in_the_surroundings_reach_no_git_command(hub, clone,
             continue
         kept = {k for k in given if k.startswith("GIT_") and not k.startswith("GIT_CONFIG_KEY_")
                 and not k.startswith("GIT_CONFIG_VALUE_")}
-        assert kept == {"GIT_NO_REPLACE_OBJECTS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL"}, call
+        assert kept == {"GIT_NO_REPLACE_OBJECTS", "GIT_NO_LAZY_FETCH", "GIT_CONFIG_COUNT",
+                        "GIT_CONFIG_GLOBAL"}, call
         assert str(program) not in " ".join(given_settings(given).values())
         assert str(other) not in " ".join(given_settings(given).values())
     assert not mark.exists() and git(other, "for-each-ref") == ""
@@ -443,9 +452,11 @@ def test_the_fetch_connects_with_the_members_own_ssh_program_not_the_clones(
     assert len(fetches) == 2
     assert all(s["core.sshCommand"] == "ssh -i ~/.ssh/id_work" for s in fetches)
     assert all(s["fetch.recurseSubmodules"] == "false" for s in fetches)
+    every = [given_settings(e) for c, e in zip(hub.calls, hub.envs) if c[0] == "git" and e]
+    assert every and all(s["core.sshCommand"] == "ssh -i ~/.ssh/id_work" for s in every)
     assert not mark.exists()
     own.write_text("[user]\n\tname = T\n")
-    assert q._own_ssh_command(clone, None) == "ssh"
+    assert q._own_ssh_command() == "ssh"
 
 
 def _own_rules(hub):
