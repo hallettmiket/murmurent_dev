@@ -345,7 +345,9 @@ def build_pack(loop: Loop, *, by: str, with_reading: bool = False) -> Pack:
         with (folder / PACK_MANIFEST).open("x", encoding="utf-8") as handle:
             handle.write(json.dumps(manifest_out, indent=1, ensure_ascii=False) + "\n")
     except (_filing.AlreadyFiled, OSError) as exc:
-        raise LoopError(f"the pack was interrupted ({exc.__class__.__name__}: {exc}). The "
+        why = _lr.error_kind(exc) if isinstance(exc, OSError) \
+            else f"{exc.__class__.__name__}: {exc}"
+        raise LoopError(f"the pack was interrupted ({why}). The "
                         f"folder context_pack_{k} has no {PACK_MANIFEST}, so it is not a pack; "
                         "it is left as it is, and running the command again takes the next "
                         "number.") from exc

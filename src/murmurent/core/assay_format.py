@@ -933,8 +933,9 @@ def read_table(path: Path) -> tuple[list[str], list[tuple[int, list[str]]], str]
                 header = [c.strip() for c in cells]
             else:
                 rows.append((reader.line_num, [c.strip() for c in cells]))
-    except csv.Error as exc:
-        return [], [], f"the file could not be read as CSV ({exc})"
+    except csv.Error:
+        # Not the error's own text: only that it happened, and on which line.
+        return [], [], f"the file could not be read as CSV (near line {reader.line_num})"
     if header is None:
         return [], [], "the file is empty"
     # A spreadsheet often saves empty columns at the right edge as trailing

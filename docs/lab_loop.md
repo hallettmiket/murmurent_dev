@@ -279,14 +279,22 @@ before they rely on it:
   with the file's name and folder.
 
 `memo accept` and `loop analyze` refuse on any difference, and `loop check`
-reports it as a problem. If the assay format file was changed after a return
-was filed, the table cannot be checked again as it was: an unsigned return is
-then not accepted until the format is put back or the table is filed again as
-a correction (`--supersedes`), and a return already signed keeps its
-signature, with the note beside its memo that the format has changed.
+reports it as a problem. Only the return that stands for its memo has its
+table checked again. A return that a correction replaced is kept as it was
+filed, nothing rests on it, and its table is not read; `loop check` lists it
+beside the memo as replaced, and by which return.
 
-What this does not cover is in "Known limits": the filed table itself, edited
-outside any session before anyone has signed.
+If the assay format file was changed after a return was filed, the table
+cannot be checked again as it was. An unsigned return is then not accepted,
+and the message gives the two ways on: put the format back, or file the table
+again as a correction (`--supersedes 1 --reason "..."`), which is checked
+against the format as it now is. After the correction is accepted, `loop
+check` is clean and the cycle goes on; it notes beside the memo that the
+format changed after the memo was signed. A return already signed keeps its
+signature, with the same note.
+
+What this does not cover is in "Known limits": the filed table itself edited,
+or a whole return made by hand, outside any session before anyone has signed.
 
 | Verdict | Meaning | What happens |
 |---|---|---|
@@ -436,6 +444,13 @@ draft, an interrupted return, something worth knowing). Only a problem makes it
 exit 1. `status` also shows the running count of primary tests across all
 cycles, from each design's `comparisons` line: every cycle is another look at
 the same question.
+
+A record, a manifest or a table that cannot be read is reported by the kind of
+error and the line where it was found, for example `its front matter could not
+be read (ScannerError at line 7, column 3)`. The message never repeats the
+file's own lines. What `check` and `status` print is copied into a terminal's
+history, a Slack line and the dashboard, and a broken line of a record may be
+exactly the text the project keeps under the data root.
 
 ## On the dashboard
 
@@ -708,14 +723,17 @@ work.
   murmurent uses everywhere, and they are not widened here. The scan catches
   a slip. It is not a test for patient information, and the rule that a
   returned table holds coded sample names stays the members' to keep.
-- **A filed table edited outside any session, before anyone has signed.**
-  The checks in "Return the result" catch a verdict, a count, a record or a
-  manifest that was changed. They do not catch someone who, in a plain shell
-  on the server, edits the filed table itself and then rewrites the manifest,
-  the record and the memo's history line to match, before a designated member
-  has signed the return. No hook sees a plain shell. Only two things stand
-  against that: the signature, which fixes what was there on the day it was
-  given, and the file permissions on the server.
+- **A filed table edited, or a whole return made by hand, outside any
+  session before anyone has signed.** The checks in "Return the result" catch
+  a verdict, a count, a record or a manifest that was changed. They do not
+  catch someone who, in a plain shell on the server, edits the filed table
+  itself and then rewrites the manifest, the record and the memo's history
+  line to match, before a designated member has signed the return. Nor do
+  they catch a return made wholly by hand in the same way: a folder, a table
+  that passes the check, a manifest, a record, and a history line typed to
+  match. No hook sees a plain shell. Only two things stand against that: the
+  signature, which fixes what was there on the day it was given, and the
+  file permissions on the server.
 - **Two people signing the same thing at the same moment.** The write of a
   signature is not under the record's lock (see "Who signs what"). The case:
   two designated members sign one failed run with different outcomes, one
@@ -725,21 +743,40 @@ work.
   signature and that outcome, and its history holds both lines. Read the
   history when a return's outcome surprises you, and settle it between the
   two signers.
-- **The approval guard reads the text of a command.** It stops an agent's
-  mistake and can be got past on purpose. It follows quotes and comments,
-  and it reads a string handed to another program that runs it (`bash -c`,
-  `ssh`, `python -c`, `Rscript -e`, `sbatch --wrap`, `docker exec` and the
-  like). It does not see: a script saved to a file and then run; the
-  program's name held in a variable (`M=murmurent; $M loop ...`); the signing
-  words given to a script apart from the code that runs them; a `find ...
-  -exec` that edits records without naming their folder. It may also refuse a
-  harmless command that both names a signature line and writes into a loop's
-  record; make that change with the Edit tool instead.
-- **The guard refuses a record it cannot read.** A Write or an Edit that
-  would leave a loop's record naming a signature line, with a top part
-  (between the two `---` lines) that is not valid YAML or a text over 1 MB,
-  is refused, because the guard cannot tell what the change would do. Mend
-  the top part first, with the three signature lines left out or empty.
+- **The approval guard reads the text of a command, and it is there for an
+  agent's mistake.** It stops the forms it knows: a signing command run
+  directly, behind a wrapper such as `sudo` or `timeout`, or handed as a
+  string to a shell or another program that runs it (`bash -c`, `ssh`,
+  `python -c`, `sbatch --wrap`, `docker exec`, `trap` and the like); and a
+  command that names a signature line and a loop's record, unless its program
+  is one of a short list that only read (`grep`, `cat`, `head`, `diff`, `git
+  diff` and the like) and its output goes elsewhere. It follows `cd`, links
+  and letter case to tell what a record is. A session that sets out to sign
+  can still do so. Two examples: a program that is not on the guard's lists
+  is handed the signing command as a string (an `awk` program that calls
+  `system()`, `R` reading its input, the program's name held in a variable);
+  or a signed text is written to another file, and a second command copies
+  that file onto a record. A script saved to a file and then run is not read
+  either. What stands against all of that is `murmurent loop check`, the
+  history of each record, and a person reading them.
+- **The guard may refuse harmless work.** In a command that names a signature
+  line, any program outside the short list that is given a loop's record, or
+  a folder of them, is refused, whatever it would have done (`tar czf
+  backup.tgz loops/` beside the word `approved_by`, say). Run the two things
+  as separate commands, or make the change with the Edit tool.
+- **The guard refuses a record it cannot judge.** A Write or an Edit that
+  would leave a loop's record naming a signature line is refused when the top
+  part (between the two `---` lines) is not valid YAML, is over 32,000
+  characters, nests more than 20 levels deep, or the whole text is over
+  1 MB; so is one call with more than 200 edits. A top part that uses a YAML
+  anchor or alias (`&name`, `*name`) is refused too: a record does not use
+  them, and a value written that way can be enormous while its text is
+  small. Mend the top part first, with the three signature lines left out or
+  empty.
+- **Round three's smaller fixes rest on this build's own tests.** The
+  inspector's last round did not reach them: the former lead's signature, an
+  unsigned decision that is run again, the four lines of a return's record
+  compared with its file name, and the scan of the loop's name.
 - **The record lock is within one copy of the repository.** Two computers do
   not see each other's lock; git shows the conflict when both push.
 

@@ -643,24 +643,54 @@ The inspector then tested the corrected build. This is what changed.
 
 **Left as known limits, each stated in the guide.**
 
-- *A filed table edited outside any session before anyone signs.* Someone who,
-  in a plain shell on the server, edits the filed table and rewrites the
-  manifest, the record and the memo's history line to match is not caught.
-  Only the signature and the file permissions on the server stand against
-  that.
+- *A filed table edited, or a whole return made by hand, outside any session
+  before anyone signs.* Someone who, in a plain shell on the server, edits
+  the filed table and rewrites the manifest, the record and the memo's
+  history line to match is not caught. Neither is a return made wholly by
+  hand with a history line typed to match. Only the signature and the file
+  permissions on the server stand against that.
 - *Two signers between the check and the signature.* The write of a signature
   is not under the record's lock, by decision. The inspector's case: two
   designated members sign one failed run with different outcomes in the same
   copy of the repository at the same moment. The later write wins, and the
   history holds both lines.
-- *Other spellings of a signing command.* The program's name held in a
-  variable, and the signing words given to a script apart from the code that
-  runs them, are not chased. A list of the words inside a script handed to
-  Python is seen.
+- *What the hook does not stop.* One paragraph, in place of a list that
+  would keep growing: the hook reads a command's text and stops the forms it
+  knows. It is there for an agent's mistake. A session that sets out to sign
+  can still do so. Two examples: a program that is not on the hook's lists is
+  handed the signing command as a string (an `awk` program that calls
+  `system()`, `R` reading its input, the program's name held in a variable);
+  or a signed text is written to another file and a second command copies it
+  onto a record. What stands against that is `loop check`, the history of
+  each record, and a person reading them.
 - *The three identifier patterns.* They are shared with the rest of murmurent
   and are not widened here. Not seen: a number with no separator, with dots
   or slashes, with letters joined to it, `MRN:12345` and its like, and a
   number split across two cells of a table.
+
+### The inspector's third round
+
+The inspector tested the second round's fixes and found ten more things in
+the hook and one in the second check of returns.
+
+| Finding | Change |
+|---|---|
+| A record of 425 characters made the hook hang: a stamp value written as a chain of YAML anchors and aliases is small as text and enormous as a value, and the hook turned it into text. | A loaded value is never turned into text and never walked. A stamp line is filled by any value but nothing and an empty text, decided by the value's kind and length. A top part that uses an anchor or an alias is refused before it is loaded, with its own sentence. The load itself is bounded whatever the text says: by size (32,000 characters), by depth (20 levels, counted from brackets and indentation before loading) and by the absence of aliases. |
+| An Edit or MultiEdit tried on a copy could use time and memory without end, and raised out of the hook. | The size the text would have is worked out from counts before each replacement; a record whose text would pass 1 MB at any step is refused, and so is a call with more than 200 edits. Running out of memory or of depth is a refusal, never an error. |
+| Time still grew with the square of the length: an option or `NAME=value` ending in the program's name counted as the program. | Such a word is not the program. The words of a simple command are walked once, remembering how far along "program, `loop`, verb" they have come. A test builds these shapes at 100, 200 and 400 thousand characters and requires growth in step with length. |
+| After an assay format changed, following the message's own advice (file the table again as a correction) left the cycle stuck. | Only the return that stands for its memo has its table checked again. A replaced return is listed beside its memo as replaced, and by which, and its table is not read. The memo's signature, which covered the format as it was, is compared with what any return of the memo recorded as signed, so it is a note and not a problem. After the correction is accepted `loop check` is clean and `loop analyze` goes on. |
+| An Edit that makes a new record passed with spellings that Write refused. | With no file there and nothing to replace, the new text is judged as a Write of it. |
+| A record reached through a symbolic link passed. | Write, Edit and MultiEdit resolve the target before deciding whether it is a record. In a command, a bounded number of words that name existing paths are resolved the same way; no folder is walked. |
+| `Loops/x/loop.md` and `loops/x/Memos/...` passed. | The folder names `loops`, `memos` and `returns` are compared without regard to letter case, as the file's name was. |
+| A `cd` into a loop's `memos` folder and then a bare file name passed. | The folder a command is in is followed through `cd` and `pushd` within one command line, starting from the session's own, and each file word is judged against it. After a `cd` that cannot be followed (a variable, a substitution), a command that names a stamp key and writes is refused. |
+| Editors the list lacked: `yq -i`, `sd`, `sponge`, `gsed -i`, `ruby -pi -e`, `git -C . apply`. | The rule is turned round for this case. In a command line that names a stamp key, a simple command that names a record (or a pattern or folder that covers records) is refused unless its program is one of a short list that only read and its output does not go into a record. A script saved to a file and run by Python or Rscript is let through as before: what it does is not in the command's text, which is a stated limit. |
+| The shell reader misread an escaped apostrophe in `$'...'`, a `#` inside `${...}` and inside a `[[ ... ]]` pattern, a here-document ended by a quoted word with a space, and the program's name written `$'...'` or `$"..."`. Shells and near-shells were missing from the list of runners. | Each misreading is mended. Added as a group: `tcsh`, `csh`, `ash`, `mksh` with `-c`; `pypy -c`; `runuser -c`; `nix-shell --run`; `bash -s`; `bash /dev/stdin`; `python -m` joined to the name; `trap '...'`; `source <(...)`. Left as limits: an `awk` program that calls `system()`, and `R` reading its input. |
+| Found in review during this round, not by the inspector: a record whose top part could not be parsed quoted itself in the error. The parser's own text carries the lines around the fault, and `loop check`, `loop status`, a Slack line and the dashboard passed it on. | `error_kind` in `core/loop_records.py` names an error by its kind and its line and column, never by its text. It is used wherever the loop's core reported an error from reading a record, a project's record, a manifest or the operating system. A table that is not CSV is reported by its line number. A test plants a string on and around the broken line of each kind of record and looks for it in every message, in a standard, a restricted and a protected project. |
+
+The inspector's third round did not reach the smaller fixes of the second
+(the former lead's signature, an unsigned decision that is run again, the four
+lines of a return's record, the scan of the loop's name). Those rest on this
+build's own tests alone.
 
 **Found by the inspector in the part of the hook that guards the watch
 profiles, older than this change, and not touched by it.** Both are for
@@ -673,7 +703,9 @@ whoever keeps that part.
 
 What the guard hook is, stated once: **it stops an agent's mistake.** A
 session that sets out to sign can: by a script saved to a file and then run,
-or by a command written so that its words are not there to read. Who signs is
+by a program the hook does not know handed the command as a string, by a
+signed text copied onto a record in a second command, or by a command written
+so that its words are not there to read. Who signs is
 whoever `MURMURENT_USER` or `~/.murmurent/user` names on the computer where
 the command runs, and a stamp does not prove to another computer who signed.
 

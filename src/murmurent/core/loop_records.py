@@ -202,6 +202,36 @@ class Record:
         return self.exists and not self.error
 
 
+def error_kind(exc: BaseException, first_line: int = 1) -> str:
+    """How an error from reading a file is named in a message: the kind of
+    error, and the line and column when the error gives them. **Never the
+    error's own text.** A YAML or JSON error quotes the lines around the
+    fault, and those lines are the file's: a typed reason, a count, an
+    audit's line. A message reaches the terminal, ``loop check``, ``loop
+    status`` and anything that reads those, so nothing of the file goes in
+    it. For the operating system's errors the text is its own word for the
+    failure (``Permission denied``), without the path.
+
+    ``first_line``: the line of the file on which the parsed text begins
+    (2 for the top part of a record, which follows the ``---`` line)."""
+    kind = exc.__class__.__name__
+    if isinstance(exc, OSError):
+        said = exc.strerror if isinstance(exc.strerror, str) else ""
+        return f"{kind}: {said}" if said else kind
+    mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
+    line, column = getattr(mark, "line", None), getattr(mark, "column", None)
+    if not isinstance(line, int) or isinstance(line, bool):
+        line, column = getattr(exc, "lineno", None), getattr(exc, "colno", None)   # JSON
+        line = line - 1 if isinstance(line, int) and not isinstance(line, bool) else None
+        column = column - 1 if isinstance(column, int) and not isinstance(column, bool) else None
+    if line is None:
+        return kind
+    where = f"line {line + first_line}"
+    if isinstance(column, int) and not isinstance(column, bool):
+        where += f", column {column + 1}"
+    return f"{kind} at {where}"
+
+
 def read_record(path: Path) -> Record:
     """Read a record. Never raises: a file that is absent or cannot be parsed
     comes back with ``error`` set."""
@@ -216,7 +246,9 @@ def read_record(path: Path) -> Record:
     try:
         parsed = parse_text(text, source=path)
     except Exception as exc:  # noqa: BLE001 - any parse failure is one sentence
-        return Record(path, error=f"its front matter could not be read ({exc})")
+        # The error's own text quotes the record: only its kind and place.
+        return Record(path, error="its front matter could not be read "
+                                  f"({error_kind(exc, first_line=2)})")
     meta = parsed.meta if isinstance(parsed.meta, dict) else {}
     if not meta:
         return Record(path, body=parsed.body, error="it has no front matter")
@@ -282,13 +314,18 @@ def read_project(name: str, env: dict | None = None) -> Project:
         path = _cp.project_path(name, env)
         record = _cp.get(name, env)
     except Exception as exc:  # noqa: BLE001
-        raise LoopError(f"the record of project '{name}' could not be read ({exc})") from exc
+        raise LoopError(f"the record of project '{name}' could not be read "
+                        f"({error_kind(exc, first_line=2)})") from exc
     if record is None:
         raise LoopError(
             f"there is no record of a project called '{name}' in the lab records "
             f"({path}). A loop belongs to a project; make the project first "
             "(`murmurent project new`).")
-    raw = (parse_file(path).meta or {}).get("sensitivity")
+    try:
+        raw = (parse_file(path).meta or {}).get("sensitivity")
+    except Exception as exc:  # noqa: BLE001 - any parse failure is one sentence
+        raise LoopError(f"the record of project '{name}' could not be read "
+                        f"({error_kind(exc, first_line=2)})") from exc
     tier = _sens.normalize(raw)
     if tier not in _sens.TIERS:
         said = f"says {str(raw)!r}" if str(raw or "").strip() else "does not say"
