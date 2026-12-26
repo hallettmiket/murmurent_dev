@@ -18,7 +18,8 @@ is not taken as a move of the governed file.
 
 Everything here reads the text of a command and nothing else: no file system
 access, no symlink chasing, no variable or command substitution. A relative
-path is not resolved against a working directory.
+path is not resolved against a working directory. ``_follow`` does all three,
+and hands the guards the command with its paths in full.
 
 A command is read a line at a time. The text of a here-document is read the
 same way, as far as the word that ends it and no further, so that an
@@ -290,6 +291,11 @@ def _split_operators(run: str) -> list[str]:
     return out
 
 
+class Quoted(str):
+    """A word with an operator character in quotes (``'>'``): a plain word,
+    for a caller that writes the command out again."""
+
+
 def _lex(text: str) -> list[tuple[bool, str]] | None:
     """Text from :func:`_readable` as ``(is_operator, word)`` pairs. None when
     the tokenizer cannot read it after all."""
@@ -305,7 +311,8 @@ def _lex(text: str) -> list[tuple[bool, str]] | None:
         if tok and set(tok) <= set(";&|()"):
             out += [(True, op) for op in _split_operators(tok)]
         else:
-            out.append((False, tok.translate(_UNMASK)))
+            word = tok.translate(_UNMASK)
+            out.append((False, word if word == tok else Quoted(word)))
     return out
 
 
@@ -962,9 +969,11 @@ def fed(seg: list[str], deleting: set[str] | frozenset[str],
     return Fed(label, kind, targets) if targets else None
 
 
-#: A redirect as the parser hands it over: a word of its own (``>``, ``>>``,
-#: ``>&``, ``&>``, ``<``).
-_REDIRECT_WORD = re.compile(r"[<>&|]*[<>][<>&|]*")
+
+def _is_redirect_word(word: str) -> bool:
+    """A redirect as the parser hands it over: a word of its own (``>``,
+    ``>>``, ``>&``, ``&>``, ``<``)."""
+    return set(word) <= set("<>&|") and ("<" in word or ">" in word)
 
 
 def _without_redirects(args: list[str]) -> list[str]:
@@ -977,7 +986,7 @@ def _without_redirects(args: list[str]) -> list[str]:
     for a in args:
         if skip:
             skip = False
-        elif _REDIRECT_WORD.fullmatch(a):
+        elif _is_redirect_word(a):
             if kept and kept[-1].isdigit():
                 kept.pop()
             skip = True
