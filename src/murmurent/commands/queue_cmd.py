@@ -321,3 +321,73 @@ def show_cmd(issue: int, as_json: bool) -> None:
         _echo(report)
     else:
         _echo("  No report yet: the run is not finished.")
+
+
+@queue_group.command("pick", help="Take one ready issue into this session: check that the "
+                                  "queue may run here, claim the issue on GitHub so nobody "
+                                  "else starts it, make a worktree at "
+                                  ".claude/worktrees/issue-<n> on a new branch "
+                                  "queue/issue-<n>, and print the task.")
+@click.argument("issue", type=click.IntRange(min=1))
+@click.option("--lease", default="4h", show_default=True,
+              help="How long the claim lasts: 4h, 90m, 1h30m. At most 24h.")
+def pick_cmd(issue: int, lease: str) -> None:
+    here = _Here()
+    try:
+        picked = _q.pick(here.owner, here.name, issue, repo_path=here.repo,
+                         lease_minutes=_q.parse_lease(lease))
+    except _lr.ReportError as exc:
+        raise _fail(exc) from exc
+    for note in picked.notes:
+        _echo(f"note: {note}", err=True)
+    _echo(_q.brief(picked))
+
+
+@queue_group.command("renew", help="Extend your claim on an issue by posting a fresh one "
+                                   "before the old one runs out.")
+@click.argument("issue", type=click.IntRange(min=1))
+@click.option("--lease", default="4h", show_default=True,
+              help="How long the new claim lasts, counted from now. At most 24h.")
+def renew_cmd(issue: int, lease: str) -> None:
+    here = _Here()
+    try:
+        d = _must_run(here, "renew")
+        claim = _q.renew_claim(here.owner, here.name, issue, repo=here.repo, login=d.login,
+                               lease_minutes=_q.parse_lease(lease), now=d.facts.now,
+                               roster=here.roster())
+    except _lr.ReportError as exc:
+        raise _fail(exc) from exc
+    _echo(f"#{issue} is yours until {_q.short_when(claim.expires_at)}.")
+
+
+@queue_group.command("release", help="Give an issue you claimed back to the queue at once.")
+@click.argument("issue", type=click.IntRange(min=1))
+def release_cmd(issue: int) -> None:
+    here = _Here()
+    try:
+        facts = _q.repo_facts(here.owner, here.name)
+        lines = _q.release_issue(here.owner, here.name, issue, repo=here.repo,
+                                 login=_q.my_login(), now=facts.now, roster=here.roster())
+    except _lr.ReportError as exc:
+        raise _fail(exc) from exc
+    _echo(lines[0])
+    for note in lines[1:]:
+        _echo(f"  note: {note}")
+    if _q.worktree_path(here.repo, issue).exists():
+        _echo(f"Its worktree is still there; murmurent queue clean {issue} removes it.")
+
+
+@queue_group.command("clean", help="Remove an issue's worktree and its local branch, once "
+                                   "the work is submitted or abandoned. Refuses while work "
+                                   "there exists nowhere else.")
+@click.argument("issue", type=click.IntRange(min=1))
+@click.option("--discard", is_flag=True,
+              help="Remove it even when it holds uncommitted changes or commits that were "
+                   "never pushed.")
+def clean_cmd(issue: int, discard: bool) -> None:
+    here = _Here()
+    try:
+        for line in _q.clean(here.repo, issue, discard=discard):
+            _echo(line)
+    except _lr.ReportError as exc:
+        raise _fail(exc) from exc
