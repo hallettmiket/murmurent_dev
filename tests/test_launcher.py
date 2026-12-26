@@ -76,12 +76,27 @@ def test_mac_server_is_started_by_launchd_and_the_icon_exits(home: Path) -> None
     body = _mac_script(res)
     assert "nohup" not in body and "wait " not in body
     assert "launchctl kickstart" in body and "launchctl bootstrap" in body
-    job = plistlib.loads(
-        (res.location / f"Contents/Resources/{L.MAC_JOB}.plist").read_bytes())
-    script = str(res.location / "Contents/MacOS/murmurent-launcher")
-    assert job["ProgramArguments"] == ["/bin/zsh", "-l", script, "--serve"]
+    support = home / L.MAC_SUPPORT
+    job = plistlib.loads((support / f"{L.MAC_JOB}.plist").read_bytes())
+    server = support / "dashboard_server.sh"
+    assert job["ProgramArguments"] == ["/bin/zsh", "-l", str(server)]
+    assert str(L.murmurent_program()) in server.read_text(encoding="utf-8")
     assert "KeepAlive" not in job          # a stopped dashboard stays stopped
-    assert not (home / "Library").exists()   # nothing starts at login
+    assert not (home / "Library/LaunchAgents").exists()   # nothing starts at login
+    # Nothing depends on where the app is: an icon that is moved still works.
+    assert str(res.location) not in body + server.read_text() + str(job)
+
+
+def test_mac_user_and_remove_cover_the_server_script(home: Path) -> None:
+    L.create(platform=L.MAC, user="bob")
+    support = home / L.MAC_SUPPORT
+    assert 'MURMURENT_USER="bob"' in (support / "dashboard_server.sh").read_text()
+    L.remove(platform=L.MAC)
+    assert not support.exists() and not (home / "Applications/Murmurent Dashboard.app").exists()
+    L.create(platform=L.MAC)
+    (support / "someone_elses").touch()
+    L.remove(platform=L.MAC)
+    assert [f.name for f in support.iterdir()] == ["someone_elses"]
 
 
 def test_linux_launcher_still_waits_for_its_server(home: Path) -> None:
@@ -92,18 +107,20 @@ def test_linux_launcher_still_waits_for_its_server(home: Path) -> None:
 
 
 @pytest.mark.skipif(not Path("/bin/zsh").exists(), reason="needs zsh")
-@pytest.mark.parametrize("up, known, expected", [
-    (True, True, ["open"]),
-    (False, True, ["launchctl kickstart", "open"]),
-    (False, False, ["launchctl kickstart", "launchctl bootstrap", "open"]),
+@pytest.mark.parametrize("case, expected", [
+    ("up", ["open"]),
+    ("loaded", ["kickstart", "open"]),
+    ("new", ["kickstart", "bootstrap", "open"]),
+    ("closing", ["kickstart", "kickstart", "open"]),    # the first start does nothing
+    ("broken", ["kickstart", "kickstart", "notify"]),   # and gives up, not for ever
 ])
-def test_mac_script_run_with_stand_ins(home: Path, tmp_path: Path, up, known, expected) -> None:
+def test_mac_script_run_with_stand_ins(home: Path, tmp_path: Path, case, expected) -> None:
     """Run the real script with stand-in system commands: it opens the browser
     and exits every time, and asks launchd only when nothing answers."""
     res = L.create(platform=L.MAC)
     script = res.location / "Contents/MacOS/murmurent-launcher"
     calls, flag = tmp_path / "calls", tmp_path / "up"
-    if up:
+    if case == "up":
         flag.touch()
     body = _mac_script(res).replace(str(L.murmurent_program()), "/bin/echo")
     stubs = f"""
@@ -111,16 +128,20 @@ curl() {{ [ -e "{flag}" ]; }}
 open() {{ echo open >> "{calls}"; }}
 osascript() {{ echo notify >> "{calls}"; }}
 launchctl() {{
-  echo "launchctl $1" >> "{calls}"
-  if [ "$1" = kickstart ] && [ {int(known)} = 0 ]; then return 113; fi
-  [ "$1" = kickstart ] || [ -f "$3" ] || return 5
+  if [ "$1" = print ]; then printf '\\tstate = not running\\n'; return; fi
+  echo "$1" >> "{calls}"
+  case "{case}:$1:$(grep -c kickstart "{calls}")" in
+    new:kickstart:*) return 113 ;;
+    new:bootstrap:*) [ -f "$3" ] || return 5 ;;
+    closing:kickstart:1|broken:*) return 0 ;;
+  esac
   touch "{flag}"
 }}
 """
     script.write_text(body.replace("PORT=", stubs + "PORT=", 1), encoding="utf-8")
     r = subprocess.run(["/bin/zsh", "-f", str(script)], timeout=30,
                        env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
-    assert r.returncode == 0
+    assert r.returncode == (1 if case == "broken" else 0)
     assert calls.read_text().splitlines() == expected
 
 
