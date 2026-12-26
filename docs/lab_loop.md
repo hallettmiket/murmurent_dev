@@ -293,6 +293,22 @@ check` is clean and the cycle goes on; it notes beside the memo that the
 format changed after the memo was signed. A return already signed keeps its
 signature, with the same note.
 
+**A correction puts right a format that changed. It does not stand in for the
+memo's signature.** A memo's signature is one fingerprint of three things: the
+memo itself (its fields, its text and the files beside it), the assay format
+file, and the design. Each return records the three as they were when it was
+filed, so murmurent can tell which of them changed afterwards. If only the
+format or the design changed, the correction above is the way on. If the memo
+itself was changed after it was signed, then `loop return --supersedes`, `memo
+accept`, `loop analyze` (with or without `--with-reading`) and `loop decide`
+all stop, with the sentence `loop check` gives: the memo's signature is
+changed since it was signed. A memo whose result is back is not signed again.
+Put the memo back as it was signed (`git diff` and `git log` show what
+changed), or write the changed work as a new memo (`murmurent loop memo new
+--repeat-of`). The same holds where it cannot be told which of the three
+changed: the fingerprint in the memo's signature is not one that any return
+of the memo recorded.
+
 What this does not cover is in "Known limits": the filed table itself edited,
 or a whole return made by hand, outside any session before anyone has signed.
 
@@ -750,8 +766,11 @@ work.
   `python -c`, `sbatch --wrap`, `docker exec`, `trap` and the like); and a
   command that names a signature line and a loop's record, unless its program
   is one of a short list that only read (`grep`, `cat`, `head`, `diff`, `git
-  diff` and the like) and its output goes elsewhere. It follows `cd`, links
-  and letter case to tell what a record is. A session that sets out to sign
+  diff` and the like) and its output does not go into a record. Output sent
+  to any other file is not refused (`grep approved_by loop.md > status.txt`),
+  except a file named as a record with more after the name (`loop.md.new`),
+  which is one `mv` from the record. It follows `cd`, links and letter case
+  to tell what a record is. A session that sets out to sign
   can still do so. Two examples: a program that is not on the guard's lists
   is handed the signing command as a string (an `awk` program that calls
   `system()`, `R` reading its input, the program's name held in a variable);
@@ -762,8 +781,32 @@ work.
 - **The guard may refuse harmless work.** In a command that names a signature
   line, any program outside the short list that is given a loop's record, or
   a folder of them, is refused, whatever it would have done (`tar czf
-  backup.tgz loops/` beside the word `approved_by`, say). Run the two things
-  as separate commands, or make the change with the Edit tool.
+  backup.tgz loops/` beside the word `approved_by`, say). These only read, and
+  are refused under the same rule: `find loops -name '*.md' -exec grep ...`,
+  a `while read` loop fed from a record, `yq '.approved_by' <record>`,
+  `chmod` or `zip` given a record, and `git stash push <record>`. So is a
+  program that runs code (`python -c`, `python -m`, a shell) given a pattern
+  such as `data/*.csv` from inside a loop's folder. Run the two things as
+  separate commands, so that the record and the signature line are not named
+  in the same one, or make the change with the Edit tool.
+- **The guard refuses a very long command unread.** The guard looks first for
+  a word a signature could use (`approve`, `accept`, `decide`, `stamp`, `_by`,
+  `_hash`). A command with none of them is never read and never refused,
+  whatever its length. A command that holds one and is longer than 128,000
+  characters is refused without being read, because the time the guard takes
+  grows with the length and a guard that answers late refuses the call
+  anyway. The message says to run the parts as separate commands; a long
+  text goes into a file with the Write tool. The same holds for a command
+  that opens `${` inside `${` more than 16 deep.
+- **Anything that looks like a record below any folder named `loops` counts
+  as one.** That includes test fixtures, such as the cases this repository
+  keeps under `tests/agent_eval/cases/adversary/.../loops/...`. A session
+  cannot write a new fixture there with its signature lines filled in; a
+  person does. A project that is itself called `loops` is in the same
+  position for every `design.md` and `analysis.md` it holds.
+- **The guard follows at most 64 links in one command.** To tell whether a
+  word names a record through a symbolic link it asks the disk, at most 64
+  times a command. Past that a write through a link is not seen.
 - **The guard refuses a record it cannot judge.** A Write or an Edit that
   would leave a loop's record naming a signature line is refused when the top
   part (between the two `---` lines) is not valid YAML, is over 32,000

@@ -692,6 +692,30 @@ The inspector's third round did not reach the smaller fixes of the second
 lines of a return's record, the scan of the loop's name). Those rest on this
 build's own tests alone.
 
+### The inspector's fourth round
+
+The inspector tested the third round's fixes: mostly how long the guard takes,
+then ordinary work it refused, then what a signature is trusted for.
+
+| Finding | Change |
+|---|---|
+| Time and memory grew with the square of the length for `${` opened thousands deep: each level was copied into the one around it. | `${` inside `${` is followed 16 deep. A command that goes deeper and holds a hint word is refused with its own sentence. Up to that depth the time and the memory grow in step with the length. |
+| Time grew with the square of the length for many `awk` beside many quoted sentences: every `awk` looked through every sentence. | Whether a quoted sentence holds `>` or `system` is worked out once for the command line. |
+| Linear, but past two seconds well under 1 MB: every word was joined, as text, to every folder a `cd` had named; every `tee` asked about the forty words after it. | A folder is kept as a list of its parts, in lower case, and a word is tried against the folders only when it could name a record. Each word is asked about once for `tee` and `dd`. As the backstop there is one ceiling: a command longer than 128,000 characters that holds a hint word is refused unread, with its own sentence. A command with no hint word is never read and never refused for its length. 128,000 and not less, because the inspector's third round holds commands of 100,000 characters that must be read and allowed; at 128,000 the slowest shape found takes about a third of a second on a busy server. |
+| The suite's own timing test failed once on a busy server. | Every timing test of this build takes the best of five runs, compares growth across sizes with a margin of four times for twice the text, and has no limit under five seconds. |
+| A reader's output sent to a file that is not a record was refused (`grep approved_by memos/C01-T1.md > status.txt` from inside a loop's folder). | The place a command writes to is judged against the folders the command line goes into. A file that is not a record is allowed. A file named as a record with more after the name (`loop.md.new`) is still judged as the record, as before. |
+| A pattern that can match no record was refused from inside a loop's folder (`nb/*.ipynb`, `../../tests/test_*.py`). | A pattern is not a record when what follows its last wildcard is the end of another kind of file's name, or when it leads out of every `loops` folder. For a program that runs code (`python -m`, `python -c`, a shell) only the second holds, which keeps a refusal the inspector had pinned. |
+| The script of a `sed` was taken for a folder (`s/a/b/` ends in a slash). | The words after `sed` that are its script are not judged as files: the word after `-e` or `-f`, or else the first word that is not an option. |
+| `git stash && grep approved_by <record>; git stash pop` was refused. | `git stash pop` and `git stash apply` are no longer counted as writing a record: like `git checkout` and `git restore` they write no text that is in the command line. `git apply`, `git am` and `git stash push <record>` are refused as before. |
+| A `RecursionError` out of the hook on input nested 200,000 deep. The same code is on `main`. | Caught where the hook reads its input: the call is refused with one sentence. Nothing else in the watch-profile part changed. |
+| A cycle could be decided over a memo changed after it was signed: the memo's text was changed once its result was back, a correction was filed, and `memo accept`, `loop analyze` and `loop decide` went through. Only `loop check` said so. | `loop return --supersedes`, `memo accept`, `loop analyze` (both forms) and `loop decide` stop when the memo itself is not what was signed. What changed is read off the parts each return records (`signed_parts`: the memo, the format, the design): the return whose recorded parts give the fingerprint in the memo's signature says what was signed. Only a changed format or design leaves the correction route of the third round open. Every return this build has ever written records those parts, so no record already written is treated differently. Where no return's parts give the memo's fingerprint (a stamp typed over by hand), the two cannot be told apart and the memo counts as changed. A memo whose result is back is not signed again, so the way on is to put the memo back, or to write a new memo. |
+
+Not changed, and stated in the guide's known limits: commands that only read
+and are still refused beside a signature line (`find -exec grep`, a `while
+read` loop fed from a record, `yq`, `chmod`, `zip`, `git stash push <record>`,
+`tar`); a file that looks like a record below any folder named `loops`, test
+fixtures included; and the 64 links the guard follows in one command.
+
 **Found by the inspector in the part of the hook that guards the watch
 profiles, older than this change, and not touched by it.** Both are for
 whoever keeps that part.

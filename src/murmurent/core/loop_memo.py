@@ -582,25 +582,62 @@ def closed_memo_findings(memo: Memo, state: MemoState, where: str) -> list[_lr.F
     not a problem unless the memo itself was changed."""
     if state.signed.valid or state.state == DECLINED:
         return []
-    try:
-        from . import loop_return as _ret
-        changed = _ret.changed_since_return(memo)
-        then = _ret.signed_parts_then(memo)
-    except ImportError:
-        changed = then = None
-    # Only a stamp that is itself intact earns the note: it must be the
-    # fingerprint of what a return recorded as signed, by someone who may
-    # sign this memo. A stamp typed over by hand is a problem in any state.
-    may = [memo.loop.project.lead] if memo.outside else memo.loop.designated
-    intact = isinstance(then, dict) \
-        and _lr.handle_key(memo.meta.get(_ops.STAMP_KEYS[0])) in {_lr.handle_key(h) for h in may}
-    if intact and changed is not None and "memo" not in changed:
+    changed = rested_on_changed(memo)
+    if changed is not None:
         what = " and ".join({"format": "the assay format file",
                              "design": "the design or the loop record"}[c] for c in changed)
         return [_lr.note(where, f"{what or 'something it rested on'} changed after this memo's "
                                 "result came back; the return records what was in use then")]
     return [_lr.problem(where, f"the memo is {state.state} and its signature is "
                                f"{state.signed.why}")]
+
+
+def rested_on_changed(memo: Memo) -> list[str] | None:
+    """For a memo whose signature no longer holds and whose result is back:
+    what it rested on that changed afterwards (``format``, ``design``), when
+    that is all that changed. None when the memo itself was changed, or when
+    that cannot be told.
+
+    The signature is one fingerprint of three parts: the memo itself, the
+    assay format file and the design. A return records the three parts as
+    they were when it was filed. So the two cases are told apart by finding
+    the return whose recorded parts give the fingerprint in the memo's
+    signature, and comparing its ``memo`` part with the memo as it is now.
+    Only a stamp that is itself intact counts: the fingerprint of what a
+    return recorded, by someone who may sign this memo. A stamp typed over by
+    hand, or a memo no return of which recorded what was signed, is not told
+    apart, and counts as changed."""
+    try:
+        from . import loop_return as _ret
+        changed = _ret.changed_since_return(memo)
+        then = _ret.signed_parts_then(memo)
+    except ImportError:
+        return None
+    may = [memo.loop.project.lead] if memo.outside else memo.loop.designated
+    intact = isinstance(then, dict) \
+        and _lr.handle_key(memo.meta.get(_ops.STAMP_KEYS[0])) in {_lr.handle_key(h) for h in may}
+    return changed if intact and changed is not None and "memo" not in changed else None
+
+
+def not_as_signed(memo: Memo) -> str:
+    """For a memo whose result is back: "" when its signature holds, or no
+    longer holds only because the assay format file or the design changed
+    after the result came back (a corrected file puts that right). Else the
+    sentence ``loop check`` gives for it, and what a person can do. Accepting
+    a result, building a pack, deciding the cycle and filing a correction all
+    stop on this: a result is signed against the memo that was signed, and
+    not against a text nobody signed."""
+    state = memo_state(memo)
+    if state.state not in (RETURNED, *OUTCOMES) or state.signed.valid:
+        return ""
+    if rested_on_changed(memo) is not None:
+        return ""
+    return (f"memo {memo.id} is {state.state} and its signature is {state.signed.why}. The "
+            "memo itself (its fields, its text or a file beside it) is not what was signed, "
+            "or no return of it records what was. A memo whose result is back is not signed "
+            "again: put the memo back as it was signed (`git diff` and `git log` show what "
+            "changed). A change to the work is a new memo (`murmurent loop memo new "
+            "--repeat-of`)")
 
 
 # --------------------------------------------------------------------------

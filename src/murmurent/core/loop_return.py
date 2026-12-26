@@ -853,6 +853,12 @@ def _file_return(memo: Memo, table: Path | None, *, by: str, originals: list[Pat
         if not reason:
             raise LoopError("a corrected file says why it replaces the earlier one (--reason)")
         _memo.refuse_identifiers(reason, "the reason")
+        # A correction is filed while the memo's signature does not hold only
+        # when what changed is the assay format or the design. A correction
+        # does not stand in for signing a memo that was itself changed.
+        changed = _memo.not_as_signed(memo)
+        if changed:
+            raise LoopError(f"nothing was filed. {changed}")
     elif state.state == RETURNED or (standing is not None and not state.final):
         raise LoopError(
             f"memo {memo.id} already has a return standing (return {standing.k if standing else '?'}"
@@ -1069,6 +1075,9 @@ def to_accept(memo: Memo, by: str, outcome: str = ACCEPTED, reason: str = "") ->
     both = standing_returns(memo)
     if len(both) > 1:
         raise LoopError("not signed: " + two_standing_sentence(memo, both))
+    changed = _memo.not_as_signed(memo)
+    if changed:
+        raise LoopError(f"not signed: {changed}")
     if ret.verdict not in MAY_BE[outcome]:
         can = [o for o, verdicts in MAY_BE.items() if ret.verdict in verdicts]
         raise LoopError(f"return {ret.k} of {memo.id} has the verdict {ret.verdict}; it can be "
