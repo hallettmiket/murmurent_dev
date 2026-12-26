@@ -114,28 +114,97 @@ def local_model_group() -> None:
 
 
 @local_model_group.command("setup")
-@click.option("--file", "file", required=True, metavar="PATH", help="The model file, ending in .gguf.")
+@click.option("--file", "file", default="", metavar="PATH",
+              help="A model file you already have, ending in .gguf. Without it, Inkling 2 Mini is downloaded.")
 @click.option("--name", "alias", default="", help="What to call the model. Default: from the file's name.")
-@click.option("--port", type=click.IntRange(1024, 65535), default=_lm.DEFAULT_PORT, show_default=True)
-@click.option("--context", type=click.IntRange(2048), default=_lm.DEFAULT_CONTEXT, show_default=True,
-              help="How much text the model can hold at once, in tokens (about three quarters of a word).")
+@click.option("--port", type=click.IntRange(1024, 65535), default=None,
+              help=f"Default: {_lm.DEFAULT_PORT}, or the one this model was set up with.")
+@click.option("--context", type=click.IntRange(2048), default=None,
+              help="How much text the model can hold at once, in tokens (about three quarters of a word). "
+                   f"Default: {_lm.DEFAULT_CONTEXT}, or what this model was set up with.")
+@click.option("--inkling", is_flag=True, help="Use Inkling 2 Mini, in place of another model set up here.")
 @click.option("--server", "program", default="", help="The server program. Default: llama-server.")
 @click.option("--no-icon", is_flag=True, help="Do not make the icon.")
-def setup_command(file: str, alias: str, port: int, context: int, program: str, no_icon: bool) -> None:
-    """Say which model file this computer uses, and make the icon for it."""
-    from ..core import launcher as _launcher
+@click.option("--yes", "-y", is_flag=True, help="Do not ask before installing and downloading.")
+def setup_command(file: str, alias: str, port: int | None, context: int | None, inkling: bool, program: str,
+                  no_icon: bool, yes: bool) -> None:
+    """Put a model on this computer, and make the icon that opens it.
 
+    With no options this does everything for Inkling 2 Mini: it checks the
+    computer, installs the two programs the model needs, downloads the model
+    (17.5 GB), starts it once to see that it runs, and makes the icon. It says
+    what it will do and asks first. If it stops, run it again: it carries on.
+    """
+    from ..core import launcher as _launcher
+    from ..core.model_install import INKLING
+
+    if file and inkling:
+        raise click.UsageError("give --file or --inkling, not both")
+    before = _lm.load()
     try:
-        model = _lm.set_up(file, alias=alias, port=port, context=context, program=program)
+        fetched = not file
+        if fetched and not inkling and before and Path(before.file).name != INKLING.file and Path(before.file).is_file():
+            click.echo(f"Keeping {before.alias}, the model set up here. For {INKLING.title} instead, add --inkling.")
+            file, fetched = before.file, False
+        if fetched:
+            file = _fetch_inkling(yes)
+        if before and Path(before.file) == Path(file).expanduser().resolve():
+            alias, port, context = alias or before.alias, port or before.port, context or before.context
+        model = _lm.set_up(file, alias=alias, port=port or _lm.DEFAULT_PORT, context=context or _lm.DEFAULT_CONTEXT,
+                           program=program)
+        click.echo(f"Set up {model.alias} ({model.file}), on port {model.port}.")
+        if not model.opencode:
+            click.echo("OpenCode was not found. Install it (https://opencode.ai), then run this again.")
+        if fetched:
+            click.echo("Starting the model once, to see that it runs.")
+            with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
+                click.echo("It runs.")
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(f"Set up {model.alias} ({model.file}), on port {model.port}.")
-    if not model.opencode:
-        click.echo("OpenCode was not found. Install it (https://opencode.ai), then run this again.")
     if no_icon:
         return
     res = _launcher.create_local_model()
     click.echo(_launcher.where_to_find_local_model(res))
+
+
+def _fetch_inkling(yes: bool) -> str:
+    """The path of Inkling's file, after installing and downloading what is
+    missing. Says what it will do, and asks, before it changes anything."""
+    from ..core import model_install as _mi
+
+    known = _mi.INKLING
+    notes = _mi.check_computer()
+    target = _mi.models_folder(known) / known.file
+    before = _lm.load()
+    if before and Path(before.file).name == known.file and Path(before.file).is_file():
+        target = Path(before.file)     # kept somewhere else by hand
+    if target.is_file():
+        click.echo(f"Found {target}. Checking that it is complete.")
+        if not _mi.is_whole(target, known):
+            raise _lm.LocalModelError(f"{target} is not the complete model file. Move it away or delete it, then run "
+                                      "this again; or, if it is a file you chose, name it with --file")
+        have = True
+    else:
+        have = False
+        _mi.check_disk(target, known)
+    missing = _mi.missing_programs()
+    steps = [f"install {' and '.join(_mi.PROGRAMS[p] for p in missing)} with Homebrew"] if missing else []
+    if not have:
+        steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
+                     f"licence) from huggingface.co into {target.parent}")
+    if before and Path(before.file).name != known.file:
+        steps.append(f"use {known.title} in place of {before.alias}, the model set up here now")
+    for note in notes:
+        click.echo(note)
+    if steps:
+        click.echo("This will:\n" + "\n".join(f"  - {s}" for s in steps))
+        if not yes and not click.confirm("Go ahead?", default=True):
+            raise click.Abort()
+    if missing:
+        _mi.install_programs(missing)
+    if not have:
+        _mi.download(known, target, click.echo)
+    return str(target)
 
 
 @local_model_group.command("open")
@@ -164,7 +233,7 @@ def status_command() -> None:
     """Which model is set up here, and whether it is running."""
     model = _lm.load()
     if model is None:
-        click.echo("No model is set up on this computer. Set one up with: murmurent local-model setup --file <model.gguf>")
+        click.echo("No model is set up on this computer. Set one up with: murmurent local-model setup")
         return
     now = _lm.serving_now(model)
     state = ("running" if now and model.alias in now else

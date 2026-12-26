@@ -524,7 +524,7 @@ def open_session(folder: Path | None = None, *, say: Any = print) -> int:
     model = load()
     if model is None:
         raise LocalModelError("no model is set up on this computer; run: "
-                              "murmurent local-model setup --file <the .gguf model file>")
+                              "murmurent local-model setup")
     program = shutil.which(BINARY) or (model.opencode if os.access(model.opencode, os.X_OK) else None)
     if program is None:
         raise LocalModelError("OpenCode is not installed on this computer (https://opencode.ai)")
