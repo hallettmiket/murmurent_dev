@@ -483,12 +483,178 @@ agent, and a way to keep murmurent's data guards on while the member's other
 settings are off. It gets its own plan and audit, and waits on the account
 decision.
 
-**Step 3: the dashboard panel**, copied from the watch panel: its own
-`/api/queue/panel`, GitHub results kept for 15 minutes, the same-origin check
-on the one button.
+**Step 3: the dashboard panel. Built**, ahead of step 2, and copied from the
+watch panel: its own `/api/queue/panel`, GitHub results kept for 15 minutes,
+the same-origin check on the one button. Its design is in "The dashboard
+panel" below. The panel shows the queue and holds the switch. It starts no
+work: that is step 2, which is still not built.
 
 **Step 4: on a timer.** A systemd user timer recorded in
 `policy/scheduled_jobs.md`.
+
+## The dashboard panel
+
+The design note for step 3, written before the code. The member asked for "an
+animated queue of issues with a play button on top, maybe with a selector for
+each project".
+
+### What the play button is
+
+It is the queue's own switch for one repository. Play does what
+`murmurent queue on` does to the file, and pause what `murmurent queue off`
+does: one line in the repository's `.murmurent.yaml`
+(`issue_queue.set_switch`). **It does not start an agent, a session or a
+job.** Starting work without a person is step 2, which is not designed. The
+panel says so in its own text, so that nobody presses play and waits for work
+to begin.
+
+The switch that decides is the one on the default branch on GitHub. So a
+press of play takes effect only after the file is committed and merged
+through a reviewed pull request. The dashboard commits nothing and pushes
+nothing. Until then the panel shows "stopped", with the reason
+`murmurent queue status` gives: this copy says on, and the default branch
+does not.
+
+Play does not create the queue's four labels, which `murmurent queue on` does
+in a terminal, because the dashboard posts nothing to GitHub. GitHub makes a
+missing label when a command first puts it on an issue.
+
+### What the dashboard never does
+
+It writes the switch and nothing else. It never marks an issue ready: that is
+a person's act in a terminal, and a button on a web page would be a new way
+around that rule. It never picks, claims, renews, releases, submits or cleans.
+It never posts to GitHub and never sets a label. For a ready issue it shows
+the command to type in a session opened in that repository
+(`murmurent queue pick <n>`), as text to copy.
+
+### The server
+
+In its own file, `src/murmurent/dashboard/queue_panel.py`, with one function
+that adds the two routes. `server.py` calls it from one line beside the watch
+routes.
+
+`GET /api/queue/panel?refresh=<bool>` answers for each repository on this
+computer that is set up for murmurent, from the same kept inventory the watch
+panel reads. The repositories are grouped by the project that lists them
+(`issue_queue.owning`); a repository no project lists goes under its own
+name. For each repository, in this order:
+
+1. **Protected work is named and nothing more.** If the most sensitive of the
+   local `.murmurent.yaml` and of every project that lists the repository is
+   `protected`, the answer is the repository's name and that reason, and no
+   call to GitHub is made. No call is made either when the sensitivity
+   cannot be known because the lab's records cannot be read: one unreadable
+   record might be the one that says protected. That repository is shown as
+   stopped, with the reason.
+2. **Switched off in this copy: no call to GitHub.** `decide` asks GitHub
+   before anything else, so it is not called for a repository whose local
+   `.murmurent.yaml` does not turn the queue on. The answer is "off in this
+   copy", and says that GitHub was not asked.
+3. **Switched on in this copy:** the decision exactly as `queue status` works
+   it out (`decide`): may run, or stopped and every reason.
+4. **The issues, as `queue list` works them out (`list_queue`)**, only when
+   the default branch on GitHub also says on, GitHub could be read, and the
+   sensitivity is neither protected nor unknown: ready, claimed (which
+   account, until when), submitted, waiting for a person, and how many open
+   issues are not yet marked ready. This is narrower than `queue list`, which
+   also lists where the default branch says off; the panel makes no call for
+   a queue that GitHub says is off.
+
+What GitHub said is kept for 15 minutes for each repository, and
+`refresh=true` reads again. What is local (the switch, the sensitivity in the
+records) is worked out on every request, so the button's effect shows at
+once. A repository GitHub cannot be read for carries an `error`; the request
+never fails because of one repository.
+
+`POST /api/queue/switch` with JSON `{path, on}` makes the same three checks as
+`POST /api/watch/switch`: the body is JSON, the request's `Origin` matches its
+`Host`, and the path is one of the repositories the inventory lists on this
+computer. The first two were lifted, unchanged, into one small function
+(`dashboard/auth.py`, `from_own_page`) that both routes call. Then
+`set_switch`. The answers are 403 for a request the page did not send, 404
+for a path the inventory does not list or a `.murmurent.yaml` that is a link
+or is missing, 409 when the file is laid out so that one line cannot be
+changed safely (the message says to set it by hand), and 500 when the file
+cannot be written. When the dashboard is reached from another computer and a
+dashboard secret is set, the route needs a signed-in session like every other
+route that changes something.
+
+Everything that came from GitHub was written by other people. Titles are
+cleaned with the queue's own `queue_text.scrub` (characters nobody can see
+are dropped; any word holding a web address, a path or an `@` becomes
+`[removed]`), put on one line and cut to 120 characters. Account names go
+through `clean_word`. Reasons are passed through `queue_text.plain` and cut
+to 300 characters. No web address from GitHub's answer is sent: the page
+builds each link from the owner and name that were read from the clone's
+`origin` and checked, and the issue's number.
+
+### Two things the code decided differently from the first sketch
+
+- **The pull request's number.** `queue list` does not know it: the result
+  comment on the issue does not carry it. The panel shows the number only
+  when this computer submitted the issue and so has it in its own record
+  (what `queue show` prints). Otherwise the card says a draft pull request
+  waits for review and links to the issue, where GitHub shows the pull
+  request that names it.
+- **The count of open issues not yet marked ready.** `list_queue` reads every
+  open issue but returned only those in the queue. `Listing` gained one
+  number, `open_issues`, so the panel can count without a second request.
+
+### The page
+
+In its own file, `docs/designer_dashboard/hifi-queue.jsx`, which sets
+`window.QueuePanel`. One script tag in the dashboard's page, one line in
+`server.py` to serve the file, and one block in `App`, directly after the
+Claude Code launcher. No new library and no build step.
+
+- On top: a **project selector**, a refresh button with the time read and
+  whether the answer came from the kept copy, and for each repository of the
+  chosen project the **play or pause button** with the state in words beside
+  it: on, off, or stopped and the first reason, with the others one click
+  away.
+- **The queue**: three lanes from left to right, "Ready", "In a session" and
+  "Submitted", each issue a card with its number, its cleaned title and a
+  link. A ready card also shows the pick command. While the switch is on and
+  the queue may run, the Ready lane moves gently: cards ease in and a stripe
+  travels along the top of the lane. When the queue is off or stopped the
+  lanes are still and grey, with the reason. The motion is CSS only and is
+  turned off for a reader whose system asks for reduced motion.
+- Under the lanes: issues waiting for a person, and the count of open issues
+  not yet marked ready, with the sentence that a member marks one ready in a
+  terminal.
+- The panel is hidden when this computer has no repository set up for
+  murmurent. A field missing from the server's answer never breaks the page.
+
+### Files
+
+| File | Holds |
+|---|---|
+| `src/murmurent/dashboard/queue_panel.py` | The two routes, when GitHub is asked, and what is sent to the page. |
+| `src/murmurent/dashboard/auth.py` | `from_own_page`, the check both switches make. |
+| `src/murmurent/dashboard/server.py` | Three small changes: the call that adds the routes, the line that serves the page's file, and the watch switch calling the shared check. |
+| `src/murmurent/core/issue_queue.py` | `Listing.open_issues`. |
+| `docs/designer_dashboard/hifi-queue.jsx` | The page. |
+| `docs/designer_dashboard/hifi-app.jsx`, `Murmurent Dashboard Hi-Fi.html` | One block in `App`; one script tag. |
+| `tests/test_queue_panel.py` | Tests against the stand-in for GitHub. The page's file is checked as text; no test opens it in a browser. |
+
+### Alternatives rejected
+
+- **A ready button on the page.** It would let a web request stamp an issue,
+  which the terminal-only rule exists to prevent.
+- **Play that starts a session.** That is step 2 and needs its own plan and
+  audit.
+- **Asking GitHub for every repository.** A switched-off repository would
+  cost several requests per load for a queue nobody uses.
+- **One more request per submitted issue to find its pull request.** The
+  issue's own page already shows it.
+
+### Not built
+
+- `murmurent queue play`, the play that starts work (step 2).
+- Running on a timer (step 4).
+- A view of the queue on another computer: the panel reads this computer's
+  repositories only.
 
 ## What this does not do
 

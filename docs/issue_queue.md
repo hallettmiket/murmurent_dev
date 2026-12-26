@@ -189,6 +189,60 @@ between a comment and its label, `list` says the labels are out of step, and
 the next command that changes the issue (`ready`, `pick`, `renew`, `release`
 or `submit`) sets them right.
 
+## On the dashboard
+
+The [dashboard](dashboard.md) has a panel named **The shared issue queue**. It
+shows the queue and it holds the switch. **It starts no session, no agent and
+no job**, and it never marks an issue ready, takes one or sends anything to
+GitHub. Those stay commands that a person types.
+
+- **Project**: a selector on top chooses one project. Its repositories on
+  this computer are listed below it. A repository that no project lists
+  appears under its own name.
+- **Play and pause**: one button for each repository. Play writes `queue: on`
+  into `.murmurent.yaml` in your copy and pause writes `queue: off`, as
+  `murmurent queue on` and `off` do. The page asks first. Nothing is
+  committed or pushed, so the setting takes effect only when you commit the
+  file and it is merged into the default branch through a reviewed pull
+  request. Until then the panel reads "stopped" and says why. Play does not
+  create the four labels; `murmurent queue on` in a terminal does.
+- **The state**, in words beside the button: "on" when the queue may run;
+  "off" when your copy does not turn it on; "stopped" with the first reason
+  `murmurent queue status` gives, and the other reasons one click away.
+- **Three lanes**: "Ready", "In a session" (which account holds the issue,
+  and until when) and "Submitted". Each issue is a card with its number, its
+  title and a link to it on GitHub. A ready card shows the command that takes
+  it, `murmurent queue pick <n>`, to type in a session opened in that
+  repository. While the queue may run, the Ready lane moves gently. When the
+  queue is off or stopped, the lanes are grey and still. If your system asks
+  for reduced motion, nothing moves.
+- **Under the lanes**: issues waiting for a person, and how many open issues
+  are not yet marked ready, with the command a project member types in a
+  terminal to mark one, `murmurent queue ready <n>`.
+
+What the panel leaves out or changes:
+
+- A title is shown on one line of at most 120 characters. Any word in it that
+  holds a web address, a file path or an `@` is replaced by `[removed]`. The
+  link opens the issue, where the title stands in full.
+- An issue with no valid stamp is counted and never shown, as in `list`.
+- A submitted card shows the pull request's number only when this computer
+  submitted the issue. Otherwise it links to the issue, whose page on GitHub
+  shows the pull request that names it.
+- A protected project is named with that reason and nothing else.
+
+**When GitHub is asked.** Only for a repository whose own copy turns the
+queue on. For a repository that is off in your copy the panel says "off" and
+does not ask, so if the default branch says on and your copy is behind, pull
+first. The issues are read only when the default branch also says on.
+GitHub's answer is kept for 15 minutes; **↻ refresh** reads it again. The
+switch in your copy is read every time the page loads.
+
+**From another computer.** When the dashboard is reached over a tunnel and a
+dashboard secret is set, the play button needs a signed-in session, like every
+button that changes something. Reading the panel does not, like the rest of
+the dashboard.
+
 ## Taking an issue
 
 ```
@@ -686,7 +740,9 @@ built.
   no means to push or to talk to GitHub. It has its own plan and audit to
   come.
 - Limits on how much a run may use, and the `STOPPED AT LIMIT` result.
-- A panel on the dashboard, and running on a timer.
+- Running on a timer.
+- A play button that starts work. The play button on the dashboard is the
+  queue's switch and starts nothing (see "On the dashboard").
 - Listing across repositories, and assigning the issue to the member's
   account.
 

@@ -667,3 +667,18 @@ def test_the_page_clashes_with_no_name_in_the_main_file_and_is_balanced():
     # a rough check only, not a parse: each kind of bracket closes as often as it opens
     for opened, closed in ("()", "[]", "{}"):
         assert JSX.count(opened) == JSX.count(closed), opened
+
+
+# ---- the documents --------------------------------------------------------------------------
+
+def test_the_design_and_the_guides_describe_the_panel():
+    plan = (ROOT / "docs" / "issue_queue_plan.md").read_text(encoding="utf-8")
+    guide = (ROOT / "docs" / "issue_queue.md").read_text(encoding="utf-8")
+    board = (ROOT / "docs" / "dashboard.md").read_text(encoding="utf-8")
+    assert "## The dashboard panel" in plan and "**Step 3: the dashboard panel. Built**" in plan
+    assert "## On the dashboard" in guide and "starts no session" in " ".join(guide.split())
+    assert "issue_queue.md#on-the-dashboard" in board
+    section = plan[plan.index("## The dashboard panel"):plan.index("## What this does not do")]
+    on_board = guide[guide.index("## On the dashboard"):]
+    for text in (section, on_board[:on_board.index("\n## ", 4)], JSX):
+        assert "\u2014" not in text                             # the house style: no em dash
