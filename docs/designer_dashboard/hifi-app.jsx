@@ -8456,6 +8456,15 @@ function App() {
           <CCLaunchBar span="c-12" />
         </div>
 
+        {/* The shared issue queue (hifi-queue.jsx): a project selector, the
+            queue's switch for each repository, and the issues as three lanes.
+            Skipped when that file did not load, so the page still opens. */}
+        {typeof QueuePanel !== "undefined" && (
+          <div className="grid" style={{marginBottom:14}}>
+            <QueuePanel span="c-12" />
+          </div>
+        )}
+
         {/* Repo inventory: this machine's repos + the GitHub org, one
             column for this machine (#94). Cached weekly, on-demand
             refresh. Per-row "↑ adopt" / "Install on <machine>" pre-fill
