@@ -584,6 +584,34 @@ def test_a_protected_project_is_found_by_an_older_form_of_the_clones_origin(worl
     assert world.hubs.gh() == []
 
 
+@pytest.mark.parametrize("pasted", [
+    "https://github.com/example-lab/patient_code/tree/main",
+    "https://github.com/example-lab/patient_code/pull/12",
+    "https://github.com/example-lab/patient_code?tab=readme-ov-file",
+    "https://github.com/example-lab/patient_code#readme",
+    "<https://github.com/example-lab/patient_code>",
+    "[code](https://github.com/example-lab/patient_code)",
+    "https://github.com/example-lab/patient_code.git,",
+    "origin git@github.com:example-lab/patient_code.git (push)",
+    "https://github.com/example-lab/patient_code\u200b",
+])
+def test_a_protected_project_is_found_by_an_address_pasted_into_its_record(world, pasted):
+    """The record gives the address as a person pastes it from a browser or a
+    terminal. The panel names the project as protected, play is refused and
+    GitHub is not asked."""
+    folder, _ = world.repo("local_folder_name", marker=OFF, project=None,
+                           slug="example-lab/patient_code")
+    world.projects.append(cp.CertProject(
+        name="patient_project", lab="x", lead="@pi", members=("@pi",), sensitivity="protected",
+        repos=(cp.RepoRef(name="code", remote_url=pasted),)))
+    client = world.client()
+    (project,) = client.get("/api/queue/panel").json()["projects"]
+    assert project["project"] == "patient_project" and project["repos"][0]["state"] == "protected"
+    r = client.post("/api/queue/switch", json={"path": str(folder), "on": True})
+    assert r.status_code == 409 and (folder / ".murmurent.yaml").read_text() == OFF
+    assert world.hubs.gh() == []
+
+
 def test_the_switch_answers_409_for_a_file_that_is_not_utf8(world):
     folder, _ = world.repo("alpha_code", marker=OFF)
     (folder / ".murmurent.yaml").write_bytes(b"# caf\xe9\nsensitivity: standard\n")
