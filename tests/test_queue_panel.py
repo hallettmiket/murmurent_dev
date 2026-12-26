@@ -518,11 +518,89 @@ def test_a_hostile_title_arrives_cleaned_and_cut(world, title):
     shown = card["title"]
     assert shown == qp.clean_title(title)
     assert 0 < len(shown) <= qp.TITLE_MAX
-    assert "<" not in shown and "\n" not in shown and "\t" not in shown
+    # nothing that could open a tag, and no HTML entity for the reader to see as letters
+    assert not re.search(r"<[A-Za-z/!?]", shown) and "&lt;" not in shown
+    assert "\n" not in shown and "\t" not in shown
     assert not any(qt.unseen(ch) for ch in shown)
     assert "evil" not in shown and "://" not in shown and "@" not in shown
     # no address taken from GitHub's answer is sent at all; the page builds its own links
     assert "://" not in r.text and "html_url" not in r.text
+
+
+@pytest.mark.parametrize("title, shown", [
+    ("Drop samples with counts < 5", "Drop samples with counts < 5"),
+    ("Compare a <-> b", "Compare a <-> b"),
+    ("Use R&D budget table", "Use R&D budget table"),
+    ("Show <b>bold", "Show \u2039b>bold"),
+])
+def test_a_less_than_sign_reads_as_written_unless_it_could_open_a_tag(title, shown):
+    assert qp.clean_title(title) == shown
+
+
+def test_the_kept_copy_is_dropped_when_the_records_change(world):
+    folder, hub = world.repo("alpha_code")
+    fill(hub)
+    client = world.client()
+    assert only(client.get("/api/queue/panel").json())["state"] == "run"
+    asked = len(world.hubs.gh())
+    world.clock[0] += 60
+    assert only(client.get("/api/queue/panel").json())["from_cache"] is True
+    assert len(world.hubs.gh()) == asked                       # the kept copy, no call
+    world.projects[0].sensitivity = "restricted"               # and nobody allowed the queue
+    e = only(client.get("/api/queue/panel").json())
+    assert e["state"] == "stopped" and e["run"] is False and e["from_cache"] is False
+
+
+def test_refresh_reads_again_only_for_the_dashboards_own_page_and_not_at_once(world):
+    folder, hub = world.repo("alpha_code")
+    fill(hub)
+    client = world.client()
+    client.get("/api/queue/panel")
+    asked = len(world.hubs.gh())
+    for _ in range(5):                                          # at once: the copy just read
+        client.get("/api/queue/panel?refresh=true")
+    assert len(world.hubs.gh()) == asked
+    world.clock[0] += qp.REREAD_FLOOR + 1
+    for _ in range(5):                                          # a page on another site
+        client.get("/api/queue/panel?refresh=true", headers={"Sec-Fetch-Site": "cross-site"})
+    assert len(world.hubs.gh()) == asked
+    client.get("/api/queue/panel?refresh=true", headers={"Sec-Fetch-Site": "same-origin"})
+    assert len(world.hubs.gh()) > asked
+
+
+def test_a_protected_project_is_found_by_an_older_form_of_the_clones_origin(world):
+    folder, hub = world.repo("local_folder_name", marker=OFF, project=None,
+                             slug="example-lab/patient_code")
+    hub.remote_url = "https://someone@github.com/example-lab/patient_code.git"
+    world.projects.append(cp.CertProject(
+        name="patient_project", lab="x", lead="@pi", members=("@pi",), sensitivity="protected",
+        repos=(cp.RepoRef(name="code",
+                          remote_url="https://github.com/example-lab/patient_code"),)))
+    client = world.client()
+    (project,) = client.get("/api/queue/panel").json()["projects"]
+    assert project["project"] == "patient_project" and project["repos"][0]["state"] == "protected"
+    r = client.post("/api/queue/switch", json={"path": str(folder), "on": True})
+    assert r.status_code == 409 and (folder / ".murmurent.yaml").read_text() == OFF
+    assert world.hubs.gh() == []
+
+
+def test_the_switch_answers_409_for_a_file_that_is_not_utf8(world):
+    folder, _ = world.repo("alpha_code", marker=OFF)
+    (folder / ".murmurent.yaml").write_bytes(b"# caf\xe9\nsensitivity: standard\n")
+    before = (folder / ".murmurent.yaml").read_bytes()
+    for on in (True, False):
+        r = world.client().post("/api/queue/switch", json={"path": str(folder), "on": on})
+        assert r.status_code == 409, r.text
+    assert (folder / ".murmurent.yaml").read_bytes() == before
+
+
+def test_the_switch_keeps_windows_line_ends(world):
+    folder, _ = world.repo("alpha_code", marker=OFF)
+    (folder / ".murmurent.yaml").write_bytes(b"sensitivity: standard\r\nqueue: off\r\nname: x\r\n")
+    r = world.client().post("/api/queue/switch", json={"path": str(folder), "on": True})
+    assert r.status_code == 200, r.text
+    assert (folder / ".murmurent.yaml").read_bytes() == (
+        b"sensitivity: standard\r\nqueue: on\r\nname: x\r\n")
 
 
 def test_clean_title_keeps_an_ordinary_title_and_marks_what_it_took_out():
@@ -652,7 +730,9 @@ def test_the_dashboard_serves_the_panel_its_file_and_its_script_tag(dashboard):
 def test_the_page_is_wired_in_three_places():
     html = (PAGES / "Murmurent Dashboard Hi-Fi.html").read_text(encoding="utf-8")
     tags = re.findall(r'<script type="text/babel" src="([^"]+)"></script>', html)
-    assert tags == ["hifi-data.jsx", "hifi-notebook.jsx", "hifi-queue.jsx", "hifi-app.jsx"]
+    # in this order, whatever other panel's file sits among them
+    ours = ["hifi-data.jsx", "hifi-notebook.jsx", "hifi-queue.jsx", "hifi-app.jsx"]
+    assert [tag for tag in tags if tag in ours] == ours and tags[-1] == "hifi-app.jsx"
 
     server = (ROOT / "src" / "murmurent" / "dashboard" / "server.py").read_text()
     assert '_register_static_alias(app, "hifi-queue.jsx", STATIC_DIR / "hifi-queue.jsx")' in server

@@ -231,6 +231,19 @@ What the panel leaves out or changes:
   submitted the issue. Otherwise it links to the issue, whose page on GitHub
   shows the pull request that names it.
 - A protected project is named with that reason and nothing else.
+- What this computer knows is worked out on every request: the switch, and
+  what the lab's records say about the project (its sensitivity, who allowed
+  what). If the records change, the kept copy of GitHub's answer is dropped
+  and GitHub is asked again.
+- Refresh reads GitHub again only when the request comes from the dashboard's
+  own page, and not within 30 seconds of the last read. A page on another
+  site that makes your browser ask gets the kept copy.
+- A project is found from the clone's origin in the older address forms too
+  (https with a user name in front, say), so a protected project that lists a
+  repository by its address is still recognised.
+- Names of projects and repositories are cleaned and cut like text from
+  GitHub. A `<` in a title reads as written unless it could open a tag,
+  where a look-alike character stands in for it.
 - The play button cannot turn the queue on for protected work, or for a
   repository whose sensitivity cannot be read because the lab's records
   cannot be read. The page shows no button for protected work, and the server

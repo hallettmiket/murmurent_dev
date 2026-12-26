@@ -816,7 +816,12 @@ def set_switch(repo: Path | str, on: bool) -> Path:
     if not target.is_file():
         raise QueueError(f"{Path(repo).name} has no {MARKER_FILENAME}; make it murmurent-ready "
                          "first (murmurent repo adopt)")
-    before = target.read_text(encoding="utf-8")
+    # Read and written without changing line ends: a file kept with Windows
+    # line ends keeps them, so the change stays one line in a diff.
+    with open(target, encoding="utf-8", newline="") as handle:
+        raw = handle.read()
+    crlf = "\r\n" in raw and raw.count("\r\n") == raw.count("\n")
+    before = raw.replace("\r\n", "\n") if crlf else raw
     try:
         old = _read_yaml(before)
     except (yaml.YAMLError, ValueError):
@@ -842,7 +847,8 @@ def set_switch(repo: Path | str, on: bool) -> Path:
         if kept != {k: v for k, v in old["queue"].items() if k != "enabled"}:
             raise QueueError(f"the queue: block in {target} could not be changed without "
                              "touching its other lines; set enabled by hand")
-    target.write_text(after, encoding="utf-8")
+    with open(target, "w", encoding="utf-8", newline="") as handle:
+        handle.write(after.replace("\n", "\r\n") if crlf else after)
     return target
 
 

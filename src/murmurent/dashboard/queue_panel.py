@@ -49,6 +49,11 @@ REASON_MAX = 300
 _TITLE_READ = 2000
 #: At most this many cards are sent for one lane; the rest are counted.
 LANE_MAX = 50
+#: A refresh does not read GitHub again for a repository it read less than
+#: this many seconds ago, however often it is asked.
+REREAD_FLOOR = 30
+#: A project's or a repository's name is cut to this many characters.
+NAME_MAX = 120
 
 STATE_RUN = "run"                # the queue may run here
 STATE_STOPPED = "stopped"        # switched on in this copy, and something stops it
@@ -60,11 +65,9 @@ OFF_REASON = ("off in this copy: its .murmurent.yaml does not turn the queue on.
               "not asked. The setting that counts is the one on the default branch, so pull "
               "first if this copy may be behind")
 SWITCH_NOTE = ("Written in .murmurent.yaml of this copy. No session, agent or job was started, "
-               "and nothing was committed or pushed. The setting takes effect for everyone "
-               "once the file is committed and merged into the default branch through a "
-               "reviewed pull request.")
-LABELS_NOTE = (" The queue's four labels are not created from the dashboard; murmurent queue "
-               "on in a terminal creates them.")
+               "and nothing was committed or pushed. It takes effect for everyone once the "
+               "file is merged into the default branch through a reviewed pull request.")
+LABELS_NOTE = " The queue's labels are made by murmurent queue on in a terminal, not here."
 
 #: The address ``submit`` saved in this computer's own record of an issue.
 _PULL = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/(\d{1,9})")
@@ -89,11 +92,27 @@ def clean_title(text: object) -> str:
     :data:`TITLE_MAX` characters. It was written by someone else, perhaps
     someone outside the project, so it goes through the queue's own
     ``queue_text.scrub``: characters nobody can see are dropped; a word that
-    holds a web address, a path or an ``@`` becomes ``[removed]``; and no
-    ``<`` is left. The page links to the issue, where the title stands in
+    holds a web address, a path or an ``@`` becomes ``[removed]``. A ``<``
+    stays as written unless it could open a tag, where it becomes a
+    look-alike. The page links to the issue, where the title stands in
     full."""
     raw = _qt.normalise(text)[:_TITLE_READ]
-    return _cut(" ".join(_qt.scrub(raw, local={}, limit=10 * _TITLE_READ).split()), TITLE_MAX)
+    shown = " ".join(_qt.scrub(raw, local={}, limit=10 * _TITLE_READ).split())
+    # ``scrub`` writes ``<`` as ``&lt;`` for text that goes into a pull
+    # request. The page shows a title as text, never as HTML, so a reader
+    # would see the letters "&lt;". The sign is put back where it cannot
+    # open a tag ("counts < 5", "a <-> b"); where it could ("<img"), it
+    # becomes the look-alike "‹", so no entity and no tag is ever sent.
+    shown = re.sub(r"&lt;(?=[A-Za-z/!?])", "\u2039", shown).replace("&lt;", "<")
+    return _cut(shown, TITLE_MAX)
+
+
+def clean_name(text: object) -> str:
+    """A project's or a repository's name on one line of at most
+    :data:`NAME_MAX` characters, with every character nobody can see shown as
+    its number. Names come from the lab's records and from folders on this
+    computer, not from GitHub, and are cleaned all the same."""
+    return _cut(" ".join(_qt.plain(text).split()), NAME_MAX)
 
 
 def clean_reason(text: object) -> str:
@@ -203,6 +222,30 @@ def _ask_github(repo: Path, repo_name: str, owner: str, name: str, pool: list[An
     return out
 
 
+def _slugs(repo: Path, runner: _q.Runner | None) -> tuple[str, str, str, str]:
+    """``(owner, name, slug for the records, why not)`` of a clone's origin.
+
+    ``owner`` and ``name`` are set only when the origin is one of the four
+    forms the queue itself fetches from (``origin_slug``); GitHub is asked
+    about nothing else. The third value is for finding the project that
+    lists the repository, and is read more widely, as the records' own
+    reader reads an address: a clone whose origin is an older form (https
+    with a user name in front, say) is still the same repository, and a
+    protected project that lists it by address must still be found."""
+    try:
+        owner, name = _q.origin_slug(repo, runner)      # local: asks git, not GitHub
+        return owner, name, f"{owner}/{name}", ""
+    except _lr.ReportError as exc:
+        why = clean_reason(exc)
+    try:
+        text = _q._git(["remote", "get-url", "--all", "origin"], repo, runner, check=False)
+    except Exception:  # noqa: BLE001 - no origin, or git could not be run
+        text = ""
+    wide = {_q._record_slug(line) for line in str(text or "").split("\n") if line.strip()}
+    loose = next(iter(wide)) if len(wide) == 1 and None not in wide else ""
+    return "", "", loose or "", why
+
+
 def _records() -> tuple[list[Any] | None, str]:
     """The lab's project records, read strictly, or ``None`` and why not."""
     try:
@@ -236,19 +279,16 @@ def _entry(name: str, clone: dict, pool: list[Any] | None, pool_error: str,
     path = str(clone.get("path") or "")
     repo = Path(path)
     repo_name = _repo.repo_name(repo)
-    try:
-        owner, gh_name = _q.origin_slug(repo, runner)      # local: asks git, not GitHub
-        slug_error = ""
-    except _lr.ReportError as exc:
-        owner = gh_name = ""
-        slug_error = clean_reason(exc)
+    owner, gh_name, for_records, slug_error = _slugs(repo, runner)
     slug = f"{owner}/{gh_name}" if owner else ""
-    owners = sorted(str(p.name) for p in _q.owning(pool, repo_name, slug)) if pool else []
+    owners = (sorted(clean_name(p.name) for p in _q.owning(pool, repo_name, for_records))
+              if pool else [])
+    name = clean_name(name)
     project = owners[0] if owners else name
 
     marker = read_marker(repo) or {}
     setting = _q.parse_setting(marker.get("queue"))
-    verdict = _sensitivity(repo_name, slug, marker, setting, pool, pool_error)
+    verdict = _sensitivity(repo_name, for_records, marker, setting, pool, pool_error)
     if _sens.is_protected(verdict.tier):
         reason = verdict.stops[0] if verdict.stops else "the queue never runs on protected work"
         return project, bool(owners), {"repo": name, "state": STATE_PROTECTED,
@@ -271,14 +311,21 @@ def _entry(name: str, clone: dict, pool: list[Any] | None, pool_error: str,
     elif not slug:
         entry.update(state=STATE_STOPPED, stops=[slug_error])
     else:
+        # What GitHub said is kept; what this computer knows is not. The
+        # kept answer holds a decision that rests on the records (their
+        # sensitivity, who allowed what), so it is used only while those
+        # local facts are what they were when GitHub was asked.
+        local = repr((slug, verdict.tier, verdict.stops, verdict.projects, setting, owners))
         held = kept.get(path)
-        fresh = (held is not None and not refresh and moment - held[0] < KEEP_SECONDS
-                 and held[1].get("slug") == slug)
+        age = moment - held[0] if held is not None else KEEP_SECONDS
+        fresh = (held is not None and held[1].get("local") == local and age < KEEP_SECONDS
+                 and (not refresh or age < REREAD_FLOOR))
         if not fresh:
-            held = (moment, _ask_github(repo, repo_name, owner, gh_name, pool or [], runner,
-                                        moment))
+            answer = _ask_github(repo, repo_name, owner, gh_name, pool or [], runner, moment)
+            answer["local"] = local
+            held = (moment, answer)
             kept[path] = held
-        entry.update({k: v for k, v in held[1].items() if k not in ("slug", "notes")})
+        entry.update({k: v for k, v in held[1].items() if k not in ("slug", "notes", "local")})
         entry["notes"] = entry["notes"] + list(held[1].get("notes") or [])
         entry.update(asked_github=True, from_cache=fresh)
     entry["notes"] = entry["notes"] + list(entry.pop("list_notes", []) or [])
@@ -297,7 +344,7 @@ def panel(clones: Iterable[tuple[str, dict]], kept: dict[str, tuple[float, dict]
     pool, pool_error = _records()
     groups: dict[str, dict[str, Any]] = {}
     for name, clone in clones:
-        name = str(name or "")
+        name = clean_name(name)
         try:
             project, listed, entry = _entry(name, clone, pool, pool_error, kept, refresh, runner,
                                             moment)
@@ -330,6 +377,7 @@ def register(app: FastAPI, local_ready_clones: Clones, *, runner: _q.Runner | No
 
     @app.get("/api/queue/panel")
     def get_queue_panel(
+        request: Request,
         refresh: bool = Query(False, description="Read GitHub again instead of the copy kept "
                                                  "for 15 minutes."),
     ) -> dict:
@@ -339,12 +387,22 @@ def register(app: FastAPI, local_ready_clones: Clones, *, runner: _q.Runner | No
         whether its own copy turns the queue on, what ``murmurent queue
         status`` says there, and the issues ``murmurent queue list`` shows.
         GitHub is asked only where the repository's own copy turns the queue
-        on, and its answer is kept for 15 minutes. Protected work is named
+        on, and its answer is kept for 15 minutes. ``refresh`` reads again,
+        but only when the request comes from the dashboard's own page, and
+        not within 30 seconds of the last read. Protected work is named
         with its reason and nothing else. A repository GitHub cannot be read
         for carries an ``error``; the request itself never fails for it.
         Reads only.
         """
-        return panel(local_ready_clones(), kept, refresh=refresh, runner=runner, moment=clock())
+        # A page on another site, open in the same browser, can make the
+        # browser send this request. It may have the kept copy; it may not
+        # make this computer read GitHub again. Browsers say where a request
+        # came from in ``Sec-Fetch-Site``; a program that is not a browser
+        # sends no such header and is the member's own.
+        site = (request.headers.get("sec-fetch-site") or "same-origin").strip().lower()
+        own = site in ("same-origin", "none")
+        return panel(local_ready_clones(), kept, refresh=refresh and own, runner=runner,
+                     moment=clock())
 
     @app.post("/api/queue/switch")
     def post_queue_switch(body: QueueSwitchBody, request: Request) -> dict:
@@ -368,19 +426,21 @@ def register(app: FastAPI, local_ready_clones: Clones, *, runner: _q.Runner | No
         repo = Path(body.path)
         marker = repo / _q.MARKER_FILENAME
         if marker.is_symlink() or not marker.is_file():
-            raise HTTPException(status_code=404,
-                                detail=f"{repo.name} has no {_q.MARKER_FILENAME} of its own")
+            raise HTTPException(status_code=404, detail=clean_reason(
+                f"{repo.name} has no {_q.MARKER_FILENAME} of its own"))
         if body.on:
             # The page offers no play button for protected work, and the
             # route does not rely on the page: it refuses too. Work whose
             # sensitivity cannot be read might be protected, so it is refused
             # as well. Turning the queue off is always allowed.
             repo_name = _repo.repo_name(repo)
+            slug = _slugs(repo, runner)[2]
             try:
-                slug = "/".join(_q.origin_slug(repo, runner))
-            except _lr.ReportError:
-                slug = ""
-            found = read_marker(repo) or {}
+                found = read_marker(repo) or {}
+            except (ValueError, OSError) as exc:
+                raise HTTPException(status_code=409, detail=clean_reason(
+                    f"{_q.MARKER_FILENAME} could not be read ({exc.__class__.__name__}), "
+                    "so nothing was changed")) from exc
             pool, pool_error = _records()
             verdict = _sensitivity(repo_name, slug, found, _q.parse_setting(found.get("queue")),
                                    pool, pool_error)
@@ -393,8 +453,14 @@ def register(app: FastAPI, local_ready_clones: Clones, *, runner: _q.Runner | No
         except _q.QueueError as exc:
             # The file is laid out in a way one line cannot change safely.
             raise HTTPException(status_code=409, detail=clean_reason(exc)) from exc
+        except ValueError as exc:
+            # Not text murmurent can read (not UTF-8, say): nothing is written.
+            raise HTTPException(status_code=409, detail=clean_reason(
+                f"{_q.MARKER_FILENAME} is not text that can be read ({exc.__class__.__name__}), "
+                "so nothing was changed")) from exc
         except OSError as exc:
-            raise HTTPException(status_code=500, detail=f"could not write: {exc}") from exc
+            raise HTTPException(status_code=500,
+                                detail=clean_reason(f"could not write: {exc}")) from exc
         kept.pop(body.path, None)
-        return {"ok": True, "repo": known[body.path], "on": body.on,
+        return {"ok": True, "repo": clean_name(known[body.path]), "on": body.on,
                 "note": SWITCH_NOTE + (LABELS_NOTE if body.on else "")}
