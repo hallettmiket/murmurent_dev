@@ -452,11 +452,127 @@ challenge, a budget threshold).
    stage the loop is in (bookworm, blacksmith, adversary, and where the design
    calls for them the lawyer and the conscience), then stops for the sign-off.
    It is never put on a timer.
-3. **The dashboard board.**
+3. **The dashboard board.** Built. Its design, and what is not built, are in
+   "Step 3: the dashboard board" below.
 4. **Cores and other labs**: `memo export`, booking a core from a memo, the
    request board (after the SEA decision).
 5. **`analyze --run`** for shared loops, and **model-driven loops**, each
    after its own design and audit. Adapters for robots and cloud laboratories.
+
+## Step 3: the dashboard board
+
+The board is one panel of the dashboard (`murmurent dashboard --hifi`). It
+shows every loop in the repositories on this computer: the cycle, the four
+stages, each memo, what is signed, and who each step is waiting on. The guide
+for members is [On the dashboard](lab_loop.md#on-the-dashboard).
+
+### The design
+
+1. **The board only reads.** It has no button that changes anything and no
+   route that writes. Signing a design, a memo, a return or a decision is a
+   person's act in a terminal, and a button on a web page would be a second
+   way to do it. Where a step is waiting, the card shows the command to type,
+   as text to copy.
+2. **One source.** The board shows what `murmurent loop status`,
+   `loop memo list`, `loop memo show` and `loop check` show, and works it out
+   with the same functions (`core/loop_status.py` and the modules it reads).
+   It holds no second copy of their rules. Whether a record is signed is
+   worked out from its signature on every request, never from a status word.
+3. **Two routes, both read-only**, in `src/murmurent/dashboard/loop_board.py`:
+   - `GET /api/loop/board` answers for every murmurent-ready repository on
+     this computer that has a `loops/` folder. It is worked out on every
+     request from files on this computer. It makes no network call and no
+     GitHub call. A loop that cannot be read carries an `error` line, and the
+     other loops still answer.
+   - `GET /api/loop/check?path=<repository>&loop=<name>` answers what
+     `murmurent loop check` reports for one loop. It runs only when asked,
+     because the check reads the filed result tables again and may take time.
+     `path` and `loop` must be a repository and a loop that the board itself
+     lists. Anything else is answered "not found" (404), and a path taken
+     from the request is never opened.
+4. **What the board may show depends on the project's sensitivity.** The
+   dashboard can be opened from another computer through a tunnel, and the
+   routes that only read ask for no session, so the rule below is the
+   protection. A project whose sensitivity is missing or unknown is treated as
+   protected.
+
+   | Shown | standard | restricted | protected, or unknown |
+   |---|---|---|---|
+   | the loop's name, its project, how much is left to people | yes | yes | yes |
+   | the cycle and its stage | yes | yes | yes |
+   | each memo's identifier, make or test, state, signed or not | yes | yes | yes |
+   | the question; hypothesis or selection; the limit on cycles | yes | yes | no |
+   | people: the lead, the designated members, who a memo is for, who signed, who a step waits on | yes | yes | no |
+   | dates: due, signed on | yes | yes | no |
+   | the design's state, the audit's verdict word, whether the loop record is signed | yes | yes | no |
+   | the next step and the notes beside a memo, as `loop status` prints them | yes | yes | no |
+   | how many returns a memo has, the standing return's verdict and outcome | yes | yes | no |
+   | the context packs and the decision (its identifier, choice and outcome) | yes | yes | no |
+   | what `loop check` says, sentence by sentence | yes | yes | no: only problem or note, and the record's path |
+   | a memo's title; the audit's whole verdict line | yes | no | no |
+   | the history lines of a record (who, when, what, and the reason typed) | yes | no | no |
+   | a measured value, a row of a table, a sample's name, the text of a report, a design, a memo, an analysis or a decision, a count of rows or samples | never | never | never |
+
+   The restricted column is what `loop status` and `loop memo list` print
+   for such a project. The protected column is stricter than those commands:
+   they print to the terminal of someone working in the repository, and the
+   board answers a browser.
+5. **Text from records is sent as plain text**, each line cut to 300
+   characters (600 for a sentence of the check), with control characters
+   replaced. The page shows it as text and builds no link from it.
+6. **The page** is its own file, `docs/designer_dashboard/hifi-loop.jsx`. On
+   top: a choice of loop (grouped by project) and of cycle (the current one
+   to begin with), a refresh button with the time read, and a line of facts.
+   Below: a scale from "people do the work" to "a model does the work" with
+   the loop's place marked, then the four stages as four columns (Design,
+   Make, Test, Analyze) with the current one marked. Each memo is a card;
+   cards that wait on a person come first. Opening a card shows its history
+   where the table above allows, and what its signature covers. A "check"
+   button asks the check route and lists the problems and notes. The board
+   hides itself when no repository on this computer has a loop.
+
+### Where the build differs from the design
+
+The design above was written before the code. These points were found while
+building, and in each the more cautious reading was taken.
+
+- **The record's word is `involvement`.** How much of a loop is left to
+  people is the loop record's `involvement` (`people_led`, `shared`). Its
+  `kind` is another thing: `hypothesis` or `selection`. The scale shows the
+  first, and the facts line the second.
+- **A request that only reads asks for no session.** The dashboard's session
+  check (`dashboard/auth.py`) covers requests that change something. The
+  watch panel's reading route is open, and the board's two routes are open in
+  the same way. So the rule by sensitivity is the only protection, and it was
+  made stricter for a protected project than the commands are.
+- **A loop that cannot be read gives one fixed sentence.** The reason is not
+  sent: a loop whose project cannot be read has no known sensitivity, and the
+  reason may quote the record. The sentence names the command that prints
+  the reason.
+- **A restricted project shows no history lines and no memo titles.**
+  `loop status` and `loop memo list` print neither.
+- **The command on a memo's card comes from a short list beside the board.**
+  `loop status` words the next step for the loop and for the design. For a
+  memo, each command prints the next one when it finishes, and no function
+  gives it. The list (`memo_next` in `dashboard/loop_board.py`) follows "One
+  cycle, step by step" in the guide.
+- **For a failed run the card shows one of the two commands**, the one that
+  closes it as failed. Admitting a failed run needs a reason and a second
+  designated member, and is in the guide.
+
+### What is not built
+
+- **No act from the board.** It sends, agrees, files, accepts and decides
+  nothing. Each of those stays a command.
+- **No view of another computer's loops.** The board reads the repositories
+  on the computer the dashboard runs on.
+- **No model-driven loops.** The scale shows that place as not available yet.
+- **No request board and no core bookings** (step 4).
+- **No live update.** The board reads again when you press refresh or load
+  the page.
+- **No person has yet looked at the page in a browser.** The routes were run
+  for real against the worked example, and the page's file was checked by its
+  tests and by reading. How it looks is not yet confirmed.
 
 ## What this does not do yet
 

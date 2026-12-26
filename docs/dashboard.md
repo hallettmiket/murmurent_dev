@@ -68,6 +68,9 @@ At a high level, it shows:
   has not been turned off with a **🔭 lookout** badge: green when it runs,
   amber when it is waiting for approval, grey when it is stopped. Details:
   [Turning it off](lookout.md#turning-it-off).
+- your **lab-in-the-loop projects**: for each loop in a ready repository on
+  this computer, the cycle, its four stages and its memos. See
+  [Lab in the loop on the dashboard](#lab-in-the-loop-on-the-dashboard).
 
 **Which projects you see.** Exactly the ones you are on: every project that
 lists you as a member or lead, in any lab, plus any project you hold a project
@@ -103,6 +106,28 @@ you can work from whichever you prefer. A few concrete pairs:
 | Machines panel, **edit this machine** | edit `~/.murmurent/machine.yaml` |
 | Lookout and bookworm panel, **turn off** / **turn on** | `murmurent lookout off` / `on`, `murmurent bookworm watch off` / `on` |
 | **New Project** flow | how projects get created (created here; see [`ready_vs_projects.md`](ready_vs_projects.md) and [`project_intra.md`](project_intra.md)) |
+
+## Lab in the loop on the dashboard
+
+A loop is one question worked in cycles of design, make, test and analyze
+(see [Lab in the loop](lab_loop.md)). The panel **Lab in the loop** shows each
+loop in the ready repositories on this computer as a board: a choice of loop
+and cycle, a scale from "people do the work" to "a model does the work" with
+the loop's place marked, and the four stages as four columns, with one card
+for the design, one for each memo, and one for each context pack and
+decision. A card that waits on someone says who, and shows the command to
+type.
+
+This panel has no CLI twin to press, because it changes nothing. Signing a
+design, a memo, a return or a decision is done by a person in a terminal, and
+the board only shows the command. Its "check this loop" button asks what
+`murmurent loop check` reports and lists it.
+
+What the board shows for a project depends on the project's sensitivity. For
+a protected project it shows the loop's name, its cycle and stage and each
+memo's state, and nothing else. The full rule, and the reason for it, are in
+[On the dashboard](lab_loop.md#on-the-dashboard). The panel is not drawn when
+no repository on this computer has a loop.
 
 The Machines panel is **this-machine-only** (issue #94): it edits the current
 machine and shows your other machines read-only (mirrored through the personal
