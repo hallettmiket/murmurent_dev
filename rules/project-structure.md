@@ -103,6 +103,19 @@ and the same path sits under ``modifiable/`` instead, where code may
 overwrite its own files. ``append_only`` stays the default and the place for
 anything a paper will rest on. See ``rules/data-storage.md``.
 
+## ``loops/``: lab-in-the-loop records
+
+A project that works a question in cycles of bench work keeps one more
+folder at the top of its code repository: ``loops/<loop>/``, written by
+``murmurent loop new``. It holds the loop's record, its reference set, and
+one ``cycle_NN/`` folder for each cycle with the design, the job memos, a
+note of each return, the analysis and the decision. Each cycle also has an
+ordinary experiment folder, ``exp/<n>_<loop>_cNN/``, and its data sits under
+that name in ``immutable/`` and ``append_only/`` like any other experiment's.
+The signature lines in these files are written only by a person running a
+signing command in a terminal; an agent does not edit them. See
+``docs/lab_loop.md``.
+
 ## Sub-experiments / output kinds
 
 Inside ``append_only/<project>/<experiment>/`` you can split by

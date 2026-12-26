@@ -1,0 +1,38 @@
+# Assay format: a binding measurement. Shipped with murmurent as a starting point:
+# the units, the controls and above all the plate rules are examples, and
+# your group must set them for the way it runs the assay. To change it, copy
+# it into your project (loops/assay_formats/) or your lab records
+# (assay_formats/) and edit the copy; the copy then replaces this one.
+# Guide: docs/lab_loop.md.
+
+assay: binding
+version: 1
+description: >
+  Binding of an analyte to a target at a series of concentrations (surface
+  plasmon resonance, bio-layer interferometry or a plate assay). A starting
+  point: edit it to match your assay. One row per reading at one
+  concentration. The dissociation constant is fitted in the analysis, from
+  these readings; it is not a column here. Use the chip or run as the plate.
+
+measures:
+  response: {raw_unit: [RU, nm, OD], unit: [RU, nm, OD, fraction_bound]}
+
+row_key: [sample_id, target, analyte_conc_nM, plate, bio_rep, tech_rep]
+
+extra_columns:
+  - {name: target, type: text, required: true,
+     description: the molecule the analyte was measured against}
+  - {name: analyte_conc_nM, type: number, required: true, min: 0,
+     description: concentration of the analyte for this reading}
+  - {name: method, type: text, required: true, allowed: [spr, bli, elisa, other],
+     description: how binding was measured}
+
+# positive_control: a binder of known affinity. negative_control: a molecule
+# known not to bind, or buffer alone.
+roles: [sample, reference, positive_control, negative_control, blank]
+
+required_controls: {positive_control: 2, negative_control: 2}
+
+# An example: readings of the known binder must agree with each other.
+plate_rules:
+  - {rule: control_cv, role: positive_control, max: 0.2}

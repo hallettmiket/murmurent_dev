@@ -8456,6 +8456,15 @@ function App() {
           <CCLaunchBar span="c-12" />
         </div>
 
+        {/* The shared issue queue (hifi-queue.jsx): a project selector, the
+            queue's switch for each repository, and the issues as three lanes.
+            Skipped when that file did not load, so the page still opens. */}
+        {typeof QueuePanel !== "undefined" && (
+          <div className="grid" style={{marginBottom:14}}>
+            <QueuePanel span="c-12" />
+          </div>
+        )}
+
         {/* Repo inventory: this machine's repos + the GitHub org, one
             column for this machine (#94). Cached weekly, on-demand
             refresh. Per-row "↑ adopt" / "Install on <machine>" pre-fill
@@ -8472,6 +8481,17 @@ function App() {
         <div className="grid" style={{marginBottom:14}}>
           <QuestionsPanel questions={D.questions} span="c-12" />
         </div>
+
+        {/* Lab in the loop: each loop's cycle, its four stages and its memos
+            (hifi-loop.jsx). Read-only. Draws nothing when no repository on
+            this computer has a loop. The check on the name keeps the page
+            opening when a dashboard started before an update does not serve
+            that file yet. */}
+        {typeof LoopBoard !== "undefined" && (
+          <div className="grid" style={{marginBottom:14}}>
+            <LoopBoard span="c-12" />
+          </div>
+        )}
 
         {/* Core services browse + my bookings (Phase 3e of cores rollout).
             Hidden when no cores are registered. Every member sees both
