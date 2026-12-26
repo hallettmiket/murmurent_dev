@@ -71,6 +71,12 @@ At a high level, it shows:
 - your **lab-in-the-loop projects**: for each loop in a ready repository on
   this computer, the cycle, its four stages and its memos. See
   [Lab in the loop on the dashboard](#lab-in-the-loop-on-the-dashboard).
+- **the shared issue queue**: for one project at a time, each of its
+  repositories on this computer with a play or pause button and the queue as
+  three lanes of cards: ready, in a session, and submitted. Play and pause are
+  the queue's switch for a repository. They start no session, no agent and no
+  job, and the panel never marks an issue ready or takes one. Details:
+  [On the dashboard](issue_queue.md#on-the-dashboard).
 
 **Which projects you see.** Exactly the ones you are on: every project that
 lists you as a member or lead, in any lab, plus any project you hold a project
@@ -105,6 +111,8 @@ you can work from whichever you prefer. A few concrete pairs:
 | Projects and repos panel, **Make ready** button | `murmurent repo adopt` |
 | Machines panel, **edit this machine** | edit `~/.murmurent/machine.yaml` |
 | Lookout and bookworm panel, **turn off** / **turn on** | `murmurent lookout off` / `on`, `murmurent bookworm watch off` / `on` |
+| Shared issue queue panel, **▶ play** / **⏸ pause** | `murmurent queue on` / `off` (the button writes the same line, and does not create the labels) |
+| Shared issue queue panel, the state and the lanes | `murmurent queue status`, `murmurent queue list` |
 | **New Project** flow | how projects get created (created here; see [`ready_vs_projects.md`](ready_vs_projects.md) and [`project_intra.md`](project_intra.md)) |
 
 ## Lab in the loop on the dashboard
