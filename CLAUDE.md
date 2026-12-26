@@ -187,6 +187,11 @@ session, so it can actually follow up.
 
 ## Linked references (loaded on-demand)
 
+- [`docs/lab_loop.md`](docs/lab_loop.md): lab-in-the-loop projects (`murmurent loop`, `murmurent assay`):
+  a question worked in cycles of design, make, test and analyze, with written job memos for the
+  bench work, results returned as checked tables, and a named person's signature at each stage.
+  The [`adversary`](agents/adversary.md) audits each bench design against eight rules. The plan
+  and where the first build differs from it: [`docs/lab_loop_plan.md`](docs/lab_loop_plan.md).
 - [`docs/edid_resources.md`](docs/edid_resources.md) — the EDID resource pool the
   [`conscience`](agents/conscience.md) cites from: five domains, each with its own
   *flag this / suggest that* directive, plus an ingestion backlog the bookworm owns.
