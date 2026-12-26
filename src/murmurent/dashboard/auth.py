@@ -152,9 +152,26 @@ def request_needs_session(method: str, path: str) -> bool:
     return not is_public_mutation(path)
 
 
+def from_own_page(request) -> bool:
+    """Whether a request that changes something was sent by the dashboard's
+    own page: its body is JSON, and its ``Origin`` header, when the browser
+    sent one, names the same host as its ``Host`` header.
+
+    A page on another site, open in the same browser, must not be able to
+    press a button here. Such a page cannot send JSON to another site without
+    the browser asking first, and the browser puts that page's own address in
+    ``Origin``. Used by the switches of the watch panel and of the issue
+    queue's panel, with or without a dashboard secret.
+    """
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    origin = request.headers.get("origin") or ""
+    host = request.headers.get("host") or ""
+    return ctype == "application/json" and not (origin and origin.split("://", 1)[-1] != host)
+
+
 __all__ = [
     "ENV_VAR", "SECRET_FILE", "COOKIE_NAME", "DEFAULT_TTL",
     "configured_secret", "auth_enabled", "check_secret",
     "mint_token", "verify_token",
-    "is_public_mutation", "request_needs_session",
+    "is_public_mutation", "request_needs_session", "from_own_page",
 ]

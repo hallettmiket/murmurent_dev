@@ -850,7 +850,12 @@ def set_switch(repo: Path | str, on: bool) -> Path:
     if not target.is_file():
         raise QueueError(f"{Path(repo).name} has no {MARKER_FILENAME}; make it murmurent-ready "
                          "first (murmurent repo adopt)")
-    before = target.read_text(encoding="utf-8")
+    # Read and written without changing line ends: a file kept with Windows
+    # line ends keeps them, so the change stays one line in a diff.
+    with open(target, encoding="utf-8", newline="") as handle:
+        raw = handle.read()
+    crlf = "\r\n" in raw and raw.count("\r\n") == raw.count("\n")
+    before = raw.replace("\r\n", "\n") if crlf else raw
     try:
         old = _read_yaml(before)
     except (yaml.YAMLError, ValueError):
@@ -876,7 +881,8 @@ def set_switch(repo: Path | str, on: bool) -> Path:
         if kept != {k: v for k, v in old["queue"].items() if k != "enabled"}:
             raise QueueError(f"the queue: block in {target} could not be changed without "
                              "touching its other lines; set enabled by hand")
-    target.write_text(after, encoding="utf-8")
+    with open(target, "w", encoding="utf-8", newline="") as handle:
+        handle.write(after.replace("\n", "\r\n") if crlf else after)
     return target
 
 
@@ -1763,6 +1769,9 @@ class Listing:
     issues: list[QueueIssue] = field(default_factory=list)
     now: _dt.datetime | None = None
     notes: list[str] = field(default_factory=list)
+    #: Every open issue of the repository, in the queue or not (pull requests
+    #: left out). The dashboard counts the issues not yet marked ready from it.
+    open_issues: int = 0
 
     def in_state(self, state: str) -> list[QueueIssue]:
         return [i for i in self.issues if i.state == state]
@@ -1872,7 +1881,9 @@ def list_queue(owner: str, name: str, *, now: _dt.datetime, roster: Roster | Non
     except (KeyError, TypeError, ValueError, AttributeError):
         raise QueueError("GitHub's answer was not in the expected form") from None
     issues.sort(key=lambda i: i.number)
-    return Listing(repo=f"{owner}/{name}", issues=issues, now=now, notes=notes)
+    return Listing(repo=f"{owner}/{name}", issues=issues, now=now, notes=notes,
+                   open_issues=sum(1 for raw in by_number.values()
+                                   if "pull_request" not in raw))
 
 
 def sync_labels(owner: str, name: str, issue: QueueIssue,
