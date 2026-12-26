@@ -369,6 +369,27 @@ The full workflow is in [Assembling a question](assembling_a_question.md).
 
 The full guide is [Running long jobs](run_launcher.md).
 
+### The shared issue queue
+
+Issues a project member marked ready, taken one at a time by a member's own
+Claude Code session in a separate copy of the repository, and returned as a
+draft pull request for a different person to review. Guide:
+[`issue_queue.md`](issue_queue.md).
+
+| Command | What it does |
+|---|---|
+| `murmurent queue status [path]` | `RUN` or `STOP` with every reason; exit 0 and 1. `RUN` needs `queue: on` in `.murmurent.yaml` on the default branch on GitHub, a rule on that branch that requires a pull request with an approving review, sensitivity `standard` across the marker and every project that lists the repository, and `gh` signed in with write permission. |
+| `murmurent queue on` / `off` | Write the switch into `.murmurent.yaml`, keeping its comments; `on` also creates the four labels. Takes effect once merged into the default branch. |
+| `murmurent queue list [--json]` | Ready, claimed (until when), needs review, needs a person, and not ready. An issue with no valid stamp is shown by number and reason only. Finds labelled issues, issues with a queue comment in the last 30 days, and issues this computer picked. Reads only. |
+| `murmurent queue ready <issue>... [--long]` | Show each issue's title and text as a session would be given them, with what the website hides and every link, ask, and stamp what was shown. Terminal only; an edit to the issue undoes the stamp. |
+| `murmurent queue show <issue> [--json]` | One issue's place in the queue, and its record and report if this computer picked it. |
+| `murmurent queue pick <issue> [--lease 4h]` | Claim the issue (four hours unless set, at most 24), make a worktree at `.claude/worktrees/issue-<n>` on branch `queue/issue-<n>`, and print the task. |
+| `murmurent queue renew <issue> [--lease 4h]` / `release <issue>` | Hold the issue longer, or give it back at once. |
+| `murmurent queue submit <issue> [--tests "..."] [--unsure "..."] [--yes-names]` | Read the claim again, check every commit on the branch, show the names and addresses the commits carry and wait for a yes (asked at the terminal, or given with `--yes-names`; with neither it stops), push the commit that was checked, open a draft pull request, post the report. A branch the check stops is not pushed; exit 1. Safe to run again. |
+| `murmurent queue submit <issue> --needs-person "..."` / `--failed "..."` | End the run with a question or a reason. Nothing is pushed. |
+| `murmurent queue submit <issue> --dry-run` / `--json` | Show what would be pushed and posted and change nothing / print the report's fields. |
+| `murmurent queue clean <issue> [--discard]` | Remove the issue's worktree and local branch. Refuses to lose work that exists nowhere else unless `--discard`. |
+
 ### Funding search (the Prospector)
 
 The deterministic half of the [prospector](agents.md#prospector). Guide:

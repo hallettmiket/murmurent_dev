@@ -206,6 +206,7 @@ session, so it can actually follow up.
   the bookworm keeps it. The lookout's guide, for any repository (its own `lookout_watch.md`, approval, the report, turning it off): [`docs/lookout.md`](docs/lookout.md).
 - [`docs/bookworm_watch.md`](docs/bookworm_watch.md): the Bookworm's literature watch for a repository's goals: the profile, approval, where reports go.
 - [`docs/watch_timers.md`](docs/watch_timers.md): running either watch on a timer: on your own computer for your repositories, the cloud task and the video step for murmurent's own lookout.
+- [`docs/issue_queue.md`](docs/issue_queue.md): the shared issue queue (`murmurent queue`): a project member stamps an issue ready, a member's own session works it in a worktree, and it comes back as a draft pull request with a report for a different person to review; what it protects against and what it does not. Plan: [`docs/issue_queue_plan.md`](docs/issue_queue_plan.md).
 - [`docs/oracle-workflow.md`](docs/oracle-workflow.md) — personal vs lab Oracle, publish flow, MCP search.
 - [`docs/obsidian-usage.md`](docs/obsidian-usage.md) — vault-side conventions + cross-reference to vault's own `CLAUDE.md` and `maps-legends/`.
 - [`docs/vscode-workflow.md`](docs/vscode-workflow.md) — launcher, 4-quadrant layout, agent reporter, tmux copy-paste.
