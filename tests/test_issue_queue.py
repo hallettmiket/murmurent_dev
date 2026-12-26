@@ -1167,6 +1167,100 @@ def test_an_unread_address_of_another_name_stops_nothing():
     assert found.tier == "standard" and not found.stops and found.projects == []
 
 
+PASTED = [
+    "https://github.com/lab/repo/tree/main", "https://github.com/lab/repo/issues",
+    "https://github.com/lab/repo/pull/12", "https://github.com/Lab/Repo/blob/main/README.md",
+    "https://github.com/lab/repo?tab=readme-ov-file", "https://github.com/lab/repo#readme",
+    "<https://github.com/lab/repo>", "[repo](https://github.com/lab/repo)",
+    "[the code](https://github.com/lab/repo.git) and its data",
+    "https://github.com/lab/repo.git,", "\"https://github.com/lab/repo\",",
+    "https://github.com/lab/repo.git (fetch)", "origin git@github.com:lab/repo.git (push)",
+    "origin\tgit@github.com:lab/repo.git (push)", "git clone https://github.com/lab/repo.git",
+    "https://github.com/lab/repo\u200b", "\ufeffhttps://github.com/lab/repo",
+    "https://git\u200dhub.com/lab/re\u2060po.git",
+    "see https://github.com/lab/repo.", "The code is at github.com/lab/repo; ask the lead.",
+    "https://www.github.com/lab/repo/wiki", "ssh://git@ssh.github.com:443/lab/repo.git/",
+    "https://someone@github.com/lab/repo/tree/main", "url=https://github.com/LAB/REPO.GIT)",
+    "https://github.com/lab/repo \u2014 the analysis code",
+]
+NOT_THIS_ONE = [
+    "https://github.com/lab/repo2", "https://github.com/lab/repo-old/tree/main",
+    "https://github.com/lab/repo.github", "https://github.com/lab/repo_2/issues",
+    "https://github.com/xlab/repo/tree/main", "https://github.com/lab/other/tree/main",
+    "https://github.com/lab/r\u0435po",                  # a Cyrillic letter: another name
+    "https://notgithub.com/lab/repo/tree/main", "see https://github.com/lab/other.",
+]
+
+
+@pytest.mark.parametrize("address", PASTED)
+def test_a_record_that_lists_this_repository_by_a_pasted_address_counts_as_listing_it(address):
+    """The way a person pastes it: the page in a browser, a markdown link, a
+    line of ``git remote -v``, a sentence, a character nobody can see. What
+    follows the name does not matter. A protected project found this way
+    stops the queue; before, the answer was ``standard``."""
+    pool = [_recorded(address)]
+    assert q.owning(pool, ("clone_folder",), "Lab/Repo") == pool
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=pool, github="lab/repo")
+    assert found.projects == ["study"] and found.tier != "standard"
+    assert found.stops and "protected" in found.stops[0]
+
+
+@pytest.mark.parametrize("address", NOT_THIS_ONE)
+def test_a_pasted_address_of_another_repository_is_not_this_one(address):
+    pool = [_recorded(address)]
+    assert q.owning(pool, ("clone_folder",), "lab/repo") == []
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=pool, github="lab/repo")
+    assert found.tier == "standard" and not found.stops
+
+
+@pytest.mark.parametrize("address", [
+    "https://evil.example/github.com/lab/repo.git", "/srv/mirrors/github.com/lab/repo.git",
+    "https://github.com.evil.example/lab/repo", "https://github.com@evil.example/lab/repo.git",
+    "evil.example:github.com/lab/repo.git", "https://evil.example/www.github.com/lab/repo",
+])
+def test_githubs_name_as_a_folder_on_another_computer_is_not_an_owner_but_still_a_stop(address):
+    pool = [_recorded(address)]
+    assert q.owning(pool, ("clone_folder",), "lab/repo") == []
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=pool, github="lab/repo")
+    assert found.stops and found.tier == "unknown" and address not in found.stops[0]
+
+
+def test_the_record_reader_keeps_what_it_returned_and_reads_through_what_wraps_an_address():
+    """``_record_slug`` is used outside this module too: a string in lower
+    case, an empty string for no address, None for one it cannot read."""
+    assert q._record_slug("https://github.com/Lab/Repo.git") == "lab/repo"
+    assert q._record_slug("<https://github.com/lab/repo>") == "lab/repo"
+    assert q._record_slug("  'git@github.com:lab/repo.git',  ") == "lab/repo"
+    assert q._record_slug("https://github.com/lab/repo\u200b") == "lab/repo"
+    assert q._record_slug("") == "" and q._record_slug(None) == "" and q._record_slug("<>") == ""
+    assert q._record_slug("https://github.com/lab/repo/tree/main") is None
+    assert q._record_slug("https://github.com/lab/r\u0435po") is None
+    for odd in (5, 1.5, True, ["a"], {"a": 1}, b"x", object()):
+        assert q._record_slug(odd) in ("", None)
+        assert q.owning([_recorded(odd)], ("clone_folder",), "lab/repo") == []
+
+
+def test_matching_a_pasted_address_takes_time_that_grows_with_its_length():
+    import time
+
+    size = 400_000
+    shapes = ["github.com/" * (size // 11), "github.com:/" * (size // 12) + "lab/repo",
+              "github.com" + ":/" * (size // 2) + "lab/repo", "github.com/lab/repo" + ".git" * (size // 4),
+              "github.com/lab/repo" + "a" * size, "github.com/lab/repo." * (size // 20),
+              "github.com:" + "1" * size + "/lab/repo", "www." * (size // 4) + "github.com/lab/repo",
+              "//github.com/lab/rep" * (size // 20), "\u200b" * size + "github.com/lab/repo",
+              "\u00e9" * size, "<" * size + "github.com/lab/repo" + ">" * size]
+    for text in shapes:
+        began = time.perf_counter()
+        q.owning([_recorded(text)], ("clone_folder",), "lab/repo")
+        q.unread_owners([_recorded(text)], ("clone_folder",), "lab/repo")
+        q._record_slug(text)
+        assert time.perf_counter() - began < 1.0, text[:40]
+
+
 def test_a_project_already_found_by_name_is_not_asked_about_its_unread_address():
     pool = [_recorded("https://gitlab.example/group/repo.git", name="clone_folder")]
     assert q.unread_owners(pool, ("clone_folder",), "lab/repo") == []
@@ -1305,6 +1399,69 @@ def test_a_clones_ssh_program_is_never_the_members_own_whatever_it_looks_like(
 def test_a_value_of_the_members_own_that_holds_a_line_break_is_kept_whole(monkeypatch, tmp_path):
     _own_settings(monkeypatch, tmp_path, '[core]\n\tsshCommand = "ssh -o A=b\\nlocal\\tx"\n')
     assert q._own_ssh_command() == "ssh -o A=b\nlocal\tx"
+
+
+def _own_bytes(monkeypatch, tmp_path, raw):
+    own = tmp_path / "own.gitconfig"
+    own.write_bytes(b"[core]\n\tsshCommand = " + raw + b"\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    q._SSH_SEEN.clear()
+    return own
+
+
+def test_an_ssh_program_that_is_not_utf8_is_used_byte_for_byte_and_raises_nothing(
+        monkeypatch, tmp_path):
+    """A key in a folder whose name holds one Latin-1 letter. Reading the
+    value as text ended every git command of the queue with an error. It is
+    now read as bytes and handed to git unchanged, so the push goes out with
+    the key the member's own git would use."""
+    import os
+    import subprocess
+
+    raw = b"ssh -i /SYNTHETIC/cl\xe9s/id_lab"
+    _own_bytes(monkeypatch, tmp_path, raw)
+    value = q._own_ssh_command()
+    assert isinstance(value, str) and os.fsencode(value) == raw
+    given = q._git_env()
+    at = [n for n in range(int(given["GIT_CONFIG_COUNT"]))
+          if given[f"GIT_CONFIG_KEY_{n}"] == "core.sshCommand"]
+    assert len(at) == 1 and os.fsencode(given[f"GIT_CONFIG_VALUE_{at[0]}"]) == raw
+    # what git itself then reads from those surroundings: the same bytes
+    seen = subprocess.run(["git", "config", "-z", "--get", "core.sshCommand"], env=given,
+                          capture_output=True, cwd=str(tmp_path))
+    assert seen.returncode == 0 and seen.stdout == raw + b"\0"
+    # and git's own words holding that byte do not stop a queue command
+    said = q._git(["config", "--get", "core.sshCommand"], tmp_path)
+    assert said.startswith("ssh -i /SYNTHETIC/cl") and said.strip().endswith("s/id_lab")
+    assert "git version" in q._git(["version"], None)
+
+
+def test_an_own_settings_file_git_cannot_read_ends_in_gits_own_message(monkeypatch, tmp_path):
+    own = tmp_path / "own.gitconfig"
+    own.write_bytes(b"[core\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    q._SSH_SEEN.clear()
+    assert q._own_ssh_command() == "ssh"
+    with pytest.raises(q.QueueError, match="git version failed"):
+        q._git(["version", "--build-options"], None)
+
+
+def test_no_answer_in_time_about_the_ssh_program_is_a_sentence_that_names_the_setting(
+        monkeypatch, tmp_path):
+    import subprocess
+
+    _own_bytes(monkeypatch, tmp_path, b"ssh -i /SYNTHETIC/key")
+
+    def never(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, 30)
+
+    monkeypatch.setattr(q.subprocess, "run", never)
+    with pytest.raises(q.QueueError) as caught:
+        q._git_env()
+    assert "core.sshCommand" in str(caught.value) and "SYNTHETIC" not in str(caught.value)
+    q._SSH_SEEN.clear()
 
 
 def test_this_git_can_be_told_not_to_fetch_a_missing_file():

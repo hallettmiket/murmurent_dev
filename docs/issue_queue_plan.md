@@ -755,6 +755,13 @@ The inspector tested the third build and found seven more.
 | P7. The guide did not say that the fetch leaves `origin/<default>` where it was, the refusal for a wrong origin listed three address forms of four, and the Git LFS limit was understated. | Said plainly in the guide; the message lists all four. |
 | Found, older than this change, not changed: a pattern in the watch-profile part of the same hook (`_WRITES`) takes seconds on a 25,000-character command that names a profile. | The guide's sentence about the hook always answering quickly now claims that for the queue's part only. The older pattern is for its own change. |
 
+An independent tester looked at the fourth build and found two more.
+
+| Finding | Change |
+|---|---|
+| Q1. A protected project whose record gave this repository's address as a person pastes it (the page in a browser, a markdown link, a line of `git remote -v`, a trailing comma, a character nobody can see) was neither found nor a stop, and the queue answered `standard`. | For the one question "does a record list this repository", characters that cannot be seen and what wraps an address are dropped, and a record lists the repository when its text holds `github.com` as a computer's name and then the owner and name, whatever follows. An address that still cannot be read and ends in the repository's name stops the queue, as before. The reader of where the queue fetches and pushes is unchanged and strict. |
+| Q2. A value of `core.sshCommand` in the member's own settings that is not UTF-8 ended every git command of the queue with an error. | The value is read as bytes and handed to git byte for byte, so the push uses the key the member's own git would use. git's own words holding such a byte no longer stop a command either. |
+
 ## Questions for the maintainers
 
 1. May the member whose session did the work approve its pull request? The
