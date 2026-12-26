@@ -492,6 +492,20 @@ the commands print in your own terminal.
 | `restricted` | what `loop status` and `loop memo list` print: no memo titles, no history lines, and the audit's verdict as one word |
 | `protected`, or its sensitivity cannot be read | the loop's name, its project, its place on the scale, the cycle, the stage, and for each memo its identifier, make or test, its state, and whether its signature holds. Nothing else: no question, no person, no date, no verdict. The check gives only "problem" or "note" and the record's path |
 
+**Which sensitivity counts.** The most sensitive of the project the loop's
+`loop.md` names and every project whose record lists the repository. A loop
+that names a standard project in a repository a protected project also
+lists is shown as protected.
+
+**What the board will not read or run.**
+
+- A folder under `loops/` that is a link to somewhere else is named and not
+  read.
+- A loop whose folder name is not one the commands take cannot be checked
+  from the page. The board says so and shows no check button for it.
+- The check is not run for a request that comes from a page on another site
+  open in the same browser, since it can take seconds on a large table.
+
 For every project the board never shows a measured value, a row of a table, a
 sample's name, a count of rows or samples, or the text of a report, a design,
 a memo, an analysis or a decision. For what it withholds, the board shows the

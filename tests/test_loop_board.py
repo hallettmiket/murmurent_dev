@@ -390,8 +390,8 @@ def test_an_unreadable_loop_carries_an_error_and_the_rest_still_answer(world):
         bad = loops[name]
         assert bad["error"].startswith("This loop could not be read (LoopError)")
         assert bad["withheld"] is True and bad["sensitivity"] == "unknown" and bad["cycles"] == []
-        assert set(bad) == {"loop", "status_command", "check_command", "sensitivity", "withheld",
-                            "cycles", "error"}
+        assert set(bad) == {"loop", "checkable", "name_note", "status_command", "check_command",
+                            "sensitivity", "withheld", "cycles", "error"}
     text = json.dumps(body)
     assert "SYNTHETIC_BROKEN_PLANT" not in text and "SYNTHETIC_ORPHAN_PLANT" not in text
     # The check answers for it as the command does: one problem, and no more words.
@@ -430,6 +430,55 @@ def test_a_folder_name_that_no_command_takes_gets_no_command(world):
     loops = {e["loop"]: e for e in board_of(client)["repos"][0]["loops"]}
     assert loops["Odd Name; rm"]["status_command"] == "" == loops["Odd Name; rm"]["check_command"]
     assert loops[LOOP]["check_command"] == f"murmurent loop check {LOOP}"
+    # the board says the folder cannot be checked from the page, and the route agrees
+    assert loops["Odd Name; rm"]["checkable"] is False and loops[LOOP]["checkable"] is True
+    assert "cannot be checked from here" in loops["Odd Name; rm"]["name_note"]
+    r = client.get("/api/loop/check", params={"path": str(world.repo), "loop": "Odd Name; rm"})
+    assert r.status_code == 404
+
+
+def test_a_loop_folder_that_is_a_link_out_of_the_repository_is_not_read(world, tmp_path):
+    new_loop(world)
+    elsewhere = tmp_path / "elsewhere" / "linked"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "loop.md").write_text(
+        "---\nloop: linked\nproject: project_a\nquestion: SYNTHETIC_LINK_PLANT\n---\n",
+        encoding="utf-8")
+    (world.repo / "loops" / "linked").symlink_to(elsewhere, target_is_directory=True)
+    client = client_for(world)
+    body = board_of(client)
+    loops = {e["loop"]: e for e in body["repos"][0]["loops"]}
+    assert "link" in loops["linked"]["error"] and loops["linked"]["checkable"] is False
+    assert loops["linked"]["withheld"] is True and loops["linked"]["cycles"] == []
+    assert "SYNTHETIC_LINK_PLANT" not in json.dumps(body)
+    r = client.get("/api/loop/check", params={"path": str(world.repo), "loop": "linked"})
+    assert r.status_code == 404
+
+
+def test_the_most_sensitive_project_that_lists_the_repository_decides(world):
+    planted_cycle(world, upto="returned")
+    (world.lab / "cert_projects" / "patients_b.md").write_text(
+        "---\nproject: patients_b\nlab: synthetic\nstatus: active\nlead: '@lead'\n"
+        "sensitivity: protected\nreb_number: SYNTHETIC-2\nreb_expires: 2099-01-01\n"
+        "members: ['@lead']\nrepos:\n  - {name: " + world.repo.name + ", role: code}\n---\n",
+        encoding="utf-8")
+    client = client_for(world)
+    (entry,) = board_of(client)["repos"][0]["loops"]
+    assert entry["sensitivity"] == "protected" and entry["withheld"] is True
+    assert "question" not in entry and "lead" not in entry
+    r = client.get("/api/loop/check", params={"path": str(world.repo), "loop": entry["loop"]})
+    assert r.status_code == 200 and r.json()["withheld"] is True
+
+
+def test_the_check_is_not_run_for_a_page_on_another_site(world):
+    new_loop(world)
+    client = client_for(world)
+    params = {"path": str(world.repo), "loop": LOOP}
+    for site in ("cross-site", "same-site"):
+        r = client.get("/api/loop/check", params=params, headers={"Sec-Fetch-Site": site})
+        assert r.status_code == 403, site
+    for headers in ({}, {"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}):
+        assert client.get("/api/loop/check", params=params, headers=headers).status_code == 200
 
 
 def test_no_loops_gives_an_empty_board(world):
@@ -521,8 +570,11 @@ def test_a_protected_project_shows_names_stages_and_states_and_nothing_else(worl
     text = json.dumps(body)
     (entry,) = body["repos"][0]["loops"]
     assert entry["sensitivity"] == "protected" and entry["withheld"] is True
-    assert set(entry) == {"loop", "status_command", "check_command", "project", "sensitivity",
-                          "withheld", "involvement", "cycle", "stage", "error", "cycles"}
+    # "checkable" and "name_note" are the board's own: a yes or no, and a fixed sentence
+    assert set(entry) == {"loop", "checkable", "name_note", "status_command", "check_command",
+                          "project", "sensitivity", "withheld", "involvement", "cycle", "stage",
+                          "error", "cycles"}
+    assert entry["checkable"] is True and entry["name_note"] == ""
     for cycle in entry["cycles"]:
         assert set(cycle) == {"cycle", "current", "stage", "memos"}
         for memo in cycle["memos"]:
@@ -706,7 +758,9 @@ def test_the_page_file_is_served_and_listed_in_the_dashboard_page(world):
 def test_the_script_tag_sits_between_the_data_and_the_notebook():
     tags = re.findall(r'<script type="text/babel" src="([^"]+)"></script>',
                       HTML.read_text(encoding="utf-8"))
-    assert tags == ["hifi-data.jsx", "hifi-loop.jsx", "hifi-notebook.jsx", "hifi-app.jsx"]
+    # in this order, whatever other panel's file sits among them
+    ours = ["hifi-data.jsx", "hifi-loop.jsx", "hifi-notebook.jsx", "hifi-app.jsx"]
+    assert [tag for tag in tags if tag in ours] == ours and tags[-1] == "hifi-app.jsx"
 
 
 def test_the_app_shows_the_board_after_the_questions_panel():

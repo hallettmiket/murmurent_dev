@@ -450,7 +450,8 @@
     const cycle = cycles.find((c) => c.cycle === cycleNo) || cycles.find((c) => c.current)
       || cycles[cycles.length - 1] || null;
     const signs = dict(dict(data).signs);
-    const groups = {};
+    // No inherited names: a project called "constructor" is a key like any other.
+    const groups = Object.create(null);
     loops.forEach((l) => {
       const project = text(l.entry.project) || l.repo;
       (groups[project] = groups[project] || []).push(l);
@@ -521,11 +522,14 @@
               </button>
             ))}
             <span style={{flex: 1}}></span>
-            <button className="btn sm" disabled={checking} onClick={runCheck}
-                    title="Ask what murmurent loop check reports for this loop. It changes nothing.">
-              {checking ? "checking…" : "check this loop"}
-            </button>
+            {entry.checkable === false ? null : (
+              <button className="btn sm" disabled={checking} onClick={runCheck}
+                      title="Ask what murmurent loop check reports for this loop. It changes nothing.">
+                {checking ? "checking…" : "check this loop"}
+              </button>
+            )}
           </div>
+          {entry.name_note ? <div className="lb-bad">{text(entry.name_note)}</div> : null}
 
           {entry.error ? (
             <div>

@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 
 from ..core import assay_format as _af
 from ..core import loop_memo as _memo
@@ -68,6 +68,41 @@ def tier_of(sensitivity: Any) -> str:
     three known tiers, a missing one included, is treated as protected."""
     tier = _sens.normalize(sensitivity)
     return tier if tier in (STANDARD, RESTRICTED, PROTECTED) else PROTECTED
+
+
+_ORDER = (STANDARD, RESTRICTED, PROTECTED)
+
+
+def repo_tier(repo: Path, own: Any) -> str:
+    """The tier the board uses for a loop: the most sensitive of the project
+    its ``loop.md`` names (``own``) and every project whose record lists the
+    repository by its folder's name. A loop record can name a standard
+    project while the repository also belongs to a protected one; the
+    repository's work is then treated as protected. Records that cannot be
+    read count as protected."""
+    tiers = [tier_of(own)]
+    try:
+        from ..core import cert_projects as _cp
+        folder = Path(repo).name.casefold()
+        for project in _cp.iter_projects():
+            for ref in getattr(project, "repos", ()) or ():
+                if str(getattr(ref, "name", "") or "").strip().casefold() == folder:
+                    tiers.append(tier_of(getattr(project, "sensitivity", None)))
+                    break
+    except Exception:  # noqa: BLE001 - unreadable records: the cautious tier
+        tiers.append(PROTECTED)
+    return max(tiers, key=_ORDER.index)
+
+
+def inside(repo: Path, name: str) -> bool:
+    """Whether a loop's folder really sits in the repository. A folder under
+    ``loops/`` that is a link to somewhere else is not read: the board shows
+    a repository's own loops and nothing a link points at."""
+    try:
+        root = Path(repo).resolve()
+        return (Path(repo) / _lr.LOOPS_DIR / name).resolve().is_relative_to(root / _lr.LOOPS_DIR)
+    except (OSError, ValueError):
+        return False
 
 
 def may_show(sensitivity: Any, what: str) -> bool:
@@ -176,6 +211,10 @@ SIGNS: dict[str, dict[str, str]] = {
 
 UNREADABLE = ("This loop could not be read ({why}). For the reason, run this in its "
               "repository: murmurent loop status")
+LINKED = ("This loop's folder is a link to somewhere outside the repository's loops folder, "
+          "so the board does not read it.")
+ODD_NAME = ("This loop's folder has a name the loop commands do not take (lower-case letters, "
+            "digits and underscores, starting with a letter), so it cannot be checked from here.")
 WITHHELD = ("Withheld: the project is protected, or its sensitivity is not known. Read it "
             "in a terminal, in the repository: murmurent loop check")
 
@@ -362,11 +401,16 @@ def loop_entry(repo: Path, name: str) -> dict[str, Any]:
     read answers with an ``error`` line. The line says no more than that,
     because a loop whose project cannot be read has no known sensitivity,
     and the reason may quote the record."""
-    base: dict[str, Any] = {"loop": cut(name, 80), **_commands(name)}
+    usable = bool(_lr.NAME_RE.match(name))
+    base: dict[str, Any] = {"loop": cut(name, 80), "checkable": usable,
+                            "name_note": "" if usable else ODD_NAME, **_commands(name)}
+    if not inside(repo, name):
+        return {**base, "checkable": False, "sensitivity": "unknown", "withheld": True,
+                "cycles": [], "error": LINKED}
     try:
         loop = _lr.open_loop(repo, name)
         state = _status.loop_state(loop)
-        tier = tier_of(loop.project.sensitivity)
+        tier = repo_tier(repo, loop.project.sensitivity)
         entry: dict[str, Any] = {
             **base, "project": cut(loop.project.name, 120), "sensitivity": tier,
             "withheld": tier == PROTECTED, "involvement": cut(loop.involvement, 40),
@@ -430,7 +474,7 @@ def check(repo: Path, name: str) -> dict[str, Any]:
     tier = PROTECTED
     try:
         loop = _lr.open_loop(repo, name)
-        tier = tier_of(loop.project.sensitivity)
+        tier = repo_tier(repo, loop.project.sensitivity)
         found = _lr.check_loop(loop)
     except Exception as exc:  # noqa: BLE001 - reported as the command reports it
         found = [_lr.problem(f"{_lr.LOOPS_DIR}/{name}" if _lr.NAME_RE.match(name) else "",
@@ -485,6 +529,7 @@ def register(app: FastAPI, ready_clones: Callable[[], list]) -> None:
 
     @app.get("/api/loop/check")
     def get_loop_check(
+        request: Request,
         path: str = Query(..., description="A repository the board lists, exactly as it lists it."),
         loop: str = Query(..., description="A loop of that repository, as the board lists it."),
     ) -> dict:
@@ -495,15 +540,25 @@ def register(app: FastAPI, ready_clones: Callable[[], list]) -> None:
         the board itself lists; anything else is a 404. The path that is
         opened is the inventory's own, never the request's. Read-only.
         """
+        # The check reads filed tables again and can take seconds. A page on
+        # another site, open in the same browser, must not be able to make
+        # this computer do that over and over. Browsers say where a request
+        # came from; a program that is not a browser sends no such header.
+        site = (request.headers.get("sec-fetch-site") or "same-origin").strip().lower()
+        if site not in ("same-origin", "none"):
+            raise HTTPException(status_code=403, detail="not asked by the dashboard's own page")
         known = {p: (name, p) for name, p in listed()}
         if path not in known:
             raise HTTPException(status_code=404, detail="not a repository the loop board lists")
         repo_name, repo_path = known[path]
-        names = _lr.find_loops(Path(repo_path))
+        names = [n for n in _lr.find_loops(Path(repo_path))
+                 if _lr.NAME_RE.match(n) and inside(Path(repo_path), n)]
         if loop not in names:
-            raise HTTPException(status_code=404, detail="not a loop the board lists")
+            raise HTTPException(status_code=404, detail="not a loop the board lists, or one "
+                                                        "whose folder cannot be checked from here")
         return {"repo": cut(repo_name, 120), **check(Path(repo_path), names[names.index(loop)])}
 
 
-__all__ = ["register", "board", "check", "loop_entry", "may_show", "tier_of", "cut",
+__all__ = ["register", "board", "check", "loop_entry", "may_show", "tier_of", "repo_tier",
+           "inside", "cut",
            "spectrum", "memo_next", "SIGNS", "LINE", "CHECK_LINE"]
