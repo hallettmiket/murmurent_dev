@@ -130,7 +130,7 @@ one real run, and how to use it through Claude Code.
 | [Getting started with Murmurent](https://mikehallett.science/assets/videos/murmurent_getting_started.html) | 7:10 | What Murmurent is, installing it, saying who you are, setting up a folder, the agents, and joining a lab or a centre. (checked against 2026.11.0) |
 | [Working through Claude Code](https://mikehallett.science/assets/videos/murmurent_claude_code.html) | 2:09 | You type plain English to Claude Code, name an agent when you want one, read the first line of every reply for the answer, and keep what you find in your own notebook and oracle. (checked against 2026.11.0) |
 
-**Everyday work.** Saving your work, telling your project where things stand, your notebook, and where big files live.
+**Everyday work.** Saving your work, telling your project where things stand, your notebook, where big files live, and working with an open model on your laptop or the lab server.
 
 | Video | Length | Covers |
 |---|---|---|
@@ -138,6 +138,7 @@ one real run, and how to use it through Claude Code.
 | [A status update with /murmurent-update-me](https://mikehallett.science/assets/videos/murmurent_update_me.html) | 2:11 | The status-update skill: a plain-English note for the project's channel, built from facts the computer reads fresh each time, what stays out of the channel, and the dry run that shows the note without posting it. (checked against 2026.11.0) |
 | [Your lab notebook](https://mikehallett.science/assets/videos/murmurent_notebook.html) | 2:52 | A bench scientist's day with the lab notebook: the experimental design if you like, a gel photo from the phone, a voice note with gloves on, a prompt written in Obsidian and sent to Claude Code with one keystroke, the day recalled, and a report for the supervisor. Natural language throughout; the commands as footnotes. (checked against 2026.11.1) |
 | [The data root: where big files live](https://mikehallett.science/assets/videos/murmurent_data_root.html) | 2:52 | Murmurent's third tier of memory: the lab's data root on its server, what immutable, append_only, modifiable, mothballed, release, cottage, tools and db are for, how a project's folders mirror its repository, what the hooks refuse, and the layout check. (checked against 2026.11.0) |
+| [Inkling on your laptop, Qwen on biodatsci](https://mikehallett.science/assets/videos/murmurent_open_models.html) | 2:12 | Two ways to run Murmurent on an open model: Inkling on your own laptop, set up with one command and opened with an icon, and Qwen on the lab server biodatsci. Which to choose, how to set up each, and what data each may hold. (checked against 2026.12.2) |
 
 **Memory and the literature.** What you and your lab have learned, what has been published, and what is new.
 

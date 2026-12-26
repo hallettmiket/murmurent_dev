@@ -47,7 +47,7 @@ class Quote:
 
 @dataclass
 class Part:
-    """One scene. kind: title | cards | terminal | chat | bullets | howto."""
+    """One scene. kind: title | cards | terminal | chat | bullets | howto | compare | app."""
     kind: str
     narration: list[str]
     chapter: str | None = None
@@ -76,6 +76,9 @@ class Part:
     note_title: str = ""                                  # obsidian: the note's name in the sidebar
     note_lines: list[str] = field(default_factory=list)   # obsidian: the note's text, as the file holds it
     sidebar: list[str] = field(default_factory=list)      # obsidian: other files in the folder
+    columns: list[str] = field(default_factory=list)      # compare: the headings of the two columns
+    rows: list[tuple[str, str, str, str]] = field(default_factory=list)   # compare: (row name, left, right, cue)
+    image: str = ""                                       # app: a repo-relative picture, shown as an icon
 
 
 @dataclass
@@ -87,6 +90,7 @@ class Movie:
     colour: tuple
     summary: str              # one line for the index and the page
     parts: list[Part]
+    version: str = ""         # the release it needs, when that is not out yet; default: the current one
     index: bool = True        # False for a clip that is appended to another video, not listed
 
 
@@ -337,6 +341,51 @@ def s_obsidian(img, t, sc, part: Part):
         d.text((330, 575), "...", font=F_SMALL, fill=(150, 150, 165))
 
 
+def s_compare(img, t, sc, part: Part):
+    """Two ways side by side; each row appears when the narration reaches it."""
+    heading(img, t, part.heading, 28)
+    xs, w, top = (250, 745), 475, 104
+    cols = (TEAL, AMBER)
+    for x, title, col in zip(xs, part.columns, cols):
+        def head(d, x=x, title=title, col=col):
+            rrect(d, (x, top, x + w, 600), PANEL, col, 14, 3)
+            d.text((x + 20, top + 12), title, font=F_LABEL, fill=col)
+        appear(img, t, sc.lead, head, 0.5, 10)
+    y = top + 56
+    dy = int((600 - y - 8) / max(len(part.rows), 1))
+    for i, (name, left, right, cue) in enumerate(part.rows):
+        def row(d, y=y + i * dy, name=name, left=left, right=right):
+            d.text((50, y), name, font=F_LABEL, fill=MUTED)
+            for x, body in zip(xs, (left, right)):
+                yy = y
+                for ln in wrap(body, F_BODY, w - 40):
+                    d.text((x + 20, yy), ln, font=F_BODY, fill=TEXT)
+                    yy += F_BODY.size + 5
+        appear(img, t, sc.when(cue), row, 0.5, 8)
+
+
+def s_app(img, t, sc, part: Part):
+    """An app's icon with its name, and what happens when it is clicked."""
+    from PIL import Image
+
+    heading(img, t, part.heading, 28)
+    size = int(250 * eback(P(t, sc.lead, 0.7)))
+    if size > 4:
+        pic = Image.open(ROOT / part.image).convert("RGBA").resize((size, size), Image.LANCZOS)
+        img.paste(pic, (240 - size // 2, 290 - size // 2), pic)
+    appear(img, t, sc.lead + 0.5, lambda d: text_c(d, 240, 450, part.title, F_SMALL, TEXT), 0.5, 8)
+    y = 120
+    for text, cue in part.notes:
+        lines = wrap(text, F_BODY, 690)
+        h = 24 + len(lines) * (F_BODY.size + 7)
+        def f(d, y=y, lines=lines, h=h):
+            rrect(d, (470, y, 1210, y + h), PANEL, part.colour, 12, 2)
+            for j, ln in enumerate(lines):
+                d.text((490, y + 12 + j * (F_BODY.size + 7)), ln, font=F_BODY, fill=TEXT)
+        appear(img, t, sc.when(cue), f, 0.5, 12)
+        y += h + 14
+
+
 def s_howto(img, t, sc, part: Part, m: Movie, version: str):
     heading(img, t, part.heading or "How to use it, through Claude Code")
     d = ImageDraw.Draw(img)
@@ -441,6 +490,10 @@ def build_scenes(m: Movie, folder: Path, version: str) -> list[Scene]:
         elif part.kind == "bullets":
             scenes.append(Scene(name, part.narration, lambda img, t, s, part=part: s_bullets(img, t, s, part),
                                 part.chapter, tail=part.tail))
+        elif part.kind in ("compare", "app"):
+            draw = s_compare if part.kind == "compare" else s_app
+            scenes.append(Scene(name, part.narration, lambda img, t, s, part=part, draw=draw: draw(img, t, s, part),
+                                part.chapter, tail=part.tail))
         elif part.kind == "howto":
             scenes.append(Scene(name, part.narration, lambda img, t, s, part=part: s_howto(img, t, s, part, m, version),
                                 part.chapter or "How to use it", tail=2.5))
@@ -488,7 +541,7 @@ def main(m: Movie, folder: Path, argv: list[str] | None = None) -> None:
     ap.add_argument("--no-voice", action="store_true")
     ap.add_argument("--voice", default="Matilda")
     args = ap.parse_args(argv)
-    version = murmurent_version()
+    version = m.version or murmurent_version()
     sources = check_sources(m)
     from .narrate import clip_durations
     texts = [s for p in m.parts for s in p.narration]

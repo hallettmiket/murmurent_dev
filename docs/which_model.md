@@ -20,6 +20,9 @@ want an open model. Choose your laptop when the server is busy or out of
 reach, or for work its rules do not allow, and only for the agents your lab has
 approved.
 
+A movie of two minutes shows both:
+[Inkling on your laptop, Qwen on biodatsci](https://mikehallett.science/assets/videos/murmurent_open_models.html).
+
 In both, what you type goes to the open model and is not sent to a company's
 model. That is not yet the same as "nothing leaves the building": the program
 around the model, OpenCode, can open web pages and has been seen to contact its
