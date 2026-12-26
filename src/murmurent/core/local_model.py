@@ -243,16 +243,23 @@ def serving(model: LocalModel, key: str = "") -> list[str] | None:
         return None
 
 
-def serving_now(model: LocalModel) -> list[str] | None:
-    """:func:`serving`, with the key when the server is the one murmurent
-    started. Reads the shared state and changes nothing."""
+def started(model: LocalModel) -> dict[str, Any] | None:
+    """The record of the server murmurent started for this model, while that
+    server runs. Changes nothing; a record that cannot be read is no record."""
     try:
-        server = json.loads((Path.home() / ".murmurent" / "local_model" / "state.json").read_text(encoding="utf-8"))["server"]
-        ours = _alive(server) and (server.get("alias"), server.get("port")) == (model.alias, model.port)
-        key = str(server.get("key") or "") if ours and is_mine(model.port) else ""
-    except (OSError, ValueError, KeyError, TypeError):
-        key = ""
-    return serving(model, key)
+        path = Path.home() / ".murmurent" / "local_model" / "state.json"
+        server = json.loads(path.read_text(encoding="utf-8"))["server"]
+        same = (server.get("alias"), server.get("port")) == (model.alias, model.port)
+        return server if same and _alive(server) else None
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, OverflowError, RecursionError):
+        return None
+
+
+def serving_now(model: LocalModel) -> list[str] | None:
+    """:func:`serving`, with the key when the server is the one murmurent started."""
+    key = str((started(model) or {}).get("key") or "")
+    # A key murmurent made has no other characters; anything else is a damaged record.
+    return serving(model, key if re.fullmatch(r"[A-Za-z0-9_-]+", key) and is_mine(model.port) else "")
 
 
 def _tail(lines: int = 6) -> str:
@@ -338,14 +345,21 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
     try:
         end = time.monotonic() + wait
         key = str((server or {}).get("key") or "")
+        not_mine = 0
         while True:
             if _mb.port_open(model.port):
                 # Before the key is sent: another account's program may have been faster to the port.
-                if not is_mine(model.port) and _mb.port_open(model.port):
+                # Twice in a row, because one look can fail on a busy computer.
+                not_mine = 0 if is_mine(model.port) else not_mine + 1
+                if not_mine > 1:
                     raise LocalModelError(f"port {model.port} was taken by a program of another account, so nothing was "
                                           "sent to it. Choose another port with: murmurent local-model setup")
-                if model.alias in (serving(model, key) or []):
+                names = None if not_mine else serving(model, key)
+                if names and model.alias in names:
                     break
+                if names:
+                    raise LocalModelError(f"the model server calls its model {', '.join(names)}, not {model.alias}. "
+                                          "Set the name with: murmurent local-model setup --name")
             if server is not None and not _alive(server):
                 raise LocalModelError(f"the model server stopped before it was ready. Its last lines:\n{_tail()}")
             if time.monotonic() > end:

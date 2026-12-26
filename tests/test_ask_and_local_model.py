@@ -181,6 +181,46 @@ def test_the_list_of_models_is_asked_for_with_the_servers_key(here, monkeypatch)
     assert "inkling-2-mini: not running" in CliRunner().invoke(cli, ["local-model", "status"]).output
 
 
+@pytest.mark.parametrize("text", ['{"server": {"pid": 1e999, "born": "y"}}', "[" * 200000, "[]", "{", '{"server": 3}'],
+                         ids=["huge", "deep", "list", "cut", "number"])
+def test_status_survives_a_damaged_record(here, text) -> None:
+    m = _model(here)
+    (M._folder() / "state.json").write_text(text)
+    assert M.serving_now(m) is None
+    r = CliRunner().invoke(cli, ["local-model", "status"])
+    assert r.exit_code == 0 and "not running" in r.output
+
+
+def _record(m: M.LocalModel, **kw) -> None:
+    me = {"pid": os.getpid(), "born": M._born(os.getpid()), "key": "k", "alias": m.alias, "port": m.port, **kw}
+    (M._folder() / "state.json").write_text(json.dumps({"server": me}))
+
+
+def test_status_with_a_damaged_key_and_with_a_model_still_loading(here, monkeypatch) -> None:
+    m = _model(here)
+    monkeypatch.setattr(M, "is_mine", lambda port: True)
+    for key in ("a\nb", "k"):
+        _record(m, key=key)
+        r = CliRunner().invoke(cli, ["local-model", "status"])
+        assert r.exit_code == 0 and "starting, not ready yet" in r.output
+
+
+def test_a_server_that_names_another_model_is_said_at_once(here) -> None:
+    m = _model(here)
+    text = Path(m.program).read_text().replace('"id": alias', '"id": "other"')
+    Path(m.program).write_text(text)
+    with pytest.raises(M.LocalModelError, match="calls its model other"), M.in_use(m, wait=20.0):
+        pass
+    assert not _mb.port_open(m.port)
+
+
+def test_one_failed_look_at_the_port_does_not_stop_a_start(here, monkeypatch) -> None:
+    m, looks, real = _model(here), [], M.is_mine
+    monkeypatch.setattr(M, "is_mine", lambda port: (looks.append(1), len(looks) != 1 and real(port))[1])
+    with M.in_use(m, wait=20.0):
+        assert len(looks) > 1
+
+
 def test_the_key_is_not_sent_to_another_accounts_program(here, monkeypatch) -> None:
     m = _model(here)
     keys: list[str] = []

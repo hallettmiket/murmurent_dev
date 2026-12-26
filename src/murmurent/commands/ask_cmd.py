@@ -168,7 +168,8 @@ def status_command() -> None:
         return
     now = _lm.serving_now(model)
     state = ("running" if now and model.alias in now else
-             f"not running (port {model.port} serves {', '.join(now)})" if now else "not running")
+             f"not running (port {model.port} serves {', '.join(now)})" if now else
+             "starting, not ready yet" if _lm.started(model) else "not running")
     click.echo(f"{model.alias}: {state}\n  file: {model.file}\n  port: {model.port}")
 
 
