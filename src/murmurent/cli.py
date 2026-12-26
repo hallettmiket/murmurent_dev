@@ -1648,13 +1648,16 @@ def experiment_ingest(
     accept: bool,
     dry_run: bool,
 ) -> None:
-    experiment_cmd.cmd_ingest(
-        project_name,
-        slug,
-        source,
-        instrument=instrument,
-        accept=accept,
-        dry_run=dry_run,
+    # Exit 1 when a file was refused (a file already filed is never replaced).
+    raise SystemExit(
+        experiment_cmd.cmd_ingest(
+            project_name,
+            slug,
+            source,
+            instrument=instrument,
+            accept=accept,
+            dry_run=dry_run,
+        )
     )
 
 
