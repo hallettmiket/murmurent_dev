@@ -162,9 +162,9 @@ def refuse_if_broken(command: str) -> str:
              f"sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p; kill -USR1 $$")
     return (
         f"b='{json.dumps(BROKEN_GUARD)}'; d=; o=; l=; s=; "
-        "trap 'printf %s \"${o:-$b}\"; [ -z \"$d\" ] || rm -rf \"$d\"; exit 0' EXIT; "
+        "trap 'printf %s \"${o:-$b}\"; [ -z \"$d\" ] || rm -rf -- \"$d\"; exit 0' EXIT; "
         "trap 'trap \"\" HUP INT TERM; exit 1' HUP INT TERM; trap 'l=1' USR1; "
-        "exec 3<&0; d=$(mktemp -d 2>/dev/null) || exit 1; "
+        "exec 3<&0; d=$(mktemp -d 2>/dev/null) || { d=; exit 1; }; "
         "(exec env " + command + ") <&3 3<&- >\"$d/a\" 2>/dev/null & p=$!; "
         f"({clock}) 3<&- >/dev/null 2>&1 & w=$!; "
         "wait $p; r=$?; if [ -e \"$d/c\" ]; then kill $w; else kill -9 $w; fi 2>/dev/null; [ -z \"$l\" ] || r=1; "

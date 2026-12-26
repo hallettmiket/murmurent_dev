@@ -255,6 +255,19 @@ def test_a_wrapper_that_is_stopped_still_refuses_once(shell, name):
         assert set(pool.map(answer, range(60))) == {json.dumps(_ag.BROKEN_GUARD)}
 
 
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_a_folder_the_wrapper_did_not_make_is_never_removed(tmp_path, shell):
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "x.csv").write_text("1")
+    fake = tmp_path / "mktemp"
+    fake.write_text(f"#!/bin/sh\necho {mine}\nexit 1\n")
+    fake.chmod(0o755)
+    r = subprocess.run([shell, "-c", f"PATH={tmp_path}:$PATH; " + _ag.refuse_if_broken("cat")], input='{"decision": "ask"}',
+                       capture_output=True, text=True, timeout=30)
+    assert json.loads(r.stdout) == _ag.BROKEN_GUARD and (mine / "x.csv").exists()
+
+
 def test_the_refusal_is_printed_by_the_shell_itself():
     """There may be no process left to start: from the trap to the printing, nothing may need one."""
     command = _ag.refuse_if_broken("cat")
