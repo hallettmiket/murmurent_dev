@@ -38,6 +38,7 @@ EXPECTED_TOP_LEVEL = [
     "publish",
     "pull",
     "push",
+    "queue",
     "request-sea",
     "review",
     "role",
