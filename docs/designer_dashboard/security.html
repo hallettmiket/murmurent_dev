@@ -5,12 +5,6 @@
     <title>Murmurent · Security dashboard</title>
     <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700&family=Courier+Prime:ital,wght@0,400;0,700&display=swap"
-      rel="stylesheet"
-    />
     <style>
       :root {
         --purple:        #4F2683;
@@ -24,15 +18,15 @@
         --rule-strong:   #C7BFB1;
         --ink:           #1A1A1A;
         --ink-2:         #3A3A3A;
-        --muted:         #5B5B5B;
+        --muted:         #444444;
         --green:         #4F6B3A;
         --red:           #B23A2B;
-        --serif: "EB Garamond", Georgia, serif;
-        --mono:  "Courier Prime", "IBM Plex Mono", Menlo, monospace;
+        --sans:  -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono:  ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
       }
       *, *::before, *::after { box-sizing: border-box; }
       html, body { margin: 0; background: var(--paper); color: var(--ink);
-                   font-family: var(--serif); }
+                   font-family: var(--sans); }
       .banner {
         background: var(--purple); color: white;
         padding: 12px 28px; display: flex; align-items: baseline;
@@ -41,11 +35,11 @@
       }
       .banner h1 { margin: 0; font-size: 22px; font-weight: 600; }
       .banner h1 small {
-        font-family: var(--mono); font-size: 11px; font-weight: 400;
-        letter-spacing: 1px; opacity: 0.75; margin-left: 6px;
+        font-family: var(--sans); font-size: 13px; font-weight: 400;
+        letter-spacing: 0.4px; opacity: 0.75; margin-left: 6px;
       }
       .banner .meta {
-        font-family: var(--mono); font-size: 11px; letter-spacing: 1px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase; opacity: 0.9;
       }
       .banner a { color: var(--tiger); text-decoration: none; }
@@ -65,9 +59,9 @@
       }
       .card .body { padding: 14px 16px; }
       .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-                  font-family: var(--mono); font-size: 12px; }
+                  font-family: var(--sans); font-size: 13px; }
       .controls select, .controls input, .controls button {
-        font-family: var(--mono); font-size: 12px;
+        font-family: var(--sans); font-size: 13px;
         border: 1px solid var(--rule-strong); border-radius: 2px;
         padding: 6px 10px; background: white; color: var(--ink);
       }
@@ -84,17 +78,17 @@
         border-radius: 2px; padding: 10px 14px; flex: 1;
       }
       .stat .label {
-        font-family: var(--mono); font-size: 10px; letter-spacing: 1.2px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase; color: var(--muted);
       }
       .stat .value {
-        font-family: var(--serif); font-size: 26px; font-weight: 600;
+        font-family: var(--sans); font-size: 26px; font-weight: 600;
       }
       .stat.block .value { color: var(--red); }
       .stat.warn .value  { color: var(--tiger); }
       .stat.info .value  { color: var(--purple-soft); }
       table.findings {
-        width: 100%; border-collapse: collapse; font-size: 12px;
+        width: 100%; border-collapse: collapse; font-size: 13px;
       }
       table.findings th, table.findings td {
         text-align: left; padding: 7px 8px;
@@ -102,59 +96,59 @@
         vertical-align: top;
       }
       table.findings th {
-        font-family: var(--mono); font-size: 10.5px; letter-spacing: 1px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase; color: var(--muted);
         background: var(--paper-2);
       }
-      table.findings td.path { font-family: var(--mono); font-size: 11.5px;
+      table.findings td.path { font-family: var(--sans); font-size: 13px;
                                max-width: 460px; word-break: break-all; }
-      table.findings td.fix  { font-family: var(--mono); font-size: 11px;
+      table.findings td.fix  { font-family: var(--sans); font-size: 13px;
                                color: var(--muted); max-width: 360px;
                                word-break: break-all; white-space: pre-wrap; }
       .pill {
         display: inline-block; padding: 1px 8px; border-radius: 2px;
-        font-family: var(--mono); font-size: 10.5px;
-        letter-spacing: 1px; text-transform: uppercase;
+        font-family: var(--sans); font-size: 13px;
+        letter-spacing: 0.4px; text-transform: uppercase;
       }
       .pill.block { background: var(--red); color: white; }
       .pill.warn  { background: var(--tiger); color: white; }
       .pill.info  { background: var(--purple-soft); color: white; }
       .rollup-badge {
         display: inline-block; margin-left: 6px; padding: 0 6px;
-        font-family: var(--mono); font-size: 10px; color: var(--muted);
+        font-family: var(--sans); font-size: 13px; color: var(--muted);
         background: var(--paper-2); border: 1px solid var(--rule); border-radius: 2px;
       }
       .progress {
-        font-family: var(--mono); font-size: 11px; color: var(--muted);
+        font-family: var(--sans); font-size: 13px; color: var(--muted);
         background: var(--paper-2); padding: 8px 12px; border: 1px solid var(--rule);
         border-radius: 2px; max-height: 120px; overflow-y: auto;
       }
       .progress div { padding: 1px 0; }
-      .empty { font-family: var(--mono); font-size: 12px; color: var(--muted);
+      .empty { font-family: var(--sans); font-size: 13px; color: var(--muted);
                padding: 18px 0; text-align: center; }
       .tier2-banner {
-        font-family: var(--mono); font-size: 11px;
+        font-family: var(--sans); font-size: 13px;
         background: #FFF7EA; border: 1px solid var(--tiger);
         padding: 10px 14px; border-radius: 2px; color: var(--ink-2);
       }
-      .tier2-banner code { font-size: 11px; color: var(--purple-deep); }
+      .tier2-banner code { font-size: 13px; color: var(--purple-deep); }
       .footer { margin: 30px 0 20px; padding: 0 28px;
-                font-family: var(--mono); font-size: 11px; color: var(--muted); }
+                font-family: var(--sans); font-size: 13px; color: var(--muted); }
       .footer a { color: var(--purple); }
 
       /* ---- personal audit ---- */
       .pa-summary { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
       .pa-tile { border: 1px solid var(--rule-strong); border-radius: 2px;
                  padding: 8px 14px; min-width: 78px; text-align: center;
-                 font-family: var(--mono); background: var(--paper-2); }
+                 font-family: var(--sans); background: var(--paper-2); }
       .pa-tile .n { font-size: 22px; font-weight: 700; }
-      .pa-tile .l { font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+      .pa-tile .l { font-size: 13px; letter-spacing: 0.4px; text-transform: uppercase;
                     color: var(--muted); }
       .pa-tile.block .n { color: var(--red); }
       .pa-tile.concern .n { color: var(--tiger); }
       .pa-tile.ok .n { color: var(--green); }
       .pa-tile.unver .n { color: var(--muted); }
-      .pa-headline { font-family: var(--mono); font-size: 13px; margin-bottom: 12px;
+      .pa-headline { font-family: var(--sans); font-size: 13px; margin-bottom: 12px;
                      padding: 8px 12px; border-left: 4px solid var(--purple);
                      background: var(--paper-2); }
       .pa-headline.block { border-left-color: var(--red); }
@@ -162,27 +156,27 @@
       .pa-headline.ok { border-left-color: var(--green); }
       .pa-section { margin: 16px 0; }
       .pa-section h3 { font-size: 13px; color: var(--purple-deep); margin: 0 0 8px;
-                       font-family: var(--mono); letter-spacing: 1px;
+                       font-family: var(--sans); letter-spacing: 0.4px;
                        text-transform: uppercase; }
       /* heatmap */
-      .heat { width: 100%; border-collapse: collapse; font-family: var(--mono);
-              font-size: 11.5px; }
+      .heat { width: 100%; border-collapse: collapse; font-family: var(--sans);
+              font-size: 13px; }
       .heat th, .heat td { border: 1px solid var(--rule); padding: 5px 8px;
                            text-align: left; }
       .heat th { background: var(--paper-2); color: var(--purple-deep); }
       .chip { display: inline-block; min-width: 46px; text-align: center;
-              border-radius: 2px; padding: 2px 6px; font-size: 10px;
+              border-radius: 2px; padding: 2px 6px; font-size: 13px;
               font-weight: 700; color: white; }
       .chip.green { background: var(--green); }
       .chip.amber { background: var(--tiger); color: var(--ink); }
       .chip.red { background: var(--red); }
       .chip.grey { background: var(--rule-strong); color: var(--ink-2); }
-      .clin-flag { display: inline-block; margin-left: 6px; font-size: 9px;
-                   font-weight: 700; letter-spacing: 1px; color: white;
+      .clin-flag { display: inline-block; margin-left: 6px; font-size: 13px;
+                   font-weight: 700; letter-spacing: 0.4px; color: white;
                    background: var(--red); padding: 1px 5px; border-radius: 2px; }
       /* egress map chips (repo -> destinations) */
       .egress-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-      .egress-chip { display: inline-block; font-family: var(--mono); font-size: 11px;
+      .egress-chip { display: inline-block; font-family: var(--sans); font-size: 13px;
                      font-weight: 600; padding: 2px 8px; border-radius: 10px;
                      border: 1px solid var(--rule); color: var(--ink); }
       .egress-chip.ai { background: var(--purple); color: white; border-color: var(--purple); }
@@ -190,8 +184,8 @@
       .egress-chip.amber { background: var(--tiger); color: var(--ink); border-color: var(--tiger); }
       .egress-chip.red { background: var(--red); color: white; border-color: var(--red); }
       /* diff tables */
-      .diff { width: 100%; border-collapse: collapse; font-family: var(--mono);
-              font-size: 11.5px; margin-bottom: 10px; }
+      .diff { width: 100%; border-collapse: collapse; font-family: var(--sans);
+              font-size: 13px; margin-bottom: 10px; }
       .diff th, .diff td { border: 1px solid var(--rule); padding: 5px 8px;
                            text-align: left; vertical-align: top; }
       .diff th { background: var(--paper-2); }
@@ -200,7 +194,7 @@
       .diff .extra { color: var(--muted); }
       /* cert timeline */
       .tl-row { display: flex; align-items: center; gap: 10px; margin: 4px 0;
-                font-family: var(--mono); font-size: 11.5px; }
+                font-family: var(--sans); font-size: 13px; }
       .tl-label { min-width: 200px; }
       .tl-bar { flex: 1; height: 12px; background: var(--paper-2);
                 border: 1px solid var(--rule); border-radius: 2px; position: relative; }
@@ -209,7 +203,7 @@
       .tl-fill.amber { background: var(--tiger); }
       .tl-fill.red { background: var(--red); }
       .tl-when { min-width: 150px; color: var(--muted); }
-      .pa-empty { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+      .pa-empty { font-family: var(--sans); font-size: 13px; color: var(--muted); }
     </style>
   </head>
   <body>
@@ -244,7 +238,7 @@
             <div class="pa-summary" id="pa-summary"></div>
             <div class="pa-section" id="pa-heatmap-sec">
               <h3>Repo &amp; vault access heatmap</h3>
-              <div class="pa-legend" style="font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
+              <div class="pa-legend" style="font-family:var(--mono); font-size:13px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
                 Who, besides you, can open each folder on this machine:
                 <b style="color:var(--green)">owner</b> = just you (always fine) ·
                 <b style="color:var(--tiger)">group</b> = other accounts in the folder's group ·
@@ -268,7 +262,7 @@
             </div>
             <div class="pa-section" id="pa-agents-sec">
               <h3>Agent integrity</h3>
-              <div class="pa-legend" style="font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
+              <div class="pa-legend" style="font-family:var(--mono); font-size:13px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
                 Each Claude Code agent installed on this machine:
                 <b style="color:var(--green)">pristine</b> = the commons symlink, unchanged ·
                 <b style="color:var(--tiger)">fork</b> = your personal copy (diffed against the commons for weakened tool guardrails, frozen/model/category tampering, or removed safety language) ·
@@ -279,7 +273,7 @@
             </div>
             <div class="pa-section" id="pa-output-sec">
               <h3>Output locations (where code writes)</h3>
-              <div class="pa-legend" style="font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
+              <div class="pa-legend" style="font-family:var(--mono); font-size:13px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
                 Literal file targets in your code that land <b>outside</b> the governed data root:
                 <b style="color:var(--tiger)">warn</b> = an analysis/data write to <code>$HOME</code>, <code>/tmp</code>, Desktop, or another un-governed spot ·
                 <b style="color:var(--red)">block</b> = the same on a <b>protected</b> repo.
@@ -290,7 +284,7 @@
             </div>
             <div class="pa-section" id="pa-network-sec">
               <h3>Network safety (how code reaches out)</h3>
-              <div class="pa-legend" style="font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
+              <div class="pa-legend" style="font-family:var(--mono); font-size:13px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
                 Insecure transports and leaked credentials:
                 <b style="color:var(--tiger)">warn</b> = <code>http://</code> (non-localhost), <code>ftp://</code>, telnet, or plaintext SMTP ·
                 <b style="color:var(--red)">block</b> = a password embedded in a URL (<code>://user:pass@host</code>).
@@ -300,7 +294,7 @@
             </div>
             <div class="pa-section" id="pa-egress-sec">
               <h3>Egress map (who this code ships to)</h3>
-              <div class="pa-legend" style="font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
+              <div class="pa-legend" style="font-family:var(--mono); font-size:13px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
                 Outbound / API destinations reached from each repo — informational, not an error:
                 <b style="color:var(--purple)">AI</b> = expected Anthropic/OpenAI calls ·
                 <b style="color:var(--muted)">other</b> = generic HTTP clients, cloud SDKs, uploads, email.
@@ -311,7 +305,7 @@
             </div>
             <div class="pa-section" id="pa-secrets-sec">
               <h3>Secrets (content, history &amp; GitHub alerts)</h3>
-              <div class="pa-legend" style="font-family:var(--mono); font-size:11px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
+              <div class="pa-legend" style="font-family:var(--mono); font-size:13px; color:var(--muted); line-height:1.65; margin:2px 0 9px">
                 Hardcoded credentials in your repos — all values <b>redacted</b>, never shown raw:
                 <b style="color:var(--red)">block</b> = a high-confidence secret in a <b>tracked file</b> or in <b>git history</b> (committed then deleted still counts) ·
                 <b style="color:var(--tiger)">warn</b> = a secret-looking literal, or an <b>open GitHub secret-scanning alert</b> ·
@@ -353,16 +347,16 @@
             <code>modifiable/</code>) to avoid noise.
             <div style="margin-top:8px">
               <button id="dump-btn" class="btn"
-                      style="font-family:var(--mono); font-size:11px;
+                      style="font-family:var(--mono); font-size:13px;
                              background:var(--purple); color:white;
                              border:1px solid var(--purple); border-radius:2px;
                              padding:5px 10px; cursor:pointer;">
                 ⚿ Run sudo dump
               </button>
               <span id="dump-status" class="muted"
-                    style="margin-left:8px; font-size:11px"></span>
+                    style="margin-left:8px; font-size:13px"></span>
             </div>
-            <div style="margin-top:6px; font-size:11px; color:var(--muted)">
+            <div style="margin-top:6px; font-size:13px; color:var(--muted)">
               First-time setup, once per server: on the server, from a murmurent
               folder, run <code>sudo bash scripts/install_security_snapshot.sh</code>.
               It also replaces an older install made under the name wigamig.
@@ -385,7 +379,7 @@
           <h2>Agent review</h2>
         </header>
         <div class="body">
-          <div style="font-family:var(--mono); font-size:11.5px;
+          <div style="font-family:var(--mono); font-size:13px;
                       line-height:1.55; color:var(--ink-2); margin-bottom:12px">
             A closer AI-assisted look that catches risks the quick scan can miss.
             Tick the areas to review (each checkbox includes that category: code,
@@ -803,7 +797,7 @@
                <td>${f.verify_state === "verified" ? "" : "could-not-verify"}</td>
              </tr>`).join("");
           return `<div style="margin:0 0 14px">
-            <div style="font-family:var(--mono); font-size:12px; font-weight:700; color:var(--ink); border-left:3px solid var(--purple); padding:2px 0 2px 8px; margin-bottom:6px">Project: ${escP(p)}</div>
+            <div style="font-family:var(--sans); font-size:13px; font-weight:700; color:var(--ink); border-left:3px solid var(--purple); padding:2px 0 2px 8px; margin-bottom:6px">Project: ${escP(p)}</div>
             <table class="diff"><thead><tr><th>area</th><th>status</th><th>verify</th></tr></thead>
             <tbody>${rows}</tbody></table></div>`;
         }).join("");
@@ -980,7 +974,7 @@
             return `<span class="egress-chip ${cls}" title="${escP(tip)}">${escP(dest)}</span>`;
           }).join("");
           return `<div style="margin:0 0 12px">
-            <div style="font-family:var(--mono); font-size:12px; font-weight:700; color:var(--ink); border-left:3px solid var(--purple); padding:2px 0 2px 8px; margin-bottom:6px">${escP(shortPath(repo))}</div>
+            <div style="font-family:var(--sans); font-size:13px; font-weight:700; color:var(--ink); border-left:3px solid var(--purple); padding:2px 0 2px 8px; margin-bottom:6px">${escP(shortPath(repo))}</div>
             <div class="egress-chips">${chips}</div>
           </div>`;
         }).join("");

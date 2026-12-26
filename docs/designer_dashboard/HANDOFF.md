@@ -30,12 +30,12 @@ Locked to Western University brand. Do not invent new colors.
 --rule:          #E0DAD0;
 --rule-strong:   #C7BFB1;
 --ink:           #1A1A1A;
---muted:         #5B5B5B;
+--muted:         #444444;
 --green:         #4F6B3A;   /* success / compliant */
 --red:           #B23A2B;   /* expired / overdue */
 
---serif: "EB Garamond", Georgia, serif;   /* keep — lab's existing font */
---mono:  "Courier Prime", "IBM Plex Mono", Menlo, monospace;
+--sans:  -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+--mono:  ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
 ```
 
 ## Layout regions (top → bottom)
@@ -116,7 +116,7 @@ Clicking a cell should open a side drawer with the member's full cert list and "
 ## Implementation notes
 - Mobile is **not** in scope. Lab members work on workstations. Min target: 1280×800.
 - The mock `hifi-data.jsx` is shaped to drop straight into a `dashboard.json` endpoint. Strongly recommend implementing `GET /api/dashboard` returning this shape and rendering client-side rather than re-doing it in Streamlit's render-on-rerun model.
-- `EB Garamond` + `Courier Prime` are both on Google Fonts — preconnect + display=swap is in the head.
+- The fonts are the computer's own, so no page asks Google for one. No text is smaller than 13 px (`tests/test_queue_panel.py` checks both).
 
 ## Land acknowledgement
 Already in the footer. Keep verbatim — it's not a design element, it's a commitment.

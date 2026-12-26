@@ -1,5 +1,5 @@
 /* Purpose: The dashboard's panel for the shared issue queue: a project
-            selector, a play or pause button for each repository of the chosen
+            selector, a turn on or turn off button for each repository of the chosen
             project, and the queue itself as three lanes of cards.
    Author:  Timothy Wu (with Claude Code)
    Date:    2026-12-25
@@ -7,7 +7,7 @@
             served by src/murmurent/dashboard/queue_panel.py.
    Output:  window.QueuePanel, which hifi-app.jsx places in the page.
 
-   What the play button is: the queue's own switch for one repository, the
+   What the turn on button is: the queue's own switch for one repository, the
    change "murmurent queue on" makes to .murmurent.yaml. It starts no session,
    no agent and no job. The page never marks an issue ready, never takes one
    and never posts to GitHub: for those it shows the command to type.
@@ -27,28 +27,29 @@
      and is switched off for a reader whose system asks for reduced motion. */
   const CSS = `
     .mq-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-    .mq-top select { font-family: var(--serif); font-size: 13px; padding: 3px 6px;
+    .mq-top select { font-family: var(--sans); font-size: 13px; padding: 3px 6px;
                      border: 1px solid var(--rule-strong); border-radius: 2px; background: var(--card); }
-    .mq-muted { color: var(--muted); font-size: 12px; }
+    .mq-muted { color: var(--muted); font-size: 13px; }
+    .mq-intro { max-width: 900px; margin-bottom: 12px; font-size: 14px; line-height: 1.5; }
+    .mq-intro p { margin: 0 0 6px; }
+    .mq-why { margin: 0 0 8px; font-size: 14px; }
     .mq-repo { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
     .mq-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
-    .mq-chip { font-family: var(--mono); font-size: 10px; padding: 1px 6px; border: 1px solid; border-radius: 4px; }
+    .mq-chip { font-size: 13px; padding: 1px 6px; border: 1px solid; border-radius: 4px; }
     .mq-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .mq-lane { position: relative; overflow: hidden; min-height: 86px; padding: 10px 8px 4px;
                border: 1px solid var(--rule); border-radius: 3px; background: var(--paper); }
-    .mq-lane h4 { margin: 0 0 6px; font-family: var(--mono); font-size: 10px; font-weight: 400;
-                  letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
-    .mq-empty { color: var(--muted-2); font-size: 12px; font-style: italic; padding-bottom: 6px; }
+    .mq-lane h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+    .mq-empty { color: var(--muted-2); font-size: 13px; padding-bottom: 6px; }
     .mq-card { margin-bottom: 6px; padding: 6px 8px; font-size: 13px; overflow-wrap: anywhere;
                background: var(--card); border: 1px solid var(--rule-strong);
                border-left: 3px solid var(--purple); border-radius: 2px; }
     .mq-claimed .mq-card { border-left-color: var(--tiger); }
     .mq-submitted .mq-card { border-left-color: var(--green); }
-    .mq-sub { margin-top: 3px; color: var(--muted); font-size: 12px; }
-    .mq-cmd { font-family: var(--mono); font-size: 11px; padding: 1px 4px; background: var(--paper-2);
+    .mq-sub { margin-top: 3px; color: var(--muted); font-size: 13px; }
+    .mq-cmd { font-family: var(--mono); font-size: 13px; padding: 1px 4px; background: var(--paper-2);
               border-radius: 2px; user-select: all; }
-    .mq-foot { margin-top: 8px; font-size: 12px; color: var(--muted); }
-    .mq-still .mq-lanes { filter: grayscale(1); opacity: 0.6; }
+    .mq-foot { margin-top: 8px; font-size: 13px; color: var(--muted); }
     .mq-running .mq-ready::before {
       content: ""; position: absolute; left: -28px; right: 0; top: 0; height: 3px; opacity: 0.6;
       background: repeating-linear-gradient(90deg, var(--green) 0 14px, transparent 14px 28px);
@@ -95,14 +96,14 @@
         </div>
         {lane === "ready" && text(c.pick) && (
           <div className="mq-sub">
-            To take it, in a session opened in this repository: <code className="mq-cmd">{c.pick}</code>
+            To work on it, open Claude Code in this repository and type: <code className="mq-cmd">{c.pick}</code>
           </div>
         )}
         {lane === "ready" && text(c.note) && <div className="mq-sub">note: {c.note}</div>}
         {lane === "claimed" && (
           <div className="mq-sub">
-            {text(c.holder) ? "held by " + c.holder : "held by an account"}
-            {c.mine === true ? ", the account this computer is signed in as" : ""}
+            {text(c.holder) ? "taken by " + c.holder : "taken by another account"}
+            {c.mine === true ? " (you)" : ""}
             {text(c.until) ? ", until " + c.until : ""}
             {text(c.reason).includes("changed") ? ". Its text changed after it was marked ready." : ""}
           </div>
@@ -110,8 +111,8 @@
         {lane === "submitted" && (
           <div className="mq-sub">
             {pull
-              ? <a href={pull} target="_blank" rel="noreferrer">draft pull request #{c.pull} ↗</a>
-              : <span>A draft pull request waits for review. The issue's page links to it.</span>}
+              ? <a href={pull} target="_blank" rel="noreferrer">proposed change #{c.pull} ↗</a>
+              : <span>The proposed change waits for review. The issue's page links to it.</span>}
           </div>
         )}
       </div>
@@ -131,13 +132,32 @@
     );
   }
 
-  /* The state of the queue in one repository, in words and a colour. */
+  /* The state of the queue in one repository, in a word and a colour. */
   function stateWords(e) {
-    const first = text(list(e.stops)[0]);
-    if (e.state === "run") return { words: "on", colour: "var(--green)" };
-    if (e.state === "off") return { words: "off", colour: "var(--muted)" };
-    if (e.state === "error") return { words: "could not be read", colour: "var(--red)" };
-    return { words: "stopped: " + (first || "no reason was given"), colour: "var(--tiger-deep)" };
+    if (e.state === "run") return { words: "On", colour: "var(--green)" };
+    if (e.state === "off") return { words: "Off", colour: "var(--muted)" };
+    if (e.state === "error") return { words: "Could not be read", colour: "var(--red)" };
+    return { words: "Not working yet", colour: "var(--tiger-deep)" };
+  }
+
+  /* The other folders on this computer that hold the same repository. */
+  function OtherCopies({ copies }) {
+    const rows = list(copies).filter(c => c && text(c.path));
+    if (rows.length === 0) return null;
+    return (
+      <details className="mq-foot">
+        <summary style={{ cursor: "pointer" }}>
+          This computer has {rows.length} other {rows.length === 1 ? "copy" : "copies"} of this repository
+        </summary>
+        <div style={{ margin: "4px 0 0 16px" }}>
+          {rows.map((c, i) => (
+            <div key={i}>
+              <code className="mq-cmd">{c.path}</code>{c.on === true ? " (the queue is turned on in this copy)" : ""}
+            </div>
+          ))}
+        </div>
+      </details>
+    );
   }
 
   function QueueRepo({ e, busy, onSwitch }) {
@@ -152,22 +172,18 @@
     const state = stateWords(e);
     const running = e.state === "run";
     const on = e.switch === true;
-    const stops = list(e.stops).map(text).filter(Boolean);
-    const others = e.state === "stopped" ? stops.slice(1) : stops;
-    const more = others.concat(list(e.warnings).map(text).filter(Boolean).map(w => "warning: " + w));
-    const notes = list(e.notes).map(text).filter(Boolean);
+    const plain = list(e.plain).map(text).filter(Boolean);
+    const details = list(e.stops).concat(list(e.warnings), list(e.notes)).map(text).filter(Boolean);
     const listed = typeof e.waiting === "number";
     const read = clockTime(e.read_at);
-    const unread = running ? "" : " Not read: the queue is " + (e.state === "off" ? "off" : "stopped") + " here.";
     return (
-      <div className={"mq-repo " + (running ? "mq-running" : "mq-still")}>
+      <div className={"mq-repo" + (running ? " mq-running" : "")}>
         <div className="mq-head">
           {text(e.path) && (
-            <button className={"btn sm" + (on ? "" : " primary")} disabled={busy} aria-pressed={on}
-                    title={"Writes one line in this repository's .murmurent.yaml. It starts no " +
-                           "session, no agent and no job."}
+            <button className={"btn sm" + (on ? "" : " primary")} disabled={busy}
+                    title="Changes one line in this repository's settings file. It starts no work."
                     onClick={() => onSwitch(e, !on)}>
-              {on ? "⏸ pause" : "▶ play"}
+              {on ? "Turn off" : "Turn on"}
             </button>
           )}
           <b>{text(e.repo)}</b>
@@ -176,34 +192,29 @@
           </span>
           {e.asked_github === true && read && (
             <span className="mq-muted">
-              GitHub read at {read}{e.from_cache === true ? ", from the kept copy" : ""}
+              GitHub checked at {read}
             </span>
           )}
         </div>
         {text(e.error) && (
-          <div style={{ color: "var(--red)", fontSize: 12, marginBottom: 6 }}>{e.error}</div>
+          <div style={{ color: "var(--red)", fontSize: 13, marginBottom: 6 }}>{e.error}</div>
         )}
-        {more.length > 0 && (
-          <details style={{ marginBottom: 6 }}>
-            <summary className="mq-muted" style={{ cursor: "pointer" }}>
-              {e.state === "stopped" ? "the other reasons" : "why"} ({more.length})
-            </summary>
-            <ul className="mq-muted" style={{ margin: "4px 0 0", paddingLeft: 16 }}>
-              {more.map((s, i) => <li key={i}>{s}</li>)}
-            </ul>
-          </details>
+        {plain.map((s, i) => <p key={i} className="mq-why">{s}</p>)}
+        {/* The columns are drawn only when the issues were read: empty boxes
+            under a queue that is off say nothing. */}
+        {listed && (
+          <div className="mq-lanes">
+            <QueueLane kind="ready" heading="Ready to work on" gh={e.github} cards={e.ready}
+                       empty="No issue is ready." />
+            <QueueLane kind="claimed" heading="Being worked on" gh={e.github} cards={e.claimed}
+                       empty="Nobody is working on an issue." />
+            <QueueLane kind="submitted" heading="Waiting for review" gh={e.github} cards={e.submitted}
+                       empty="Nothing is waiting for review." />
+          </div>
         )}
-        <div className="mq-lanes">
-          <QueueLane kind="ready" heading="Ready" gh={e.github} cards={e.ready}
-                     empty={listed ? "No issue is marked ready." : "Nothing to show." + unread} />
-          <QueueLane kind="claimed" heading="In a session" gh={e.github} cards={e.claimed}
-                     empty={listed ? "No issue is being worked on." : "Nothing to show." + unread} />
-          <QueueLane kind="submitted" heading="Submitted" gh={e.github} cards={e.submitted}
-                     empty={listed ? "No draft pull request waits for review." : "Nothing to show." + unread} />
-        </div>
         {list(e.needs_person).length > 0 && (
           <div className="mq-foot">
-            Waiting for a person:
+            Claude could not finish these, so a person needs to look:
             {list(e.needs_person).map((c, i) => {
               const card = c && typeof c === "object" ? c : {};
               const href = githubLink(e.github, "issues", card.number);
@@ -219,13 +230,21 @@
         )}
         {listed && (
           <div className="mq-foot">
-            {e.waiting} open {e.waiting === 1 ? "issue is" : "issues are"} not yet marked ready.
-            A project member marks one ready in a terminal in this
+            {e.waiting} other open {e.waiting === 1 ? "issue is" : "issues are"} not marked ready.
+            To mark one ready, type this in a terminal in this
             repository: <code className="mq-cmd">murmurent queue ready {"<n>"}</code>
-            {Number(e.more) > 0 ? " " + e.more + " more cards are not shown; murmurent queue list shows them all." : ""}
+            {Number(e.more) > 0 ? " " + e.more + " more issues are not shown; murmurent queue list shows them all." : ""}
           </div>
         )}
-        {notes.map((n, i) => <div key={i} className="mq-foot">note: {n}</div>)}
+        <OtherCopies copies={e.other_copies} />
+        {details.length > 0 && (
+          <details className="mq-foot">
+            <summary style={{ cursor: "pointer" }}>Technical details</summary>
+            <ul style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+              {details.map((s, i) => <li key={i}>{s}</li>)}
+            </ul>
+          </details>
+        )}
       </div>
     );
   }
@@ -255,12 +274,11 @@
 
     const onSwitch = async (e, on) => {
       const ok = window.confirm(
-        "Turn the shared issue queue " + (on ? "on" : "off") + " in " + text(e.repo) + "?\n\n" +
-        "This writes one line in the repository's .murmurent.yaml. That file is committed, " +
-        "so once you commit it and it is merged into the default branch the change applies " +
-        "to everyone who works in this repository, not only to you.\n\n" +
-        "It starts no work: no session, no agent and no job. Nothing is committed or " +
-        "pushed from here.");
+        "Turn the issue queue " + (on ? "on" : "off") + " for " + text(e.repo) + "?\n\n" +
+        "This changes one line in the repository's settings file (.murmurent.yaml). " +
+        "It starts no work.\n\n" +
+        "The change counts for everyone in the project once you commit it and it is merged " +
+        "into the main version on GitHub. Until then it does nothing.");
       if (!ok) return;
       setBusy(true);
       try {
@@ -270,7 +288,7 @@
         });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(text(j && j.detail) || ("HTTP " + r.status));
-        setNote("Queue switched " + (on ? "on" : "off") + " in " + text(e.repo) + ". " + text(j && j.note));
+        setNote("The queue is turned " + (on ? "on" : "off") + " for " + text(e.repo) + ". " + text(j && j.note));
         setErr(null);
       } catch (ex) {
         setErr(String((ex && ex.message) || ex));
@@ -293,21 +311,23 @@
       <div className={"panel " + span}>
         <style>{CSS}</style>
         <header>
-          <h2>▶ The shared issue queue</h2>
+          <h2>Shared issue queue</h2>
           <button className="btn sm" disabled={busy} onClick={() => load(true)}
-                  title="Read GitHub again, instead of the copy kept for 15 minutes">
-            {busy ? "reading…" : "↻ refresh"}
+                  title="Check GitHub again now. Otherwise it is checked at most every 15 minutes.">
+            {busy ? "Checking…" : "Refresh"}
           </button>
         </header>
         <div style={{ padding: "10px 14px" }}>
-          <div className="mq-muted" style={{ marginBottom: 10 }}>
-            Issues a project member marked ready, which a member's own Claude Code session
-            takes one at a time and returns as a draft pull request for a different person
-            to review. <b>Play and pause are the queue's switch for one repository. They
-            start no session, no agent and no job.</b> The switch is one line
-            in <code>.murmurent.yaml</code>, and it counts once that file is merged into the
-            repository's default branch. To take an issue, type the command on its card in a
-            session opened in that repository.
+          <div className="mq-intro">
+            <p>
+              Share out work on GitHub issues. Someone marks an issue as ready. Another
+              project member can then have their own Claude Code work on it. The result comes
+              back as a proposed change, and a different person reviews it.
+            </p>
+            <p>
+              <b>Turning the queue on starts no work.</b> It only allows the queue to be used
+              for that repository, once the change is merged into the main version on GitHub.
+            </p>
           </div>
           <div className="mq-top">
             <label className="mq-muted" htmlFor="mq-project">Project</label>
@@ -320,16 +340,16 @@
             </select>
             {read && (
               <span className="mq-muted">
-                read at {read}
+                updated at {read}
                 {data && data.from_cache === true
-                  ? ", GitHub's answers from the kept copy (up to 15 minutes old)" : ""}
+                  ? ", with GitHub's answers up to 15 minutes old" : ""}
               </span>
             )}
           </div>
           {err && (
-            <div style={{ color: "var(--red)", fontSize: 12, marginBottom: 8 }}>could not do that: {err}</div>
+            <div style={{ color: "var(--red)", fontSize: 13, marginBottom: 8 }}>That did not work: {err}</div>
           )}
-          {note && <div style={{ color: "var(--green)", fontSize: 12, marginBottom: 8 }}>{note}</div>}
+          {note && <div style={{ color: "var(--green)", fontSize: 13, marginBottom: 8 }}>{note}</div>}
           {repos.length === 0 && !err && (
             <div className="mq-muted">This project has no repository on this computer.</div>
           )}
