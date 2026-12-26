@@ -10,7 +10,10 @@ from __future__ import annotations
 import io
 import json
 import shutil
+import signal
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -217,6 +220,67 @@ def test_the_wrapper_refuses_however_it_is_started(monkeypatch, start):
     for shell in ("sh", "bash"):
         r = subprocess.run([shell, "-c", start + _ag.refuse_if_broken("/bin/sleep 9")], capture_output=True, text=True, timeout=5)
         assert r.returncode == 0 and json.loads(r.stdout)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
+@pytest.mark.parametrize("start", ["", "exec <&-; "])
+def test_the_wrapper_answers_once(shell, start):
+    """A part of the wrapper stopped just as it starts printed a second refusal (bash, about 1 time in 60
+    with no input and 1 in 300 with it), and two answers run together may not be read as a refusal."""
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell} here")
+
+    def answer(_: int) -> str:
+        return subprocess.run([shell, "-c", start + _ag.refuse_if_broken("/no/such/guard")], input="{}",
+                              capture_output=True, text=True, timeout=30).stdout
+    with ThreadPoolExecutor(12) as pool:
+        assert set(pool.map(answer, range(400))) == {json.dumps(_ag.BROKEN_GUARD)}
+
+
+@pytest.mark.parametrize("name", ["TERM", "INT", "HUP"])
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_a_wrapper_that_is_stopped_still_refuses_once(shell, name):
+    command = _ag.refuse_if_broken("sleep 0.2").replace("(exec env", "echo up >&2; (exec env", 1)   # its traps are set by then
+
+    def answer(i: int) -> str:
+        p = subprocess.Popen([shell, "-c", command], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        p.stderr.readline()
+        time.sleep(i * 0.0002)
+        p.send_signal(getattr(signal, "SIG" + name))
+        time.sleep(i * 0.0001)
+        p.send_signal(signal.SIGTERM)                       # a second one changes nothing
+        return p.communicate(timeout=30)[0]
+    with ThreadPoolExecutor(8) as pool:
+        assert set(pool.map(answer, range(60))) == {json.dumps(_ag.BROKEN_GUARD)}
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_a_folder_the_wrapper_did_not_make_is_never_removed(tmp_path, shell):
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "x.csv").write_text("1")
+    fake = tmp_path / "mktemp"
+    fake.write_text(f"#!/bin/sh\necho {mine}\nexit 1\n")
+    fake.chmod(0o755)
+    r = subprocess.run([shell, "-c", f"PATH={tmp_path}:$PATH; " + _ag.refuse_if_broken("cat")], input='{"decision": "ask"}',
+                       capture_output=True, text=True, timeout=30)
+    assert json.loads(r.stdout) == _ag.BROKEN_GUARD and (mine / "x.csv").exists()
+
+
+def test_the_refusal_is_printed_by_the_shell_itself():
+    """There may be no process left to start: from the trap to the printing, nothing may need one."""
+    command = _ag.refuse_if_broken("cat")
+    leaving = command[command.index("; trap '") + 8:command.index("' EXIT")]
+    assert leaving.startswith("printf ") and "$(" not in leaving
+
+
+def test_an_install_with_the_first_wrapper_is_reported(home):
+    ag = _hp.profiles()["antigravity"]
+    ag.install(home, COMMONS)
+    f = home / _ag.CONFIG_DIR / _ag.HOOKS_FILE
+    f.write_text(f.read_text(encoding="utf-8").replace("mktemp -d", "mktemp"), encoding="utf-8")
+    assert "earlier install" in ag.installed(home).detail
 
 
 def test_a_refusal_keeps_its_reason_through_the_wrapper():

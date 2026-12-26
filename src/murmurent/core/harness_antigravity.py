@@ -149,17 +149,26 @@ def refuse_if_broken(command: str) -> str:
     stops it and interrupts the wait, so neither a program it left running
     nor a guard that cannot be stopped (a hung disk) holds up the refusal.
     Its answer counts only if it ended well and is one of the adapter's two;
-    Antigravity goes ahead on any other."""
-    clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p; kill -USR1 $$"
+    Antigravity goes ahead on any other.
+
+    The answer must be printed once, since two together are not an answer, and
+    printing it must need no new process, since there may be none to be had. A
+    part the shell has just started holds the shell's own traps for a moment;
+    stopped by a signal then (bash), it would print the refusal as well. So
+    the clock leaves a file once its own trap is set, and is asked to stop
+    only after that; before it, it is killed, which runs no trap. A second
+    signal is ignored, so that it cannot cut the printing short."""
+    clock = ("trap 'kill $s; exit' TERM; true >\"$d/c\"; "
+             f"sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p; kill -USR1 $$")
     return (
-        f"b='{json.dumps(BROKEN_GUARD)}'; f=; o=; l=; "
-        "trap 'printf %s \"${o:-$b}\"; [ -z \"$f\" ] || rm -f \"$f\"; exit 0' EXIT; "
-        "trap 'exit 1' HUP INT TERM; trap 'l=1' USR1; "
-        "exec 3<&0; f=$(mktemp 2>/dev/null) || exit 1; "
-        "(exec env " + command + ") <&3 3<&- >\"$f\" 2>/dev/null & p=$!; "
+        f"b='{json.dumps(BROKEN_GUARD)}'; d=; o=; l=; s=; "
+        "trap 'printf %s \"${o:-$b}\"; [ -z \"$d\" ] || rm -rf -- \"$d\"; exit 0' EXIT; "
+        "trap 'trap \"\" HUP INT TERM; exit 1' HUP INT TERM; trap 'l=1' USR1; "
+        "exec 3<&0; d=$(mktemp -d 2>/dev/null) || { d=; exit 1; }; "
+        "(exec env " + command + ") <&3 3<&- >\"$d/a\" 2>/dev/null & p=$!; "
         f"({clock}) 3<&- >/dev/null 2>&1 & w=$!; "
-        "wait $p; r=$?; kill $w 2>/dev/null; [ -z \"$l\" ] || r=1; "
-        "c=$(dd if=\"$f\" bs=65536 count=16 2>/dev/null); n='\n'; "
+        "wait $p; r=$?; if [ -e \"$d/c\" ]; then kill $w; else kill -9 $w; fi 2>/dev/null; [ -z \"$l\" ] || r=1; "
+        "c=$(dd if=\"$d/a\" bs=65536 count=16 2>/dev/null); n='\n'; "
         # A second closing `"}` means something follows the answer; `\\"}` is a quote inside the reason.
         "case \"$r$c\" in *\"$n\"*|*[!\\\\]'\"}'?*) ;; "
         f"'0{json.dumps(NEUTRAL_ANSWER)}'|'0{{\"decision\": \"deny\", \"reason\": \"'*'\"}}') o=$c;; esac"
@@ -233,9 +242,9 @@ class AntigravityProfile(Profile):
             hooks = {}
         if HOOK_NAME not in hooks:
             missing.append(f"no governance hooks in {paths.hooks}")
-        elif BROKEN_GUARD["reason"] not in json.dumps(hooks[HOOK_NAME]):
+        elif any(part not in json.dumps(hooks[HOOK_NAME]) for part in (BROKEN_GUARD["reason"], "mktemp -d")):
             missing.append(f"the governance hooks in {paths.hooks} are from an earlier install, "
-                           "where a guard that breaks stops nothing")
+                           "where a guard that breaks may not stop the step")
         if missing:
             return Installed(False, "; ".join(missing) + " (run: murmurent install --harness antigravity)")
         return Installed(True, "rules, skills, MCP servers and the governance hooks in place")
