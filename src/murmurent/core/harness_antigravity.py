@@ -149,16 +149,23 @@ def refuse_if_broken(command: str) -> str:
     stops it and interrupts the wait, so neither a program it left running
     nor a guard that cannot be stopped (a hung disk) holds up the refusal.
     Its answer counts only if it ended well and is one of the adapter's two;
-    Antigravity goes ahead on any other."""
+    Antigravity goes ahead on any other.
+
+    The answer must be printed once, since two together are not an answer. A
+    part the shell has just started still holds the shell's own traps for a
+    moment, and stopped then (bash) it would print the refusal as well. So
+    while ``k`` is set, the trap asks which process it runs in and only the
+    shell itself prints; if it cannot tell, it prints."""
     clock = f"trap 'kill $s; exit' TERM; sleep {GUARD_SECONDS} & s=$!; wait $s; kill -9 $p; kill -USR1 $$"
     return (
-        f"b='{json.dumps(BROKEN_GUARD)}'; f=; o=; l=; "
-        "trap 'printf %s \"${o:-$b}\"; [ -z \"$f\" ] || rm -f \"$f\"; exit 0' EXIT; "
+        f"b='{json.dumps(BROKEN_GUARD)}'; f=; o=; l=; k=; "
+        "trap '[ -z \"$k\" ] || k=$(exec /bin/sh -c \"echo \\$PPID\" 2>/dev/null); [ \"${k:-$$}\" = $$ ] || exit 0; "
+        "printf %s \"${o:-$b}\"; [ -z \"$f\" ] || rm -f \"$f\"; exit 0' EXIT; "
         "trap 'exit 1' HUP INT TERM; trap 'l=1' USR1; "
         "exec 3<&0; f=$(mktemp 2>/dev/null) || exit 1; "
-        "(exec env " + command + ") <&3 3<&- >\"$f\" 2>/dev/null & p=$!; "
+        "k=1; (exec env " + command + ") <&3 3<&- >\"$f\" 2>/dev/null & p=$!; "
         f"({clock}) 3<&- >/dev/null 2>&1 & w=$!; "
-        "wait $p; r=$?; kill $w 2>/dev/null; [ -z \"$l\" ] || r=1; "
+        "k=; wait $p; r=$?; kill $w 2>/dev/null; [ -z \"$l\" ] || r=1; "
         "c=$(dd if=\"$f\" bs=65536 count=16 2>/dev/null); n='\n'; "
         # A second closing `"}` means something follows the answer; `\\"}` is a quote inside the reason.
         "case \"$r$c\" in *\"$n\"*|*[!\\\\]'\"}'?*) ;; "
@@ -233,9 +240,9 @@ class AntigravityProfile(Profile):
             hooks = {}
         if HOOK_NAME not in hooks:
             missing.append(f"no governance hooks in {paths.hooks}")
-        elif BROKEN_GUARD["reason"] not in json.dumps(hooks[HOOK_NAME]):
+        elif any(part not in json.dumps(hooks[HOOK_NAME]) for part in (BROKEN_GUARD["reason"], "$PPID")):
             missing.append(f"the governance hooks in {paths.hooks} are from an earlier install, "
-                           "where a guard that breaks stops nothing")
+                           "where a guard that breaks may not stop the step")
         if missing:
             return Installed(False, "; ".join(missing) + " (run: murmurent install --harness antigravity)")
         return Installed(True, "rules, skills, MCP servers and the governance hooks in place")
