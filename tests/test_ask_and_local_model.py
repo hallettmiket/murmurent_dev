@@ -635,6 +635,19 @@ def test_a_repositorys_own_raw_folder_is_not_the_labs(here, monkeypatch) -> None
     assert _tier(repo / "raw") == "standard"
 
 
+@pytest.mark.parametrize("name", ["immutable", "append_only", "refined"])
+def test_a_repository_inside_a_data_folder_does_not_hide_it(here, monkeypatch, name) -> None:
+    _project(here, "ward", "protected")
+    code = here.tmp / "data" / name / "ward" / "tool"
+    code.mkdir(parents=True)
+    _git(code, "init", "-q")
+    assert _tier(code) == "protected"
+    monkeypatch.delenv("MURMURENT_DATA_ROOT")
+    monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
+    with pytest.raises(W.TierUnknown, match="data folders"):
+        _tier(code)
+
+
 def test_a_heading_on_one_line_counts(here) -> None:
     f = here.work / "n.md"
     f.write_text("---\n{title: t, sensitivity: protected}\n---\n")

@@ -217,9 +217,10 @@ def work_tier(folder: Path, files: list[tuple[Path, bytes]], project: str | None
     root = data_root()
     for path in dict.fromkeys([folder, *(p for p, _ in files)]):
         in_root = root is not None and _within(path, root)
-        # Inside a repository the repository's own project has answered already.
-        inside = any(_within(path, r) for r in seen)
-        looks = not inside and bool((DATA_NAMES if root else DATA_NAMES | MORE_DATA_NAMES) & set(path.parts))
+        # A repository may have a folder called raw of its own. A name above
+        # the outermost repository is the data folders', and still counts.
+        around = min((r for r in seen if _within(path, r)), key=lambda r: len(r.parts), default=path)
+        looks = bool((DATA_NAMES if root else DATA_NAMES | MORE_DATA_NAMES) & set(around.parts))
         if not (in_root or looks or pool is not None or _has_records(_cp)):
             continue
         owned = False
