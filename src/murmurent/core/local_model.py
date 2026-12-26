@@ -45,6 +45,7 @@ DEFAULT_CONTEXT = 49152
 PROVIDER = "this_computer"
 START_WAIT = 300.0        # seconds: a large model file is read from disk first
 STOP_WAIT = 15.0
+WATCH = 2.0               # how often an open window checks its server
 SCRATCH = "murmurent_scratch"
 
 
@@ -509,11 +510,17 @@ def open_session(folder: Path | None = None, *, say: Any = print) -> int:
         say(f"Opening OpenCode in {where}, with {model.alias}. What you type goes to no other model.")
         proc = subprocess.Popen([program, "--standalone"], cwd=str(where), env=env)
         try:
-            while True:
+            missed = 0
+            while missed < 2:
                 try:
-                    return proc.wait()
+                    return proc.wait(WATCH)
                 except KeyboardInterrupt:     # Ctrl+C is OpenCode's to answer
                     continue
+                except subprocess.TimeoutExpired:
+                    # A free port can be taken by any account, and what answers
+                    # there would tell the agents here what to run.
+                    missed = 0 if is_mine(model.port) else missed + 1
+            raise LocalModelError("the model stopped, so the window was closed. Its last lines:\n" + _tail())
         finally:
             if proc.poll() is None:
                 proc.terminate()

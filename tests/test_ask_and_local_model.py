@@ -36,6 +36,9 @@ a = sys.argv
 port, alias = int(a[a.index("--port") + 1]), a[a.index("--alias") + 1]
 if "--die" in a:
     print("cannot load the model"); sys.exit(3)
+if "--stop-soon" in a:
+    import threading
+    threading.Timer(3, lambda: os._exit(0)).start()
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *x): pass
     def do_GET(self):
@@ -49,7 +52,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 OPENCODE = '''#!{py}
 import json, os, sys, time, pathlib
 seen = {{"argv": sys.argv[1:], "stdin": "" if sys.stdin.isatty() else sys.stdin.read(), "cwd": os.getcwd(),
-        "files": sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file()),
+        "files": sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file() and ".git" not in p.parts),
         "config": json.loads(pathlib.Path(os.environ["XDG_CONFIG_HOME"], "opencode", "opencode.json").read_text()),
         "settings": sorted(p.name for p in pathlib.Path(os.environ["XDG_CONFIG_HOME"], "opencode").iterdir()),
         "env": sorted(os.environ)}}
@@ -110,6 +113,10 @@ def _project(here: SimpleNamespace, name: str, tier: str, *, repos: tuple[str, .
     repo.mkdir(parents=True)
     (repo / ".murmurent.yaml").write_text(f"project: {name}\n")
     return repo
+
+
+def _git(folder: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True)
 
 
 def _tier(folder: Path, *files: Path, project: str | None = None) -> str:
@@ -338,7 +345,8 @@ def test_the_most_sensitive_of_several_owners_decides(here) -> None:
     _project(here, "ward", "protected", repos=("shared",))
     _project(here, "open", "standard", repos=("shared",))
     shared = here.tmp / "repos" / "shared"
-    (shared / ".git").mkdir(parents=True)       # and it has no marker file
+    shared.mkdir(parents=True)       # and it has no marker file
+    _git(shared, "init", "-q")
     assert _tier(shared) == "protected"
 
 
@@ -580,6 +588,88 @@ def test_the_icons_window_finds_opencode_where_setup_did(here, monkeypatch) -> N
     _model(here)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     assert M.open_session(say=lambda _t: None) == 0
+
+
+# --- the security guard's second look (2026-12-26) ---------------------------
+
+
+@pytest.mark.parametrize("remote", ["origin", "upstream"])
+@pytest.mark.parametrize("address", ["git@github.com:lab/ward.git", "https://github.com/lab/ward", "/srv/git/ward.git"])
+def test_a_renamed_copy_is_known_by_any_of_its_addresses(here, remote, address) -> None:
+    _project(here, "ward", "protected")
+    copy = here.tmp / "my_copy"
+    copy.mkdir()
+    _git(copy, "init", "-q")
+    assert _tier(copy) == "standard"
+    _git(copy, "remote", "add", remote, address)
+    assert _tier(copy) == "protected"
+
+
+def test_a_copy_git_cannot_read_is_refused(here, monkeypatch) -> None:
+    copy = here.tmp / "c"
+    copy.mkdir()
+    _git(copy, "init", "-q")
+    (copy / ".git" / "config").write_text("[core\n")
+    with pytest.raises(W.TierUnknown, match="git could not read"):
+        _tier(copy)
+    monkeypatch.setenv("PATH", "/nonexistent")
+    with pytest.raises(W.TierUnknown, match="git could not read"):
+        _tier(copy)
+
+
+@pytest.mark.parametrize("name", ["raw", "refined", "modifiable", "mothballed"])
+def test_every_data_folder_counts_when_the_data_root_is_not_known(here, monkeypatch, name) -> None:
+    monkeypatch.delenv("MURMURENT_DATA_ROOT")
+    monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
+    d = here.tmp / "data" / name / "ward"
+    d.mkdir(parents=True)
+    with pytest.raises(W.TierUnknown, match="data folders"):
+        _tier(d)
+
+
+def test_a_repositorys_own_raw_folder_is_not_the_labs(here, monkeypatch) -> None:
+    repo = _project(here, "p", "standard")
+    (repo / "raw" / "immutable").mkdir(parents=True)
+    assert _tier(repo / "raw" / "immutable") == "standard"
+    monkeypatch.delenv("MURMURENT_DATA_ROOT")
+    assert _tier(repo / "raw") == "standard"
+
+
+def test_a_heading_on_one_line_counts(here) -> None:
+    f = here.work / "n.md"
+    f.write_text("---\n{title: t, sensitivity: protected}\n---\n")
+    assert _tier(here.work, f) == "protected"
+
+
+def test_the_working_folder_is_a_repository_of_its_own(here) -> None:
+    _git(here.home, "init", "-q")
+    desk = here.home / "a" / "desk"
+    desk.parent.mkdir()
+    A._make_desk(desk)
+    top = subprocess.run(["git", "-C", str(desk), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True)
+    assert Path(top.stdout.strip()) == desk.resolve()
+
+
+def test_left_over_working_folders_are_cleared(here) -> None:
+    _model(here)
+    old, new = (here.home / ".murmurent" / "asks" / n / ".working_x" for n in ("a", "b"))
+    for d in (old, new):
+        d.mkdir(parents=True)
+    os.utime(old, (1, 1))
+    A.ask("laptop", "q", policy=_policy())
+    assert not old.exists() and new.exists()
+
+
+def test_the_window_closes_when_its_model_stops(here, monkeypatch) -> None:
+    _model(here)
+    here.mode.write_text("hang")
+    monkeypatch.setattr(M, "WATCH", 0.2)
+    start = M._start
+    monkeypatch.setattr(M, "_start", lambda m: start(M.LocalModel(**{**m.__dict__, "args": ["--stop-soon"]})))
+    began = time.monotonic()
+    with pytest.raises(M.LocalModelError, match="the model stopped, so the window was closed"):
+        M.open_session(say=lambda _t: None)
+    assert time.monotonic() - began < 30
 
 
 # --- the icon, and agents calling agents ------------------------------------

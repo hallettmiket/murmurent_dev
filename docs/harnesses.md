@@ -509,7 +509,9 @@ to another server.
   the routes that do take that work;
 - work whose sensitivity cannot be told: a project record, a
   `.murmurent.yaml` or a heading that cannot be read, or a file in the data
-  folders that belongs to no project murmurent has a record of;
+  folders that belongs to no project murmurent has a record of, a repository
+  git cannot read (one another account owns, say), or any repository on a
+  computer without the lab's records;
 - text that looks like a password or key;
 - a model that is not found at the place the route names, or a model server on
   this computer that runs under another person's account.
@@ -542,6 +544,7 @@ A model server you started yourself is used and left running.
 - OpenCode is set up to use that model and no other, so what you type is not
   sent to a company's model. The agents can still open web pages and run
   commands, as in any OpenCode session.
+- If the model stops by itself, the window closes and says why.
 - The window has murmurent's rules, agents and data guard, and none of your own
   OpenCode settings.
 - It starts in the folder `murmurent_scratch` in your home folder. For another

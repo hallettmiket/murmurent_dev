@@ -25,6 +25,8 @@ from . import sensitivity as _sens
 NOT_KNOWN = "no project was found here, so it is taken as standard"
 #: Folder names that hold the lab's data wherever the data root is.
 DATA_NAMES = frozenset({"immutable", "append_only"})
+#: More of them, too ordinary to go by unless the data root is not known.
+MORE_DATA_NAMES = frozenset({"raw", "refined", "modifiable", "mothballed", "lab_vm"})
 
 
 class TierUnknown(Exception):
@@ -57,13 +59,27 @@ def data_root() -> Path | None:
 
 
 def _git(folder: Path, *args: str) -> str:
+    """What git says of a repository. No answer is not an empty one: git
+    refuses a copy another account owns, for one."""
+    no = TierUnknown(f"git could not read {folder}, so which project it belongs to is unknown")
     try:
         r = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=10, check=False,
                            env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                                 "GIT_OPTIONAL_LOCKS": "0"})
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise no from exc
+    if r.returncode != 0:
+        raise no
+    return r.stdout.strip()
+
+
+def _addresses(repo: Path) -> list[str]:
+    """Every address the repository is fetched from or sent to, whatever each
+    is called: a copy need not call its source ``origin``."""
+    if not (repo / ".git").exists():
+        return []
+    lines = _git(repo, "remote", "-v").splitlines()
+    return list(dict.fromkeys(re.sub(r" \((?:fetch|push)\).*$", "", x.partition("\t")[2]) for x in lines if "\t" in x))
 
 
 def _repositories(place: Path) -> list[Path]:
@@ -127,7 +143,7 @@ def said_of_itself(raw: bytes) -> list[str]:
     end = re.search(r"^(?:---|\.\.\.)\s*$", text[3:], re.MULTILINE)
     block = text[3:3 + end.start()] if end else text[3:20_000]
     return [m.group(1).strip().strip("\"'").strip() for m in re.finditer(
-        r"^[ \t]*[\"']?sensitivity[\"']?[ \t]*:[ \t]*([^#\r\n]*)", block, re.MULTILINE | re.IGNORECASE)]
+        r"(?:^|[{,])[ \t]*[\"']?sensitivity[\"']?[ \t]*:[ \t]*([^#,}\r\n]*)", block, re.MULTILINE | re.IGNORECASE)]
 
 
 def _within(inner: Path, outer: Path) -> bool:
@@ -186,8 +202,9 @@ def work_tier(folder: Path, files: list[tuple[Path, bytes]], project: str | None
             if charter.get("sensitivity") is not None:
                 add(charter["sensitivity"], f"{repo.name}'s CHARTER.md")
             names = [repo.name, _repo.repo_name(repo), str(charter.get("project") or "")]
-            addresses = _git(repo, "remote", "get-url", "--all", "origin").splitlines()
-            slugs = [f"{a[1]}/{a[2]}".casefold() for a in map(_iq.github_address, addresses) if a]
+            addresses = _addresses(repo)
+            slugs = [s.casefold() for s in map(_iq._slug_in, addresses) if s]
+            names += [re.split(r"[/:\\]", a.rstrip("/"))[-1].removesuffix(".git") for a in addresses]
             for slug in slugs or [""]:
                 owners = _iq.owning(records(), names, slug)
                 if maybe := _iq.unread_owners(records(), names, slug):
@@ -200,7 +217,9 @@ def work_tier(folder: Path, files: list[tuple[Path, bytes]], project: str | None
     root = data_root()
     for path in dict.fromkeys([folder, *(p for p, _ in files)]):
         in_root = root is not None and _within(path, root)
-        looks = bool(DATA_NAMES & set(path.parts))
+        # Inside a repository the repository's own project has answered already.
+        inside = any(_within(path, r) for r in seen)
+        looks = not inside and bool((DATA_NAMES if root else DATA_NAMES | MORE_DATA_NAMES) & set(path.parts))
         if not (in_root or looks or pool is not None or _has_records(_cp)):
             continue
         owned = False

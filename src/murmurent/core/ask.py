@@ -40,6 +40,7 @@ from .local_model import plain
 from .work_tier import Tier, TierUnknown, as_text, work_tier
 
 DEFAULT_TIMEOUT = 1800            # a model on a laptop has taken 12 minutes
+LONGEST = 5 * 3600                # past the longest --timeout
 MAX_FILES = 50
 MAX_BYTES = 2 * 1024 * 1024
 MAX_OUTPUT = 50 * 1024 * 1024
@@ -274,6 +275,7 @@ def _environment(route: _rp.Route, target: Target, model_key: str, private: Path
         (private / sub).mkdir()
         env[var] = str(private / sub)
     env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
+    env["GIT_CEILING_DIRECTORIES"] = str(private.parent)
     return env
 
 
@@ -304,6 +306,26 @@ def _command(route: _rp.Route, target: Target, private: Path) -> list[str]:
     cmd = [target.program, "run", "--standalone", "--archived", "--format", "json", "--model",
            f"{target.provider}/{route.model}"]
     return cmd + (["--agent", route.agent] if route.agent else [])
+
+
+def _make_desk(desk: Path) -> None:
+    """The folder the other program works in, as a repository of its own.
+    OpenCode lets a session read the whole repository it is in, and a person
+    may keep their home folder in one; the nearest one ends the search."""
+    git = desk / ".git"
+    for sub in ("objects", "refs"):
+        (git / sub).mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (git / "config").write_text("[core]\n\trepositoryformatversion = 0\n\tbare = false\n", encoding="utf-8")
+
+
+def _clear_left_over() -> None:
+    """Working folders a question left when its program was killed outright.
+    They hold copies of files and a pass, and no question lasts this long."""
+    for d in _asks_folder().glob("*/.working_*"):
+        with contextlib.suppress(OSError):
+            if time.time() - d.lstat().st_mtime > LONGEST and not d.is_symlink():
+                shutil.rmtree(d)
 
 
 def _run(cmd: list[str], cwd: Path, env: dict[str, str], question: str, timeout: float) -> tuple[int, str, str]:
@@ -395,6 +417,7 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     if target.problem:
         raise AskError(f"not sent. {target.problem}")
 
+    _clear_left_over()
     now = datetime.now()
     saved = _new_folder(kind, now)
     (saved / "question.md").write_text(question, encoding="utf-8")
@@ -407,7 +430,7 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     # folder above the one it runs in, and anyone can write one in /tmp.
     with _lm.stopping_cleanly(ctrl_c=True), tempfile.TemporaryDirectory(prefix=".working_", dir=saved) as tmp:
         desk, private = Path(tmp).resolve() / "desk", Path(tmp).resolve() / "private"
-        desk.mkdir()
+        _make_desk(desk)
         private.mkdir(mode=0o700)
         try:
             sent = question
