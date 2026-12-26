@@ -587,3 +587,83 @@ def test_both_switches_share_one_check():
     assert server.count("from_own_page(request)") == 1          # the watch switch
     assert "from_own_page(request)" in (
         ROOT / "src" / "murmurent" / "dashboard" / "queue_panel.py").read_text()
+
+
+# ---- the page: its file read as text, and served by the real dashboard -------------------
+
+JSX = (PAGES / "hifi-queue.jsx").read_text(encoding="utf-8")
+
+
+def test_the_dashboard_serves_the_panel_its_file_and_its_script_tag(dashboard):
+    client, repo = dashboard
+    e = only(client.get("/api/queue/panel").json())
+    assert e["repo"] == "alpha_code" and e["state"] == "off" and e["path"] == str(repo)
+
+    served = client.get("/hifi-queue.jsx")
+    assert served.status_code == 200 and "window.QueuePanel = QueuePanel" in served.text
+    assert served.headers["cache-control"] == client.get("/hifi-app.jsx").headers["cache-control"]
+    assert served.headers["content-type"] == client.get("/hifi-app.jsx").headers["content-type"]
+
+    page = client.get("/dashboard").text
+    order = [page.index(f'src="{name}"') for name in
+             ("hifi-data.jsx", "hifi-notebook.jsx", "hifi-queue.jsx", "hifi-app.jsx")]
+    assert order == sorted(order)
+
+    r = client.post("/api/queue/switch", json={"path": str(repo), "on": True})
+    assert r.status_code == 200 and (repo / ".murmurent.yaml").read_text() == OFF + "queue: on\n"
+
+
+def test_the_page_is_wired_in_three_places():
+    html = (PAGES / "Murmurent Dashboard Hi-Fi.html").read_text(encoding="utf-8")
+    tags = re.findall(r'<script type="text/babel" src="([^"]+)"></script>', html)
+    assert tags == ["hifi-data.jsx", "hifi-notebook.jsx", "hifi-queue.jsx", "hifi-app.jsx"]
+
+    server = (ROOT / "src" / "murmurent" / "dashboard" / "server.py").read_text()
+    assert '_register_static_alias(app, "hifi-queue.jsx", STATIC_DIR / "hifi-queue.jsx")' in server
+    assert 'for asset in ("hifi-data.jsx", "hifi-notebook.jsx", "hifi-app.jsx"):' in server
+    assert server.count("_register_queue_panel(app, _local_ready_clones)") == 1
+
+    app = (PAGES / "hifi-app.jsx").read_text(encoding="utf-8")
+    launcher = '<CCLaunchBar span="c-12" />'
+    assert app.count(launcher) == 1 and app.count('<QueuePanel span="c-12" />') == 1
+    after = app[app.index(launcher) + len(launcher):]
+    assert re.search(r"<([A-Z]\w*)", after).group(1) == "QueuePanel"
+    # the page still opens when the panel's file did not load
+    assert 'typeof QueuePanel !== "undefined"' in app
+    assert "window.QueuePanel = QueuePanel;" in JSX
+
+
+def test_the_page_is_packaged_with_the_other_dashboard_files():
+    assert '"docs/designer_dashboard" = "murmurent/commons/dashboard"' in (
+        ROOT / "pyproject.toml").read_text()
+
+
+def test_the_page_shows_text_only_and_builds_its_own_links():
+    for word in ("dangerouslySetInnerHTML", "innerHTML", "outerHTML", "insertAdjacentHTML",
+                 "document.write", "eval(", "new Function", "<script", "<iframe", "import("):
+        assert word not in JSX, word
+    addresses = re.findall(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'`)]*", JSX)
+    assert addresses == ["https://github.com/"]
+    assert '"//' not in JSX and "'//" not in JSX               # nor one without its scheme
+    # every address the page fetches is one of its own two routes
+    assert sorted(set(re.findall(r'fetch\("([^"]+)"', JSX))) == [
+        "/api/queue/panel", "/api/queue/switch"]
+    assert "html_url" not in JSX and ".url" not in JSX
+
+
+def test_the_page_says_what_the_button_is_and_shows_commands_as_text():
+    flat = " ".join(JSX.split())
+    assert "They start no session, no agent and no job." in flat
+    assert "murmurent queue ready {\"<n>\"}" in flat          # shown, never run
+    assert "{c.pick}" in flat
+    assert "prefers-reduced-motion: reduce" in flat and "animation: none" in flat
+    assert "@keyframes" in flat and "setInterval" not in flat and "requestAnimationFrame" not in flat
+
+
+def test_the_page_clashes_with_no_name_in_the_main_file_and_is_balanced():
+    assert JSX.lstrip().startswith("/*") and "Purpose:" in JSX and "Author:" in JSX
+    body = JSX[JSX.index("(function () {"):]
+    assert body.rstrip().endswith("})();")                     # every name stays inside
+    # a rough check only, not a parse: each kind of bracket closes as often as it opens
+    for opened, closed in ("()", "[]", "{}"):
+        assert JSX.count(opened) == JSX.count(closed), opened
