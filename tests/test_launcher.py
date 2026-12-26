@@ -13,6 +13,8 @@ folder to ``cd`` into, so it got no icon. The launcher now runs the installed
 
 from __future__ import annotations
 
+import plistlib
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -62,15 +64,88 @@ def test_mac_app_is_a_proper_bundle(home: Path) -> None:
     assert str(L.murmurent_program()) in exe.read_text(encoding="utf-8")
 
 
-def test_launcher_stays_alive_until_the_server_stops(home: Path) -> None:
-    """#235: a Mac ends an app's background processes when the app exits, so
-    the launcher must wait on the server it started instead of exiting."""
+def _mac_script(res) -> str:
+    return (res.location / "Contents/MacOS/murmurent-launcher").read_text(encoding="utf-8")
+
+
+def test_mac_server_is_started_by_launchd_and_the_icon_exits(home: Path) -> None:
+    """The server must be no child of the app (#235: a Mac ends an app's
+    processes with it), and the app must not wait for the server either: while
+    it waits, macOS refuses every later click on the icon (error -1712)."""
     res = L.create(platform=L.MAC)
-    body = (res.location / "Contents/MacOS/murmurent-launcher").read_text(encoding="utf-8")
-    assert "SERVER=$!" in body
-    assert 'wait "$SERVER"' in body
-    # The early-exit path only remains for a dashboard that was already up.
-    assert body.count("exit 0") == 2
+    body = _mac_script(res)
+    assert "nohup" not in body and "wait " not in body
+    assert "launchctl kickstart" in body and "launchctl bootstrap" in body
+    support = home / L.MAC_SUPPORT
+    job = plistlib.loads((support / f"{L.MAC_JOB}.plist").read_bytes())
+    server = support / "dashboard_server.sh"
+    assert job["ProgramArguments"] == ["/bin/zsh", "-l", str(server)]
+    assert str(L.murmurent_program()) in server.read_text(encoding="utf-8")
+    assert "KeepAlive" not in job          # a stopped dashboard stays stopped
+    assert not (home / "Library/LaunchAgents").exists()   # nothing starts at login
+    # Nothing depends on where the app is: an icon that is moved still works.
+    assert str(res.location) not in body + server.read_text() + str(job)
+
+
+def test_mac_user_and_remove_cover_the_server_script(home: Path) -> None:
+    L.create(platform=L.MAC, user="bob")
+    support = home / L.MAC_SUPPORT
+    assert 'MURMURENT_USER="bob"' in (support / "dashboard_server.sh").read_text()
+    L.remove(platform=L.MAC)
+    assert not support.exists() and not (home / "Applications/Murmurent Dashboard.app").exists()
+    L.create(platform=L.MAC)
+    (support / "someone_elses").touch()
+    L.remove(platform=L.MAC)
+    assert [f.name for f in support.iterdir()] == ["someone_elses"]
+
+
+def test_linux_launcher_still_waits_for_its_server(home: Path) -> None:
+    L.create(platform=L.LINUX)
+    body = (home / ".local/share/murmurent/murmurent-dashboard-launcher.sh").read_text()
+    assert "SERVER=$!" in body and 'wait "$SERVER"' in body
+    assert "launchctl" not in body and "--serve" not in body
+
+
+@pytest.mark.skipif(not Path("/bin/zsh").exists(), reason="needs zsh")
+@pytest.mark.parametrize("case, expected", [
+    ("up", ["open"]),
+    ("loaded", ["kickstart", "open"]),
+    ("new", ["kickstart", "bootstrap", "open"]),
+    ("closing", ["kickstart", "kickstart", "open"]),    # the first start does nothing
+    ("broken", ["kickstart", "kickstart", "notify"]),   # and gives up, not for ever
+    ("files gone", ["notify"]),
+])
+def test_mac_script_run_with_stand_ins(home: Path, tmp_path: Path, case, expected) -> None:
+    """Run the real script with stand-in system commands: it opens the browser
+    and exits every time, and asks launchd only when nothing answers."""
+    res = L.create(platform=L.MAC)
+    script = res.location / "Contents/MacOS/murmurent-launcher"
+    calls, flag = tmp_path / "calls", tmp_path / "up"
+    if case == "up":
+        flag.touch()
+    if case == "files gone":
+        (home / L.MAC_SUPPORT / "dashboard_server.sh").unlink()
+    body = _mac_script(res).replace(str(L.murmurent_program()), "/bin/echo")
+    stubs = f"""
+curl() {{ [ -e "{flag}" ]; }}
+open() {{ echo open >> "{calls}"; }}
+osascript() {{ echo notify >> "{calls}"; }}
+launchctl() {{
+  if [ "$1" = print ]; then printf '\\tstate = not running\\n'; return; fi
+  echo "$1" >> "{calls}"
+  case "{case}:$1:$(grep -c kickstart "{calls}")" in
+    new:kickstart:*) return 113 ;;
+    new:bootstrap:*) [ -f "$3" ] || return 5 ;;
+    closing:kickstart:1|broken:*) return 0 ;;
+  esac
+  touch "{flag}"
+}}
+"""
+    script.write_text(body.replace("PORT=", stubs + "PORT=", 1), encoding="utf-8")
+    r = subprocess.run(["/bin/zsh", "-f", str(script)], timeout=30,
+                       env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
+    assert r.returncode == (1 if case in ("broken", "files gone") else 0)
+    assert calls.read_text().splitlines() == expected
 
 
 def test_user_option_fixes_the_handle(home: Path) -> None:

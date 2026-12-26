@@ -48,7 +48,26 @@ murmurent launcher --remove   # delete it
 
 `murmurent doctor` says whether the icon is there. The icon opens
 `http://127.0.0.1:8770/`, starting the dashboard first if it is not already
-running.
+running. Click it as often as you like: each click opens the page again.
+Closing the page leaves the dashboard running; stop it with the stop button in
+its top bar or with `murmurent dashboard --stop`.
+
+**On a Mac, if clicking the icon does nothing** while the dashboard is running,
+the icon was made by an earlier version of murmurent. Make it again, and stop
+the old dashboard once:
+
+```bash
+murmurent launcher
+```
+
+```bash
+murmurent dashboard --stop
+```
+
+Then click the icon. On a Mac the icon hands the dashboard to `launchd`, the
+system's own program for running things in the background, so the dashboard
+does not depend on the icon staying open. It does not start by itself when you
+log in.
 
 ## What the dashboard shows
 
