@@ -438,7 +438,7 @@
       const repo = dict(r);
       list(repo.loops).forEach((l) => {
         const entry = dict(l);
-        loops.push({ key: text(repo.path) + "\n" + text(entry.loop), repo: text(repo.repo),
+        loops.push({ key: text(repo.path) + " | " + text(entry.loop), repo: text(repo.repo),
                      path: text(repo.path), entry: entry });
       });
     });
