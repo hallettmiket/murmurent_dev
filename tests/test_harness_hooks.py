@@ -240,7 +240,7 @@ def test_the_wrapper_answers_once(shell, start):
 @pytest.mark.parametrize("name", ["TERM", "INT", "HUP"])
 @pytest.mark.parametrize("shell", ["sh", "bash"])
 def test_a_wrapper_that_is_stopped_still_refuses_once(shell, name):
-    command = _ag.refuse_if_broken("sleep 0.2").replace("k=1; ", "echo up >&2; k=1; ", 1)   # its traps are set by then
+    command = _ag.refuse_if_broken("sleep 0.2").replace("(exec env", "echo up >&2; (exec env", 1)   # its traps are set by then
 
     def answer(i: int) -> str:
         p = subprocess.Popen([shell, "-c", command], stdin=subprocess.DEVNULL,
@@ -248,16 +248,25 @@ def test_a_wrapper_that_is_stopped_still_refuses_once(shell, name):
         p.stderr.readline()
         time.sleep(i * 0.0002)
         p.send_signal(getattr(signal, "SIG" + name))
+        time.sleep(i * 0.0001)
+        p.send_signal(signal.SIGTERM)                       # a second one changes nothing
         return p.communicate(timeout=30)[0]
     with ThreadPoolExecutor(8) as pool:
         assert set(pool.map(answer, range(60))) == {json.dumps(_ag.BROKEN_GUARD)}
+
+
+def test_the_refusal_is_printed_by_the_shell_itself():
+    """There may be no process left to start: from the trap to the printing, nothing may need one."""
+    command = _ag.refuse_if_broken("cat")
+    leaving = command[command.index("; trap '") + 8:command.index("' EXIT")]
+    assert leaving.startswith("printf ") and "$(" not in leaving
 
 
 def test_an_install_with_the_first_wrapper_is_reported(home):
     ag = _hp.profiles()["antigravity"]
     ag.install(home, COMMONS)
     f = home / _ag.CONFIG_DIR / _ag.HOOKS_FILE
-    f.write_text(f.read_text(encoding="utf-8").replace("$PPID", "x"), encoding="utf-8")
+    f.write_text(f.read_text(encoding="utf-8").replace("mktemp -d", "mktemp"), encoding="utf-8")
     assert "earlier install" in ag.installed(home).detail
 
 
