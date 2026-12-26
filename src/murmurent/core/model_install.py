@@ -22,6 +22,7 @@ import os
 import platform
 import shutil
 import subprocess
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,11 +33,16 @@ GB = 1000 ** 3
 GIB = 1024 ** 3
 #: Left free on the disk after the download.
 SPARE = 5 * GB
-#: The model fills about 17.5 GB and its working memory comes on top. It has
+#: In GB as computers are sold. The model fills about 17.5 GB and its working memory comes on top. It has
 #: been run on 36 GB only. Below the first figure it cannot fit; below the
 #: second nobody has tried it.
-MEMORY_LEAST = 24 * GIB
-MEMORY_TRIED = 36 * GIB
+MEMORY_LEAST = 24
+MEMORY_TRIED = 36
+#: Seconds of silence before a download is taken up again; how many attempts in
+#: a row may bring nothing; and the pause between them, longer each time.
+STALL = 60
+TRIES = 5
+PAUSE = 3.0
 #: Program -> its name in Homebrew.
 PROGRAMS = {PROGRAM: "llama.cpp", "opencode": "opencode"}
 
@@ -79,6 +85,17 @@ def memory() -> int:
         return 0
 
 
+def apple_chip() -> bool:
+    """Whether this Mac has an Apple chip, also when murmurent itself runs on
+    a Python made for Intel, which is told that the chip is one."""
+    try:
+        said = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True,
+                              check=False)
+    except OSError:
+        return False
+    return said.stdout.strip() == "1"
+
+
 def check_computer() -> list[str]:
     """Refuse a computer that cannot run the model. Returns what to tell a
     person about one where nobody has tried it."""
@@ -86,22 +103,26 @@ def check_computer() -> list[str]:
     if system not in ("Darwin", "Linux"):
         raise LocalModelError(f"murmurent cannot run a model on {system or 'this computer'} yet")
     notes = []
-    if system == "Darwin" and chip != "arm64":
+    if system == "Darwin" and chip != "arm64" and not apple_chip():
         raise LocalModelError("this Mac has an Intel chip, and the model needs an Apple one (M1 or later)")
     if system == "Linux":
         notes.append("This has been tried on a Mac only, not on Linux.")
-    have = memory()
+    # Linux reports a little less than is fitted, so 23.5 counts as 24.
+    have = round(memory() / GIB)
     if have and have < MEMORY_LEAST:
-        raise LocalModelError(f"this computer has {have / GIB:.0f} GB of memory, and the model needs at least "
-                              f"{MEMORY_LEAST // GIB} GB")
+        raise LocalModelError(f"this computer has {have} GB of memory, and the model needs at least "
+                              f"{MEMORY_LEAST} GB")
     if have and have < MEMORY_TRIED:
-        notes.append(f"This computer has {have / GIB:.0f} GB of memory. The model has been tried only on "
-                     f"{MEMORY_TRIED // GIB} GB, so it may be slow or may not start.")
+        notes.append(f"This computer has {have} GB of memory. The model has been tried only on "
+                     f"{MEMORY_TRIED} GB, so it may be slow or may not start.")
     return notes
 
 
-def missing_programs() -> list[str]:
-    return [p for p in PROGRAMS if shutil.which(p) is None]
+def missing_programs(server: str = "") -> list[str]:
+    """What Homebrew must install. ``server`` is a server program the member
+    chose, which takes the place of llama.cpp's."""
+    have_server = bool(server and shutil.which(server))
+    return [p for p in PROGRAMS if shutil.which(p) is None and not (p == PROGRAM and have_server)]
 
 
 def find_brew() -> str | None:
@@ -110,7 +131,7 @@ def find_brew() -> str | None:
         (b for b in ("/opt/homebrew/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew") if os.access(b, os.X_OK)), None)
 
 
-def install_programs(missing: list[str]) -> None:
+def install_programs(missing: list[str], server: str = "") -> None:
     brew = find_brew()
     names = [PROGRAMS[p] for p in missing]
     if brew is None:
@@ -120,7 +141,7 @@ def install_programs(missing: list[str]) -> None:
     if folder not in os.environ.get("PATH", "").split(os.pathsep):
         os.environ["PATH"] = os.pathsep.join([folder, os.environ.get("PATH", "")])
     done = subprocess.run([brew, "install", *names], check=False)
-    still = missing_programs()
+    still = missing_programs(server)
     if still:
         raise LocalModelError(f"Homebrew did not install {' and '.join(still)} (it ended with code {done.returncode}). "
                               "Its message is above")
@@ -144,23 +165,31 @@ def _part(target: Path) -> Path:
 
 
 def still_to_fetch(target: Path, model: KnownModel) -> int:
-    part = _part(target)
-    return max(0, model.size - (part.stat().st_size if part.is_file() else 0))
+    have = _size(_part(target))
+    return model.size - (have if have <= model.size else 0)     # a larger one is started again
 
 
 def check_disk(target: Path, model: KnownModel) -> None:
+    """Refuse, before anything is installed, a place the file cannot go."""
     there = target.parent
     while not there.exists():
+        if there.is_symlink():
+            raise LocalModelError(f"{there} is a link to {os.readlink(there)}, which is not there. Connect that disk, "
+                                  "or remove the link, then run this again")
         there = there.parent
-    free, need = shutil.disk_usage(there).free, still_to_fetch(target, model) + SPARE
-    if free < need:
-        raise LocalModelError(f"the disk has {free / GB:.0f} GB free, and this needs {need / GB:.0f} GB. "
+    if not there.is_dir() or not os.access(there, os.W_OK | os.X_OK):
+        raise LocalModelError(f"murmurent may not write in {there}, where the model would go")
+    short = still_to_fetch(target, model) + SPARE - shutil.disk_usage(there).free
+    if short > 0:
+        raise LocalModelError(f"the disk needs {short / GB:.1f} GB more free space for the model. "
                               "Make room, then run this again")
 
 
 @contextlib.contextmanager
-def _alone(folder: Path) -> Iterator[None]:
-    """Two downloads into one file would spoil it, so the second is refused."""
+def _alone(folder: Path) -> Iterator[int]:
+    """Two downloads into one file would spoil it, so the second is refused.
+    The lock is handed to curl as well: if murmurent alone is killed, the
+    folder stays locked until its curl has ended."""
     import fcntl
 
     fd = os.open(folder, os.O_RDONLY)
@@ -168,10 +197,44 @@ def _alone(folder: Path) -> Iterator[None]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise LocalModelError("another window is downloading the model; let it finish") from exc
-        yield
+            raise LocalModelError("another download of the model is still running; let it finish, "
+                                  "then run this again") from exc
+        yield fd
     finally:
         os.close(fd)
+
+
+def _size(path: Path) -> int:
+    return path.stat().st_size if path.is_file() else 0
+
+
+def _fetch(curl: str, model: KnownModel, part: Path, lock: int) -> None:
+    """Fill ``part`` up to the model's size. curl's own ``--retry`` is not
+    used: before it tries again it cuts the file back to where it started."""
+    failed = 0
+    while (before := _size(part)) < model.size:
+        # -q: the member's own curl settings could change where this goes.
+        code = subprocess.run([curl, "-q", "--fail", "--location", "--proto-redir", "=https,http",
+                               "--continue-at", "-", "--connect-timeout", "30", "--speed-limit", "1000",
+                               "--speed-time", str(STALL), "--progress-bar", "--output", str(part), model.url],
+                              check=False, pass_fds=(lock,)).returncode
+        now = _size(part)
+        if code == 33 or (code == 0 and now != model.size):
+            # Something else answered. What came before it is good, and is kept.
+            if before:
+                os.truncate(part, before)
+            else:
+                part.unlink(missing_ok=True)
+            raise LocalModelError("something other than the model came back, perhaps the sign-in page of the network "
+                                  "you are on. Open a web page to check your connection, then run this again"
+                                  + (f". What was already downloaded is kept; if this goes on, delete {part} to "
+                                     "start from the beginning" if before else ""))
+        failed = 0 if now > before else failed + 1
+        if failed == TRIES:
+            raise LocalModelError(f"the download stopped before the end (curl code {code}). "
+                                  "Run the same command again: it carries on from here")
+        if code:
+            time.sleep(PAUSE * failed)
 
 
 def download(model: KnownModel, target: Path, say: Callable[[str], None]) -> None:
@@ -181,23 +244,28 @@ def download(model: KnownModel, target: Path, say: Callable[[str], None]) -> Non
         raise LocalModelError("the program curl, which downloads the model, was not found")
     target.parent.mkdir(parents=True, exist_ok=True)
     part = _part(target)
-    with _alone(target.parent):
-        if part.is_file() and part.stat().st_size > model.size:
+    with _alone(target.parent) as lock:
+        if _finished_meanwhile(target, model):
+            return
+        if _size(part) > model.size:
             part.unlink()
-        if still_to_fetch(target, model):
-            if part.is_file():
-                say(f"Carrying on a download that stopped at {part.stat().st_size / GB:.1f} GB.")
-            # -q: the member's own curl settings could change where this goes.
-            done = subprocess.run([curl, "-q", "--fail", "--location", "--proto-redir", "=https,http",
-                                   "--continue-at", "-", "--retry", "5", "--connect-timeout", "30",
-                                   "--speed-limit", "1000", "--speed-time", "120",
-                                   "--progress-bar", "--output", str(part), model.url], check=False)
-            if done.returncode or still_to_fetch(target, model):
-                raise LocalModelError(f"the download stopped before the end (curl code {done.returncode}). "
-                                      "Run the same command again: it carries on from here")
+        if _size(part):
+            say(f"Carrying on a download that stopped at {_size(part) / GB:.1f} GB.")
+        _fetch(curl, model, part, lock)
         say("Checking the download. This takes a minute or so.")
         if not is_whole(part, model):
             part.unlink(missing_ok=True)
             raise LocalModelError("the downloaded file is not the one murmurent knows, so it was deleted. "
                                   "Run the same command again; if this happens twice, ask your lab")
-        part.replace(target)
+        if not _finished_meanwhile(target, model):
+            part.replace(target)
+
+
+def _finished_meanwhile(target: Path, model: KnownModel) -> bool:
+    """Whether another window has put the file there since this one looked. A
+    different file there is somebody's own, and is not replaced."""
+    if not os.path.lexists(target):
+        return False
+    if is_whole(target, model):
+        return True
+    raise LocalModelError(f"a file that is not the model has appeared at {target}. Move it away, then run this again")

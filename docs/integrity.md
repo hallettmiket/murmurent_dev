@@ -183,7 +183,7 @@ listed, not excused: `13` made `Thirteen` at the start of a sentence,
 It is a check on one promise, that nothing a rewrite must leave alone was
 touched, and not a review of the rewrite.
 
-**Who uses it.** The [scribe](../agents/scribe.md) runs it on every revision
+**Who uses it.** The [scribe](https://github.com/hallettmiket/murmurent/blob/main/agents/scribe.md) runs it on every revision
 before it replies and reports what it said. Anyone can run it by hand on two
 versions of a section, for example the one sent to a co-author and the one
 that came back.

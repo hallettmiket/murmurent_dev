@@ -96,6 +96,7 @@ blacksmith reported numbers its code never computed. Check what it tells you.
 |---|---|
 | "Homebrew … was not found" | Install it from [brew.sh](https://brew.sh), open a new terminal, run the setup again |
 | "the download stopped before the end" | Run the setup again; it carries on |
+| "something other than the model came back" | Your network may want you to sign in: open any web page, sign in, then run the setup again |
 | "Make room, then run this again" | Free some disk space, then run the setup again |
 | The window closes and says the model stopped | Close other large programs. Look at `~/.murmurent/local_model/server.log` |
 | "port 8181 …" | Another program uses that address: `murmurent local-model setup --port 8282` |

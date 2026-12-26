@@ -108,7 +108,7 @@ Each step, in order:
    In the last two cases the install says what it did in a line beginning
    `Note:`, and `murmurent doctor` reports it under `skill commands`. Hooks
    of your own on that registration are never changed. See
-   [`rules/data-storage.md`](../rules/data-storage.md).
+   [`rules/data-storage.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/data-storage.md).
 
    It also writes two kinds of **permission rule**, a line in Claude Code's
    settings that refuses a step or asks you first:

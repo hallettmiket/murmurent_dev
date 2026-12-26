@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import shutil
 import sys
 from pathlib import Path
 
@@ -143,15 +144,22 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
     before = _lm.load()
     try:
         fetched = not file
-        if fetched and not inkling and before and Path(before.file).name != INKLING.file and Path(before.file).is_file():
+        if fetched and not inkling and before and Path(before.file).name != INKLING.file:
+            if not Path(before.file).is_file():
+                raise _lm.LocalModelError(f"{before.alias} is set up here, but its file is not at {before.file}. Connect "
+                                          f"its disk, name its new place with --file, or use {INKLING.title} instead "
+                                          "with --inkling")
             click.echo(f"Keeping {before.alias}, the model set up here. For {INKLING.title} instead, add --inkling.")
             file, fetched = before.file, False
         if fetched:
-            file = _fetch_inkling(yes)
-        if before and Path(before.file) == Path(file).expanduser().resolve():
+            _lm.check_settings(alias, program)
+            file = _fetch_inkling(yes, program)
+        args: list[str] = []
+        if before and Path(before.file).name == Path(file).name:      # the same model, perhaps in a new place
             alias, port, context = alias or before.alias, port or before.port, context or before.context
+            program, args = program or _still_there(before.program), before.args
         model = _lm.set_up(file, alias=alias, port=port or _lm.DEFAULT_PORT, context=context or _lm.DEFAULT_CONTEXT,
-                           program=program)
+                           program=program, args=args)
         click.echo(f"Set up {model.alias} ({model.file}), on port {model.port}.")
         if not model.opencode:
             click.echo("OpenCode was not found. Install it (https://opencode.ai), then run this again.")
@@ -161,13 +169,19 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
                 click.echo("It runs.")
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
+    except OSError as exc:
+        raise click.ClickException(f"{exc.filename or 'a file'}: {exc.strerror or exc}. Nothing was set up") from exc
     if no_icon:
         return
     res = _launcher.create_local_model()
     click.echo(_launcher.where_to_find_local_model(res))
 
 
-def _fetch_inkling(yes: bool) -> str:
+def _still_there(program: str) -> str:
+    return program if shutil.which(program) else ""
+
+
+def _fetch_inkling(yes: bool, server: str = "") -> str:
     """The path of Inkling's file, after installing and downloading what is
     missing. Says what it will do, and asks, before it changes anything."""
     from ..core import model_install as _mi
@@ -187,7 +201,8 @@ def _fetch_inkling(yes: bool) -> str:
     else:
         have = False
         _mi.check_disk(target, known)
-    missing = _mi.missing_programs()
+    server = server or (_still_there(before.program) if before else "")
+    missing = _mi.missing_programs(server)
     steps = [f"install {' and '.join(_mi.PROGRAMS[p] for p in missing)} with Homebrew"] if missing else []
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
@@ -201,7 +216,7 @@ def _fetch_inkling(yes: bool) -> str:
         if not yes and not click.confirm("Go ahead?", default=True):
             raise click.Abort()
     if missing:
-        _mi.install_programs(missing)
+        _mi.install_programs(missing, server)
     if not have:
         _mi.download(known, target, click.echo)
     return str(target)

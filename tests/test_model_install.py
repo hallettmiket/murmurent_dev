@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import http.server
+import subprocess
 import sys
 import threading
 from dataclasses import replace
@@ -34,7 +35,7 @@ BODY = bytes(range(256)) * 400
 @pytest.fixture
 def web(here, monkeypatch):  # noqa: F811
     """A web server that can carry on a download, and a Mac with room."""
-    state = SimpleNamespace(body=BODY, ranges=[], cut=0)
+    state = SimpleNamespace(body=BODY, ranges=[], cut=0, mode="", wake=threading.Event())
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -42,6 +43,13 @@ def web(here, monkeypatch):  # noqa: F811
         def do_GET(self):
             asked = self.headers.get("Range")
             state.ranges.append(asked)
+            if state.mode == "page":        # a network's sign-in page, whatever was asked for
+                page = b"<html>sign in to the wifi</html>"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
             start = int(asked.removeprefix("bytes=").split("-")[0]) if asked else 0
             body = state.body[start:]
             self.send_response(206 if asked else 200)
@@ -50,6 +58,9 @@ def web(here, monkeypatch):  # noqa: F811
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body[:state.cut] if state.cut else body)
+            if state.mode == "silent":
+                self.wfile.flush()
+                state.wake.wait(20)
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -57,6 +68,8 @@ def web(here, monkeypatch):  # noqa: F811
                     sha256=hashlib.sha256(BODY).hexdigest())
     monkeypatch.setattr(I, "INKLING", known)
     monkeypatch.setattr(I, "SPARE", 0)
+    monkeypatch.setattr(I, "PAUSE", 0)
+    monkeypatch.setattr(I, "STALL", 1)
     monkeypatch.setattr(I, "memory", lambda: 64 * I.GIB)
     monkeypatch.setattr(I.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(I.platform, "machine", lambda: "arm64")
@@ -65,6 +78,7 @@ def web(here, monkeypatch):  # noqa: F811
     state.target = here.home / "models" / "inkling_2_mini" / known.file
     state.part = Path(str(state.target) + ".part")
     yield state
+    state.wake.set()
     server.shutdown()
     server.server_close()
 
@@ -135,7 +149,7 @@ def test_a_web_address_that_fails_says_run_it_again(here, web, monkeypatch) -> N
 
 def test_two_downloads_at_once(here, web) -> None:  # noqa: F811
     web.target.parent.mkdir(parents=True)
-    with I._alone(web.target.parent), pytest.raises(M.LocalModelError, match="another window"):
+    with I._alone(web.target.parent), pytest.raises(M.LocalModelError, match="another download"):
         I.download(I.INKLING, web.target, lambda _t: None)
 
 
@@ -144,6 +158,7 @@ def test_two_downloads_at_once(here, web) -> None:  # noqa: F811
 def test_a_computer_that_cannot_run_it(here, web, monkeypatch, system, chip, gib, why) -> None:  # noqa: F811
     monkeypatch.setattr(I.platform, "system", lambda: system)
     monkeypatch.setattr(I.platform, "machine", lambda: chip)
+    monkeypatch.setattr(I, "apple_chip", lambda: False)
     monkeypatch.setattr(I, "memory", lambda: gib * I.GIB)
     res = _run(here, "--yes")
     assert res.exit_code == 1 and why in res.output and web.ranges == []
@@ -209,3 +224,116 @@ def test_file_and_inkling_together(here, web) -> None:  # noqa: F811
 
 def test_the_download_is_pinned() -> None:
     assert "/resolve/main/" not in I.INKLING.url and len(I.INKLING.sha256) == 64
+
+
+# --- found by the inspector, 26 December 2026 --------------------------------
+
+
+def test_a_connection_that_goes_silent_loses_nothing(here, web) -> None:  # noqa: F811
+    web.mode, web.cut = "silent", 40_000
+    res = _run(here, "--yes")
+    assert res.exit_code == 0, res.output
+    assert web.ranges == [None, "bytes=40000-", "bytes=80000-"] and web.target.read_bytes() == BODY
+
+
+def test_no_network_after_a_silence_keeps_the_part(here, web, monkeypatch) -> None:  # noqa: F811
+    web.mode, web.cut = "silent", 40_000
+    real = I.subprocess.run
+
+    def then_gone(cmd, **kw):
+        if "--continue-at" in cmd and web.ranges:
+            cmd = [*cmd[:-1], "http://127.0.0.1:9/m.gguf"]
+        return real(cmd, **kw)
+    monkeypatch.setattr(I.subprocess, "run", then_gone)
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "it carries on from here" in res.output
+    assert web.part.read_bytes() == BODY[:40_000]
+
+
+@pytest.mark.parametrize("already", [0, 5000])
+def test_a_sign_in_page_is_not_kept_and_costs_nothing(here, web, already) -> None:  # noqa: F811
+    web.part.parent.mkdir(parents=True)
+    if already:
+        web.part.write_bytes(BODY[:already])
+    web.mode = "page"
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "sign-in page" in res.output
+    assert (web.part.read_bytes() if web.part.exists() else b"") == BODY[:already]
+    web.mode = ""
+    assert _run(here, "--yes").exit_code == 0 and web.target.read_bytes() == BODY
+
+
+def test_curl_left_behind_keeps_the_folder_locked(here, web) -> None:  # noqa: F811
+    """If murmurent alone is killed, its curl still holds the lock it was given."""
+    folder = web.target.parent
+    folder.mkdir(parents=True)
+    with I._alone(folder) as lock:
+        curl = subprocess.Popen(["sleep", "30"], pass_fds=(lock,))
+    try:
+        with pytest.raises(M.LocalModelError, match="another download"), I._alone(folder):
+            pass
+    finally:
+        curl.kill()
+        curl.wait()
+    with I._alone(folder):
+        pass
+
+
+@pytest.mark.parametrize("found,ok", [(BODY, True), (b"something of yours", False)])
+def test_a_file_that_appears_while_it_waits(here, web, monkeypatch, found, ok) -> None:  # noqa: F811
+    def answer(*_a, **_k):
+        web.target.parent.mkdir(parents=True)
+        web.target.write_bytes(found)
+        return True
+    monkeypatch.setattr("click.confirm", answer)
+    res = _run(here)
+    assert (res.exit_code == 0) is ok, res.output
+    assert web.ranges == [] and web.target.read_bytes() == found
+
+
+def test_an_apple_mac_whose_python_is_made_for_intel(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(I, "apple_chip", lambda: True)
+    assert I.check_computer() == []
+
+
+def test_a_little_under_24_gb_counts_as_24(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I, "memory", lambda: int(23.6 * I.GIB))
+    assert "24 GB" in I.check_computer()[0]
+
+
+def test_a_place_that_cannot_hold_the_file(here, web) -> None:  # noqa: F811
+    models = here.home / "models"
+    models.symlink_to(here.tmp / "disk_not_connected")
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "Connect that disk" in res.output and web.ranges == []
+    models.unlink()
+    models.mkdir(mode=0o500)
+    res = _run(here, "--yes")
+    models.chmod(0o700)
+    assert res.exit_code == 1 and "may not write" in res.output and web.ranges == []
+
+
+def test_a_rerun_keeps_the_chosen_server_and_its_options(here, web) -> None:  # noqa: F811
+    assert _run(here, "--yes").exit_code == 0
+    mine = here.bin / "my-server"
+    mine.write_bytes((here.bin / "llama-server").read_bytes())
+    mine.chmod(0o755)
+    M.save(replace(M.load(), program=str(mine), args=["--threads", "4"]))
+    assert _run(here).exit_code == 0
+    assert (M.load().program, M.load().args) == (str(mine), ["--threads", "4"])
+
+
+def test_another_model_whose_disk_is_not_connected_is_kept(here, web) -> None:  # noqa: F811
+    mine = here.tmp / "Other-Model-Q4_K_M.gguf"
+    mine.write_text("weights")
+    assert _run(here, "--file", str(mine), "--name", "mine").exit_code == 0
+    mine.unlink()
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "--inkling" in res.output and web.ranges == [] and M.load().alias == "mine"
+
+
+@pytest.mark.parametrize("args", [("--name", "my model"), ("--server", "no-such-program")])
+def test_a_setting_that_cannot_work_is_refused_before_the_download(here, web, args) -> None:  # noqa: F811
+    res = _run(here, "--yes", *args)
+    assert res.exit_code == 1 and web.ranges == []
