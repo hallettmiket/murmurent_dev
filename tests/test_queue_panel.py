@@ -86,6 +86,12 @@ class World:
         self.clock = [1_000_000.0]
         monkeypatch.setattr(q, "_records", lambda env=None: list(self.projects))
         monkeypatch.setattr(q, "load_roster", lambda *a, **k: q.Roster())
+        # Every git command the queue runs is given the member's own ssh
+        # program, which the queue asks git for directly (a read of the
+        # member's own settings, on this computer). The panel never connects
+        # anywhere, so the tests give a fixed answer and keep refusing every
+        # other real command below.
+        monkeypatch.setattr(q, "_own_ssh_command", lambda: "ssh")
 
         def refuse(*a, **k):
             raise AssertionError(f"a real command was run: {a[0] if a else k}")
