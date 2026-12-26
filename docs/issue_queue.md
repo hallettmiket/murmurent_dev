@@ -71,7 +71,11 @@ of these hold:
    marker and of every project that lists it. `protected` is always refused.
    A project record that cannot be read, a record whose repository address
    cannot be read and may be this repository, or a computer with no lab
-   records, counts as a stop, never as `standard`.
+   records, counts as a stop, never as `standard`. A record lists this
+   repository when its address holds `github.com` and then the repository's
+   owner and name, whatever a person pasted round it: the page's address in
+   a browser (`.../tree/main`, `?tab=...`, `#readme`), a markdown link, a
+   line of `git remote -v`, a comma, a character nobody can see.
 4. The repository is not both public and above `standard`.
 5. `gh` (GitHub's command-line program) is signed in as an account with write
    permission on the repository.
@@ -378,7 +382,16 @@ plain `ssh`. The queue asks git for it in two places only, your settings file
 and then the computer's, each from outside any repository, and never reads a
 listing that holds the clone's values. The clone's value is not simply
 emptied, because git cannot connect at all with an empty one, and members
-with two accounts on GitHub name their key in their own settings.
+with two accounts on GitHub name their key in their own settings. The value
+is handed to git byte for byte, also when it is not UTF-8 (a key in a folder
+whose name has an accented letter in an older encoding).
+
+One case is not covered. If your settings choose a key only for clones under
+one folder (an `includeIf "gitdir:..."` block), the queue does not see it,
+because it asks from outside any repository, and it uses the program your
+settings name for everywhere, or plain `ssh`. Name the key in
+`core.sshCommand` outside such a block, or in your ssh settings, if the
+queue's fetch and push are to use it.
 
 The fetch names GitHub's address itself and not `origin`, so that what the
 clone has set for `origin` (a program to ask for on the other side, a helper
@@ -656,7 +669,14 @@ command without more than a reading of text. Each is the safe direction:
 - a mention after a quote mark that is never closed;
 - a mention in a command line whose commands sit inside one another more
   than 40 deep, or in one so full of runners inside runners that its text
-  would have to be read many times over.
+  would have to be read many times over;
+- a quoted mention that comes after about 40 lines which each pipe into
+  `ssh`, `bash` or `python`. Every such pipe makes the hook read again what
+  stands before it, and past a set amount of reading it refuses. Split a
+  script that long into two commands;
+- `env -u bash git commit -m "<a mention>"` and the like, where the value of
+  an option is itself a runner's name. The hook does not know which options
+  take a value, so it takes the word `bash` for the command.
 
 To write such text, use the Write tool, or put the sentence in quotes in a
 command of its own.
@@ -729,10 +749,15 @@ built.
   short name from your ssh settings, or with a user name in an https
   address, has to be given one of those addresses first.
 - A project record may give a repository's address in an older form (a user
-  name in front, `http://`, no scheme); those are read. A record whose
-  address cannot be read at all, and which ends in this repository's name or
-  its folder's, stops the queue with the project's name, because the project
-  may be protected. Write the address in the record in the first form above.
+  name in front, `http://`, no scheme) or as a person pasted it (see "Before
+  you start"); those count as listing the repository. A record whose address
+  cannot be read at all, and which ends in this repository's name or its
+  folder's, stops the queue with the project's name, because the project may
+  be protected. Write the address in the record in the first form above. An
+  address on another computer that does not end in the repository's name is
+  taken for another repository.
+- A key that your git settings choose only for clones under one folder
+  (`includeIf "gitdir:..."`) is not used by the queue (see "Finishing").
 - `GIT_SSH_COMMAND` in your shell is not used by the queue. Put the command
   in your own git settings (`git config --global core.sshCommand ...`).
 - A pull request made by the queue holds Git LFS pointer files with no

@@ -50,6 +50,7 @@ import secrets
 import subprocess
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -149,6 +150,14 @@ _RECORD_ADDRESS = re.compile(
     r"(?:www\.|ssh\.)?github\.com(?::[0-9]{1,5})?[:/]+([^/\s:@]+)/([^/\s:@]+?)(?:\.git)?/?",
     re.ASCII)
 _PLAIN_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}", re.ASCII)
+#: What a person leaves round an address pasted into a record: blanks,
+#: brackets of a markdown link, quote marks, a comma.
+_RECORD_WRAP = " \t\r\n\f\v<>()[]{}\"'`,;"
+#: The characters a repository's name may hold, in lower case.
+_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789._-")
+#: What may stand straight before ``github.com`` where it is the computer's
+#: name and not a part of a path on another computer.
+_HOST_BEFORE = frozenset("@ \t\r\n<([{\"'`=,;")
 
 Runner = Callable[..., Any]
 
@@ -372,16 +381,38 @@ def _own_ssh_command() -> str:
     value = ""
     for scope in ("--global", "--system"):
         try:
+            # Read as bytes: a value need not be UTF-8 (a key in a folder
+            # named in Latin-1, say), and reading it as text would end every
+            # queue command with an error.
             done = subprocess.run(
                 ["git", "config", scope, "-z", "--get", "core.sshCommand"],
-                capture_output=True, text=True, timeout=30, cwd=os.path.abspath(os.sep),
-                env=env)
+                capture_output=True, timeout=30, cwd=os.path.abspath(os.sep), env=env)
+        except subprocess.TimeoutExpired:
+            raise QueueError("git did not say in time what your own settings give for "
+                             "core.sshCommand, so the queue cannot tell which ssh program "
+                             "to use") from None
         except (OSError, subprocess.SubprocessError):
+            continue        # no git to ask: nothing of the queue's will run either
+        if done.returncode != 0:
+            # 1: not set there. Anything else: there is no such file to ask
+            # (no home folder), or git cannot read it, and then git stops at
+            # the queue's next command with its own message.
             continue
-        if done.returncode == 0 and isinstance(done.stdout, str):
-            value = done.stdout.split("\0", 1)[0].strip()
-            if value:
-                break
+        raw = done.stdout if isinstance(done.stdout, bytes) else b""
+        try:
+            # The value is used, byte for byte. ``os.fsdecode`` keeps a byte
+            # that is not UTF-8 as a marker, and the same rule turns it back
+            # into that byte when the value is handed to git in its
+            # environment, so git gets what the member's own git would use.
+            value = os.fsdecode(raw.split(b"\0", 1)[0]).strip()
+            os.fsencode(value)
+        except ValueError:
+            raise QueueError("your own git settings give core.sshCommand a value the queue "
+                             "cannot hand on unchanged (it is not UTF-8), so the queue "
+                             "cannot tell which ssh program to use. Its value is not shown "
+                             "here") from None
+        if value:
+            break
     if len(_SSH_SEEN) > 64:
         _SSH_SEEN.clear()
     _SSH_SEEN[key] = value or "ssh"
@@ -426,7 +457,8 @@ def is_partial(repo: Path | str, runner: Runner | None = None) -> bool:
         done = (runner or subprocess.run)(
             ["git", "config", "--name-only", "--get-regexp",
              r"^(extensions\.partialclone|remote\..*\.promisor)$"],
-            capture_output=True, text=True, timeout=30, cwd=str(repo), env=_git_env())
+            capture_output=True, text=True, errors="replace", timeout=30, cwd=str(repo),
+            env=_git_env())
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0 and bool((done.stdout or "").strip())
@@ -488,8 +520,10 @@ def _git(args: list[str], cwd: Path | str | None, runner: Runner | None = None,
          settings: dict[str, str] | None = None) -> str:
     runner = runner or subprocess.run
     try:
-        r = runner(["git", *args], capture_output=True, text=True, timeout=timeout,
-                   cwd=str(cwd) if cwd else None, env=_git_env(settings))
+        # errors="replace": git's own words may hold a byte that is not UTF-8
+        # (a file's name, a program's path), and that is no reason to stop.
+        r = runner(["git", *args], capture_output=True, text=True, errors="replace",
+                   timeout=timeout, cwd=str(cwd) if cwd else None, env=_git_env(settings))
     except FileNotFoundError:
         raise QueueError("the git command is not installed") from None
     except subprocess.TimeoutExpired:
@@ -911,14 +945,21 @@ def _heading_block(text: str) -> dict[str, Any]:
     return data
 
 
-def _record_slug(address: object) -> str | None:
-    """``owner/name``, lower case, of an address as a project record holds
-    it; an empty string for no address; None for one that cannot be read.
+def _record_text(address: object) -> str:
+    """An address as a project record holds it, made ready to read: without
+    characters that are there but cannot be seen (Unicode's format
+    characters, a zero-width space say), and without the blanks, brackets,
+    quote marks and commas a person leaves round a pasted address."""
+    text = str(address or "")
+    if not text.isascii():
+        text = "".join(ch for ch in text if ch < "\x80" or unicodedata.category(ch) != "Cf")
+    return text.strip().strip(_RECORD_WRAP)
 
-    Read with the wider reader, ``_RECORD_ADDRESS``: records hold the older
-    forms the queue refuses as an ``origin``. A plain ``owner/name`` is
-    read too. ASCII only: an address with any other character is not read."""
-    text = str(address or "").strip()
+
+def _slug_in(text: str) -> str | None:
+    """``owner/name`` in lower case when ``text`` (from ``_record_text``) is
+    an address the wider reader knows, or a plain ``owner/name``; an empty
+    string for no text; None for text that cannot be read."""
     if not text:
         return ""
     if not _plain(text):
@@ -930,8 +971,69 @@ def _record_slug(address: object) -> str | None:
     return text if _PLAIN_SLUG.fullmatch(text) else None
 
 
+def _record_slug(address: object) -> str | None:
+    """``owner/name``, lower case, of an address as a project record holds
+    it; an empty string for no address; None for one that cannot be read.
+
+    Read with the wider reader, ``_RECORD_ADDRESS``: records hold the older
+    forms the queue refuses as an ``origin``. A plain ``owner/name`` is
+    read too. ASCII only: an address with any other character that can be
+    seen is not read."""
+    return _slug_in(_record_text(address))
+
+
 def _slug_of(address: object) -> str:
     return _record_slug(address) or ""
+
+
+def _host_starts(text: str, at: int) -> bool:
+    """Whether ``github.com`` at ``text[at]`` is a computer's name: at the
+    start, after ``//``, an ``@``, a blank or a bracket, with or without
+    ``www.`` or ``ssh.`` in front. After a single slash it is a folder on
+    some other computer."""
+    for back in (0, 4):
+        here = at - back
+        if back and (here < 0 or text[here:at] not in ("www.", "ssh.")):
+            continue
+        if here == 0 or text[here - 1] in _HOST_BEFORE or (here >= 2 and
+                                                           text[here - 2:here] == "//"):
+            return True
+    return False
+
+
+def _names_repository(text: str, slug: str) -> bool:
+    """Whether ``text`` (from ``_record_text``, in lower case) holds
+    GitHub's name for a computer followed by ``slug``, the repository's
+    ``owner/name``, and then the end of the name: an optional ``.git``, and
+    the end of the text or a character no name holds.
+
+    What comes after does not matter (``/tree/main``, ``?tab=``,
+    ``#readme``, ``)``, `` (fetch)``): the record lists this repository. One
+    pass, in time that grows with the length of the text."""
+    host = "github.com"
+    size = len(text)
+    at = text.find(host)
+    while at >= 0:
+        j = at + len(host)
+        if _host_starts(text, at):
+            if text.startswith(":", j):                # a port
+                k = j + 1
+                while k < size and k - j <= 5 and text[k] in "0123456789":
+                    k += 1
+                if k > j + 1 and text.startswith("/", k):
+                    j = k
+            k = j
+            while k < size and text[k] in ":/":
+                k += 1
+            if k > j and text.startswith(slug, k):
+                k += len(slug)
+                m = k
+                while m < size and text[m] in _NAME_CHARS:
+                    m += 1
+                if text[k:m].rstrip(".") in ("", ".git"):   # a full stop may end a sentence
+                    return True
+        at = text.find(host, at + 1)
+    return False
 
 
 def _record_addresses(project: Any) -> list[Any]:
@@ -949,18 +1051,35 @@ def _wanted(repo_names: str | tuple[str, ...] | list[str], github: str) -> tuple
     return want, slug
 
 
+def _lists(address: object, slug: str) -> bool:
+    """Whether a record's address is the repository ``slug``: read by the
+    wider reader, or pasted in some other shape that still holds GitHub's
+    name for a computer and then ``owner/name`` (``_names_repository``)."""
+    text = _record_text(address)
+    if not text:
+        return False
+    if _slug_in(text) == slug:
+        return True
+    return slug.count("/") == 1 and _plain(slug) and _names_repository(text.lower(), slug)
+
+
 def owning(pool: list[Any], repo_names: str | tuple[str, ...] | list[str],
            github: str = "") -> list[Any]:
     """The projects that list a repository. A record may know it by the
     name of the clone's folder, by its name on GitHub, or by its address: a
-    clone kept in a folder of another name is still the same repository."""
+    clone kept in a folder of another name is still the same repository.
+
+    This is the question "does a project's record list this repository",
+    and it is answered generously, because a project that is missed is
+    judged without its sensitivity. It never decides where the queue
+    fetches from or pushes to; ``github_address`` does, and it is strict."""
     want, slug = _wanted(repo_names, github)
     out = []
     for project in pool:
         hit = any((ref.name or "").strip().casefold() in want
                   for ref in getattr(project, "repos", ()) or ())
         if slug and not hit:
-            hit = any(slug == _record_slug(a) for a in _record_addresses(project))
+            hit = any(_lists(a, slug) for a in _record_addresses(project))
         if hit:
             out.append(project)
     return out
@@ -979,9 +1098,12 @@ def unread_owners(pool: list[Any], repo_names: str | tuple[str, ...] | list[str]
         if any(project is found for found in owners):
             continue
         for address in _record_addresses(project):
-            if _record_slug(address) is not None:
+            text = _record_text(address)
+            if _slug_in(text) is not None:
                 continue
-            last = re.split(r"[/:\\]", str(address).strip().rstrip("/"))[-1].casefold()
+            text = text.rstrip("/")
+            cut = max(text.rfind("/"), text.rfind(":"), text.rfind("\\"))
+            last = text[cut + 1:].strip(_RECORD_WRAP).casefold()
             if last.endswith(".git"):
                 last = last[:-4]
             if last in want:
@@ -2105,8 +2227,8 @@ def worktree_path(repo: Path | str, number: int) -> Path:
 def _git_ok(args: list[str], cwd: Path | str, runner: Runner | None = None) -> bool:
     runner = runner or subprocess.run
     try:
-        return runner(["git", *args], capture_output=True, text=True, timeout=60,
-                      cwd=str(cwd), env=_git_env()).returncode == 0
+        return runner(["git", *args], capture_output=True, text=True, errors="replace",
+                      timeout=60, cwd=str(cwd), env=_git_env()).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 

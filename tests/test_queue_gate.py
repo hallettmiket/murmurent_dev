@@ -495,3 +495,20 @@ def test_the_check_is_not_run_in_such_a_clone_by_a_git_that_would_fetch(work, tm
     result = run(work)
     assert result.unfinished and not mark.exists()
     assert "cannot be told not to fetch" in result.failures[0].where
+
+
+def test_an_ssh_program_that_cannot_be_read_ends_the_check_as_unfinished(work, monkeypatch):
+    """The check hands git the member's own ssh program like every other
+    command of the queue. When that cannot be read the check does not pass
+    and does not end in a traceback."""
+    from murmurent.core import issue_queue as q
+
+    commit(work, "docs/a.md", "text\n", "Add a page\n\nThe note.")
+
+    def unread():
+        raise q.QueueError("git did not say in time what your own settings give for "
+                           "core.sshCommand")
+
+    monkeypatch.setattr(q, "_own_ssh_command", unread)
+    result = run(work)
+    assert result.unfinished and "core.sshCommand" in result.failures[0].where

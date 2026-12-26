@@ -209,9 +209,12 @@ def _run(args: list[str], cwd: Path, *, data: bytes | None = None, timeout: int 
     # or a shell, the whole list of settings the queue switches off, the
     # member's own ssh program, no fetching of a missing file, and the real
     # commits where `git replace` shows others (a push sends the real ones).
-    from .issue_queue import _git_env   # here, because issue_queue imports this module
+    from .issue_queue import QueueError, _git_env   # here: issue_queue imports this module
 
-    env = _git_env()
+    try:
+        env = _git_env()
+    except QueueError as exc:      # the member's own ssh program could not be read
+        raise _Unfinished(str(exc)) from None
     env["LC_ALL"] = "C"
     try:
         done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=str(cwd),
@@ -357,7 +360,11 @@ def check(worktree: Path | str, *, tip: str, extra_paths: tuple[str, ...] | list
     except _Unfinished as exc:
         result.unfinished = True
         said = str(exc)
-        if "--filter" not in said and _queue.is_partial(worktree):
+        try:
+            partial = "--filter" not in said and _queue.is_partial(worktree)
+        except _queue.QueueError:      # git's surroundings could not be put together
+            partial = False
+        if partial:
             said += ". " + _queue.PARTIAL_CLONE
         result.failures.append(Finding("the scan could not finish", said))
     return result
