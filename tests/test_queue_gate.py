@@ -450,3 +450,48 @@ def test_is_test_file():
     for path in ("src/contest.py", "docs/testing.md", "src/latest/a.py"):
         assert not gate.is_test_file(path), path
 
+
+
+# ---- a clone that holds only part of the files ---------------------------------------------
+
+def _partial_with_a_missing_file(work, tmp_path):
+    """The clone is told its missing files come from origin, the fetch from
+    origin is made to leave a mark, and the branch gets a commit naming a
+    file the clone does not hold."""
+    mark = tmp_path / "fetched"
+    for key, value in (("core.repositoryformatversion", "1"), ("extensions.partialClone", "origin"),
+                       ("remote.origin.promisor", "true"),
+                       ("remote.origin.partialclonefilter", "blob:none"),
+                       ("remote.origin.uploadpack", f"touch '{mark}';")):
+        git(work, "config", key, value)
+    absent = "1234567890abcdef1234567890abcdef12345678"
+    tree = subprocess.run(["git", "mktree", "--missing"], cwd=str(work), text=True,
+                          input=f"100644 blob {absent}\tabsent.txt\n", capture_output=True,
+                          check=True).stdout.strip()
+    new = git(work, "commit-tree", tree, "-p", "HEAD", "-m", "Partial\n\nThe note.")
+    git(work, "update-ref", "HEAD", new)
+    return mark
+
+
+def test_the_check_does_not_fetch_a_file_the_clone_does_not_hold(work, tmp_path):
+    """It stops, counts as FAILED, and tells the member to fetch the file
+    themselves. Nothing is fetched on the way."""
+    commit(work, "docs/a.md", "text\n", "Add a page\n\nThe note.")
+    mark = _partial_with_a_missing_file(work, tmp_path)
+    result = run(work)
+    assert not mark.exists()
+    assert result.unfinished and result.failures
+    [finding] = [f for f in result.failures if f.kind == "the scan could not finish"]
+    assert "does not fetch a missing file" in finding.where and "--filter" in finding.where
+
+
+def test_the_check_is_not_run_in_such_a_clone_by_a_git_that_would_fetch(work, tmp_path,
+                                                                         monkeypatch):
+    from murmurent.core import issue_queue as q
+
+    commit(work, "docs/a.md", "text\n", "Add a page\n\nThe note.")
+    mark = _partial_with_a_missing_file(work, tmp_path)
+    monkeypatch.setitem(q._LAZY_OFF, "answer", False)
+    result = run(work)
+    assert result.unfinished and not mark.exists()
+    assert "cannot be told not to fetch" in result.failures[0].where

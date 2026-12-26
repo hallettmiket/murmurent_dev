@@ -307,13 +307,21 @@ safely after any failure: each part first looks for its own earlier result.
    (`https://github.com/<owner>/<name>`, `git@github.com:<owner>/<name>`,
    `ssh://git@github.com/<owner>/<name>` and
    `ssh://git@ssh.github.com:443/<owner>/<name>`, each with or without
-   `.git`); a clone whose `origin` is anything else is refused by every
-   queue command. Every git command of the queue runs with no hook, no file
-   watcher, none of the `GIT_` variables a session could have set, and
+   `.git`), and only when every character is printable ASCII; a clone whose
+   `origin` is anything else is refused by every queue command. Every git
+   command of the queue, reading ones included, gets one fixed list of
+   settings: no hook, no file watcher, no tidying, no signature program, no
+   program for a borrowed store, nothing inside a submodule, no `ext::`
+   address, the member's own ssh program, no fetching of a missing file,
+   none of the `GIT_` variables a session could have set, and
    `GIT_NO_REPLACE_OBJECTS=1`, so that a commit shown in place of another by
    `git replace` does not hide what is sent. The member's own settings, the
    ones outside the clone, are kept: their ssh program, and their own
    rewriting rules where the result is still the same repository on GitHub.
+   The queue guarantees what is pushed and where it goes. It does not
+   promise that no setting of a clone can run a program: git cannot be told
+   to ignore a clone's settings, and the guide lists what is still taken
+   from the clone.
 6. Opens a draft pull request that names the issue without closing it, through
    REST with the JSON on standard input (`gh pr create` uses the interface
    some machines are refused). If the repository's plan has no draft pull
@@ -567,6 +575,19 @@ The inspector then tested the second build and found five more.
 | N3. Two ordinary forms ran the ready command unrefused: comment lines holding an apostrophe around it, and the command inside `"$( ... )"` after several words. | Comments are taken out before quotes are read; text inside `$(...)` and backticks is always read; one list names what runs the text it is given. |
 | N4. Programs named in the clone's git settings (for the connection, for watching files, for the receiving end) ran during `submit`. | Every queue git command runs with no hook, no file watcher and none of the `GIT_` variables a session could set. The fetch names GitHub's address, so settings attached to `origin` do not apply; the push is made from a new repository. The member's own ssh program, set outside the clone, is kept, because an empty one stops git from connecting at all. |
 | N5. Six forms that only mention the command were refused. | Quoted text is read as a command only when it is an argument of something that runs it. Forms the hook cannot cheaply tell apart are still refused and are listed in the guide. |
+
+The inspector tested the third build and found seven more.
+
+| Finding | Change |
+|---|---|
+| P1. Look-alike letters passed the address check: a pattern that ignores case lets a dotless i match `i` and a long s match `s`, so a host spelt with one was read as GitHub's. | An address holding any character outside printable ASCII is refused before anything reads it. The pattern is ASCII-only and no longer ignores case; the start of an address is compared with four beginnings written in the code, and the address fetched from and pushed to is built from those and the checked owner and name. The same reader checks the result of a rewriting rule. |
+| P2. A protected project recorded under an older address form (a user name in front, `http://`, no scheme, `www.`, `git://`) was no longer found, and the queue answered `standard`. | Project records are read by a second, wider reader, used only to decide which project a clone belongs to. A record whose address cannot be read at all, and which ends in the repository's name or its folder's, stops the queue with the project's name. |
+| P3. The clone's ssh program ran through a forged line: the queue read a listing of settings line by line, and a clone's value can hold a line break and the word `global`. | The member's own settings file and the computer's are asked one by one, from outside any repository, with the answer ended by a NUL. No listing that holds a clone's values is read. |
+| P4. Settings of the clone still ran a program during the queue's reading commands (tidying after a fetch, a signature program, a program listing a borrowed store, a fetch of a missing file). | One fixed list of settings goes to every git command the queue runs, reading ones and the push check included, with the member's own ssh program, and git is told not to fetch a missing file while reading. The guide no longer promises that no setting of a clone can run a program: it states the two things the queue guarantees, lists what is switched off, and lists what is still taken from the clone. |
+| P5. Known runners passed the hook behind an ordinary wrapper (`timeout 60`, `nice`, `stdbuf`, `setsid`). | The words skipped in front of a command are the data guards' own list, with each word's options and its number. The hook keeps a copy so as to import nothing, and a test fails when the two lists differ. |
+| P6. Smaller passes: `$"..."`, output sent into a shell through `>( )`, a `#` inside `${ }` read as a comment, `R -e`, and Python calling murmurent's entry point with the words as a list. | Each is read as a shell reads it or added to the runners. The entry-point form is refused in its plain shape; the guide lists the rest of it as a limit. |
+| P7. The guide did not say that the fetch leaves `origin/<default>` where it was, the refusal for a wrong origin listed three address forms of four, and the Git LFS limit was understated. | Said plainly in the guide; the message lists all four. |
+| Found, older than this change, not changed: a pattern in the watch-profile part of the same hook (`_WRITES`) takes seconds on a 25,000-character command that names a profile. | The guide's sentence about the hook always answering quickly now claims that for the queue's part only. The older pattern is for its own change. |
 
 ## Questions for the maintainers
 

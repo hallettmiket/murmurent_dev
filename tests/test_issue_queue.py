@@ -995,12 +995,67 @@ def test_review_rule_is_read_from_rulesets_first(hub):
     ("git@github.com:o/n", "git@github.com:o/n.git"),
     ("ssh://git@github.com/o/n.git", "ssh://git@github.com/o/n.git"),
     ("ssh://git@ssh.github.com:443/o/n.git", "ssh://git@ssh.github.com:443/o/n.git"),
-    ("https://github.com/lab-1/my.repo_2.git\n", "https://github.com/lab-1/my.repo_2.git"),
+    ("https://github.com/lab-1/my.repo_2.git", "https://github.com/lab-1/my.repo_2.git"),
+    ("HTTPS://GitHub.COM/Lab/Repo", "https://github.com/Lab/Repo.git"),
 ])
 def test_githubs_own_addresses_are_read(address, rebuilt):
     found = q.github_address(address)
     assert found is not None and found[0] == rebuilt
+    assert found[0].startswith(q.GITHUB_PREFIXES)      # the start comes from the code
     assert q._slug_of(address) == f"{found[1]}/{found[2]}".casefold()
+
+
+LOOK_ALIKES = [
+    "git@g\u0131thub.com:o/n.git",                 # a dotless i
+    "https://g\u0131thub.com/o/n.git",
+    "http\u017f://github.com/o/n.git",             # a long s
+    "ssh://git@\u017f\u017fh.github.com:443/o/n.git",
+    "https://github.com/o/n\u212a.git",            # a Kelvin sign in the name
+    "https://github.com/\uff4f/n.git",             # a full-width o as the owner
+    "https://github.com/o/n.git\n", "https://github.com/o/n.git\r",
+    "https://github.com/o/n.git\u2028", "https://github.com/o/n.git\x7f",
+    "https://github.com/o/n.git\x00", "https://github.com/o/n\u00a0",
+]
+
+
+@pytest.mark.parametrize("address", LOOK_ALIKES)
+def test_an_address_with_a_character_outside_plain_ascii_is_not_githubs(address):
+    """Under ``re.I`` a dotless i matched ``i`` and a long s matched ``s``,
+    so a host spelt with one was read as GitHub's. An address is now refused
+    before anything reads it unless every character is printable ASCII."""
+    assert q.github_address(address) is None
+    if address == address.strip():                   # a record is read without its blanks
+        assert q._record_slug(address) is None       # and not read with such a character
+
+
+def test_the_refusal_of_a_wrong_origin_lists_all_four_forms(tmp_path):
+    clone = make_clone(tmp_path)
+    git(clone, "remote", "set-url", "origin", "git@g\u0131thub.com:o/n.git")
+    with pytest.raises(q.QueueError) as caught:
+        q.origin_slug(clone)
+    for prefix in q.GITHUB_PREFIXES:
+        assert prefix + "OWNER/NAME.git" in str(caught.value)
+        assert prefix + "OWNER/NAME.git" in q.ADDRESS_FORMS
+    assert "git remote get-url --all origin" in str(caught.value)
+
+
+def test_the_address_reader_uses_no_pattern_that_folds_letters():
+    import re
+
+    assert not q._OWNER_NAME.flags & re.I and q._OWNER_NAME.flags & re.A
+    assert not q._RECORD_ADDRESS.flags & re.I and q._RECORD_ADDRESS.flags & re.A
+    assert all(prefix.isascii() and prefix == prefix.lower() for prefix in q.GITHUB_PREFIXES)
+
+
+def test_an_address_is_put_together_from_the_checked_names_and_a_prefix_from_the_code():
+    assert q._address_for("git@github.com:x/y.git", "Lab", "repo") == "git@github.com:Lab/repo.git"
+    assert q._address_for("ssh://git@ssh.github.com:443/x/y.git", "o", "n") == \
+        "ssh://git@ssh.github.com:443/o/n.git"
+    for owner, name in (("o", "n\u0131"), ("o/x", "n"), ("o", ".."), ("", "n"), ("o", "n x")):
+        with pytest.raises(q.QueueError):
+            q._address_for("https://github.com/x/y.git", owner, name)
+    with pytest.raises(q.QueueError):
+        q._address_for("https://evil.example/x/y.git", "o", "n")
 
 
 NOT_GITHUBS = [
@@ -1030,8 +1085,6 @@ def test_an_address_that_is_not_githubs_own_names_no_repository(address):
     folder, a helper program and an address with a name and an @ in front
     are all something else."""
     assert q.github_address(address) is None
-    if not isinstance(address, str) or address == address.strip():
-        assert q._slug_of(address) == ""      # a record's address is read without its blanks
 
 
 def test_the_address_is_read_in_time_that_grows_with_its_length():
@@ -1041,6 +1094,95 @@ def test_the_address_is_read_in_time_that_grows_with_its_length():
         began = time.perf_counter()
         assert q.github_address("https://github.com/o/" + unit * 50_000 + "!") is None
         assert q.github_address("git@github.com:" + unit * 50_000) is None
+        assert time.perf_counter() - began < 0.5
+
+
+OLDER_FORMS = [
+    "https://someone@github.com/Lab/Repo.git", "https://someone:word@github.com/lab/repo",
+    "http://github.com/lab/repo", "github.com/lab/repo", "github.com:lab/repo.git",
+    "https://www.github.com/lab/repo/", "git://github.com/lab/repo.git",
+    "ssh://github.com/lab/repo.git", "ssh://git@github.com:22/lab/repo.git",
+    "org-12345@github.com:lab/repo.git", "git+ssh://git@github.com/lab/repo",
+    "HTTPS://GITHUB.COM/LAB/REPO.GIT", "lab/repo", " git@github.com:lab/repo.git ",
+]
+NOT_READ = [
+    "https://evil.example/github.com/lab/repo.git", "https://github.com.evil.example/lab/repo",
+    "https://github.com@evil.example/lab/repo.git", "/srv/mirrors/github.com/lab/repo.git",
+    "ext::sh -c true github.com/lab/repo", "https://gitlab.example/lab/repo.git", "repo",
+    "git@g\u0131thub.com:lab/repo.git",
+]
+
+
+@pytest.mark.parametrize("address", OLDER_FORMS)
+def test_a_project_record_is_read_in_the_older_forms_too(address):
+    """Records are written by people and by ``git remote get-url``. A form
+    the queue refuses as an origin still says which project a clone is of."""
+    assert q._record_slug(address) == "lab/repo"
+
+
+@pytest.mark.parametrize("address", NOT_READ)
+def test_an_address_in_a_record_that_is_not_githubs_is_not_read(address):
+    assert q._record_slug(address) is None and q._slug_of(address) == ""
+
+
+def test_a_record_with_no_address_is_read_as_none_given():
+    assert q._record_slug("") == "" and q._record_slug(None) == "" and q._record_slug("  ") == ""
+
+
+def _recorded(address, name="unrelated", sensitivity="protected", project="study"):
+    ref = cp.RepoRef(name=name, remote_url=address)
+    return cp.CertProject(name=project, lab="mh", lead="@pi", sensitivity=sensitivity,
+                          members=("@pi",), repos=(ref,))
+
+
+@pytest.mark.parametrize("address", OLDER_FORMS)
+def test_a_protected_project_recorded_in_an_older_form_stops_the_queue(address):
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=[_recorded(address)], github="Lab/Repo")
+    assert found.projects == ["study"] and found.stops and "protected" in found.stops[0]
+
+
+@pytest.mark.parametrize("address", [
+    "https://evil.example/github.com/lab/repo.git", "git@g\u0131thub.com:lab/repo.git",
+    "https://gitlab.example/group/Repo.git", "/srv/git/clone_folder", "gh-alias:lab/repo.git/",
+])
+def test_a_record_whose_address_cannot_be_read_stops_the_queue_when_the_name_fits(address):
+    """Not counted as an owner, and not answered as standard either."""
+    pool = [_recorded(address, sensitivity="standard")]
+    assert q.owning(pool, ("clone_folder",), "lab/repo") == []
+    assert [p.name for p in q.unread_owners(pool, ("clone_folder",), "lab/repo")] == ["study"]
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=pool, github="lab/repo")
+    assert found.tier == "unknown" and len(found.stops) == 1
+    assert "project study" in found.stops[0] and "cannot read" in found.stops[0]
+    assert address not in found.stops[0]          # the address may hold a password
+
+
+def test_an_unread_address_of_another_name_stops_nothing():
+    pool = [_recorded("https://gitlab.example/group/other.git"),
+            _recorded("https://github.com/lab/other.git", project="second")]
+    assert q.unread_owners(pool, ("clone_folder",), "lab/repo") == []
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=pool, github="lab/repo")
+    assert found.tier == "standard" and not found.stops and found.projects == []
+
+
+def test_a_project_already_found_by_name_is_not_asked_about_its_unread_address():
+    pool = [_recorded("https://gitlab.example/group/repo.git", name="clone_folder")]
+    assert q.unread_owners(pool, ("clone_folder",), "lab/repo") == []
+    found = q.sensitivity_of(("clone_folder",), ["standard"], q.Settings(), public=False,
+                             projects=pool, github="lab/repo")
+    assert found.projects == ["study"] and "protected" in found.stops[0]
+
+
+def test_the_record_reader_takes_time_that_grows_with_the_length():
+    import time
+
+    for unit in ("a", "/", ":", "@", ".git", "a@", "github.com/", "a:"):
+        began = time.perf_counter()
+        assert q._record_slug("https://" + unit * 50_000 + "!") is None
+        q._record_slug("github.com/o/" + unit * 50_000 + "!")
+        q._record_slug("x@" * 20_000 + "github.com/o/n")
         assert time.perf_counter() - began < 0.5
 
 
@@ -1077,25 +1219,134 @@ def test_the_clones_repository_is_read_from_every_address_of_origin(hub, lines, 
         assert q.origin_slug(".", answering) == ("o", "n")
 
 
-def test_git_commands_get_none_of_the_git_variables_left_in_the_surroundings(monkeypatch):
+def test_git_commands_get_none_of_the_git_variables_left_in_the_surroundings(monkeypatch,
+                                                                            tmp_path):
+    own = tmp_path / "own.gitconfig"
+    own.write_text("[user]\n\tname = T\n")
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_CONFIG_PARAMETERS",
                 "GIT_PUSH_OPTION_COUNT", "GIT_EXTERNAL_DIFF", "GIT_INDEX_FILE", "GIT_EXEC_PATH"):
         monkeypatch.setenv(key, "x")
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.sshCommand")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "x")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/somewhere/own.gitconfig")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_ASKPASS", "/usr/bin/ask")
     monkeypatch.setenv("NOT_GIT", "kept")
-    given = q._git_env({"core.sshCommand": "ssh"})
+    given = q._git_env({"push.default": "nothing"})
+    count = len(q.GIT_SETTINGS) + 2
     assert {k for k in given if k.startswith("GIT_")} == {
-        "GIT_NO_REPLACE_OBJECTS", "GIT_CONFIG_GLOBAL", "GIT_ASKPASS", "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1",
-        "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"}
-    settings = {given[f"GIT_CONFIG_KEY_{n}"]: given[f"GIT_CONFIG_VALUE_{n}"] for n in range(3)}
-    assert settings == {"core.hooksPath": "/dev/null", "core.fsmonitor": "false",
-                        "core.sshCommand": "ssh"}
+        "GIT_NO_REPLACE_OBJECTS", "GIT_NO_LAZY_FETCH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM",
+        "GIT_ASKPASS", "GIT_CONFIG_COUNT",
+        *(f"GIT_CONFIG_{kind}_{n}" for kind in ("KEY", "VALUE") for n in range(count))}
+    settings = {given[f"GIT_CONFIG_KEY_{n}"]: given[f"GIT_CONFIG_VALUE_{n}"] for n in range(count)}
+    assert settings == {**q.GIT_SETTINGS, "core.sshCommand": "ssh", "push.default": "nothing"}
     assert given["NOT_GIT"] == "kept" and given["GIT_NO_REPLACE_OBJECTS"] == "1"
+    assert given["GIT_NO_LAZY_FETCH"] == "1"
+
+
+def test_the_list_of_settings_switched_off_for_every_git_command():
+    """One list, in one place. A change to it is a change to what the guide
+    promises (docs/issue_queue.md, "The queue's git commands")."""
+    assert q.GIT_SETTINGS == {
+        "core.hooksPath": "/dev/null", "core.fsmonitor": "false", "gc.auto": "0",
+        "maintenance.auto": "false", "log.showSignature": "false",
+        "core.alternateRefsCommand": "", "fetch.recurseSubmodules": "false",
+        "submodule.recurse": "false", "protocol.ext.allow": "never"}
+
+
+def _own_settings(monkeypatch, tmp_path, text, system=""):
+    own = tmp_path / "own.gitconfig"
+    own.write_text(text)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    if system:
+        computer = tmp_path / "computer.gitconfig"
+        computer.write_text(system)
+        monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(computer))
+        monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
+    else:
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return own
+
+
+def test_the_ssh_program_is_the_members_own_and_plain_ssh_without_one(monkeypatch, tmp_path):
+    own = _own_settings(monkeypatch, tmp_path, "[user]\n\tname = T\n")
+    assert q._own_ssh_command() == "ssh"
+    own.write_text("[core]\n\tsshCommand = ssh -i ~/.ssh/id_work\n")
+    assert q._own_ssh_command() == "ssh -i ~/.ssh/id_work"     # seen at once, not remembered
+
+
+def test_the_members_own_file_comes_before_the_computers(monkeypatch, tmp_path):
+    _own_settings(monkeypatch, tmp_path, "[user]\n\tname = T\n",
+                  system="[core]\n\tsshCommand = ssh -F /etc/lab_ssh\n")
+    assert q._own_ssh_command() == "ssh -F /etc/lab_ssh"
+    _own_settings(monkeypatch, tmp_path, "[core]\n\tsshCommand = ssh -i mine\n",
+                  system="[core]\n\tsshCommand = ssh -F /etc/lab_ssh\n")
+    assert q._own_ssh_command() == "ssh -i mine"
+
+
+def test_a_clones_ssh_program_is_never_the_members_own_whatever_it_looks_like(
+        monkeypatch, tmp_path):
+    """The clone's value holds a line break and then a line that looks like
+    one from the member's own file in a listing. No listing is read."""
+    _own_settings(monkeypatch, tmp_path, "[user]\n\tname = T\n")
+    clone = make_clone(tmp_path)
+    for forged in ("ssh\nglobal\t/tmp/evil.sh", "x\nsystem\t/tmp/evil.sh", "/tmp/evil.sh",
+                   "ssh\x00global\t/tmp/evil.sh"[:3]):
+        git(clone, "config", "core.sshCommand", forged)
+        monkeypatch.chdir(clone)
+        assert q._own_ssh_command() == "ssh"
+        given = q._git_env()
+        keys = {given[f"GIT_CONFIG_KEY_{n}"]: given[f"GIT_CONFIG_VALUE_{n}"]
+                for n in range(int(given["GIT_CONFIG_COUNT"]))}
+        assert keys["core.sshCommand"] == "ssh"
+
+
+def test_a_value_of_the_members_own_that_holds_a_line_break_is_kept_whole(monkeypatch, tmp_path):
+    _own_settings(monkeypatch, tmp_path, '[core]\n\tsshCommand = "ssh -o A=b\\nlocal\\tx"\n')
+    assert q._own_ssh_command() == "ssh -o A=b\nlocal\tx"
+
+
+def test_this_git_can_be_told_not_to_fetch_a_missing_file():
+    """Found on this computer: git 2.43.0 as Ubuntu ships it knows
+    ``GIT_NO_LAZY_FETCH``, though its number is below 2.45. The queue tries
+    it once and does not go by the number."""
+    q._LAZY_OFF.clear()
+    assert q.lazy_fetch_can_be_off() is True
+    assert q._LAZY_OFF == {"answer": True}
+
+
+def _partial(clone):
+    git(clone, "config", "core.repositoryformatversion", "1")
+    git(clone, "config", "extensions.partialClone", "origin")
+    git(clone, "config", "remote.origin.promisor", "true")
+    git(clone, "config", "remote.origin.partialclonefilter", "blob:none")
+
+
+def test_a_clone_holding_part_of_the_files_is_known_and_refused_by_a_git_that_would_fetch(
+        monkeypatch, tmp_path):
+    clone = make_clone(tmp_path)
+    assert q.is_partial(clone) is False
+    q.refuse_lazy_fetch(clone)
+    _partial(clone)
+    assert q.is_partial(clone) is True
+    q.refuse_lazy_fetch(clone)                         # this git obeys the variable
+    monkeypatch.setitem(q._LAZY_OFF, "answer", False)
+    with pytest.raises(q.QueueError, match="made with --filter"):
+        q.refuse_lazy_fetch(clone)
+
+
+def test_a_reading_command_that_needs_a_missing_file_stops_and_does_not_fetch(tmp_path):
+    clone = make_clone(tmp_path)
+    mark = tmp_path / "fetched"
+    _partial(clone)
+    git(clone, "config", "remote.origin.uploadpack", f"touch '{mark}';")
+    absent = "1234567890abcdef1234567890abcdef12345678"
+    with pytest.raises(q.QueueError) as caught:
+        q._git(["cat-file", "blob", absent], clone)
+    assert "does not fetch a missing file" in str(caught.value)
+    assert "made with --filter" in str(caught.value)
+    assert not mark.exists()
 
 
 # ==== claiming, pick, renew, release, clean ================================================

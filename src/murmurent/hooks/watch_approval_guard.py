@@ -45,7 +45,9 @@ docs/issue_queue.md) a person's or the program's, with its own message:
   here-document, ``eval``, ``ssh``, ``xargs``, ``watch``, inline Python and
   the like; the lists sit together in the queue block below). A quoted
   mention handed to ``git commit``, ``gh``, ``grep`` or ``echo`` is left
-  alone. No pattern in that block can be read two ways, so no input makes
+  alone. A runner is found behind a word that only starts another command
+  (``nice``, ``timeout 60``), by the list the data guards use. No pattern in
+  that block can be read two ways, so no input makes
   it slow; when the reader cannot follow a command it falls back to
   refusing the three words anywhere in it.
 - Any ``Bash``, ``Write`` or ``Edit`` whose text holds the queue's marker
@@ -129,6 +131,8 @@ _QUEUE_ANSI_STOP = re.compile(r"[\\']")                            # inside $'..
 _QUEUE_TICK_STOP = re.compile(r"[\\`]")                            # between back quotes
 _QUEUE_DELIMITER_END = re.compile(r"[ \t\r\n;&|()<>]")
 _QUEUE_BLANK = re.compile(r"\s")
+_QUEUE_BRACE_STOP = re.compile(r"""[\\'"`$}]""")                    # inside ${...}
+_QUEUE_PIECE = re.compile(r"[|;&\n(){}]")                           # between simple commands
 #: What separates two words in text that something will run: white space and
 #: the punctuation of a shell and of a list of words in inline code.
 _QUEUE_LOOSE = re.compile(r"""[\s"'\\`,;|&()\[\]{}<>=$!]+""")
@@ -153,9 +157,16 @@ _QUEUE_RUN_AS_COMMAND = frozenset([".", "source", "at", "batch"])
 #: Runners that run text only with one of these one-letter options straight
 #: after the name (``env -S``, ``sudo -s``).
 _QUEUE_RUN_WITH_OPTION = {"env": "s", "sudo": "si", "doas": "s"}
+#: Commands that only start another command, and the shell words that may
+#: stand in front of one. The same list as ``_WRAPPERS`` in ``_shell.py``,
+#: which the data guards use. It is copied, not imported: this hook imports
+#: nothing it can do without, so that it starts fast and cannot fail on an
+#: import. A test fails when the two lists differ.
+_QUEUE_WRAPPERS = frozenset(
+    "sudo doas nice ionice env time command builtin exec nohup stdbuf unbuffer timeout "
+    "taskset chrt setsid numactl busybox do then else elif if while until { !".split())
 #: Words that stand in front of a command without being it.
-_QUEUE_LEADERS = frozenset("then do else elif if while until ! { time exec command builtin "
-                           "sudo doas env nohup".split())
+_QUEUE_LEADERS = _QUEUE_WRAPPERS
 #: Commands that never run their arguments, so that a word among them which
 #: happens to name a runner (``grep -v bash``) changes nothing. ``git`` and
 #: ``gh`` run text in the few forms named in ``_queue_quiet_runs``.
@@ -163,7 +174,7 @@ _QUEUE_QUIET = frozenset("git gh grep egrep fgrep rg ag ack echo printf cat sed 
                          "tail wc ls jq less more diff cd test".split())
 #: Every name above, for a quick first test of each word.
 _QUEUE_RUNNER_NAMES = (_QUEUE_SHELLS | _QUEUE_RUN_ARGUMENTS | _QUEUE_RUN_AS_COMMAND
-                       | frozenset(_QUEUE_RUN_WITH_OPTION) | frozenset(["git", "gh"]))
+                       | frozenset(_QUEUE_RUN_WITH_OPTION) | frozenset(["git", "gh", "r"]))
 #: Words that close a group of commands, whose output a pipe may carry on.
 _QUEUE_CLOSERS = frozenset(["}", "done", "fi", "esac"])
 #: Long options by which a language is handed code.
@@ -208,13 +219,48 @@ def _queue_words_in_order(tokens: Any) -> bool:
     return False
 
 
+def _queue_words_apart(tokens: Any) -> bool:
+    """True when ``tokens`` hold the program's name and, somewhere after it,
+    the group's name and the command's side by side. That is how code names
+    them when it calls the program's own entry point with a list of words."""
+    named = queued = False
+    for token in tokens:
+        if not token or token[0] == "-":
+            continue
+        if queued and token == "ready":
+            return True
+        queued = named and token == "queue"
+        if "murmurent" in token:
+            named = True
+    return False
+
+
 def _queue_loose(text: str) -> bool:
     """The three words in order in text that something runs, whatever quotes
-    and brackets stand around them."""
+    and brackets stand around them; or the program's name and, later, the
+    other two side by side."""
     low = text.casefold()
     if "murmurent" not in low or "queue" not in low or "ready" not in low:
         return False
-    return _queue_words_in_order(_QUEUE_LOOSE.split(low))
+    tokens = _QUEUE_LOOSE.split(low)
+    return _queue_words_in_order(tokens) or _queue_words_apart(tokens)
+
+
+def _queue_name_at(words: list[str]) -> int:
+    """Which of ``words`` is the command's own name: the first that is not an
+    option, an assignment, a word that only starts another command, or the
+    number such a word takes (``nice -n 5``, ``timeout 60``)."""
+    wrapped = False
+    for at, word in enumerate(words):
+        if not word or word[0] == "-" or _queue_is_assignment(word):
+            continue
+        if word.rpartition("/")[2] in _QUEUE_LEADERS:
+            wrapped = True
+            continue
+        if wrapped and word[0].isdigit():
+            continue
+        return at
+    return len(words)
 
 
 def _queue_is_assignment(word: str) -> bool:
@@ -284,6 +330,7 @@ def _queue_runner(words: list[str], sentences: Any) -> int:
     pipe, a here-document, a here-string)."""
     runs = 0
     leading = True
+    wrapped = False
     for at, word in enumerate(words):
         if at in sentences:
             leading = False
@@ -295,15 +342,20 @@ def _queue_runner(words: list[str], sentences: Any) -> int:
         name = word.rpartition("/")[2]
         if leading:
             if name in _QUEUE_LEADERS:
+                wrapped = True
                 letters = _QUEUE_RUN_WITH_OPTION.get(name)
                 if letters and _queue_option_follows(words, at, letters):
-                    runs |= 1
+                    runs |= 3
+                continue
+            if wrapped and word[0].isdigit():      # the number a wrapper takes
                 continue
             leading = False
             if name in _QUEUE_QUIET:
                 return runs | _queue_quiet_runs(name, words)
             if name in _QUEUE_RUN_AS_COMMAND:
                 runs |= 3
+            elif name == "r":                      # R, which is too short a name to
+                runs |= _queue_language(words, sentences, at, name)   # look for elsewhere
         if name in _QUEUE_SHELLS:
             runs |= 3
         elif name in _QUEUE_RUN_ARGUMENTS:
@@ -452,6 +504,61 @@ class _QueueReader:
         if found is not None and self.text[found.start()] == ")":
             return found.start() + 1           # one plain word: nothing to judge
         return self.level(at, end, ")", depth + 1, ticked)
+
+    def braces(self, at: int, end: int, depth: int, ticked: bool) -> int:
+        """Read a ``${...}`` that opened just before ``at``. Inside it a blank
+        ends no word and a ``#`` begins no comment, and a command in
+        ``$(...)`` or back quotes still runs, so it is read as one. Returns
+        where the reading goes on, or -1 when it is never closed."""
+        if depth > _QUEUE_DEPTH:
+            raise _QueueTooDeep
+        text = self.text
+        i = at
+        while True:
+            found = _QUEUE_BRACE_STOP.search(text, i, end)
+            if found is None:
+                return -1
+            j = found.start()
+            c = text[j]
+            if c == "}":
+                return j + 1
+            if c == "\\":
+                if ticked and j + 1 < end and text[j + 1] == "`":
+                    raise _QueueTooDeep        # back quotes inside back quotes
+                i = j + 2
+            elif c == "'":
+                k = text.find("'", j + 1, end)
+                if k < 0:
+                    return -1
+                i = k + 1
+            elif c == '"':
+                k = self.double(j + 1, end, depth, ticked)[0]
+                if k < 0:
+                    return -1
+                i = k
+            elif c == "`":
+                i = self.ticks(j, end, depth)
+            elif j + 1 < end and text[j + 1] == "(":
+                i = self.inner(j + 2, end, depth, ticked)
+            elif j + 1 < end and text[j + 1] == "{":
+                i = self.braces(j + 2, end, depth + 1, ticked)
+                if i < 0:
+                    return -1
+            else:
+                i = j + 1
+
+    def reads(self, start: int, stop: int) -> bool:
+        """True when a command in ``text[start:stop]``, the inside of a
+        ``>(...)``, runs what it reads."""
+        self.spent += stop - start
+        if self.spent > self.limit:
+            raise _QueueFound
+        low = self.text[start:stop].casefold().replace("\\", "")
+        for piece in _QUEUE_PIECE.split(low.replace("'", "").replace('"', "")):
+            words = piece.split()
+            if words and _queue_runner(words, ()) & 2:
+                return True
+        return False
 
     def ansi(self, at: int, end: int) -> int:
         """The closing mark of a ``$'...'`` string that opened just before
@@ -605,12 +712,7 @@ class _QueueReader:
                 return
             command.end = here
             if command.outputs is not None:
-                for n, each in enumerate(words):
-                    if not (_queue_is_assignment(each)
-                            or each.rpartition("/")[2] in _QUEUE_LEADERS):
-                        break
-                else:
-                    n = len(words)
+                n = _queue_name_at(words)
                 for which, a, b in command.outputs:
                     if which <= n:
                         self.loose(a, b)
@@ -735,6 +837,20 @@ class _QueueReader:
                     word.append(text[j + 2:k])
                     i = k
                     continue
+                if following == '"':           # $"..." is "..." looked up in a
+                    i = j + 1                  # translation: the same word
+                    continue
+                if following == "{":           # ${...}: no word ends and no comment
+                    k = self.braces(j + 2, end, depth, ticked)     # begins inside it
+                    if k < 0:
+                        self.loose(j, end)
+                        i = end
+                        break
+                    if word is None:
+                        word = []
+                    word.append(text[j:k])
+                    i = k
+                    continue
                 if word is None:
                     word = []
                 if following == "'":
@@ -843,6 +959,8 @@ class _QueueReader:
             else:                              # ">"
                 if text.startswith(">(", j):
                     k = self.inner(j + 2, end, depth, ticked)
+                    if self.reads(j + 2, k):   # output sent into something that runs it:
+                        self.loose(at, k)      # as with a pipe, all before it is read
                     if word is None:
                         word = []
                     word.append(text[j + 2:k])
