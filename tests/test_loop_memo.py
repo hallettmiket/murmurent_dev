@@ -757,3 +757,34 @@ def test_a_protected_sample_list_is_not_written_on_a_laptop(world):
     assert out.exit_code != 0 and "must stay on a server" in out.output
     assert sorted(p for p in world.data.rglob("*") if p.is_file()) == before
     assert not list((world.loop_dir / "cycle_01" / "memos").glob("*"))
+
+
+# ---- the inspector's second round --------------------------------------------------------------
+
+@pytest.mark.parametrize("change", [
+    {"lead": "'@member'"}, {"lead": "'@member'", "members": "['@member', '@bench']"}])
+def test_outside_work_a_lead_signed_stays_signed_under_another_lead(world, change):
+    """The lead signed the memo that leaves the project while they were the
+    lead. Someone who has left sends nothing; the memo stays approved."""
+    signed_design(world)
+    memo_id = outside_memo(world, "--agreement", "SYNTHETIC agreement 12", assign="SYNTHETIC core")
+    world.ok("memo", "counsel", memo_id, "--verdict", "Clear: SYNTHETIC", user="lead")
+    world.ok("approve", LOOP, "--memo", memo_id, user="lead")
+    world.project(**change)
+    assert state(world, memo_id).state == lm.APPROVED and state(world, memo_id).signed.valid
+    out = world.run("approve", LOOP, "--memo", memo_id, user="lead")
+    assert out.exit_code != 0
+    if "members" in change:
+        out = world.run("memo", "send", memo_id, user="lead")
+        assert out.exit_code != 0 and state(world, memo_id).state == lm.APPROVED
+    world.ok("memo", "send", memo_id, user="member")
+
+
+@pytest.mark.parametrize("name", ["SYNTHETIC MRN-0000SYN here.csv", "p_9999_888_777.csv"])
+def test_the_name_of_a_predictions_file_is_scanned(world, name):
+    signed_design(world)
+    out = world.run("memo", "new", LOOP, "--stage", "test", "--assay", "plate_viability",
+                    "--assign", "@bench", "--due", "2027-01-15", "--predictions", name,
+                    user="member")
+    assert out.exit_code != 0 and "the name of the predictions file holds" in out.output
+    assert not list((world.loop_dir / "cycle_01" / "memos").glob("*.md"))

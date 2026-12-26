@@ -423,6 +423,18 @@ def decision_sign(loop: Loop, cycle: int) -> Sign:
                            loop.designated, "a designated member of the loop")
 
 
+def decision_draft(loop: Loop, cycle: int) -> Record | None:
+    """The cycle's decision record when it was written and never signed: a
+    record that can be read and whose three signature lines are all empty.
+    That is what a command leaves when it stops between writing the record
+    and signing it. It is a draft, in the repository and not under the data
+    root, and the same command run again replaces it."""
+    record = decision_record(loop, cycle)
+    if record.ok and not any(str(record.meta.get(k) or "").strip() for k in _ops.STAMP_KEYS):
+        return record
+    return None
+
+
 def decisions_so_far(loop: Loop) -> list[dict]:
     """Each decided cycle's decision fields, in order."""
     out = []
@@ -485,7 +497,8 @@ def to_decide(loop: Loop, by: str, choice: str, reason: str, outcome: str = "com
                         f"member of the project today ({', '.join(loop.signers) or 'none is'}); "
                         f"{loop.you_are(by)}")
     _require_open_cycle(loop, cycle, "a decision")
-    if (loop.cycle_dir(cycle) / _lr.DECISION_FILE).exists():
+    if (loop.cycle_dir(cycle) / _lr.DECISION_FILE).exists() \
+            and decision_draft(loop, cycle) is None:
         raise LoopError(f"{loop.rel(loop.cycle_dir(cycle) / _lr.DECISION_FILE)} already exists "
                         "and is not validly signed; a record is never replaced, so look at it "
                         "first (`murmurent loop check`)")
@@ -702,9 +715,17 @@ def decide_cycle(loop: Loop, by: str, choice: str, reason: str,
     that can refuse is asked in ``to_decide``, before anything is written."""
     plan = to_decide(loop, by, choice, reason, outcome)
     cycle = plan.cycle
-    decision_id = next_decision_id(loop)
     record = loop.cycle_dir(cycle) / _lr.DECISION_FILE
     pointer = pointer_path(loop, cycle)
+    decision_id = ""
+    draft = decision_draft(loop, cycle)
+    if draft is not None:
+        # Written by a command that stopped before it signed. Nobody signed
+        # it, so it is written afresh, under the number it had taken.
+        was = str(draft.meta.get("id") or "")
+        decision_id = was if DECISION_ID_RE.match(was) else ""
+        record.unlink()
+    decision_id = decision_id or next_decision_id(loop)
     _ops.write_new(record, _decision_text(loop, plan, by, decision_id))
     _ops.stamp(record, by, decision_fingerprint(loop, _lr.read_record(record), cycle))
     _ops.write_new(pointer, _pointer_text(loop, plan, by, decision_id, loop.rel(record)))
@@ -778,7 +799,15 @@ def check_cycle_end(loop: Loop, cycle: int) -> list[_lr.Finding]:
     if meta.get("loop") != loop.name or meta.get("cycle") != cycle:
         out.append(_lr.problem(where, "`loop` and `cycle` must match where the file is"))
     sign = decision_sign(loop, cycle)
-    if not sign.valid:
+    if not sign.valid and decision_draft(loop, cycle) is not None:
+        choice = meta.get("decision") if meta.get("decision") in CHOICES else "next|repeat|stop"
+        out.append(_lr.problem(where, "the decision is written and not signed: its signature "
+                                      "lines are empty, as a command that stopped before "
+                                      "signing leaves them. A designated member runs "
+                                      f"`murmurent loop decide {loop.name} --{choice} --reason "
+                                      "...` again in a terminal; it writes this record afresh "
+                                      "and signs it"))
+    elif not sign.valid:
         out.append(_lr.problem(where, f"the decision is {sign.why}"))
     still = open_memos(loop, cycle)
     if still:

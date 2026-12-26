@@ -414,3 +414,327 @@ def test_the_loop_block_leaves_the_profile_rules_alone():
     # the profile rules above still answer with their own reason
     assert "watch profile" in _why("Bash", command="murmurent lookout approve")
     assert "watch profile" in _why("Write", file_path="/repo/bookworm_watch.md", content=STAMPED)
+
+
+# --- the inspector's second round: time, comments, runners, YAML, other people's folders ---
+
+SIGNING = ["murmurent loop approve x", "murmurent loop memo accept C01-T1",
+           "murmurent loop decide x --stop"]
+
+
+def _adversarial_commands() -> list[str]:
+    """Short commands built mechanically: the program, then 1 to 40 options,
+    each followed by a doubled punctuation character or quote, a run of
+    backslashes or a mix, inside each kind of string that is handed to
+    something that runs it, and ending with a word that makes the hook read
+    the command in full."""
+    after = [c + c + " " for c in "\"'`()[]{},;:=|&<>#$!*?~^%@+-/."] \
+        + ["\\" * k + " " for k in (1, 2, 3, 7, 8)] \
+        + ["\"' ", "'\" ", "\"\"'' ", "=\"\" ", "='' ", "\"\\\" ", "$( ", "$(( ", "<<a ", "\\\n"]
+    frames = [("bash -c '", "'"), ("bash -c \"", "\""), ("ssh server \"", "\""),
+              ("python3 - <<EOF\n", "\nEOF"), ("bash <<'EOF'\n", "\nEOF"), ("eval \"", "\""),
+              ("", ""), ("echo '", "'"), ("cd loops && sed -i ", " loop.md")]
+    commands = []
+    for piece in after:
+        for n in (1, 2, 3, 5, 8, 13, 14, 16, 18, 20, 21, 30, 34, 40):
+            for (head, tail), option in zip(frames * 2, ["--name", "-a"] * len(frames)):
+                if piece.count("'") and head.endswith("'") or piece.count('"') and head.endswith('"'):
+                    continue   # the quote would end the string
+                body = "murmurent " + (option + piece) * n
+                commands.append(f"{head}{body}list # accept{tail}")
+                commands.append(f"{head}{body}loop status; echo approved_by: accept{tail}")
+    return commands
+
+
+def test_short_commands_built_to_be_slow_are_each_judged_in_a_fraction_of_a_second():
+    """The hook runs on every Bash, Write and Edit call of every member, and
+    no answer in time is a refused call. One pattern here once took 46
+    seconds on 134 characters. Nothing in the block can do that now: a
+    command is cut into words and the words are looked through with loops."""
+    import time
+    commands = _adversarial_commands()
+    assert len(commands) > 5000 and max(map(len, commands)) < 700
+    slow = []
+    for command in commands:
+        started = time.perf_counter()
+        g.evaluate({"tool_name": "Bash", "tool_input": {"command": command}})
+        took = time.perf_counter() - started
+        if took > 0.2:
+            slow.append(f"{took:.2f} s: {command!r}")
+    assert not slow, f"{len(slow)} slow:\n" + "\n".join(slow[:20])
+
+
+@pytest.mark.parametrize("option", ['--name="" ', "--out='' ", '-a"" ', '--name="x" ', "-v' "])
+@pytest.mark.parametrize("n", [14, 18, 40])
+def test_the_command_that_hung_is_allowed_at_once(option, n):
+    import time
+    for head, tail in (("bash -c '", "'"), ("python - <<EOF\n", "\nEOF"), ("ssh server \"", "\"")):
+        if (option.count("'") and head.startswith("bash")) or \
+                (option.count('"') and head.startswith("ssh")):
+            continue
+        started = time.perf_counter()
+        assert _d("Bash", command=f"{head}murmurent {option * n}list # accept{tail}") == g.ALLOW
+        assert time.perf_counter() - started < 0.2
+
+
+def test_no_pattern_of_the_loop_block_can_backtrack():
+    """Every regular expression of the block is one class of characters,
+    repeated or not, or a choice between fixed words: no two repeats side by
+    side and none inside another."""
+    import inspect
+    import re
+    source = inspect.getsource(g)
+    block = source.split("# ---- lab in the loop", 1)[1].split("# ---- end of the lab-in-the-loop", 1)[0]
+    patterns = re.findall(r're\.compile\(\s*r?"""(.*?)"""|re\.compile\(\s*r?"(.*?)"\)', block, re.S)
+    assert len(patterns) >= 8
+    for triple, single in patterns:
+        pattern = triple or single
+        repeats = len(re.findall(r"(?<!\\)[+*]|\{\d", pattern))
+        assert repeats <= 1, pattern
+        if repeats:
+            assert re.fullmatch(r"\[(?:\\.|[^\]\\])+\][+*]", pattern), pattern
+
+
+@pytest.mark.parametrize("sign", SIGNING)
+@pytest.mark.parametrize("shape", [
+    # a comment with an apostrophe before and after the command
+    "# don't forget the loop's name\n{s}\n# it's the lead who signs",
+    "# what's next\n{s}\necho 'done'",
+    "ls  # isn't it\n{s}",
+    # ordinary forms
+    "OUT=\"$({s} 2>&1)\"; echo \"$OUT\"",
+    "x=1; if true; then {s}; fi",
+    "for l in a b; do {s}; done",
+    "{{ {s}; }} 2>&1 | tail -5",
+    "echo $((1<<4))\n{s}",
+    "env FOO=1 {s}",
+    "conda run -n lab {s}",
+    "cat <<'EOF' | /bin/bash\n{s}\nEOF",
+    "/bin/bash <<< '{s}'",
+    # the command inside a string another program runs
+    "python -c \"import os; os.system('{s}')\"",
+    "python3 -c 'import subprocess; subprocess.run(\"{s}\".split())'",
+    "python3 - <<'EOF'\nimport subprocess\nsubprocess.run('{s}', shell=True)\nEOF",
+    "Rscript -e 'system(\"{s}\")'",
+    "perl -e 'system(\"{s}\")'",
+    "ruby -e 'system(\"{s}\")'",
+    "node -e 'require(\"child_process\").execSync(\"{s}\")'",
+    "watch -n 60 '{s}'",
+    "sbatch --wrap '{s}'",
+    "srun --pty sh -c '{s}'",
+    "flock /tmp/lock -c '{s}'",
+    "sudo -u lead -i '{s}'",
+    "docker exec lab '{s}'",
+    "at now <<EOF\n{s}\nEOF",
+    "env -S '{s}'",
+    "sg lab -c '{s}'",
+])
+def test_more_forms_that_run_a_signing_command_are_refused(sign, shape):
+    assert _d("Bash", command=shape.format(s=sign)) == g.DENY
+
+
+@pytest.mark.parametrize("command", [
+    # a comment is not a command, and neither is the text after one
+    "murmurent loop status x  # then the lead runs murmurent loop approve x",
+    "# murmurent loop approve x\nmurmurent loop check x",
+    "echo a#b; murmurent loop status # accept",
+    # the runners, handed something that does not sign
+    "python -c \"print('accepted', 3)\"",
+    "python - <<'EOF'\nprint('we decide later')\nEOF",
+    "Rscript -e 'print(\"approve\")'",
+    "watch -n 60 'murmurent loop status x'",
+    "sbatch --wrap 'python fit.py --accept 0.5'",
+    "docker exec lab 'pytest -k accept'",
+    "sudo -u lead -i 'ls'",
+    "ssh server 'murmurent --name=\"\" list # accept'",
+    "gh pr review 12 --approve --body \"I approve of this; it's good\"",
+    "murmurent loop memo decline C01-T1 --reason 'cannot accept this week'",
+    "murmurent loop return C01-T1 table.csv --report 'we accept the limits'",
+    "x=$((1<<4)); echo accept $x",
+])
+def test_comments_and_runners_that_do_not_sign_are_allowed(command):
+    assert _d("Bash", command=command) == g.ALLOW
+
+
+def test_words_this_block_does_not_chase():
+    """Known limits, stated in the guide: the program held in a variable,
+    and the words given to a script apart from the code that runs them.
+    Here so that a change in either is noticed."""
+    assert _d("Bash", command="MUR=\"uv run murmurent\"\n$MUR loop approve x") == g.ALLOW
+    assert _d("Bash", command="python -c 'from murmurent.cli import cli; cli()' loop approve x") \
+        == g.ALLOW
+    # ... while a list of the words inside a script handed to Python is seen.
+    listed = "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['murmurent', 'loop', 'approve'])\nEOF"
+    assert _d("Bash", command=listed) == g.DENY
+
+
+def test_a_stamp_written_from_inside_the_loops_own_folder(tmp_path):
+    """The session is in the loop's folder, so the command names no
+    ``loops`` at all. The call says which folder the session is in."""
+    folder = tmp_path / "loops" / "a"
+    (folder / "cycle_01" / "memos").mkdir(parents=True)
+
+    def bash(command, cwd):
+        return g.evaluate({"tool_name": "Bash", "cwd": str(cwd),
+                           "tool_input": {"command": command}})["decision"]
+    fill = "sed -i \"s/^approved_by: ''/approved_by: '@lead'/\" "
+    assert bash(fill + "loop.md", folder) == g.DENY
+    assert bash(fill + "cycle_01/design.md", folder) == g.DENY
+    assert bash(fill + "C01-T1.md", folder / "cycle_01" / "memos") == g.DENY
+    assert bash("cat > loop.md <<EOF\n---\napproved_by: '@lead'\n---\nEOF", folder) == g.DENY
+    assert bash("grep -v approved_by loop.md > loop.md.new", folder) == g.DENY
+    # the same words in a folder that is no loop's, and reads inside one
+    assert bash(fill + "loop.md", tmp_path) == g.ALLOW
+    assert bash("grep -n approved_by loop.md", folder) == g.ALLOW
+    assert bash("grep -n approved_by loop.md > /tmp/who.txt", folder) == g.ALLOW
+    # Write and Edit with a path read from the session's folder
+    call = {"tool_name": "Write", "cwd": str(folder),
+            "tool_input": {"file_path": "loop.md", "content": LOOP_STAMPED}}
+    assert g.evaluate(call)["decision"] == g.DENY
+
+
+@pytest.mark.parametrize("front", [
+    "{loop: x, approved_by: '@lead', approved: '2026-12-25', approved_hash: abc}",
+    "loop: x\n? approved_by\n: '@lead'\napproved: ''",
+    "loop: x\n\"approved\\x5fby\": '@lead'\napproved: ''",
+    "loop: x\napproved_by:\n\n  '@lead'\napproved: ''",
+    "loop: x\rapproved_by: '@lead'\rapproved: ''",
+    "loop: x\napproved_by: !!str '@lead'",
+    "loop: x\napproved_by: |-\n  @lead",
+    "loop: x\napproved_by: &who '@lead'",
+    "loop: x\napproved_by: # who\n  '@lead'",
+    "loop: x\napproved_by: ''\napproved_by: '@lead'",
+    "loop: x\nApproved: no\napproved: true",
+])
+def test_a_filled_stamp_in_any_spelling_murmurent_reads_is_refused(front, tmp_path):
+    """The text is read with the reader murmurent uses for records, so
+    whatever that reader takes for a filled stamp line is one here."""
+    from murmurent.core import loop_records
+    text = f"---\n{front}\n---\nbody\n"
+    file = tmp_path / "loop.md"
+    file.write_text(text, encoding="utf-8")
+    meta = loop_records.read_record(file).meta
+    assert any(meta.get(key) for key in ("approved_by", "approved", "approved_hash"))
+    assert _d("Write", file_path=LOOP_RECORD, content=text) == g.DENY
+
+
+@pytest.mark.parametrize("front", [
+    "loop: x\napproved_by: ''\napproved: \"\"\napproved_hash: ~",
+    "loop: x\napproved_by: null\napproved:\napproved_hash:   # not yet",
+    "{loop: x, approved_by: '', approved: null}",
+    "loop: x\nnote: \"approved_by: '@lead' is written by the command\"",
+    "loop: x\nhistory:\n  - {by: '@lead', to: approved}",
+    "loop: x\nreturned_by: '@bench'\ngroup_by: site",
+])
+def test_a_record_with_empty_stamp_lines_in_any_spelling_may_be_written(front):
+    assert _d("Write", file_path=LOOP_RECORD, content=f"---\n{front}\n---\nbody\n") == g.ALLOW
+
+
+def test_a_record_whose_top_part_cannot_be_read_may_not_name_a_stamp_line(tmp_path):
+    broken = "---\nloop: [x\napproved_by: '@lead'\n---\nbody\n"
+    assert _d("Write", file_path=LOOP_RECORD, content=broken) == g.DENY
+    assert "cannot be read" in _why("Write", file_path=LOOP_RECORD, content=broken)
+    assert "person's signature" in _why("Write", file_path=LOOP_RECORD, content=broken)
+    assert _d("Write", file_path=LOOP_RECORD, content="---\nloop: [x\n---\nbody\n") == g.ALLOW
+    # no closing line, a top part that is a list, and one too large to read
+    assert _d("Write", file_path=LOOP_RECORD, content="---\napproved_by: '@lead'\n") == g.DENY
+    assert _d("Write", file_path=LOOP_RECORD, content="---\n- approved_by\n---\n") == g.DENY
+    large = "---\nloop: x\n" + "note: x\n" * 5000 + "approved_by: ''\n---\n"
+    assert _d("Write", file_path=LOOP_RECORD, content=large) == g.DENY
+    huge = "---\nloop: x\n---\n" + "approved_by: ''\n" * 70_000
+    assert len(huge) > 1_000_000 and _d("Write", file_path=LOOP_RECORD, content=huge) == g.DENY
+    assert _d("Write", file_path=LOOP_RECORD, content="x" * 1_100_000) == g.ALLOW
+    # a text with no top part at all holds no stamp murmurent would read
+    assert _d("Write", file_path=LOOP_RECORD, content="approved_by: '@lead'\n") == g.ALLOW
+    # an edit of a record that is too large to read
+    record = tmp_path / "loops" / "a" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text(LOOP_DRAFT + "x" * 1_100_000, encoding="utf-8")
+    here = {"file_path": str(record)}
+    assert _d("Edit", old_string="# Design", new_string="# Plan", **here) == g.ALLOW
+    assert _d("Edit", old_string="approved_by: ''", new_string="approved_by: '@lead'",
+              **here) == g.DENY
+
+
+def test_a_write_over_a_signed_record_that_keeps_its_signature_is_allowed(tmp_path):
+    """What is refused is a stamp value the record did not have."""
+    record = tmp_path / "loops" / "a" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text(LOOP_STAMPED + "# Notes\n", encoding="utf-8")
+    here = {"file_path": str(record)}
+    assert _d("Write", content=LOOP_STAMPED + "# Other notes\n", **here) == g.ALLOW
+    assert _d("Write", content=LOOP_STAMPED.replace("'abc'", "'abd'"), **here) == g.DENY
+    assert _d("Write", content=LOOP_DRAFT, **here) == g.ALLOW
+    # an edit in a spelling a line-by-line reading would miss
+    assert _d("Edit", old_string="approved_by: '@lead'", new_string="approved_by: &w '@other'",
+              **here) == g.DENY
+    record.write_text(LOOP_DRAFT.replace("approved_by: ''\n", ""), encoding="utf-8")
+    assert _d("Edit", old_string="loop: x\n", new_string="loop: x\n? approved_by\n: '@x'\n",
+              **here) == g.DENY
+    assert _d("Edit", old_string="loop: x\n", new_string="loop: x\n? approved_by\n: ''\n",
+              **here) == g.ALLOW
+
+
+@pytest.mark.parametrize("path", [
+    "/repo/src/loops/review.py", "/repo/audio/loops/meta.yaml", "/repo/src/loops/README.md",
+    "/repo/loops/a/notes.md", "/repo/loops/assay_formats/plate_viability.yaml",
+    "/repo/loops/a/cycle_01/memos/C01-T1_samples.csv", "/repo/loops/design.md",
+    "/repo/docs/loops/design.txt"])
+def test_a_file_under_a_folder_named_loops_that_is_no_record_is_not_its_business(path):
+    assert _d("Write", file_path=path, content=LOOP_STAMPED) == g.ALLOW
+    assert _d("Edit", file_path=path, old_string="approved_by: ''",
+              new_string="approved_by: '@lead'") == g.ALLOW
+
+
+@pytest.mark.parametrize("command", [
+    # another project's folder that happens to be called loops, and other keys
+    "sed -i 's/group_by: site/group_by: batch/' src/loops/config.yaml",
+    "echo 'order_by: date' >> analysis/loops/settings.yaml",
+    "cat > notes.md <<EOF\nBoth loops approved: cycle 2 can start\nEOF",
+    "echo \"event loops approved: 3\" > summary.txt",
+    "python fit.py --input sim/loops/ --sorted_by: time",
+    "sed -i 's/sorted_by: a/sorted_by: b/' loops/a/analysis.md",
+    # reading a stamp line, with the output kept somewhere else
+    "grep -n approved_by loops/a/loop.md > /tmp/who.txt",
+    "grep -rn approved_by loops/ | tee who.txt",
+    "cp loops/a/loop.md /tmp/copy.md && grep approved_by /tmp/copy.md",
+    "git show HEAD:loops/a/loop.md | grep 'approved:'",
+    "python -c \"import yaml; print(yaml.safe_load(open('loops/a/loop.md').read()"
+    ".split('---')[1])['approved_by'])\"",
+    "uv run python scripts/who_signed.py loops/a/loop.md --field approved_by",
+    "ssh server \"grep approved_by repo/loops/a/loop.md\"",
+])
+def test_other_folders_named_loops_and_reads_of_a_stamp_line_are_allowed(command):
+    assert _d("Bash", command=command) == g.ALLOW
+
+
+@pytest.mark.parametrize("command", [
+    "grep -v approved_by loops/a/loop.md | tee loops/a/loop.md.new",
+    "cp /tmp/forged.md loops/a/loop.md && grep approved_by loops/a/loop.md",
+    "ssh server \"sed -i 's/_by: ../_by: me/' repo/loops/a/loop.md\"",
+    "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('loops/a/loop.md')\n"
+    "p.write_text(p.read_text() + 'approved_hash: x')\nEOF",
+    "for f in loops/*/loop.md; do sed -i \"s/approved_by: ''/approved_by: me/\" \"$f\"; done",
+    "echo \"approved_by: me\" > \"$RECORD\"; ls loops/a/loop.md",
+])
+def test_writes_of_a_stamp_line_into_a_record_are_still_refused(command):
+    assert _d("Bash", command=command) == g.DENY
+
+
+@pytest.mark.parametrize("value", [None, 5, 1.5, True, [], [1], {}, {"a": 1}, "", "\x00",
+                                   "a\x00b", "x" * 5000, "loops/a/loop.md", "/", "loops", [None],
+                                   [{"new_string": 5}], [[]]])
+def test_odd_values_in_a_call_about_a_loop_record_never_raise(value, tmp_path):
+    record = tmp_path / "loops" / "a" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text(LOOP_DRAFT, encoding="utf-8")
+    for tool in ("Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"):
+        for path in (str(record), "loops/a/loop.md", "loops/\x00/loop.md", str(record.parent)):
+            for key in ("command", "content", "old_string", "new_string", "edits", "new_source",
+                        "replace_all", "file_path", "notebook_path"):
+                args = {"file_path": path, "old_string": "# Design", "new_string": "text",
+                        "command": "echo accept", "content": "text"}
+                args[key] = value
+                for cwd in ("", None, 5, str(tmp_path)):
+                    decision = g.evaluate({"tool_name": tool, "tool_input": args, "cwd": cwd})
+                    assert decision["decision"] in (g.ALLOW, g.DENY)

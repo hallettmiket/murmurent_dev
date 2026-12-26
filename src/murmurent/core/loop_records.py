@@ -499,9 +499,32 @@ def check_stamp(meta: dict, fingerprint: str, may_sign: list[str], who: str) -> 
     return Sign(True, by, date)
 
 
+def lead_or_lead_then(loop: Loop, meta: dict, signed_as: str) -> list[str]:
+    """Who may be the signer of a record the lead signs: the project's lead
+    as the record of the project names them now, and a lead of the time.
+    The signing command checks that the signer is the lead and writes a
+    line in the record's history (``signed_as`` is that line's word) before
+    it writes the signature, so a signer with such a line was the lead when
+    they signed. A later change of lead does not undo what they signed, as
+    a member who leaves does not undo what they signed."""
+    by = meta.get("approved_by")
+    log = meta.get("history")
+    then = {handle_key(line.get("by")) for line in (log if isinstance(log, list) else [])
+            if isinstance(line, dict) and line.get("to") == signed_as}
+    return [loop.project.lead] + ([at(by)] if handle_key(by) and handle_key(by) in then else [])
+
+
 def loop_sign(loop: Loop) -> Sign:
-    return check_stamp(loop.meta, loop_fingerprint(loop), [loop.project.lead],
+    return check_stamp(loop.meta, loop_fingerprint(loop),
+                       lead_or_lead_then(loop, loop.meta, "signed"),
                        f"the project's lead ({loop.project.lead})")
+
+
+def lead_since_changed(loop: Loop) -> str:
+    """The signer of the loop record, when its signature holds and the
+    project's lead is now someone else; else ""."""
+    sign = loop_sign(loop)
+    return sign.by if sign.valid and not loop.is_lead(sign.by) else ""
 
 
 def design_sign(loop: Loop, design: Record) -> Sign:
@@ -512,7 +535,8 @@ def design_sign(loop: Loop, design: Record) -> Sign:
     sign = check_stamp(design.meta, design_fingerprint(loop, design), loop.designated,
                        "a designated member of the loop")
     if sign.valid and not loop_sign(loop).valid:
-        return Sign(False, sign.by, sign.date, "the loop record is not signed by the lead")
+        return Sign(False, sign.by, sign.date,
+                    "under a loop record the lead has not signed as it stands")
     return sign
 
 
@@ -661,6 +685,12 @@ def check_loop_record(loop: Loop) -> list[Finding]:
         out.append(problem(where, f"the loop record is {sign.why}. The lead "
                                   f"({loop.project.lead}) signs it in a terminal: "
                                   f"`murmurent loop approve {loop.name}`"))
+    elif lead_since_changed(loop):
+        out.append(note(where, f"the loop record was signed by {sign.by}, the project's lead "
+                               f"at the time. The lead is now {loop.project.lead}. The "
+                               "signature stands, as does everything signed under it; the "
+                               "new lead may sign the record again: "
+                               f"`murmurent loop approve {loop.name}`"))
     return out
 
 

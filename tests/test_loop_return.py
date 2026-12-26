@@ -1015,3 +1015,165 @@ def test_assay_check_prints_no_row_text_where_the_project_is_protected_or_unknow
     out = CliRunner().invoke(cli, ["assay", "check", str(table), "--assay", "plate_viability",
                                    "--repo", str(world.repo)])
     assert "not-a-number" in out.output and "named_for_someone" in out.output
+
+
+# ---- a return nobody filed, and a verdict nobody computed (the inspector's second round) ----
+
+def _front(path, **changes):
+    """Change lines of a record's top part by hand, as a person in an editor could."""
+    import yaml
+    head, body = path.read_text(encoding="utf-8")[4:].split("\n---\n", 1)
+    meta = yaml.safe_load(head)
+    meta.update(changes)
+    path.write_text("---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n" + body,
+                    encoding="utf-8")
+    return meta
+
+
+def _relabel_ok(manifest):
+    """Make the manifest of a failed run say OK, in a plain shell."""
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["verdict"] = data["check"]["verdict"] = "OK"
+    data["counts"]["plates_failed"] = data["check"]["counts"]["plates_failed"] = 0
+    for plate_ in data["check"]["plates"]:
+        plate_["verdict"], plate_["reasons"] = "OK", []
+    os.chmod(manifest, 0o644)
+    manifest.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return data
+
+
+def _manifest(w, memo_id, k=1):
+    return ret.returns_of(memo(w, memo_id))[k - 1].folder("append_only") / "manifest.json"
+
+
+def test_the_line_in_the_memos_history_names_the_manifest_that_was_filed(world):
+    signed_design(world)
+    memo_id = returned(world, "failed")
+    live = ret.live_return(memo(world, memo_id))
+    line = ret.filed_line(live)
+    assert line["verdict"] == "FAILED RUN" and line["return"] == 1
+    assert line["manifest_sha256"] == live.manifest_sha == filing.sha256_of(_manifest(world, memo_id))
+    assert ret.not_as_filed(live) == []
+
+
+def test_a_failed_run_relabelled_ok_in_manifest_and_record_is_not_accepted(world):
+    """The manifest is rewritten to say OK and the record's fingerprint,
+    verdict and counts are changed to match, so the two agree. The table is
+    checked again: a verdict is what the check gives, not what a file says."""
+    signed_design(world)
+    memo_id = returned(world, "failed")
+    manifest = _manifest(world, memo_id)
+    data = _relabel_ok(manifest)
+    _front(return_record(world, memo_id), manifest_sha256=filing.sha256_of(manifest),
+           verdict="OK", counts=data["counts"])
+    live = ret.live_return(memo(world, memo_id))
+    assert ret.disagreements(live) == [] and live.verdict == "OK"      # the two files agree
+    code, said = check_exit(world)
+    assert code == 1 and "checked again it is FAILED RUN; the manifest says OK" in said
+    assert "is not the return the memo's history says was filed" in said
+    out = world.run("memo", "accept", memo_id, user="member")
+    assert out.exit_code != 0 and "not signed" in out.output
+    assert state(world, memo_id).state == lm.RETURNED
+    out = world.run("analyze", LOOP, user="member")
+    assert out.exit_code != 0 and "cannot be relied on" in out.output
+    assert not list(world.data.rglob("context_pack_*"))
+
+
+def test_a_history_line_typed_to_match_does_not_help(world):
+    """The same, with the memo's history line changed too. The check of the
+    table still gives FAILED RUN."""
+    signed_design(world)
+    memo_id = returned(world, "failed")
+    manifest = _manifest(world, memo_id)
+    data = _relabel_ok(manifest)
+    digest = filing.sha256_of(manifest)
+    _front(return_record(world, memo_id), manifest_sha256=digest, verdict="OK",
+           counts=data["counts"])
+    file = memo_file(world, memo_id)
+    text = file.read_text(encoding="utf-8")
+    old = ret.filed_line(ret.live_return(memo(world, memo_id)))["manifest_sha256"]
+    file.write_text(text.replace(old, digest).replace('"verdict": "FAILED RUN"', '"verdict": "OK"'),
+                    encoding="utf-8")
+    live = ret.live_return(memo(world, memo_id))
+    assert ret.filed_line(live)["verdict"] == "OK" and ret.filed_line(live)["manifest_sha256"] == digest
+    wrong = ret.not_as_filed(live)
+    assert len(wrong) == 1 and "checked again it is FAILED RUN" in wrong[0]
+    assert world.run("memo", "accept", memo_id, user="member").exit_code != 0
+
+
+def test_a_return_made_by_hand_is_not_a_return(world):
+    """A second return folder and a second record, written by hand from copies
+    of the first, saying OK and that they replace return 1. Nothing was
+    overwritten, and `murmurent loop return` was never run."""
+    import shutil
+    signed_design(world)
+    memo_id = returned(world, "failed")
+    first = _manifest(world, memo_id).parent
+    second = first.parent / "return_2"
+    second.mkdir()
+    for path in first.iterdir():
+        if path.name != "manifest.json":
+            shutil.copy(path, second / path.name)
+    data = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
+    data.update({"return": 2, "supersedes": 1, "reason": "SYNTHETIC corrected file", "verdict": "OK",
+                 "append_only": data["append_only"].replace("return_1", "return_2")})
+    data["counts"]["plates_failed"] = 0
+    for entry in data["files"]:
+        if entry["path"].startswith("append_only"):
+            entry["path"] = entry["path"].replace("return_1", "return_2")
+    (second / "manifest.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    record = return_record(world, memo_id, 2)
+    record.write_text(return_record(world, memo_id).read_text(encoding="utf-8"), encoding="utf-8")
+    _front(record, **{"return": 2, "supersedes": 1, "reason": data["reason"], "verdict": "OK",
+                      "counts": data["counts"], "append_only": data["append_only"],
+                      "manifest_sha256": filing.sha256_of(second / "manifest.json")})
+    live = ret.live_return(memo(world, memo_id))
+    assert live.k == 2 and ret.disagreements(live) == []
+    code, said = check_exit(world)
+    assert code == 1 and "has no line in the memo's history" in said and record.name in said
+    out = world.run("memo", "accept", memo_id, user="member")
+    assert out.exit_code != 0 and "made by hand are not a return" in out.output
+    assert world.run("analyze", LOOP, user="member").exit_code != 0
+    assert not list(world.data.rglob("context_pack_*"))
+
+
+@pytest.mark.parametrize("line, typed", [("memo", "C01-T9"), ("loop", "another_loop"),
+                                         ("cycle", 2), ("return", 2)])
+@pytest.mark.parametrize("signed", [False, True])
+def test_the_lines_that_say_which_return_it_is_are_held_against_the_files_name(world, line,
+                                                                               typed, signed):
+    signed_design(world)
+    memo_id = returned(world, "failed")
+    if signed:
+        world.ok("memo", "accept", memo_id, "--close-failed", user="member")
+    record = return_record(world, memo_id)
+    _front(record, **{line: typed})
+    assert ret.misnamed(ret.returns_of(memo(world, memo_id))[0]) == [line]
+    code, said = check_exit(world)
+    assert code == 1 and "says it is another return" in said and f"line(s) {line}" in said
+    if not signed:
+        out = world.run("memo", "accept", memo_id, "--close-failed", user="member")
+        assert out.exit_code != 0 and "says it is another return" in out.output
+
+
+def test_a_format_changed_after_a_return_was_filed(world):
+    """The table cannot be checked again against a format that is no longer
+    the one it was filed under. Before anyone signs, that stops acceptance;
+    a return signed while the format was unchanged stays signed."""
+    from murmurent.core import assay_format as af
+    signed_design(world)
+    memo_id = returned(world, "ok")
+    shipped = af.require_format("plate_viability", world.repo, None)
+    copy = world.repo / af.PROJECT_FORMAT_DIR / "plate_viability.yaml"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(shipped.path.read_text(encoding="utf-8") + "\n# SYNTHETIC: a later remark\n",
+                    encoding="utf-8")
+    live = ret.live_return(memo(world, memo_id))
+    assert any("is not the file this return was checked against" in s for s in ret.recheck(live))
+    out = world.run("memo", "accept", memo_id, user="member")
+    assert out.exit_code != 0 and "--supersedes 1" in out.output
+    copy.unlink()
+    world.ok("memo", "accept", memo_id, user="member")
+    copy.write_text(shipped.path.read_text(encoding="utf-8") + "\n# SYNTHETIC: a later remark\n",
+                    encoding="utf-8")
+    assert ret.recheck(ret.live_return(memo(world, memo_id))) == []

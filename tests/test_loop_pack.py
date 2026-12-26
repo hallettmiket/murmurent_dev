@@ -183,7 +183,7 @@ def test_a_pack_needs_the_data_root(world):
 @pytest.mark.parametrize("damage, said", [
     ("change", "not the file that was returned"), ("remove", "is missing under the data root"),
     ("manifest", "its manifest is missing"),
-])
+])  # the table's own case is now said first, with the returns that cannot be relied on
 def test_every_fingerprint_is_checked_before_a_pack_is_built(world, damage, said):
     signed_design(world)
     memo_id = closed_memo(world)
@@ -200,8 +200,7 @@ def test_every_fingerprint_is_checked_before_a_pack_is_built(world, damage, said
         # Said by name: the return's manifest is not where its record says.
         assert "its manifest is not under the data root on this computer" in out.output
     else:
-        assert "was not built" in out.output or "has no return" in out.output \
-            or "open memos" in out.output, out.output
+        assert "was not built" in out.output or "cannot be relied on" in out.output, out.output
     assert not pack_dir(world).exists()
     assert said in out.output or damage == "manifest"
 
@@ -704,3 +703,48 @@ def test_a_decision_that_signed_and_then_stopped_is_finished_by_running_it_again
     assert len(list((world.repo / "decisions").glob(f"*_{LOOP}_c01.md"))) == 1
     assert lr.read_record(world.loop().experiment_dir(1) / "notebook.md").meta["status"] == "complete"
     assert problems(world) == []
+
+
+# ---- a decision written and never signed (the inspector's second round) ------------------------
+
+@pytest.mark.parametrize("choice", ["--next", "--stop"])
+def test_a_decision_written_and_not_signed_is_a_draft_the_rerun_replaces(world, monkeypatch, choice):
+    """The command stops between writing decision.md and signing it (a closed
+    terminal). What is left has empty signature lines: a draft. The check
+    names the command, and the same command writes it afresh and signs it."""
+    from murmurent.core import loop_ops
+    signed_design(world)
+    analysed(world)
+    real = loop_ops.stamp
+
+    def dies(path, *args, **kwargs):
+        if path.name == "decision.md":
+            raise KeyboardInterrupt
+        return real(path, *args, **kwargs)
+    monkeypatch.setattr(loop_ops, "stamp", dies)
+    world.run("decide", LOOP, choice, "--reason", "SYNTHETIC first words", user="member")
+    monkeypatch.setattr(loop_ops, "stamp", real)
+    draft = lp.decision_draft(world.loop(), 1)
+    assert draft is not None and draft.meta["id"] == "D0001" and "first words" in draft.path.read_text()
+    assert not lp.decision_sign(world.loop(), 1).valid
+    said = [p for p in problems(world) if "written and not signed" in p]
+    assert len(said) == 1 and f"murmurent loop decide {LOOP} {choice}" in said[0]
+    out = world.ok("decide", LOOP, choice, "--reason", "SYNTHETIC second words", user="member")
+    record = lp.decision_record(world.loop(), 1)
+    assert lp.decision_sign(world.loop(), 1).valid and record.meta["id"] == "D0001"
+    assert "second words" in record.path.read_text() and "first words" not in record.path.read_text()
+    assert lp.decision_draft(world.loop(), 1) is None
+    assert problems(world) == [], out.output
+
+
+def test_a_decision_record_with_any_signature_line_filled_is_never_replaced(world):
+    signed_design(world)
+    analysed(world)
+    world.ok("decide", LOOP, "--stop", "--reason", "SYNTHETIC reason", user="member")
+    record = lp.decision_record(world.loop(), 1).path
+    before = record.read_text(encoding="utf-8")
+    world.edit(record, "decision: stop", "decision: next")          # the signature no longer holds
+    assert lp.decision_draft(world.loop(), 1) is None
+    out = world.run("decide", LOOP, "--stop", "--reason", "SYNTHETIC again", user="member")
+    assert out.exit_code != 0 and "a record is never replaced" in out.output
+    assert record.read_text(encoding="utf-8") == before.replace("decision: stop", "decision: next")

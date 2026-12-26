@@ -295,8 +295,8 @@ def memo_sign(memo: Memo) -> Sign:
     for work that leaves the project, and only under a signed design."""
     loop = memo.loop
     if memo.outside:
-        may, who = [loop.project.lead], f"the project's lead ({loop.project.lead}), who signs " \
-                                         "work that leaves the project"
+        may = _lr.lead_or_lead_then(loop, memo.meta, APPROVED)
+        who = f"the project's lead ({loop.project.lead}), who signs work that leaves the project"
     else:
         may, who = loop.designated, "a designated member of the loop"
     sign = _lr.check_stamp(memo.meta, memo_fingerprint(memo), may, who)
@@ -723,7 +723,9 @@ def new_memo(loop: Loop, *, stage: str, assigned_to: str, due: str, assay: str =
     # Every line typed here is kept in the repository.
     for text, what in ((title, "the title"), (agreement, "the agreement line"),
                        (request_id, "the booking's identifier"), (assigned_to, "the assignee"),
-                       (" ".join(reagents or []), "a reagent's name"), (protocol, "the protocol's path")):
+                       (" ".join(reagents or []), "a reagent's name"),
+                       (protocol, "the protocol's path"),
+                       (predictions, "the name of the predictions file")):
         refuse_identifiers(text, what)
     protocol = _protocol_inside(loop, protocol)
     memo_id = next_id(loop, cycle, stage)

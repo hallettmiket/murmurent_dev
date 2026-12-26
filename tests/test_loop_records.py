@@ -297,6 +297,7 @@ def test_only_a_designated_member_signs_a_design_and_only_under_a_signed_loop(wo
     world.edit(world.loop_dir / "loop.md", "max_cycles: 3", "max_cycles: 4")
     out = world.run("approve", LOOP, "--design", user="member")
     assert out.exit_code != 0 and "loop record is not signed by the lead" in out.output
+    assert "is the loop record" not in out.output
 
 
 def test_a_signed_design_and_what_undoes_it(world):
@@ -580,3 +581,62 @@ def test_two_commands_at_once_lose_neither_line(tmp_path):
         t.join()
     assert sorted(h["to"] for h in lr.read_record(path).meta["history"]) == \
         sorted(f"step {i}" for i in range(12))
+
+
+# ---- a change of lead (the inspector's second round) ------------------------------------------
+
+@pytest.mark.parametrize("change", [
+    {"lead": "'@member'"},                                          # the lead steps down
+    {"lead": "'@member'", "members": "['@member', '@bench']"},      # the lead leaves
+])
+def test_what_a_lead_signed_stands_when_the_project_gets_another_lead(world, change):
+    """As for a member who leaves: the signature was a lead's when it was
+    made, the signing command wrote a line in the record's history then, and
+    a later change of lead does not undo it. The check says so in a note."""
+    signed_design(world)
+    world.project(**change)
+    loop = world.loop()
+    sign = lr.loop_sign(loop)
+    assert sign.valid and sign.by == "@lead" and lr.lead_since_changed(loop) == "@lead"
+    assert lr.design_sign(loop, lr.design_of(loop, 1)).valid
+    findings = lr.check_loop(loop)
+    wrong = [f.message for f in findings if f.level == "problem"]
+    # A lead who left is still named in the loop record, which is said as before.
+    assert all("@lead is a designated member and not a member" in p for p in wrong)
+    assert len(wrong) == (1 if "members" in change else 0)
+    said = [f.message for f in findings if f.level == "note" and "The lead is now" in f.message]
+    assert len(said) == 1 and "The lead is now @member" in said[0] \
+        and "the new lead may sign the record again" in said[0]
+    # The former lead signs nothing new; the new lead may sign the record again.
+    out = world.run("approve", LOOP, user="lead")
+    assert out.exit_code != 0 and "signed by the project's lead, @member" in out.output
+    if "members" not in change:
+        world.ok("approve", LOOP, user="member")
+        assert lr.loop_sign(world.loop()).by == "@member"
+        assert lr.lead_since_changed(world.loop()) == ""
+
+
+def test_a_signature_by_someone_who_never_signed_as_lead_does_not_hold(world):
+    """The name on the stamp typed over by hand: no line of the record's
+    history says that person signed it, so it is not a lead's signature."""
+    signed_design(world)
+    world.edit(world.loop_dir / "loop.md", "approved_by: '@lead'", "approved_by: '@bench'")
+    sign = lr.loop_sign(world.loop())
+    assert not sign.valid and "@bench, who is not the project's lead" in sign.why
+
+
+def test_a_design_under_an_unsigned_loop_record_is_said_in_a_sentence_that_reads(world):
+    signed_design(world)
+    world.edit(world.loop_dir / "loop.md", "approved_by: '@lead'", "approved_by: '@bench'")
+    sign = lr.design_sign(world.loop(), lr.design_of(world.loop(), 1))
+    assert sign.why == "under a loop record the lead has not signed as it stands"
+    out = world.run("memo", "new", LOOP, "--stage", "test", "--assay", "plate_viability",
+                    "--assign", "@bench", "--due", "2027-01-15", user="member")
+    assert out.exit_code != 0 and "is the loop record" not in out.output
+
+
+@pytest.mark.parametrize("name", ["mrn_0000syn", "x_9999_888_777"])
+def test_a_loops_name_with_an_identifier_shape_is_refused(world, name):
+    out = world.run("new", name, "--designated", "@lead", "--question", "SYNTHETIC question?")
+    assert out.exit_code != 0 and "the loop's name holds what looks like" in out.output
+    assert not (world.repo / "loops" / name).exists()

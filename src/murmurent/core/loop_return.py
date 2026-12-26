@@ -221,8 +221,24 @@ def disagreements(ret: Return) -> list[str]:
     return out
 
 
+def misnamed(ret: Return) -> list[str]:
+    """The lines of a return's record that say which return it is (``memo``,
+    ``loop``, ``cycle``, ``return``) and do not match the file's name and the
+    folder it is in. Needs no data root."""
+    memo = ret.memo
+    said = (("memo", memo.id), ("loop", memo.loop.name), ("cycle", memo.cycle), ("return", ret.k))
+    return [key for key, is_ in said
+            if ret.meta.get(key) != is_ or isinstance(ret.meta.get(key), bool)]
+
+
 def disagreement_sentence(ret: Return) -> str:
     """Why a return whose record was changed by hand is not acted on, or ""."""
+    named = misnamed(ret)
+    if named:
+        return (f"the record of return {ret.k} of {ret.memo.id} says it is another return: "
+                f"its line(s) {', '.join(named)} do not match the file's name "
+                f"({ret.record.path.name}) and the loop and cycle whose folder it is in. A "
+                "return's record is not edited by hand; put the line back as it was")
     wrong = disagreements(ret)
     if not wrong:
         return ""
@@ -254,11 +270,132 @@ def two_standing_sentence(memo: Memo, both: list[Return]) -> str:
             "(--supersedes); a person decides what becomes of the other")
 
 
+FILED_AS = (RETURNED, "return not accepted")
+
+
+def filed_line(ret: Return) -> dict | None:
+    """The line ``murmurent loop return`` wrote in the memo's history when it
+    filed this return, or None."""
+    for line in ret.memo.history:
+        if isinstance(line, dict) and line.get("to") in FILED_AS \
+                and line.get("return") == ret.k and not isinstance(line.get("return"), bool):
+            return line
+    return None
+
+
+def format_then_and_now(ret: Return, facts: dict) -> tuple[Any, Any, str]:
+    """The assay format the return was checked against when it was filed
+    (its fingerprint, from the manifest), the format the memo resolves to
+    now, and a sentence when that cannot be read."""
+    then = (facts.get("assay") or {}).get("sha256") if isinstance(facts.get("assay"), dict) \
+        else None
+    try:
+        return then, _memo.format_of(ret.memo), ""
+    except _af.FormatError as exc:
+        return then, None, str(exc)
+
+
+def recheck(ret: Return) -> list[str]:
+    """Check the filed table again, against the memo's assay format and
+    sample list, and compare with what the manifest says. A recorded verdict
+    is a copy; this is the verdict. Empty when they agree, and when the
+    manifest cannot be read on this computer (``manifest_state`` says why).
+
+    Not covered: someone who edits the filed table itself before anyone
+    signs, in a plain shell outside any session, and rewrites the manifest,
+    the record and the memo's history line to match. Only the signature and
+    the file permissions on the server stand against that."""
+    facts = ret.facts
+    if facts is None:
+        return []
+    memo, what = ret.memo, f"return {ret.k} of {ret.memo.id}"
+    then, fmt, why = format_then_and_now(ret, facts)
+    if why:
+        return [f"{what}: its table cannot be checked again, because the memo's assay format "
+                f"cannot be read ({why})"]
+    tables = [f for f in facts.get("files") or []
+              if isinstance(f, dict) and f.get("role") == "table"]
+    if fmt is None:
+        if tables or facts.get("verdict") != NO_TABLE:
+            return [f"{what}: memo {memo.id} names no assay format, so a return of it has no "
+                    f"table and the verdict {NO_TABLE}; its manifest says "
+                    f"{facts.get('verdict') or 'nothing'}"]
+        return []
+    if fmt.sha256 != then:
+        if ret.outcome and acceptance_sign(ret).valid:
+            # Signed while the format was the one it was checked against. A
+            # format that changes later is said beside the memo, as a note.
+            return []
+        return [f"{what}: the assay format {memo.assay} is not the file this return was checked "
+                "against when it was filed, so its table cannot be checked again here. Put the "
+                "format back as it was; or, while nobody has signed the return, file the table "
+                f"again as a correction (--supersedes {ret.k} --reason ...) to have it checked "
+                "against the format as it is"]
+    if len(tables) != 1:
+        return [f"{what}: its manifest lists {len(tables)} tables; a return files one"]
+    name = Path(str(tables[0].get("path") or "")).name
+    folder = ret.folder("append_only")
+    own = f"{memo_data_rel(memo, 'append_only')}/return_{ret.k}/{name}"
+    if tables[0].get("path") != own or folder is None or name in RESERVED:
+        return [f"{what}: its manifest names a table that is not in the return's own folder"]
+    table = folder / name
+    if not table.is_file() or table.is_symlink():
+        return [f"{what}: its table is missing under the data root"]
+    if _filing.sha256_of(table) != tables[0].get("sha256"):
+        return [f"{what}: its table is not the file that was returned (its fingerprint differs)"]
+    samples = memo.file("samples")
+    requested, _why = _af.read_sample_ids(samples) if samples else ([], "")
+    try:
+        check = _af.check_table(fmt.format, table, memo=memo.id, requested=requested)
+    except Exception as exc:  # noqa: BLE001 - a table that cannot be checked is not relied on
+        return [f"{what}: its table could not be checked again ({exc.__class__.__name__})"]
+    differs = [word for word, now, said in (
+        ("verdict", check.verdict, facts.get("verdict")),
+        ("counts", check.counts(), facts.get("counts"))) if now != said]
+    if not differs:
+        return []
+    verdicts = (f" (checked again it is {check.verdict}; the manifest says "
+                f"{facts.get('verdict') or 'nothing'})" if "verdict" in differs else "")
+    return [f"{what}: its table, checked again against the assay format and the memo's sample "
+            f"list, does not give what its manifest records: {', '.join(differs)}{verdicts}. "
+            "The manifest, the table or the sample list was changed after the return was "
+            "filed. A verdict is what the check gives, never what a file says it was"]
+
+
+def not_as_filed(ret: Return) -> list[str]:
+    """Why a return whose record and manifest agree still cannot be relied
+    on: nobody filed it with ``murmurent loop return`` (the memo's history
+    has no line for it, or the line names another verdict or another
+    manifest), or its table checked again does not give what its manifest
+    says. Empty when the manifest cannot be read here."""
+    facts = ret.facts
+    if facts is None:
+        return []
+    what = f"return {ret.k} of {ret.memo.id}"
+    out: list[str] = []
+    line = filed_line(ret)
+    if line is None:
+        out.append(f"{what} has no line in the memo's history. `murmurent loop return` writes "
+                   "that line when it files a return, so this one was not filed by it: a "
+                   "folder and a record made by hand are not a return")
+    else:
+        differs = [word for word, said, is_ in (
+            ("the verdict", line.get("verdict"), facts.get("verdict")),
+            ("the manifest's fingerprint", line.get("manifest_sha256"), ret.manifest_sha))
+            if said != is_]
+        if differs:
+            out.append(f"{what} is not the return the memo's history says was filed: the "
+                       f"history's line and the manifest differ on {' and '.join(differs)}")
+    return out + recheck(ret)
+
+
 def returns_not_in_order(loop: Loop, cycle: int) -> list[str]:
     """Every reason the returns of a cycle cannot be relied on here: a
-    manifest that cannot be read, a record that disagrees with its manifest,
-    two returns standing for one memo. Acceptance, the pack and the decision
-    all refuse while this is not empty."""
+    manifest that cannot be read, a record that disagrees with its manifest
+    or with its own file's name, a return nobody filed, a table that checked
+    again does not give the recorded verdict, two returns standing for one
+    memo. Acceptance, the pack and the decision all refuse while this is not
+    empty."""
     out: list[str] = []
     for memo in _memo.memos_of(loop, cycle):
         if memo.record.error:
@@ -267,7 +404,8 @@ def returns_not_in_order(loop: Loop, cycle: int) -> list[str]:
             if ret.record.error:
                 out.append(f"return {ret.k} of {memo.id}: {ret.record.error}")
                 continue
-            out += [s for s in (unreadable_sentence(ret), disagreement_sentence(ret)) if s]
+            said = [s for s in (unreadable_sentence(ret), disagreement_sentence(ret)) if s]
+            out += said or not_as_filed(ret)
         both = standing_returns(memo)
         if len(both) > 1:
             out.append(two_standing_sentence(memo, both))
@@ -350,7 +488,7 @@ def may_sign(ret: Return, outcome: str, *, today: bool = False) -> tuple[list[st
 def acceptance_sign(ret: Return) -> Sign:
     if ret.outcome not in MAY_BE:
         return Sign(False, why="no outcome chosen")
-    if disagreements(ret):
+    if misnamed(ret) or disagreements(ret):
         # A record typed over after it was signed: what was signed is no
         # longer what the record says, whichever line was changed.
         return Sign(False, why="not a signature that holds: " + disagreement_sentence(ret))
@@ -844,7 +982,8 @@ def _file_return(memo: Memo, table: Path | None, *, by: str, originals: list[Pat
             by, _memo.IN_PROGRESS, note="started by its return", on_behalf_of=on_behalf))
     _ops.add_history(memo.record.path, _ops.history_line(
         by, RETURNED if verdict != NOT_ACCEPTED else "return not accepted",
-        verdict=verdict, on_behalf_of=on_behalf, supersedes=supersedes, **{"return": k}))
+        verdict=verdict, on_behalf_of=on_behalf, supersedes=supersedes,
+        manifest_sha256=manifest_sha, **{"return": k}))
     after = RETURNED if verdict != NOT_ACCEPTED else (
         RETURNED if supersedes is not None else _memo.IN_PROGRESS)
     slack = (_memo.notify(loop, memo.id, after, by) if after != before
@@ -892,7 +1031,7 @@ def to_accept(memo: Memo, by: str, outcome: str = ACCEPTED, reason: str = "") ->
         raise LoopError(f"memo {memo.id} is already {state}")
     # What is signed is the manifest. It must be readable here, the record
     # must say what it says, and only one return may stand.
-    for why in (unreadable_sentence(ret), disagreement_sentence(ret)):
+    for why in (unreadable_sentence(ret), disagreement_sentence(ret), *not_as_filed(ret)):
         if why:
             raise LoopError(f"not signed: {why}")
     both = standing_returns(memo)
@@ -1001,8 +1140,6 @@ def _check_return(loop: Loop, ret: Return) -> list[_lr.Finding]:
     missing = [k for k in RETURN_FIELDS if meta.get(k) in (None, "")]
     if missing:
         out.append(_lr.problem(where, "missing: " + ", ".join(missing)))
-    if meta.get("memo") != ret.memo.id or meta.get("return") != ret.k:
-        out.append(_lr.problem(where, "`memo` and `return` must match the file's name"))
     if ret.said_verdict not in VERDICTS:
         out.append(_lr.problem(where, f"`verdict` must be one of {', '.join(VERDICTS)}"))
     state = manifest_state(ret)
@@ -1032,6 +1169,8 @@ def _check_return(loop: Loop, ret: Return) -> list[_lr.Finding]:
     wrong = disagreement_sentence(ret)
     if wrong:
         out.append(_lr.problem(where, wrong))
+    elif state == "ok":
+        out += [_lr.problem(where, p) for p in not_as_filed(ret)]
     if ret.outcome:
         sign = acceptance_sign(ret)
         if not sign.valid:

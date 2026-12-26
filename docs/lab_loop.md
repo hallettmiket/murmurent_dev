@@ -15,7 +15,7 @@ agent, a model or an instrument, they never order or ship anything, and they
 never sign for you. You ask the agents for help in your own session, as you do
 today.
 
-## The words
+## Frontmatter
 
 | Word | Meaning |
 |---|---|
@@ -51,16 +51,23 @@ Three things follow from this.
   worked out from its signature every time.
 - **Signing is yours to do, in a terminal.** A Claude Code session that runs
   `loop approve`, `loop memo accept` or `loop decide`, or that writes a filled
-  signature line into a file under `loops/`, is refused by the approval guard,
-  the same hook that guards the watch profiles. The guard stops an agent's
-  mistake. It does not stop a session that sets out to sign: a script saved to
-  a file and then run, or a command written so that its words are not there to
-  read, gets past it. So read `loop check` and the history of each record, not
-  only the fact that a signature is there.
+  signature line into a loop's record, is refused by the approval guard, the
+  same hook that guards the watch profiles. A loop's records are the files
+  named `loop.md`, `design.md`, `decision.md` and `analysis.md`, and every
+  `.md` file in a `memos` or `returns` folder, below a `loops/<loop>/`
+  folder. The guard stops an agent's mistake. It does not stop a session
+  that sets out to sign (see "Known limits"). So read `loop check` and the
+  history of each record, not only the fact that a signature is there.
 - **Who you are is read at the moment you sign.** The signer must be named in
   the loop record and must be a member of the project as its record stands
   that day. Someone who has left the project signs nothing more, and `loop
   check` reports a loop record that still names them, for the lead to settle.
+- **A signature stands when the project gets another lead.** What the lead
+  signed (the loop record, a memo for work that leaves the project) holds as
+  long as its fingerprint matches and the record's history shows that the
+  signing command wrote it. `loop check` gives a note that the lead has
+  changed since, and the new lead may sign the record again. The former lead
+  signs nothing new as lead.
 - **One person does not fill every role.** By default the person who did the
   bench work does not accept their own return. A loop run by a single
   researcher sets `self_accept: true` in the loop record, which the lead signs
@@ -75,8 +82,8 @@ What a signature does and does not show:
 - Every command that changes a record waits its turn, so that two commands at
   the same moment do not lose each other's line. The one exception is the
   write of a signature itself, which is not under the record's lock. Signing is
-  one person at a terminal, so two at once is unlikely, and `loop check` would
-  show a record that lost a line.
+  one person at a terminal, so two at once is unlikely. It can happen, and
+  "Known limits" gives the case.
 
 ## Before you start
 
@@ -257,6 +264,30 @@ stops the acceptance, the pack and the decision until the line is put back.
 For the same reason a return is accepted, analysed and decided on a computer
 where its manifest can be read.
 
+**The manifest is not believed either.** A verdict is what the check gives,
+not what a file says it was. So `memo accept`, `loop analyze` and, wherever
+the data root can be reached, `loop check` do three things with every return
+before they rely on it:
+
+- they **check the filed table again** against the memo's assay format and
+  sample list, and compare the verdict and the counts with the manifest's;
+- they look in the memo's history for the line `murmurent loop return` wrote
+  when it filed the return, and compare its number, its verdict and the
+  manifest's fingerprint with what is there now. A return folder and a record
+  made by hand have no such line, and are not a return;
+- they compare the `memo`, `loop`, `cycle` and `return` lines of the record
+  with the file's name and folder.
+
+`memo accept` and `loop analyze` refuse on any difference, and `loop check`
+reports it as a problem. If the assay format file was changed after a return
+was filed, the table cannot be checked again as it was: an unsigned return is
+then not accepted until the format is put back or the table is filed again as
+a correction (`--supersedes`), and a return already signed keeps its
+signature, with the note beside its memo that the format has changed.
+
+What this does not cover is in "Known limits": the filed table itself, edited
+outside any session before anyone has signed.
+
 | Verdict | Meaning | What happens |
 |---|---|---|
 | `OK` | the table meets the format | waits to be accepted |
@@ -385,6 +416,11 @@ or `inconclusive`), and opens the next cycle.
 - If the command signs and then stops before the next cycle is open (a lost
   connection to the data root, say), run the same command again. It opens the
   cycle and signs nothing a second time. `loop check` says so until you do.
+- If the command stops after it has written `decision.md` and before it has
+  signed it (the terminal closed, say), the file it left has three empty
+  signature lines and is a draft. Run the same command again: it writes the
+  record afresh and signs it. `loop check` names the command until you do. A
+  decision record with any signature line filled in is never replaced.
 
 ## Where things stand
 
@@ -572,12 +608,54 @@ work.
 - **A return's record names the computer**, and a restricted or protected
   project's record holds the fingerprints of the report's two parts (see
   "What goes into git, by sensitivity").
-- **The write of a signature is not under the record's lock** (see "Who signs
-  what").
+- **The identifier scan is three patterns, and each sees one way of writing
+  a number.** A health card number is seen as ten digits written in groups
+  of four, three and three with a space or a dash between them
+  (`9999-888-777`, with or without its two capital letters); a social
+  insurance number as nine digits in three groups of three, written the same
+  way; a medical record number as the letters `MRN`, then a dash, a space or
+  an underscore, then four or more letters or digits (`MRN-0012345`). An
+  underscore between a number and a name does not hide it. **Not seen:** a
+  number written with no separator at all (`9999888777`); with dots, slashes
+  or a long dash between the groups; with letters joined to its front or its
+  end (`HC9999-888-777`); `MRN:12345`, `MRN#12345`, `MRN12345`, `MRN-123`,
+  or the words "medical record number" or "chart" before a number; and a
+  number split across two cells of a table. The patterns are the ones
+  murmurent uses everywhere, and they are not widened here. The scan catches
+  a slip. It is not a test for patient information, and the rule that a
+  returned table holds coded sample names stays the members' to keep.
+- **A filed table edited outside any session, before anyone has signed.**
+  The checks in "Return the result" catch a verdict, a count, a record or a
+  manifest that was changed. They do not catch someone who, in a plain shell
+  on the server, edits the filed table itself and then rewrites the manifest,
+  the record and the memo's history line to match, before a designated member
+  has signed the return. No hook sees a plain shell. Only two things stand
+  against that: the signature, which fixes what was there on the day it was
+  given, and the file permissions on the server.
+- **Two people signing the same thing at the same moment.** The write of a
+  signature is not under the record's lock (see "Who signs what"). The case:
+  two designated members sign one failed run with different outcomes, one
+  closing it as failed and one admitting it, in the same copy of the
+  repository at the same moment. Each command checks, finds the return
+  unsigned, and writes. The later write wins: the record carries that
+  signature and that outcome, and its history holds both lines. Read the
+  history when a return's outcome surprises you, and settle it between the
+  two signers.
 - **The approval guard reads the text of a command.** It stops an agent's
-  mistake and can be got past on purpose. It also refuses some harmless
-  commands, such as one that edits a `returned_by:` line of a record under
-  `loops/` in place; make that change with the Edit tool instead.
+  mistake and can be got past on purpose. It follows quotes and comments,
+  and it reads a string handed to another program that runs it (`bash -c`,
+  `ssh`, `python -c`, `Rscript -e`, `sbatch --wrap`, `docker exec` and the
+  like). It does not see: a script saved to a file and then run; the
+  program's name held in a variable (`M=murmurent; $M loop ...`); the signing
+  words given to a script apart from the code that runs them; a `find ...
+  -exec` that edits records without naming their folder. It may also refuse a
+  harmless command that both names a signature line and writes into a loop's
+  record; make that change with the Edit tool instead.
+- **The guard refuses a record it cannot read.** A Write or an Edit that
+  would leave a loop's record naming a signature line, with a top part
+  (between the two `---` lines) that is not valid YAML or a text over 1 MB,
+  is refused, because the guard cannot tell what the change would do. Mend
+  the top part first, with the three signature lines left out or empty.
 - **The record lock is within one copy of the repository.** Two computers do
   not see each other's lock; git shows the conflict when both push.
 

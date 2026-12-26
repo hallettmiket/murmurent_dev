@@ -411,6 +411,8 @@ def new_loop(repo: Path, name: str, *, project: str | None = None, kind: str = "
     if not _lr.NAME_RE.match(name or ""):
         raise LoopError("a loop's name is lower case letters, digits and underscores, "
                         "starting with a letter")
+    # The name becomes a folder, a line of every record and part of file names.
+    _lr.refuse_identifiers(name, "the loop's name")
     if involvement in _lr.INVOLVEMENT_NOT_BUILT:
         raise LoopError(
             f"`{involvement}` is not built, and a loop may not claim it yet: a model that "

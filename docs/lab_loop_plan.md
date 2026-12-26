@@ -507,19 +507,65 @@ describes each in full.
 | A project's format saved as `.yml`, with capitals, as a link or as a folder was passed over in silence. | It is listed as "not read", and a command that needs that format refuses. |
 | Signing a sent memo again set it back to approved. | Refused while its signature holds. |
 
+### The inspector's second round
+
+The inspector then tested the corrected build. This is what changed.
+
+| Finding | Change |
+|---|---|
+| The guard hook hung on a short command: one pattern took 46 seconds on 134 characters, and no answer in time is a refused call for every member. | The class of fault is removed, not the pattern. A command is read once from left to right, cut into simple commands and words, and the signing words are looked for in order with plain loops, skipping options and assignments. Each regular expression left in the block is one class of characters, repeated or not, or a choice between fixed words, which cannot backtrack. A test builds over 5,000 awkward commands mechanically and requires each answer in under 0.2 seconds. |
+| A return nobody filed was accepted: a folder, a manifest and a record made by hand. A manifest relabelled from `FAILED RUN` to `OK`, with the record changed to match, was believed. | A recorded verdict is never trusted. `memo accept`, `loop analyze` and, where the data root can be reached, `loop check` check the filed table again against the memo's assay format and sample list and compare the verdict and counts with the manifest's. They also require the line `loop return` wrote in the memo's history, with the same return number, verdict and manifest fingerprint. |
+| The `memo`, `loop`, `cycle` and `return` lines of a return's record could be typed over. | `loop check` compares them with the file's name and folder and reports a mismatch; the acceptance, the pack and the decision stop on it. |
+| A comment with an apostrophe hid a signing command from the hook. | An unquoted `#` at the start of a word begins a comment to the end of the line; comments are removed before quotes are read. |
+| A signing command inside a string run by another program got past. | A string handed to `python -c`, `python - <<`, `Rscript -e`, `perl -e`, `ruby -e`, `node -e`, `watch`, `sbatch --wrap`, `srun`, `flock -c`, `sudo -i`, `docker exec`, `at`, `env -S` or `sg -c` is read, and the three words anywhere in it are enough. |
+| A stamp written from inside the loop's own folder named no `loops`. | The hook uses the folder the session is in, which Claude Code sends with each call. |
+| A filled stamp line in another YAML spelling (the one-line form in braces, a `?` key, an escaped key, a value two lines down) passed Write and Edit. | The text as it would be after the change is read with the reader murmurent uses for records, and refused when a stamp key has a value it did not have before. A text that names a stamp key and whose top part cannot be read, or that is over 1 MB, is refused. |
+| A change of the project's lead voided what the former lead had signed; one sentence of `loop check` was garbled. | A signature holds when its fingerprint matches and the record's history shows the signing command wrote it. `loop check` gives a note that the lead has changed and that the new lead may sign again. The former lead signs nothing new as lead. The sentence now reads "under a loop record the lead has not signed as it stands". |
+| A `decision.md` with empty stamp lines, left by an interrupted command, could not be signed or replaced, and `loop check` named a command that did not work. | Such a file is a draft. Running the command again replaces it (it is in the repository, not under the data root) and signs. A record with any stamp line filled in is never replaced. |
+| The hook refused harmless work: a file under another project's folder called `loops`, a `group_by:` line, a `grep` of a stamp line with its output kept in a file. | A loop's record is a file named `loop.md`, `design.md`, `decision.md` or `analysis.md`, or a `.md` under `memos/` or `returns/`, below a `loops/<name>/` folder. A stamp key is exactly one of the three, as a whole key. A read whose output goes elsewhere is a read. |
+| The loop's own name and the name of the predictions file reached the repository unscanned. | Both are scanned for the three identifier shapes. |
+
+**Left as known limits, each stated in the guide.**
+
+- *A filed table edited outside any session before anyone signs.* Someone who,
+  in a plain shell on the server, edits the filed table and rewrites the
+  manifest, the record and the memo's history line to match is not caught.
+  Only the signature and the file permissions on the server stand against
+  that.
+- *Two signers between the check and the signature.* The write of a signature
+  is not under the record's lock, by decision. The inspector's case: two
+  designated members sign one failed run with different outcomes in the same
+  copy of the repository at the same moment. The later write wins, and the
+  history holds both lines.
+- *Other spellings of a signing command.* The program's name held in a
+  variable, and the signing words given to a script apart from the code that
+  runs them, are not chased. A list of the words inside a script handed to
+  Python is seen.
+- *The three identifier patterns.* They are shared with the rest of murmurent
+  and are not widened here. Not seen: a number with no separator, with dots
+  or slashes, with letters joined to it, `MRN:12345` and its like, and a
+  number split across two cells of a table.
+
+**Found by the inspector in the part of the hook that guards the watch
+profiles, older than this change, and not touched by it.** Both are for
+whoever keeps that part.
+
+- The pattern `_FILLED_STAMP` is slow on a stamp key followed by a very long
+  run of blanks. At 200,000 blanks the hook does not answer in time.
+- An Edit or MultiEdit of a watch profile whose `edits` value is a number
+  raises `TypeError`, where the hook should refuse or allow.
+
 What the guard hook is, stated once: **it stops an agent's mistake.** A
 session that sets out to sign can: by a script saved to a file and then run,
 or by a command written so that its words are not there to read. Who signs is
 whoever `MURMURENT_USER` or `~/.murmurent/user` names on the computer where
 the command runs, and a stamp does not prove to another computer who signed.
 
-Known limits that stay, each stated in the guide: original files are screened
-by name only; formula cells are filed as returned; there is no size limit on
-a returned file; a return's record names the computer; for restricted and
-protected projects the fingerprints of the report's two parts are committed;
-and the write of a signature is not under the record's lock (signing is one
-person at a terminal, so two at once is unlikely, and `loop check` would show
-a record that lost a line).
+Known limits that stay from the first round, each stated in the guide:
+original files are screened by name only; formula cells are filed as
+returned; there is no size limit on a returned file; a return's record names
+the computer; and for restricted and protected projects the fingerprints of
+the report's two parts are committed.
 
 ## Open decisions
 

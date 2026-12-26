@@ -266,7 +266,7 @@ refuse when no person is at a terminal to answer. Every command takes
 | `murmurent loop analyze [<loop>] [--with-reading]` | Build the next **context pack**: one numbered folder under `append_only/`, never overwritten, holding the question, the signed design, every memo and return of the cycle with its final state, each admitted table and the first part of each report. `--with-reading` builds a second pack that adds the researchers' reading, after the primary analysis is written. Starts no agent and no model |
 | `murmurent loop decide [<loop>] --next\|--repeat\|--stop --reason T [--outcome complete\|failed\|inconclusive]` | **Terminal.** End the cycle: writes and signs `decision.md`, writes a pointer under `decisions/`, sets the notebook's `status`, and opens the next cycle unless stopping. What would stop the next cycle from opening is asked before anything is signed; if the command signs and then stops, running it again opens the cycle and signs nothing twice |
 | `murmurent loop status [<loop>] [--json]` | Where each loop stands: cycle, stage, what is signed, who it waits on. Worked out from the records each time |
-| `murmurent loop check [<loop>] [--json]` | Check every record against its rules: what is missing, what is unsigned, which signature a later change has undone. Exits 1 on a problem. Changes nothing |
+| `murmurent loop check [<loop>] [--json]` | Check every record against its rules: what is missing, what is unsigned, which signature a later change has undone. Where the data root can be reached, each filed table is checked again against its assay format and compared with what its manifest and its memo's history say. Exits 1 on a problem. Changes nothing |
 
 ### Lab notebook
 
