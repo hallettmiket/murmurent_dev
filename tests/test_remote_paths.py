@@ -141,3 +141,79 @@ def test_local_root_is_still_judged_locally(hosts, tmp_path):
     local_old.parent.mkdir(parents=True)
     local_old.write_text("x\n", encoding="utf-8")
     assert _bash(drg, f"rm {local_old}")["decision"] == "ask"
+
+
+# -- piped deletes and folders that hold a governed one, through ssh -------
+
+
+def test_guards_judge_a_piped_delete_on_the_host(hosts):
+    r = _bash(rg, "ssh srv 'find /srv/lab/immutable/proj -type f | xargs rm'")
+    assert r["decision"] == "deny" and "on srv" in r["reason"]
+    r = _bash(pp, "ssh srv 'find /srv/lab/append_only/proj -type f | xargs rm'")
+    assert r["decision"] == "deny" and "on srv" in r["reason"]
+    r = _bash(drg, "ssh srv 'find /srv/lab/mothballed/proj -type f | xargs rm'")
+    assert r["decision"] == "deny" and "srv:" in r["reason"]
+    assert _bash(drg, "ssh srv 'find /srv/lab/cottage/me -name \"*.tmp\" -delete'")["decision"] == "ask"
+    for module in (rg, pp, drg):
+        assert _bash(module, "ssh srv 'find /srv/lab/modifiable/proj -type f | xargs rm'")["decision"] == "allow"
+        assert _bash(module, "ssh srv 'find /srv/lab/immutable/proj -type f | xargs wc -l'")["decision"] == "allow"
+
+
+def test_a_folder_that_holds_the_hosts_governed_folder_asks_the_host(hosts):
+    """Whether the governed folder is there is asked of the host, as file
+    existence is: nothing there, nothing to harm."""
+    assert _bash(rg, "ssh srv 'rm -rf /srv/lab'")["decision"] == "allow"
+    assert _bash(pp, "ssh srv 'rm -rf /srv/lab'")["decision"] == "allow"
+    hosts.update({"/srv/lab/immutable", "/srv/lab/append_only"})
+    r = _bash(rg, "ssh srv 'rm -rf /srv/lab'")
+    assert r["decision"] == "deny" and "on srv" in r["reason"] and "/srv/lab/immutable" in r["reason"]
+    r = _bash(pp, "ssh srv 'find /srv -name \"*.tmp\" -delete'")
+    assert r["decision"] == "deny" and "/srv/lab/append_only" in r["reason"]
+    assert _bash(rg, "ssh srv 'rm -rf /srv/lab/modifiable/proj'")["decision"] == "allow"
+
+
+def test_an_unreachable_host_counts_as_holding_the_governed_folder(monkeypatch, hosts):
+    monkeypatch.setattr(rp, "REMOTE_EXISTS", None)
+    monkeypatch.setattr(rp.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ssh")))
+    assert rp.present("/anything") is False                      # local: really asked
+    with rp.on_host("srv", ROOT):
+        assert rp.present("/srv/lab/immutable") is True          # host: could not ask
+    assert _bash(rg, "ssh srv 'rm -rf /srv/lab'")["decision"] == "deny"
+
+
+# -- a copy to the host with another command after it -------------------------
+
+
+def test_views_keep_an_operator_as_an_operator(hosts):
+    """The view of a copy is put together from its words. An operator that
+    came back quoted would read as one more word of the copy, and the word
+    after it as the place the copy writes to."""
+    ((host, root, view),) = rp.views("rsync -a /tmp/a.csv srv:/srv/lab/immutable/p/x.csv && echo ok")
+    assert (host, root) == ("srv", ROOT)
+    assert "&&" in view.split() and "'&&'" not in view
+
+
+@pytest.mark.parametrize("tail", ["&& echo ok", "; echo ok", "|| echo failed", "| tee /tmp/log.txt", "&"])
+def test_a_copy_to_the_host_is_judged_whatever_follows_it(hosts, tail):
+    r = _bash(rg, f"rsync -a /tmp/zz/o.csv srv:/srv/lab/immutable/p/x.csv {tail}")
+    assert r["decision"] == "deny" and "on srv" in r["reason"]
+    hosts.add("/srv/lab/append_only/p/x.csv")
+    r = _bash(pp, f"rsync -a /tmp/zz/o.csv srv:/srv/lab/append_only/p/x.csv {tail}")
+    assert r["decision"] == "deny" and "on srv" in r["reason"]
+
+
+def test_a_copy_to_the_host_after_another_command(hosts):
+    command = "mkdir -p /tmp/zz && rsync -a /tmp/zz/o.csv me@srv:/srv/lab/immutable/p/x.csv && echo ok"
+    assert _bash(rg, command)["decision"] == "deny"
+    # copying out of the host, and into a folder that takes new files, stays allowed
+    assert _bash(rg, "rsync -a srv:/srv/lab/immutable/p/x.csv /tmp/zz/ && echo ok")["decision"] == "allow"
+    assert _bash(pp, "rsync -a /tmp/zz/o.csv srv:/srv/lab/append_only/p/new.csv && echo ok")["decision"] == "allow"
+
+
+def test_a_copy_that_a_find_runs_on_the_host(hosts):
+    r = _bash(rg, "ssh srv 'find /tmp/zz -type f -exec cp {} /srv/lab/immutable/p/ \\;'")
+    assert r["decision"] == "deny" and "on srv" in r["reason"]
+    hosts.add("/srv/lab/append_only/p/x.csv")
+    r = _bash(pp, "ssh srv 'find /tmp/zz -name x.csv -exec cp {} /srv/lab/append_only/p/x.csv \\;'")
+    assert r["decision"] == "deny" and "on srv" in r["reason"]
+    assert _bash(pp, "ssh srv 'find /tmp/zz -name x.csv -exec mv {} /srv/lab/append_only/p/ \\;'")["decision"] == "allow"

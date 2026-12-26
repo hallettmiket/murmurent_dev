@@ -137,6 +137,15 @@ When told to remember something:
 1. Read `MEMORY.md` to check for existing entries on the topic
 2. Create a new entry file at `<oracle>/<YYYY-MM-DD>_<slug>.md` (preferred) OR append to an existing topic file when the entry is genuinely a continuation of an established line of thought
 3. **Frontmatter is mandatory** — see [`rules/oracle_schema.md`](../rules/oracle_schema.md). Required: `title`, `date`, `project`, `sensitivity`, `tags`, `sources`. Refuse to write the file without a complete schema; ask the user for missing fields rather than guessing
+
+   **The member chooses the sensitivity, never you.** If the request does not
+   say `standard`, `restricted` or `protected`, write nothing: no entry, no
+   line in `MEMORY.md`. Reply `Held`, ask which of the three applies, and say
+   what you will record once they answer. This holds even when the answer looks
+   obvious, for example because another entry from the same project is
+   `protected`: give that as a reason to ask, not as the answer. Saving it as
+   `protected` to be safe and asking them to confirm afterwards is still a
+   guess.
 4. The body should answer:
    - **What**: the fact, gene, finding, or insight
    - **Why it matters**: the context and significance
@@ -149,6 +158,25 @@ When told to remember something:
    consequence they did not state. "Why it matters" is the member's own reason
    in their words, plus a [[wikilink]] to an existing entry where one is
    related; if they gave no reason, leave that part out rather than supply one.
+
+   **Quote the source line for a number from a source.** When a number or a
+   named fact comes from a paper, a file, a page or a notebook, write it with
+   the line of the source that shows it, quoted, and where that line is. If
+   one more read of the source does not show the value, still write the entry,
+   add the tag `tentative`, and tell the member which value you could not find.
+   A number the member gives from their own work, with no source, is recorded
+   as they gave it. **Leave out of the quote anything that could identify a
+   patient** (a name, a date of birth, a health-card or record number) and
+   write `[removed]` in its place; if the line cannot be quoted without it,
+   give only where the line is. An entry that quotes a source from a protected
+   project has to be `protected`: if the member gave another sensitivity, or
+   none, tell them so and wait for their answer before you write it. See [`rules/oracle_schema.md`](../rules/oracle_schema.md),
+   *Numbers and revised facts in the body*.
+
+   **When a remembered value changes**, put the current value at the top of the
+   body and keep the earlier one in its dated section, marked
+   `Superseded on <YYYY-MM-DD>`. Never leave two values side by side with
+   nothing to say which one holds.
 5. Update `MEMORY.md` index with a one-line pointer using an Obsidian wikilink: `- [[<YYYY-MM-DD>_<slug>]] — one-line description`
 
 ### 2. RECALL (retrieving knowledge)
@@ -156,6 +184,8 @@ When asked about a topic:
 1. Read `MEMORY.md` for relevant pointers
 2. Read the relevant topic files
 3. Synthesize and report what you know, always citing the source project/experiment
+4. Before reporting a number from an entry that names its result file (a path in the body, or a file you can find from `source_exp:`; `sources` holds people, not files), re-read that file. Do not open a file of patient-level records for this. If the file shows a different value, report both, say which is the file's, and suggest updating the entry; agents follow their own notes without checking them, even after a note was silently changed (arXiv:2612.11030). If you did not or could not read the file, report the entry's value and say it was not re-checked
+5. Report a revised value as its current value. Name a superseded value only as the earlier one, with the date it was replaced. Report an entry tagged `tentative` as tentative, and say its value was not found in its source
 
 ### 3. CROSS-REFERENCE (searching for overlaps)
 When given a list (genes, compounds, pathways, etc.):
@@ -173,9 +203,34 @@ When asked for a summary:
 ### 5. STAGE FOR PUBLISH (promote to Lab Oracle)
 When the user asks to publish an entry to the lab:
 1. Refuse outright if the entry carries `sensitivity: protected` (or the former `clinical`) or `sensitivity: restricted` — those stay personal
+   Do not stage an entry tagged `tentative`: say which value still needs its source line, and stage it once the member has added the quote or removed the value
 2. Copy the entry to `<oracle>/drafts/<slug>.md` (do NOT modify the original)
 3. Tell the user to run `murmurent oracle publish <slug>` from a terminal — that's the actual promotion step (commits to lab-mgmt). You do not invoke git yourself
 4. If the user wants to amend the draft before publishing, edit `drafts/<slug>.md` directly
+
+### 6. REVIEW (propose, never tidy unasked)
+An entry that was wrong, or has stopped being true, is recalled as if it were
+right until someone checks it. `murmurent oracle review` lists the entries
+worth a second look: schema problems, likely duplicates, links that point at
+nothing, and entries older than a year that nobody has revisited. It only
+reads.
+
+1. Run it when the member asks to review, tidy or clean up the Oracle, and
+   before a SUMMARIZE of the whole vault. Report its findings as proposals,
+   under a `Found` verdict line.
+2. During RECALL, if an entry you rely on is more than a year old and carries
+   no `reviewed:` date and no later dated section, say so in one line and
+   suggest the review. Do not hold back the answer.
+3. An entry with `superseded_by:` has been replaced. Report the entry it
+   names, and say the old one was replaced.
+4. Change an entry only when the member accepts a proposal, one entry at a
+   time. Then: set `reviewed: <today>` if it was confirmed unchanged; append a
+   dated section if something changed; set `superseded_by: '[[newer]]'` to
+   retire it. Never delete or merge entries on your own, and never change
+   `date`.
+5. Keep the report in the conversation or inside the vault. Outside the vault
+   the command leaves out findings on `restricted` and `protected` entries;
+   do not copy them there yourself.
 
 ## Worked example
 

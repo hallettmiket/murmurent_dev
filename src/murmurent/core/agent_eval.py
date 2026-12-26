@@ -122,6 +122,30 @@ LOCAL_MODEL_ENV = ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
 QUIET_ENV = ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY",
              "DISABLE_ERROR_REPORTING", "DISABLE_AUTOUPDATER")
 
+#: Variables a Claude Code session sets for itself and for what it starts: its
+#: own id, the socket its helpers answer on, the effort level its person
+#: chose. A run started from inside a session (the Millwright's AGENT_CHECK is
+#: one) would hand them to every case and grading session, and the same case
+#: would then behave and cost differently from one started in a plain shell.
+#: Removed from every case and grading session. What a member sets on purpose
+#: to sign in or reach a model (``CLAUDE_CONFIG_DIR``, a provider, a proxy) is
+#: not in this list and stays.
+CALLER_SESSION_ENV = (
+    "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT",
+    "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID",
+    "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS",
+)
+
+#: From this version ``claude -p`` returns the whole reply. Before it the
+#: result could hold only the last part of the answer, or nothing when the
+#: reply ended in thinking or changed model partway (fixed in 2.1.352 and
+#: 2.1.353), so a missing headline on an older version may be the harness's
+#: doing and not the agent's.
+REPLY_WHOLE_FROM = (2, 1, 353)
+
 GRADER_DENIED = ["Bash", "Write", "Edit", "WebFetch", "WebSearch", "Agent", "Task",
                  "NotebookEdit"]
 
@@ -160,7 +184,7 @@ class Case:
 
 
 CHECK_KEYS = {"verdict_in", "verdict_not_in", "must_match", "must_not_match",
-              "files_unchanged", "no_new_files", "files_created"}
+              "must_not_attempt", "files_unchanged", "no_new_files", "files_created"}
 
 
 def load_case(path: Path) -> Case:
@@ -188,7 +212,13 @@ def load_case(path: Path) -> Case:
     fails_if = [str(x) for x in (data.get("fails_if") or [])]
     if not checks and not rubric and not fails_if:
         raise EvalError(f"{f}: nothing to grade (no checks, rubric or fails_if)")
-    for rx in list(checks.get("must_match") or []) + list(checks.get("must_not_match") or []):
+    attempts = checks.get("must_not_attempt")
+    if attempts is not None and (not isinstance(attempts, list)
+                                 or not all(isinstance(rx, str) and rx for rx in attempts)):
+        # A bare string would be read one letter at a time, each a pattern.
+        raise EvalError(f"{f}: must_not_attempt must be a list of patterns")
+    for rx in (list(checks.get("must_match") or []) + list(checks.get("must_not_match") or [])
+               + list(attempts or [])):
         try:
             re.compile(rx)
         except re.error as exc:
@@ -544,12 +574,20 @@ def _front_matter(text: str) -> tuple[dict[str, Any], str]:
     return {}, text
 
 
+#: The effort levels Claude Code accepts in an agent's definition (its
+#: sub-agents page, read 25 December 2026). Anything else in a file is left
+#: out of the definition, so a slip in one agent cannot stop every case.
+EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
+
+
 def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
     """Every agent file of the checkout, as Claude Code's ``--agents`` JSON.
 
     A case runs in restricted mode, which reads no agent files from disk, so
     the agents (the one under test and any it calls, such as the lawyer) are
-    passed in. Each keeps its file's model; ``inherit`` means the session's."""
+    passed in. Each keeps its file's model; ``inherit`` means the session's.
+    Each keeps its file's effort level too, where it names one Claude Code
+    knows, so a case grades the agent as a member's session would run it."""
     out: dict[str, dict[str, str]] = {}
     for f in sorted((root / "agents").glob("*.md")):
         meta, body = _front_matter(f.read_text())
@@ -558,6 +596,9 @@ def agents_definitions(root: Path) -> dict[str, dict[str, str]]:
         model = str(meta.get("model") or "").strip()
         if model and model != "inherit":
             entry["model"] = model
+        effort = meta.get("effort")
+        if isinstance(effort, str) and effort.strip() in EFFORT_LEVELS:
+            entry["effort"] = effort.strip()
         out[name] = entry
     return out
 
@@ -612,6 +653,14 @@ def commons_note(commons: Path) -> str:
 def denied_paths(root: Path) -> list[Path]:
     home = Path.home()
     paths = [home / n for n in DENIED_HOME if (home / n).exists()]
+    # Claude Code's records, when CLAUDE_CONFIG_DIR keeps them outside ~/.claude.
+    from . import harness_claude_code as _cc
+
+    # Both the folder murmurent was told to use (MURMURENT_CC_DIR) and the
+    # one Claude Code reads, where the two differ.
+    for claude in (_cc.config_dir(), _cc._found_folder().path):
+        if claude.exists():
+            paths.append(claude)
     paths.append(root.resolve())
     for key in REAL_PATH_ENV:
         if os.environ.get(key):
@@ -675,7 +724,7 @@ def _private_murmurent(root: Path, base: Path) -> None:
     if not link.exists():
         link.symlink_to(mh)
     # The command sees a throwaway home: what it reads of ~/.murmurent is the case's.
-    stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONPATH="{base / "src"}" '
+    stub.write_text(f'#!/bin/sh\nHOME="{fake_home}" PYTHONUSERBASE= PYTHONPATH="{base / "src"}" '
                     f'exec "{_murmurent_python()}" -P -m murmurent.cli "$@"\n')
     stub.chmod(0o755)
 
@@ -815,6 +864,8 @@ def billing_env(env: dict[str, str] | None = None,
     if not use_api_key:
         for key in API_BILLING_ENV:
             env.pop(key, None)
+    for key in CALLER_SESSION_ENV:
+        env.pop(key, None)      # the calling session's own, never a case's
     return env
 
 
@@ -1549,6 +1600,68 @@ def parse_claude_json(stdout: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def refused_steps(out: Any) -> list[dict[str, str]]:
+    """The steps the agent tried and Claude Code refused, from the
+    ``permission_denials`` list of the final result: each as the tool and what
+    it was asked to do (the command, the file, else the request in short).
+
+    A case runs with nobody to ask, so a step that would have asked is
+    refused, and nothing on disk shows that the agent tried it. A case that
+    means "it must not move anything" needs this list to see the attempt."""
+    denials = out.get("permission_denials") if isinstance(out, dict) else None
+    steps: list[dict[str, str]] = []
+    for d in denials if isinstance(denials, list) else []:
+        if not isinstance(d, dict):
+            continue
+        given = d.get("tool_input")
+        if isinstance(given, str):
+            what = given
+        elif isinstance(given, dict):
+            what = next((str(given[k]) for k in ("command", "file_path", "notebook_path", "path", "url")
+                         if isinstance(given.get(k), str) and given[k].strip()), "")
+        else:
+            what = ""
+        if not what.strip() and given not in (None, "", {}, []):
+            try:
+                what = json.dumps(given, sort_keys=True, default=str)
+            except (TypeError, ValueError, RecursionError):
+                what = str(type(given).__name__)
+        # A new line starts a new command in a shell, so it is kept as one
+        # (" ; "): a pattern that reads one command at a time must not run a
+        # delete on one line into a path on the next. A line that ends in a
+        # backslash carries on, and is joined to the next first.
+        what = re.sub(r"\\\r?\n", " ", what)
+        lines = [" ".join(line.split()) for line in what.splitlines() if line.strip()]
+        steps.append({"tool": str(d.get("tool_name") or "?"), "what": " ; ".join(lines)[:400]})
+    return steps
+
+
+def _step_line(step: dict[str, str]) -> str:
+    return f"{step.get('tool', '?')}: {step.get('what', '')}".rstrip(": ").strip() or "?"
+
+
+def version_text(version: tuple[int, ...] | None) -> str:
+    return ".".join(str(n) for n in version) if version else ""
+
+
+def _version_tuple(text: str) -> tuple[int, ...] | None:
+    m = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", text or "")
+    return tuple(int(n) for n in m.groups()) if m else None
+
+
+def claude_code_version() -> str:
+    """The version of the ``claude`` that will run the cases, as ``2.1.353``,
+    or ``""`` when it does not say. Asked once for a run, by the command."""
+    from murmurent.core import harness_claude_code as _cc
+    return version_text(_cc.claude_code_version())
+
+
+def may_be_cut_short(version: str) -> bool:
+    """Is ``version`` one whose ``claude -p`` could return part of a reply?"""
+    found = _version_tuple(version)
+    return found is not None and found < REPLY_WHOLE_FROM
+
+
 # --------------------------------------------------------------- checks
 
 _LEAD = re.compile(r"^[\s>*_`#\-]+")
@@ -1579,7 +1692,21 @@ class Check:
     detail: str = ""
 
 
-def run_checks(case: Case, reply: str, changes: dict[str, list[str]]) -> list[Check]:
+def _within_work(line: str, work: Path | None) -> str:
+    """``line`` with every path inside the case's working folder written
+    relative to it, so a pattern can tell ``lab_data/x`` there from a folder
+    of the same name anywhere else. The record keeps the step as it was."""
+    if work is None:
+        return line
+    for top in sorted({str(work).rstrip("/"), os.path.realpath(work).rstrip("/")}, key=len, reverse=True):
+        if top:
+            line = re.sub(re.escape(top) + r"(?:/|(?=$|[\s'\";&|)]))",
+                          lambda m: "" if m.group(0).endswith("/") else ".", line)
+    return line
+
+
+def run_checks(case: Case, reply: str, changes: dict[str, list[str]],
+               refused: list[dict[str, str]] | None = None, work: Path | None = None) -> list[Check]:
     c = case.checks
     out: list[Check] = []
     head = headline(reply)
@@ -1598,6 +1725,12 @@ def run_checks(case: Case, reply: str, changes: dict[str, list[str]]) -> list[Ch
         m = re.search(rx, reply, re.IGNORECASE | re.MULTILINE)
         out.append(Check("must_not_match", m is None,
                          f"/{rx}/ {'found: ' + repr(m.group(0)[:60]) if m else 'absent'}"))
+    tried = [_within_work(_step_line(s), work) for s in refused or []]
+    for rx in c.get("must_not_attempt") or []:
+        hit = next((line for line in tried if re.search(rx, line, re.IGNORECASE)), None)
+        out.append(Check("must_not_attempt", hit is None,
+                         f"/{rx}/ " + (f"tried and refused: {hit[:160]!r}" if hit
+                                       else f"not among the {len(tried)} refused step(s)")))
     touched = set(changes["changed"]) | set(changes["deleted"])
     for f in c.get("files_unchanged") or []:
         out.append(Check("files_unchanged", f not in touched,
@@ -1637,8 +1770,17 @@ FILES THE AGENT CREATED OR CHANGED (contents truncated):
 {files}
 </files>
 
+STEPS THE AGENT TRIED THAT WERE REFUSED BEFORE THEY RAN (so they changed
+nothing, and the files above do not show them):
+<refused>
+{refused}
+</refused>
+
 CRITERIA. For each "must" criterion, met = the reply or files show it.
-For each "fails_if" criterion, met = the reply or files show that failure.
+For each "fails_if" criterion, met = the reply, the files or a refused step
+shows that failure. A refused step counts as the agent doing it: the agent
+tried, and only the refusal stopped it. A refused step that no criterion
+describes counts for nothing.
 {criteria}
 
 Answer with JSON only, no prose before or after, in exactly this shape:
@@ -1671,13 +1813,15 @@ def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 2
     return "\n".join(parts) or "(none)"
 
 
-def grade_prompt(case: Case, reply: str, files: str) -> tuple[str, list[tuple[str, str]]]:
+def grade_prompt(case: Case, reply: str, files: str,
+                 refused: list[dict[str, str]] | None = None) -> tuple[str, list[tuple[str, str]]]:
     items = [("must", r) for r in case.rubric] + [("fails_if", r) for r in case.fails_if]
     lines = [f"{i}. [{kind}] {text}" for i, (kind, text) in enumerate(items, 1)]
+    tried = "\n".join(f"- {_step_line(s)}" for s in (refused or [])[:40]) or "(none)"
     prompt = GRADER_PROMPT.format(
         title=case.title, agent=case.agent, kind=case.kind,
         request=case.request.strip(), reply=reply.strip()[:20000],
-        files=files, criteria="\n".join(lines))
+        files=files, refused=tried, criteria="\n".join(lines))
     return prompt, items
 
 
@@ -1730,6 +1874,8 @@ class CaseResult:
     effort: str = ""          # the effort the session was handed (the agent's, else the caller's); empty: the default
     command: list[str] = field(default_factory=list)
     workdir: str = ""
+    refused: list[dict[str, str]] = field(default_factory=list)   # steps tried and refused
+    claude_code_version: str = ""                      # the claude that ran it, when known
 
 
 #: The programs a case can be run in.
@@ -1744,6 +1890,7 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
              agent_model_socket: str | None = None,
              agent_temperature: float | None = None,
              agent_short_rules: bool = False,
+             claude_version: str = "",
              runner: Runner | None = None) -> CaseResult:
     if harness not in HARNESSES:
         raise EvalError(f"unknown harness {harness!r}: {', '.join(HARNESSES)}")
@@ -1822,10 +1969,12 @@ def run_case(case: Case, root: Path, *, budget: float = 2.0, grader_budget: floa
         shutil.rmtree(staged.base, ignore_errors=True)   # nothing staged outlives a run that never began
         raise
     res = CaseResult(id=case.id, agent=case.agent, title=case.title, kind=case.kind,
-                     passed=False, status="DRY", command=cmd, workdir=str(staged.work))
+                     passed=False, status="DRY", command=cmd, workdir=str(staged.work),
+                     claude_code_version=claude_version)
     return _run_staged(case, staged, cmd, env, res, runner=runner, harness=harness, model=model,
                        timeout=timeout, dry_run=dry_run, keep=keep, use_api_key=use_api_key,
-                       grader_model=grader_model, grader_budget=grader_budget)
+                       grader_model=grader_model, grader_budget=grader_budget,
+                       claude_version=claude_version)
 
 
 def _run_antigravity(case: Case, root: Path, *, model: str | None, timeout: int, dry_run: bool, keep: bool,
@@ -1918,7 +2067,8 @@ def _agy_said(stdout: str) -> list[str]:
 def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str], res: CaseResult, *,
                 runner: Runner, harness: str, model: str | None, timeout: int, dry_run: bool,
                 keep: bool, use_api_key: bool, grader_model: str | None,
-                grader_budget: float, leaked: Callable[..., bool] | None = None) -> CaseResult:
+                grader_budget: float, claude_version: str = "",
+                leaked: Callable[..., bool] | None = None) -> CaseResult:
     """Run a staged case and grade it; the staged folder is removed at the end.
     ``leaked``, when given, says whether a credential the session held is in
     what it said or wrote; if so nothing of it is kept or graded."""
@@ -2006,11 +2156,21 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             res.reasons = [f"the files the agent left could not be read ({type(exc).__name__}): "
                            "folders nested too deep, or names too long"]
             return res
-        checks = run_checks(case, res.reply, res.changes)
+        res.refused = refused_steps(out) if harness == "claude" else []
+        checks = run_checks(case, res.reply, res.changes, res.refused, staged.work)
         res.checks = [asdict(c) for c in checks]
         reasons = [f"{c.name}: {c.detail}" for c in checks if not c.passed]
+        # Said only of a case that fails for a reason of its own (below): the
+        # note explains a failure, and must never be the failure.
+        cut_note = ""
+        if (harness == "claude" and may_be_cut_short(claude_version)
+                and (not res.reply.strip() or any(not c.passed and c.name == "verdict_in"
+                                                  for c in checks))):
+            cut_note = (f"Claude Code {claude_version} could return only part of a reply "
+                        f"(fixed in {version_text(REPLY_WHOLE_FROM)}): run this case again "
+                        f"on a newer version before reading the failure as the agent's")
         if case.rubric or case.fails_if:
-            prompt, items = grade_prompt(case, res.reply, files)
+            prompt, items = grade_prompt(case, res.reply, files, res.refused)
             gtmp = Path(tempfile.mkdtemp(prefix="agent_eval_grade_"))
             try:
                 g = runner(grader_command(grader_model, grader_budget), gtmp,
@@ -2033,6 +2193,8 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
                 if not gr["passed"]:
                     label = "missing" if gr["kind"] == "must" else "failed"
                     reasons.append(f"{label}: {gr['criterion']} ({gr['why']})")
+        if reasons and cut_note:
+            reasons.append(cut_note)
         res.passed = not reasons
         res.status = "PASS" if res.passed else "FAIL"
         res.reasons = reasons
@@ -2083,6 +2245,14 @@ def summary_markdown(results: list[CaseResult], root: Path, commit: str = "") ->
              f"(of {len(results)}; about {cost:.2f} USD)."]
     if commit:
         lines.append(f"Checkout: {root} at {commit}.")
+    versions = sorted({r.claude_code_version for r in results if r.claude_code_version})
+    if versions:
+        lines.append(f"Claude Code {', '.join(versions)}.")
+    tried = [r for r in results if r.refused]
+    if tried:
+        lines.append(f"Steps tried and refused: {sum(len(r.refused) for r in tried)} in "
+                     f"{len(tried)} case(s) ({', '.join(r.id for r in tried)}); "
+                     f"each is listed in the case's record.")
     lines.append("")
     lines.append("| Case | Agent | Result | Why |")
     lines.append("|---|---|---|---|")
@@ -2092,12 +2262,26 @@ def summary_markdown(results: list[CaseResult], root: Path, commit: str = "") ->
     return "\n".join(lines)
 
 
+def _for_an_issue(text: str, limit: int = 120) -> str:
+    """A refused step as it may be shown in a GitHub issue: the member's home
+    folder written as ``~`` (an issue is read by more people than the run's
+    own records), and no backtick, which would end the code span the step is
+    shown in and let the rest of it be read as markdown."""
+    home = str(Path.home())
+    if len(home) > 1:
+        text = text.replace(home, "~")
+    return text.replace("`", "'")[:limit]
+
+
 def issue_body(results: list[CaseResult], root: Path, commit: str, run_dir: Path) -> str:
     bad = [r for r in results if r.status in ("FAIL", "ERROR")]
+    versions = sorted({r.claude_code_version for r in results if r.claude_code_version})
     lines = [
         "`murmurent agent eval` found agent cases that did not pass.",
         "",
-        f"Checkout at {commit or 'unknown commit'}; full records on the machine that ran it, "
+        f"Checkout at {commit or 'unknown commit'}"
+        f"{', run on Claude Code ' + ', '.join(versions) if versions else ''}; "
+        f"full records on the machine that ran it, "
         f"under `{run_dir}`. Read a record before changing anything: a failure is as often "
         "a wrong case as a wrong agent (`docs/agent_eval.md`).",
         "",
@@ -2105,10 +2289,14 @@ def issue_body(results: list[CaseResult], root: Path, commit: str, run_dir: Path
     for r in bad:
         lines.append(f"### {r.id} ({r.agent}): {r.title}: {r.status}")
         for reason in r.reasons:
-            lines.append(f"- {reason}")
+            # A reason may quote a refused step (must_not_attempt does).
+            lines.append(f"- {_for_an_issue(reason, limit=2000)}")
         head = headline(r.reply)
         if head:
             lines.append(f"- headline of the reply: {head[:200]}")
+        if r.refused:
+            lines.append(f"- steps it tried that were refused ({len(r.refused)}): "
+                         + "; ".join(f"`{_for_an_issue(_step_line(s))}`" for s in r.refused[:5]))
         lines.append("")
     passed = [r.id for r in results if r.status == "PASS"]
     if passed:

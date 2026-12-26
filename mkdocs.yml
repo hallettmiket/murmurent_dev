@@ -86,6 +86,7 @@ nav:
       - "Code work: the blacksmith, the inspector and shared code": code_work.md
       - "The skills (slash commands)": skills.md
       - Choosing an agent's version: agent_versions.md
+      - "Lab in the loop: bench work in cycles": lab_loop.md
       - How Murmurent remembers (the three tiers): memory.md
       - Your Obsidian vault:
           - Layout & what Murmurent touches: obsidian-usage.md
@@ -104,6 +105,7 @@ nav:
               - 7 · Recall across all your notes: vault_vignettes/7_recall_across_tiers.md
       - Creating a project (in your lab): project_intra.md
       - "Paper and thesis packages (the Docent)": paper_package.md
+      - "The shared issue queue": issue_queue.md
       - Running long jobs: run_launcher.md
       - Running work on a compute cluster: cluster.md
       - The machines you can reach: machines.md
@@ -150,6 +152,7 @@ nav:
       - "The watch list (the Lookout)": watch.md
       - "The literature watch (the Bookworm)": bookworm_watch.md
       - "Running the watches on a timer": watch_timers.md
+      - "The check before an agent installs a package": install_guard.md
       - "The prospect command (the Prospector)": prospect.md
       - "The journal registry (the Detective)": journals.md
       - "The integrity command (the Detective)": integrity.md
@@ -160,6 +163,8 @@ nav:
       - "EDID gap decisions": edid_gap_decisions.md
       - "Why the Conscience is not a persona": conscience_persona.md
       - "Repositories and projects: review and plan": repos_and_projects_plan.md
+      - "Lab in the loop: the build plan": lab_loop_plan.md
+      - "The shared issue queue: build plan": issue_queue_plan.md
       - Architecture diagrams: diagrams.md
       - Versioning: versioning.md
       - Code style: style/code-style.md

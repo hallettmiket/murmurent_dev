@@ -9,12 +9,13 @@ and are symlinked into `~/.claude/agents/` by `scripts/setup.sh`. They
 fall into three categories:
 
 **▶ Each agent has a two-minute video**: what it does, what it will not do, one real run,
-and how to use it through Claude Code. All seventeen are at
+and how to use it through Claude Code. All twenty-one are at
 [mikehallett.science/assets/videos](https://mikehallett.science/assets/videos/).
 
 - **Member** — the per-member/per-lab science toolkit (Oracle, Lab
-  Oracle, Bookworm, Blacksmith, Adversary, Artist, Teacher, Scribe,
-  Conscience, Lawyer, Millwright, Security Guard).
+  Oracle, Bookworm, Blacksmith, Inspector, Adversary, Detective, Artist,
+  Teacher, Scribe, Docent, Conscience, Lawyer, Prospector, Clerk, Millwright,
+  Security Guard, Lookout).
 - **Administrative** — centre-level singletons that act above any single
   lab (`registrar`, `centre_millwright`; a centre security guard will
   join them).
@@ -110,8 +111,8 @@ and with which it must open its reply.
 | Millwright | Provisions and health-checks member environments, repositories, storage and communication channels for one group | group | Provisioned / Skipped / Failed |
 | Centre Millwright | Centre-wide reconciler: cross-group permissions, membership drift and shared-infrastructure differences | centre | Reconciled / Drift / BLOCKED |
 | Registrar | Registry of groups, cores and collaborations; the centre-level administrative view | centre | Recorded / Conflict / Skipped |
-| Clerk | Ask it anything about the institution: it reads the answer off the institution's own pages, names the page and the date, and remembers it in the institution pack; checks documents, computes working-day dates, walks procedures | `Correct / Fix / Unknown` |
-| Lookout | Reads the places where new agentic-AI techniques appear, on a schedule, and reports the few that would make murmurent better: why in plain words first, then `ADOPT` / `CONSIDER` / `WATCH`; installs nothing | centre | `Found N worth a look / Nothing new / Unknown` |
+| Clerk | Ask it anything about the institution: it reads the answer off the institution's own pages, names the page and the date, and remembers it in the institution pack; checks documents, computes working-day dates, walks procedures | centre | `Correct / Fix / Unknown` |
+| Lookout | Reads the places where new tools, models and techniques appear, on a timer or on request, and reports the few that would improve the repository it is run in: why in plain words first, then `ADOPT` / `CONSIDER` / `WATCH`; installs nothing | member | `Found N worth a look / Nothing new / Unknown` |
 | Prospector | Finds the funding opportunities a person may apply for, internal and external, reading each off the funder's own page: who may apply, what it pays, the deadlines, what the pre-application asks for, the link, the date read | member | `Found N open / None open / Unknown` |
 
 ### Which model each agent runs on
@@ -128,7 +129,11 @@ millwrights, registrar and security guard) are pinned to `sonnet`. Claude
 Code has no rule of the form "the best model if available, else this one",
 so a heavy audit belongs in a session on the model you want it audited by.
 A lab that wants a different split edits the line, or forks the agent (see
-below) and sets its own.
+below) and sets its own. That does not work for every agent: the centre keeps
+some of them, the adversary, the conscience and the security guard among them,
+and a lab's own version of one of those is passed over
+([Agent versions](agent_versions.md) says which). A change to one of those is
+proposed to murmurent itself.
 
 **The advisor.** Claude Code can pair a session with an **advisor**: a
 stronger model it consults on its own at decision points (before committing
@@ -143,9 +148,28 @@ adversary, conscience, detective, judge and lawyer) are told in their files to
 consult it before they commit to one, and the blacksmith when an error recurs
 or a result looks too good; the others leave it to the model's own judgement.
 Advisor calls bill at the advisor's rate, only when they happen, which is why
-this costs less than running the strong model throughout. No agent file names
-an effort level: an agent runs at the effort the session set for its model,
-and `/effort` raises it for one session when an audit warrants it.
+this costs less than running the strong model throughout.
+
+**Effort.** Effort is how long a model thinks before it answers. From Claude
+Code 2.1.354 a session on Opus 5.6 or Sonnet 5.6 starts at `medium`, and a
+higher level saved for an earlier model does not carry over. So that a verdict
+is not reached with less thought than before without anyone choosing that, the
+five agents that give one (the adversary, conscience, detective, judge and
+lawyer) carry `effort: high` in their front matter. Every other agent names no
+level and runs at the session's.
+
+The line replaces the session's level in both directions. A session you
+raised above `high` with `/effort` still gives these five agents `high`, and
+`/effort` no longer changes them. To run one audit above `high`, start Claude
+Code with the variable `CLAUDE_CODE_EFFORT_LEVEL` set (`xhigh` or `max`, where
+the model has that level), which wins over an agent's own line. A lab that
+wants a different level for the detective, the judge or the lawyer edits the
+line, or forks the agent (see below). The adversary and the conscience are
+kept by the centre, and a lab's own version of either is passed over, so for
+those two the variable is the only way to change the level without changing
+murmurent itself. An
+older Claude Code ignores the line, and OpenCode and Antigravity drop it, so
+there an agent runs at whatever the session or the server is set to.
 
 Which agent has been shown to work on which system (Claude Code, Antigravity,
 the institution's own model server), and the rule that no agent depends on a
@@ -431,6 +455,17 @@ shared code ([Code work](code_work.md)).
 Its tool and library preferences are configurable: a lab can standardize on,
 say, Streamlit over Dash, or a particular statistics stack, by changing the
 agent's defaults rather than re-instructing it every session.
+
+**Who made the choices.** Agents given the same analysis tend to make the
+same four choices: which samples are in, how the outcome is defined, which
+model or test is used, and what counts as a result. A lab that hands every
+analysis to one agent loses the variety that would catch a mistake. So the
+Blacksmith uses what your request, the experiment's files or an approved plan
+fixes. Where nothing fixes a choice, a plan lists the options and leaves the
+pick to you; a job without a plan runs one option and names the others. Every
+report ends with a list, "Who made the choices", saying for each of the four
+what was chosen, what was not, and who chose. The Adversary asks for that list
+when it reviews an analysis.
 
 **Verdict vocabulary:** `Done / Partial / Failed: <one-line what>`
 
@@ -936,6 +971,10 @@ codes and letterhead; **compute** a date in working days that never lands on
 a holiday; **walk** a procedure to its next steps with their forms. The
 Docent asks the Clerk for the institution-specific paperwork. Everything
 about the pack: [`docs/institution_pack.md`](institution_pack.md).
+
+When it reads several pages together, it opens a page again before crediting
+a fact to it, because facts can be mixed up between pages fetched at the same
+time. The Bookworm and the Prospector do the same.
 
 ## Prospector
 

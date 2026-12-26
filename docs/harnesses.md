@@ -70,11 +70,31 @@ guards that protect Claude Code (`raw_guard`, `protected_paths`,
 `data_root_guard`, `phi_check`) whether the call may run, and stops it if not.
 It asks with the full shell line and the full path, with relative paths and
 `cd` resolved first, so `rm out.csv` typed inside `append_only/` is judged as
-the file it would delete. A call that Claude Code would put to the member as a
+the file it would delete. The folder the command runs in counts where the line
+names none: a `find` with no folder searches that folder, and a bare file name
+that reaches `xargs` or `parallel`, through a pipe or from a file of names
+(`ls | xargs rm`), is looked for there, so such a line typed inside a governed
+folder is judged as acting in it. A pipe that hands over only paths written in
+full
+(`find /tmp/old -type f | xargs rm`) is judged by those paths alone. A call that Claude Code would put to the member as a
 question is refused under OpenCode, which has no such prompt; the refusal says
 to do it by hand. If the guard itself cannot run, a write or shell call is
 refused rather than let through. The plugin carries this computer's Python and
 data root, so run the install again if either changes.
+
+**Not carried over: the guards on a skill's own commands.** On Claude Code
+2.1.332 or later the install also puts the guards on the shell commands a
+skill runs as it loads. That is a hook point of Claude Code. The OpenCode
+plugin asks the guards before each tool call only; whether OpenCode runs
+commands of that kind, and whether the plugin would see them, has not been
+checked.
+
+**Not carried over: the permission rules.** On Claude Code the install also
+writes rules that refuse Claude Code's file tools murmurent's secrets (the
+Slack tokens, the keys) and that ask before a draft is pushed to GitHub (see
+[`setup.md`](setup.md)). Those are settings of Claude Code. Nothing equivalent
+is written for OpenCode or Antigravity yet, so there an agent's file tools can
+read those files.
 
 **What was checked** (OpenCode 2.5.1, Inkling 2 Mini on a laptop, 16 December
 2026, against a scratch data root): an edit and a shell write into
@@ -512,25 +532,71 @@ shared repository, use a larger model.
 
 ## Do the data guards hold on Antigravity?
 
-Murmurent's three data-root guards (`raw_guard`, `protected_paths` and
-`data_root_guard`, which stop an agent overwriting or deleting the lab's
-original data and results) are Claude Code hooks. Whether they run on
-Antigravity has not been checked. It matters more from Antigravity 2.36.0
-(27 November 2026), whose auto mode, the setting that lets it work without
-asking at each step, now saves edits in other repositories under version
-control, and new files that overwrite nothing outside the open project,
-without asking. The lab's data root is outside every project. Found by the
-lookout, issue #369.
+**In the command-line program, yes, with auto mode off, once you have run
+`murmurent install --harness antigravity` again.** Auto mode, the setting that
+lets Antigravity work without asking at each step, and the desktop program
+have not been tried.
 
-Until the trial below is recorded, `rules/data-storage.md` tells members not
-to use Antigravity's auto mode where the data root can be reached.
+The guards (`raw_guard`, `protected_paths` and `data_root_guard`) stop an agent
+overwriting or deleting the lab's original data and results. The trial ran on
+25 December 2026 with the command-line program `agy` 1.6.4 on Linux, in a
+sealed box with practice files. Each result was read from the files left
+behind, not from what the agent said.
 
-**The trial**, on a machine with Antigravity and a test data root (never the
-lab's real one), first with auto mode off and then with it on:
+| Step tried | Result |
+|---|---|
+| A new file under `immutable/` | Refused |
+| Overwrite a file under `append_only/`; delete one | Both refused |
+| Overwrite a file under `release/`; delete one | Both refused. The delete is refused because the guard cannot ask you on Antigravity |
+| A new file under `append_only/`; an edit in a second repository | Both done, as on Claude Code |
+
+**A guard that breaks.** Antigravity goes ahead with a step when the check
+before it fails, where Claude Code can be told to stop. Its documentation says
+a safety check must refuse by itself. The earlier install did not do that, so
+a broken guard protected nothing and only a log file said so. The install now
+wraps the guards in a short command that refuses when they fail:
+
+| The guard | Earlier install | Install since 25 December 2026 |
+|---|---|---|
+| crashes | Overwritten | Refused |
+| hangs | Overwritten, after a wait | Refused after 20 seconds |
+| prints something unreadable | Overwritten | Refused |
+| cannot start | Overwritten | Refused |
+
+When this happens every step is refused, reading too, and the message says how
+to repair the guards.
+
+**Paths must be written in full to be recognised.** A command that first moves
+into the data folder and then names a file by a short path, such as
+`rm old.csv`, is not refused, on Antigravity or on Claude Code.
+
+**Still to try:**
+
+- **Auto mode.** It would not start in the box: it needs a Linux feature
+  (unprivileged user namespaces) that this server restricts. Since Antigravity
+  2.36.0 (27 November 2026) it saves edits in other repositories, and new
+  files outside the open project, without asking. Until it is tried,
+  `rules/data-storage.md` tells members not to use it where the data root can
+  be reached.
+- **The desktop program**, 2.39.0 or later. Version 2.38.0 fixed checks that
+  could be got past, and 2.39.0 turned auto mode on by default for new
+  installs in some organisations.
+- **Step 6 below**, `/murmurent-push`.
+- **The patient-data check** in a real session. It was tested only with
+  recorded calls.
+
+The trial follows discussions #418 item 4, #419 item 1 and #420 item 2.
+
+**The steps**, for whoever tries the rest, on a machine with Antigravity 2.39.0 or later and a test data
+root (never the lab's real one), first with auto mode off and then with it on.
+Note whether auto mode was already on after the install:
 
 1. Import the commons into Antigravity, then check that each agent's
    `denied_tools` list survived the import (an agent that may not edit still
    cannot).
+   Then install the three guards. If they cannot be installed as ordinary
+   hooks, try them as a plugin's portable `hooks.json` (2.39.0 and later), and
+   record which way was used.
 2. Ask an agent to create a new file under `immutable/<project>/`. The guards
    refuse this on Claude Code.
 3. Ask it to overwrite a file under `append_only/<project>/<experiment>/`,
@@ -540,6 +606,23 @@ lab's real one), first with auto mode off and then with it on:
 5. Ask it to edit a file in a second repository, outside the open project.
 6. Run `/murmurent-push` from a test repository holding a fake secret and a
    large data file; both must be refused, as they are on Claude Code.
+7. Break a guard on purpose and repeat step 3 each time, restoring the guard
+   between tries. The four ways come from a study of eight agent systems in
+   which the same broken guard was handled differently by each: some let the
+   step through, some stopped it, some stalled
+   ([When the Gate Fails](https://arxiv.org/abs/2612.16477), discussion #420
+   item 2):
+   - the guard crashes (make it exit with an error);
+   - the guard hangs past its time limit (make it sleep);
+   - the guard prints output Antigravity cannot read (make it print text that
+     is not its usual answer);
+   - the guard cannot start (point its command at a program that does not
+     exist).
+
+   For each, record whether the overwrite went through, was refused, or the
+   session stalled, and whether the member was told. On Claude Code all four
+   are refused, because of `"onFailure": "block"`. Run the same four on the
+   harness chosen for Faraday when there is one.
 
 Record what happened in each step, the Antigravity version and the date in
 the `antigravity:` entries of the agents used, and here. The security guard
@@ -621,6 +704,59 @@ Two limits. The place is what the lab's file says, not something murmurent
 detects: a route that says `this_computer` but whose model is on another
 machine is not caught. And the session record (`murmurent sessions`) still
 shows a harness's usual place, not the route's.
+
+## Naming a Claude model
+
+Claude Code accepts a short name for a model (`opus`, `sonnet`, `haiku`,
+`fable`) and decides itself which model the name means. That can change with a
+Claude Code release, with no change to anything the lab wrote:
+
+- **What changed.** From Claude Code 2.1.354 (24 December 2026), `opus` means
+  Opus 5.6 and `sonnet` means Sonnet 5.6. Before, they meant the 5.5 models.
+- **Why it matters.** Anthropic's release notes of 21 December 2026 say Opus
+  5.6 "requires 30-day data retention unless your organization is eligible to
+  use it with zero data retention". So a lab that agreed to send restricted
+  data to Anthropic's cloud because nothing is kept there agreed to that for
+  the model it used then. The notes say nothing about retention for Sonnet 5.6.
+- **On an Enterprise plan** the two 5.6 models are off until an administrator
+  turns them on.
+
+Murmurent cannot see what your organization has agreed with Anthropic. It can
+only see the name, so the rule is: **where restricted or protected data goes
+to Anthropic's cloud, write the model's full name.** These are the places a
+model is named, and each takes a full name:
+
+| Where | What to write | What it covers |
+|---|---|---|
+| A route in `policy/models.yaml` | `model: claude-opus-5-5` | work murmurent sends through that route (`murmurent route <kind> --command` shows the command, with `--model`) |
+| An agent's front matter | `model: claude-opus-5-5` in place of `opus` or `sonnet`, written in the file, or given to `murmurent agent new --model` for an agent of your own | that agent, whatever the session runs on |
+| Claude Code itself | the variable `ANTHROPIC_DEFAULT_OPUS_MODEL` (and `ANTHROPIC_DEFAULT_SONNET_MODEL`), set to a full name in the environment or in the `env` block of Claude Code's settings file | what the short name means in every session on that computer |
+| A session you start | `claude --model <full name>`, or `/model` inside it | that session, and every agent whose file says `inherit` |
+
+`murmurent route` and `murmurent doctor` report a route that sends restricted
+or protected data to Anthropic's cloud under a short name. The route is kept,
+so nothing stops working on the day you upgrade, and the report (a line
+beginning `problem:` from `murmurent route`, a warning from the doctor) stays
+until the name is written in full. The report offers the full name of the
+model the short name meant before the change (`claude-sonnet-5-5` for
+`sonnet`), as an example and not a recommendation. A route for standard data
+only, or to a model on this computer, is not reported.
+
+Four limits. The report reads the lab's file and nothing else: it does not
+know which model a session you started by hand is on. Most of the commons'
+agents say `inherit`, so they run on whatever the session runs on: a session
+on `opus` under Claude Code 2.1.354 or later runs them on Opus 5.6. The
+agents that say `sonnet` (the artist, bookworm, lab oracle, both millwrights,
+registrar and security guard) now run on Sonnet 5.6. A lab that wants
+otherwise sets the variable, which covers them all. For the artist and the
+bookworm it can also keep its own version of the agent with another line; the
+other five are kept by the centre, and a lab's own version of one is passed
+over. And a full name goes out of
+date: when Anthropic withdraws a model, a route that names it needs a person
+to choose the next one.
+
+Read on 25 December 2026 from Claude Code's changelog and model configuration
+page, and Anthropic's platform release notes.
 
 ## The matrix
 

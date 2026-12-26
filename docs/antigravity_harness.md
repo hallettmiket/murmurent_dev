@@ -211,7 +211,7 @@ CLI share), overwriting only what it wrote last time:
 |---|---|---|
 | Rules (`rules/*.md`, `rules/local/*.md`), the output style, the commons overview | `rules/murmurent_<name>.md` | Each with a `trigger: always_on` front matter; `oracle_schema.md` gets `model_decision` with a sentence saying when to read it. A file over Antigravity's 24,000-byte limit is **skipped and named** rather than cut off (today: `CLAUDE.md`, 25 KB). The total is checked against the 20,000-token budget. |
 | Skills | `skills/<name>` | Links to the commons. A skill marked `disable-model-invocation` (meant to be typed, never chosen by the model) is left out and named, since Antigravity ignores that guard; `--all-skills` links it anyway. |
-| Agents | `agents/<name>.md` | A translated copy: `name` and `description` kept, `model: inherit`, the body (the prompt) unchanged. A `tools` line only when every required tool has a confirmed Antigravity name; today `Glob`, `Grep`, `WebFetch` and `WebSearch` do not, so every agent gets Antigravity's full set, and the report says so once. The fields Antigravity has no place for are listed once. |
+| Agents | `agents/<name>.md` | A translated copy: `name` and `description` kept, `model: inherit`, the body (the prompt) unchanged. A `tools` line with what the agent requires, under Antigravity's names: `read_file` (also for listing and searching folders), `write_file`, `edit_file`, `run_command`, `search_web`. Without that line Antigravity gives an agent no tool that writes a file or runs a command, and with a name it does not know the agent does not start, so a tool with no counterpart is left out and named in the report. Nothing opens a web page by its address; an agent that does so in Claude Code searches the web instead. The fields Antigravity has no place for are listed once. |
 | MCP servers | `mcp_config.json` | The four murmurent servers merged under `mcpServers`; every other server kept. |
 
 | The governance hooks | `hooks.json` | A named hook, `murmurent-governance`, merged in beside the person's own: `PreToolUse` on every tool that can change a file, `PostToolUse` for the audit record, `SessionStart` for the project context and the agents-log line, `PreInvocation` for the session record. All four run `python -m murmurent.hooks.adapter --harness antigravity --event <name>`. |
@@ -248,11 +248,12 @@ widened (an explicit allow would auto-approve the call). Antigravity's
 contract says `decision` is required: `{}`, which the App let pass, was an
 unsupported decision to its command-line tool, which refused every call that
 way on 2026-11-16. When the adapter cannot decide (unreadable input, a crash)
-it gives that same neutral answer. It also writes the audit row
+it refuses the step, and so does the hook command around it when the adapter
+itself crashes, hangs or cannot start. It also writes the audit row
 with the harness, the model and the place, the agents-log line at session
 start, and the prompt into the vault's session record once per prompt. It
-never raises: a guard that throws is treated as allow, and everything else
-is skipped with the reason on stderr when `MURMURENT_HOOK_DEBUG=1`.
+never raises: a guard that throws refuses a step that could change a file, and
+everything else is skipped with the reason on stderr when `MURMURENT_HOOK_DEBUG=1`.
 
 Antigravity's argument names are only partly confirmed (`CommandLine` is
 documented; the file keys `TargetFile`, `AbsolutePath` and the rest come from
@@ -361,6 +362,13 @@ tool, and a tool name murmurent has not met is classed by what it says
 (`edit`, `write`, `create`, `delete`, `command`, `read`) so that a write
 tool under a new name still reaches the guards; a name that says nothing is
 allowed, as before.
+
+On 2026-12-25 the installed agents were tried in `agy` 1.6.4, in a sealed box.
+The blacksmith wrote a file and ran a command, and the guards refused it both
+ways of writing into a practice `immutable/` folder. One limit: `agy -p`, which
+answers one request with nobody there to approve anything, refuses to let a
+plain session call an agent while murmurent's guards are installed. Name the
+agent yourself: `agy --agent blacksmith -p "..."`.
 
 ### The Claude Code assumptions still in the code
 

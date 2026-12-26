@@ -170,6 +170,13 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
             click.echo(f"agent eval: {exc}", err=True)
             sys.exit(2)
     commit = "" if dry_run else _ae.git_commit(repo_root)
+    # Asked once: every record says which Claude Code ran it, so a result can
+    # be read against that version's known faults.
+    claude_version = "" if dry_run else _ae.claude_code_version()
+    if claude_version and _ae.may_be_cut_short(claude_version):
+        click.echo(f"agent eval: warning: Claude Code {claude_version} could return only part "
+                   f"of a reply; {_ae.version_text(_ae.REPLY_WHOLE_FROM)} or later is wanted.",
+                   err=True)
     every: list[_ae.CaseResult] = []
     run_dir = None
     for turn in range(1 if dry_run else repeat):
@@ -194,7 +201,8 @@ def agent_eval(agents: tuple[str, ...], case_ids: tuple[str, ...], set_name: str
                                  agent_base_url=agent_base_url, harness=harness,
                                  guards=guards, agent_model_socket=agent_model_socket,
                                  agent_temperature=agent_temperature,
-                                 agent_short_rules=agent_short_rules)
+                                 agent_short_rules=agent_short_rules,
+                                 claude_version=claude_version)
             except _ae.EvalError as exc:
                 click.echo(f"agent eval: {exc}", err=True)
                 sys.exit(2)

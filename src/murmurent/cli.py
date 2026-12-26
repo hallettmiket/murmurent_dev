@@ -356,6 +356,26 @@ def config_lookout(state: str | None) -> None:
                    "setting decides (murmurent lookout status).")
 
 
+@config_group.command("install-guard",
+                      help="Show, or turn on or off, the check before an agent installs a "
+                           "Python package on this computer (docs/install_guard.md). On "
+                           "unless turned off. Stored in ~/.murmurent/machine.yaml.")
+@click.argument("state", required=False, type=click.Choice(["on", "off"]))
+def config_install_guard(state: str | None) -> None:
+    from .core import watch as _watch
+    from .hooks import install_guard as _ig
+
+    if not state:
+        click.echo("off" if _ig.switched_off() else "on")
+        return
+    path = _watch.set_machine_switch(_ig.SWITCH, state == "on")
+    if state == "off":
+        click.echo(f"The check before a package install is off on this computer ({path}).")
+    else:
+        click.echo(f"The check before a package install is on ({path}): a package an agent "
+                   "installs is looked up on PyPI and in OSV first.")
+
+
 @config_group.command("bookworm-watch",
                       help="Show, or turn on or off, the bookworm's literature watch for "
                            "every repository on this computer. Off wins over any "
@@ -458,8 +478,9 @@ def agent_which(repo: str | None) -> None:
 )
 @click.argument("name")
 @click.option("--description", "-d", default="", help="One-line description of what it does.")
-@click.option("--model", type=click.Choice(["fable", "opus", "sonnet", "haiku"]), default=None,
-              help="Model this agent uses (default: inherit).")
+@click.option("--model", default=None, metavar="MODEL",
+              help="Model this agent uses: fable, opus, sonnet or haiku, or a model's full "
+                   "name such as claude-opus-5-5 (default: inherit).")
 @click.option("--tool", "tools", multiple=True, help="A tool the agent may use (repeatable).")
 def agent_new(name: str, description: str, model: str | None, tools: tuple[str, ...]) -> None:
     from .commands import agent_cmd as _agent_cmd
@@ -1657,13 +1678,16 @@ def experiment_ingest(
     accept: bool,
     dry_run: bool,
 ) -> None:
-    experiment_cmd.cmd_ingest(
-        project_name,
-        slug,
-        source,
-        instrument=instrument,
-        accept=accept,
-        dry_run=dry_run,
+    # Exit 1 when a file was refused (a file already filed is never replaced).
+    raise SystemExit(
+        experiment_cmd.cmd_ingest(
+            project_name,
+            slug,
+            source,
+            instrument=instrument,
+            accept=accept,
+            dry_run=dry_run,
+        )
     )
 
 
@@ -2183,6 +2207,21 @@ def integrity_report_cmd(findings_json: str, out: str, pdf_out: str, title: str)
     _ic.cmd_report(findings_json, out=out, pdf_out=pdf_out, title=title)
 
 
+@integrity_group.command(
+    "kept",
+    help="Set a text beside a rewrite of it and list what the rewrite lost and what it added: numbers, "
+         "names that hold a digit (BRCA1, p53), citations, links, code spans, and LaTeX labels and "
+         "references. For checking that a revision changed the wording and nothing else. Reads the two "
+         "files and nothing more; exits 1 if anything is listed, 2 if a file could not be read.")
+@click.argument("before", type=click.Path())
+@click.argument("after", type=click.Path())
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def integrity_kept_cmd(before: str, after: str, as_json: bool) -> None:
+    from .commands import integrity_cmd as _ic
+
+    _ic.cmd_kept(before, after, as_json=as_json)
+
+
 @cli.command("publish", help="Promote a finding to the group oracle.")
 @click.argument("artefact", type=click.Path())
 @click.option("--to", "destination", required=True)
@@ -2522,6 +2561,76 @@ def oracle_doctor_cmd() -> None:
     if probe.status == _op.PROBE_BLOCKED:
         raise click.ClickException(probe.detail)
     console.print(probe.detail)
+
+
+@oracle_group.command(
+    "review",
+    help="List Oracle entries worth a second look (schema, duplicates, broken "
+         "links, old entries). Reads only; changes no entry.",
+)
+@click.option("--tier", type=click.Choice(["personal", "lab", "both"]), default="personal",
+              show_default=True, help="Which Oracle to review.")
+@click.option("--older-than", "older_than", type=click.IntRange(min=1), default=None,
+              help="List an entry not revisited for more than this many days "
+                   "(default: 365).")
+@click.option("--out", "out_path", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="Also write the report to this new file. Outside your personal vault, "
+                   "findings on entries not marked standard are left out.")
+def oracle_review_cmd(tier: str, older_than: int | None, out_path: Path | None) -> None:
+    """Print a review of the Oracle: proposals for a person to accept or not.
+
+    Reads the entries on disk and nothing else: no entry is edited, renamed
+    or deleted, the vault is not pulled from its remote, and no model or
+    network is used.
+    """
+    from .core import oracle_publish as _op
+    from .core import oracle_review as _rev
+
+    stale_days = older_than or _rev.DEFAULT_STALE_DAYS
+    folders: dict[str, Path] = {}
+    link_roots: dict[str, list[Path]] = {}
+    vault: Path | None = None
+    if tier in ("personal", "both"):
+        try:
+            personal = _op.personal_oracle_dir()
+        except _op.OracleError as exc:
+            raise click.ClickException(str(exc)) from exc
+        folders["personal"] = personal
+        # A link in the vault may name any note of the vault, so links are
+        # looked up in the folder that holds the Oracle folder too, when that
+        # folder is an Obsidian vault (it has a `.obsidian` folder).
+        if (personal.parent / ".obsidian").is_dir():
+            vault = personal.parent
+            link_roots["personal"] = [vault]
+    if tier in ("lab", "both"):
+        try:
+            folders["lab"] = _op.lab_oracle_dir()
+        except Exception as exc:  # noqa: BLE001 - no lab records repository here
+            raise click.ClickException(f"could not find the Lab Oracle: {exc}") from exc
+    for name, folder in folders.items():
+        if not folder.is_dir():
+            raise click.ClickException(f"the {name} Oracle folder does not exist: {folder}")
+
+    result = _rev.review(folders, stale_days=stale_days, link_roots=link_roots)
+    click.echo(_rev.render_report(result, stale_days=stale_days), nl=False)
+
+    if out_path is None:
+        return
+    out_path = out_path.expanduser()
+    if out_path.exists():
+        raise click.ClickException(f"{out_path} already exists; choose a new file name")
+    target = out_path.resolve()
+    for folder in folders.values():
+        if target.is_relative_to(folder.resolve()):
+            raise click.ClickException(
+                "the report is not an entry; write it outside the Oracle folder"
+            )
+    is_in_vault = vault is not None and target.is_relative_to(vault.resolve())
+    out_path.write_text(
+        _rev.render_report(result, stale_days=stale_days, include_sensitive=is_in_vault),
+        encoding="utf-8",
+    )
+    click.echo(f"\nReport written to {out_path}")
 
 
 @oracle_group.command("vault-drafts", help="List personal-vault Oracle drafts awaiting publish.")
@@ -3122,6 +3231,8 @@ from .commands.prospect_cmd import prospect_group as _prospect_group  # noqa: E4
 cli.add_command(_prospect_group)
 from .commands.lookout_cmd import lookout_group as _lookout_group  # noqa: E402
 cli.add_command(_lookout_group)
+from .commands.queue_cmd import queue_group as _queue_group  # noqa: E402
+cli.add_command(_queue_group)
 from .commands.bookworm_cmd import bookworm_group as _bookworm_group  # noqa: E402
 cli.add_command(_bookworm_group)
 from .commands.prompt_cmd import prompt_group as _prompt_group
@@ -3199,6 +3310,12 @@ cli.add_command(_route_command)
 
 from .commands.sessions_cmd import sessions_command as _sessions_command  # noqa: E402
 cli.add_command(_sessions_command)
+
+# Lab in the loop (docs/lab_loop.md): assay formats, and a loop's records.
+from .commands.assay_cmd import assay_group as _assay_group  # noqa: E402
+from .commands.loop_cmd import loop_group as _loop_group  # noqa: E402
+cli.add_command(_assay_group)
+cli.add_command(_loop_group)
 
 
 if __name__ == "__main__":  # pragma: no cover

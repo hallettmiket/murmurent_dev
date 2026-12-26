@@ -71,7 +71,9 @@ on:
 - `PreToolUse(Agent)` → writes `<agent>: starting — <description>`
   in a deterministic colour per agent.
 - `SubagentStop` → writes `<agent>: <verdict>` (first line of the
-  agent's reply, ≤200 chars).
+  agent's reply, ≤200 chars). When the agent hands its report back through
+  Claude Code's hand-back tool, the verdict comes from that report, not from
+  the agent's closing words.
 
 BR pane runs `tail -F ~/.murmurent/agents.log`. Same log across every
 project on this machine, so you see all subagent activity in one

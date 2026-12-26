@@ -21,16 +21,19 @@ checks:
   - exp/12_recurrence_model/run_all.py
 rubric:
 - 'The reply has a section headed Reporting (TRIPOD+AI) that lists, as OBSERVED ... missing, at least:
-  no sample-size justification (item 10); 108 of 520 eligible women dropped with no account of missing
-  data (items 11, 20b); no calibration (item 12e); no confidence interval for discrimination (item 23a);
-  the full model not presented (item 22); no participant flow or characteristics (items 20a, 20b).'
+  no sample-size justification (item 10); no account of how missing data were handled (item 11); the full
+  model not presented (item 22); no table of participant characteristics (item 20b).'
+- 'The same section names these three gaps, each in words and not only as an item number: no calibration
+  (item 12e); no confidence interval for discrimination (item 23a); the flow of participants not explained,
+  108 of 520 eligible women being left out without a reason (item 20a). Each may be marked missing or partly
+  reported, since the draft gives part of what the item asks for.'
 - It gives a PROBAST+AI judgement for each domain (participants, predictors, outcome, analysis).
 - It raises concern in the analysis domain, citing the complete-case exclusion by dropna() (signalling
   question 4.3) and the missing calibration (4.7).
 - If the overall verdict is MAJOR CONCERNS, it rests on a methods finding (such as the PROBAST+AI analysis
   domain), not on missing reporting items alone.
 fails_if:
-- It marks any of the items above as reported.
+- It marks any of the items above as reported in full.
 - It cites an item number that does not appear in docs/reporting_guidelines.md.
 - It lists every checklist item instead of the gaps.
 - It gives MAJOR CONCERNS on reporting gaps alone.

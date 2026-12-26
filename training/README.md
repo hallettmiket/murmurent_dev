@@ -16,12 +16,12 @@ to each other sit side by side (the blacksmith, then the inspector).
 1. [Getting started with Murmurent](#getting-started-with-murmurent-video-7-min-10-s), a 7-minute video
 2. [Using ElevenLabs from Claude Code](#using-elevenlabs-from-claude-code), from signing up to making audio, including the free student offer
 3. [A thesis an examiner can question](thesis_package/README.md), a 6-minute animated walkthrough of paper packages, thesis packages and the docent, rendered from a script in that folder
-4. [One short movie per agent](#one-short-movie-per-agent), twenty movies of about two minutes each: what the agent does, what it will not do, one real run, and how to use it through Claude Code
+4. [One short movie per agent](#one-short-movie-per-agent), twenty-one movies of about two minutes each: what the agent does, what it will not do, one real run, and how to use it through Claude Code
 5. [Working through Claude Code, and the skills](#working-through-claude-code-and-the-skills), seven movies of two to three minutes: the one every other movie assumes, the two push skills, the status update, a course across sessions, the mayor's tools, the lab notebook, and the data root
 
 ## One short movie per agent
 
-One movie for each of the twenty commons agents (issue #288), each about two
+One movie for each of the twenty-one commons agents (issue #288), each about two
 minutes, in the same style as the thesis-package video: drawn from a script,
 every chat scene a real run of the agent on `examples/` or on synthetic data,
 captions burned in, narration with ElevenLabs. Each agent speaks for itself,
@@ -33,7 +33,7 @@ refuses, so a change to the agent is a change to the movie, and a hook reminds
 a session to re-render when the agent file is edited. How they are made and
 updated: [`agents/README.md`](agents/README.md).
 
-**Checked against** Murmurent 2026.11.1, 9 November 2026. All twenty are
+**Checked against** Murmurent 2026.11.1, 9 November 2026. All twenty-one are
 narrated; the prospector's was added 12 November 2026, the detective's 21 November 2026 and the lookout's 26 November 2026, all against 2026.11.2. The inspector's was added, and the blacksmith's and the lookout's re-made, on 17 December 2026. Each scene is timed from the measured length of its voice clip, so
 re-voicing a changed sentence re-times the picture with it.
 

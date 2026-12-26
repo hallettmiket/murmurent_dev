@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import json
 import os
-import posixpath
 import shutil
 import sys
 from pathlib import Path
@@ -42,6 +41,7 @@ from typing import Any
 
 import yaml
 
+from ..hooks._follow import _resolve, absolute_command
 from . import frontmatter as _fm
 from .harness_policy import Harness, InstallPaths, InstallReport, Installed, Profile, ToolEvent
 
@@ -64,51 +64,6 @@ KINDS: dict[str, str] = {"shell": "shell", "bash": "shell", "edit": "edit", "wri
                          "patch": "edit", "read": "read", "glob": "read", "grep": "read", "list": "read"}
 #: ``metadata.files[].status`` and the kind it means.
 STATUS_KIND: dict[str, str] = {"added": "write", "modified": "edit", "deleted": "delete"}
-
-
-def _resolve(path: str, cwd: str) -> str:
-    """An absolute, normalised path, so a relative path or ``..`` cannot slip
-    past a guard that compares against the data root."""
-    if not path:
-        return ""
-    if path.startswith("~"):
-        path = os.path.expanduser(path)
-    if not os.path.isabs(path) and cwd:
-        path = os.path.join(cwd, path)
-    return posixpath.normpath(path)
-
-
-def absolute_command(line: str, cwd: str) -> str:
-    """The shell line with every relative word made absolute against the
-    folder it runs in, following ``cd``, so that ``rm out.csv`` run inside a
-    governed folder is judged as the full path it touches. Used only for
-    judging; the command itself runs unchanged. A line that cannot be parsed
-    is returned as it is, which the guards then judge on its text."""
-    import shlex
-
-    from ..hooks import _shell
-
-    segs = _shell.segments(line)
-    if segs is None:
-        return line
-    cur = cwd
-    out: list[str] = []
-    for seg in segs:
-        if seg[0] == "cd":
-            target = seg[1] if len(seg) > 1 else os.path.expanduser("~")
-            cur = _resolve(target, cur)
-            out.append(shlex.join(["cd", cur]))
-            continue
-        words = [seg[0]]
-        for tok in seg[1:]:
-            bare = tok.lstrip("<>0123456789&")
-            if (tok.startswith("-") or not bare or "=" in tok or bare.startswith("/")
-                    or bare.startswith("$") or "://" in bare):
-                words.append(tok)
-            else:
-                words.append(tok[: len(tok) - len(bare)] + _resolve(bare, cur))
-        out.append(" ".join(w if w and set(w) <= set("<>&|0123456789") else shlex.quote(w) for w in words))
-    return " ; ".join(out)
 
 
 class OpenCodeProfile(Profile):
@@ -279,7 +234,9 @@ class OpenCodeProfile(Profile):
         kind = KINDS.get(action)
         if kind == "shell":
             line = str(inp.get("command") or " && ".join(resources))
-            return [ev("shell", command=absolute_command(line, cwd) if cwd else line)]
+            # As rewritten, and as typed: the guards follow folders, variables
+            # and links in the line as typed.
+            return [ev("shell", command=c) for c in dict.fromkeys([absolute_command(line, cwd) if cwd else line, line])]
         if kind == "read":
             return [ev("read", path=_resolve(r, cwd)) for r in resources] or [ev("read")]
         files = [f for f in (meta.get("files") or []) if isinstance(f, dict) and f.get("file")]

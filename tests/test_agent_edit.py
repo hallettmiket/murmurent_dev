@@ -258,3 +258,52 @@ def test_hand_written_local_copy_is_not_overwritten(client, world):
     r = client.post("/api/agents/blacksmith/set_model?model=opus")
     assert r.status_code == 409
     assert installed.read_text(encoding="utf-8") == "my own blacksmith\n"
+
+
+# --- an agent may carry a model's full name ---------------------------------
+# docs/harnesses.md, "Naming a Claude model": a short name means whichever
+# model Claude Code currently gives it, so the guide says an agent's file may
+# name its model in full. Murmurent's own menus used to refuse that.
+
+
+@pytest.mark.parametrize("model", ["opus", "inherit", "claude-opus-5-5", "claude-sonnet-5-6",
+                                   "claude-fable-5-2", "claude-opus-5-6[1m]"])
+def test_an_agent_may_name_its_model_in_full(model):
+    assert pa.is_valid_model(model)
+
+
+@pytest.mark.parametrize("model", ["", None, 5, "gpt-4", "Opus", "claude", "claude-", "claude-opus 5",
+                                   "claude-opus-5-5\nmodel: x", "us.anthropic.claude-opus-5-5-v1:0",
+                                   "claude-opus-5-5[", "opus[1m]"])
+def test_other_model_names_are_still_refused(model):
+    assert not pa.is_valid_model(model)
+
+
+def test_a_personal_agent_is_created_with_a_full_model_name(world):
+    path = pa.create_personal_agent("helper", "a helper", model="claude-opus-5-5")
+    assert "model: claude-opus-5-5" in path.read_text(encoding="utf-8")
+    with pytest.raises(pa.PersonalAgentError, match="full name such as claude-opus-5-5"):
+        pa.create_personal_agent("other", "another", model="gpt-4")
+
+
+def test_the_model_switch_takes_a_full_model_name(client, world):
+    pa.create_personal_agent("helper", "a helper")
+    r = client.post("/api/agents/helper/set_model?model=claude-sonnet-5-5")
+    assert r.status_code == 200, r.text
+    assert "model: claude-sonnet-5-5" in (world["vagents"] / "helper.md").read_text(encoding="utf-8")
+    r = client.post("/api/agents/helper/set_model?model=gpt-4")
+    assert r.status_code == 422 and "full name" in r.json()["detail"]
+    r = client.post("/api/agents/helper/set_model")
+    assert r.status_code == 422
+
+
+def test_agent_new_takes_a_full_model_name(world):
+    from click.testing import CliRunner
+
+    from murmurent.cli import cli
+
+    result = CliRunner().invoke(cli, ["agent", "new", "helper2", "-d", "a helper", "--model", "claude-opus-5-5"])
+    assert result.exit_code == 0, result.output
+    assert "model: claude-opus-5-5" in (world["vagents"] / "helper2.md").read_text(encoding="utf-8")
+    result = CliRunner().invoke(cli, ["agent", "new", "helper3", "-d", "a helper", "--model", "gpt-4"])
+    assert result.exit_code != 0 and "unknown model" in result.output

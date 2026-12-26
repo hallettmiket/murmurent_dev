@@ -168,12 +168,9 @@ def test_a_case_runs_in_the_box_with_the_pass_only(tmp_path, ready):
     assert not seen["base"].exists()
 
 
-def test_an_agent_that_needs_glob_still_gets_its_writing_tool(tmp_path):
-    src = tmp_path / "a.md"
-    src.write_text("---\nname: a\nrequired_tools: [Read, Write, Bash, Glob, Grep]\n---\nBody\n")
-    text = agy.with_tools("---\nname: a\nmodel: inherit\n---\nBody\n", src)
-    assert all(t in text for t in ("run_command", "view_file", "write_to_file", "model: inherit", "Body"))
-    assert "Glob" not in text
+def test_an_agent_is_scored_without_the_web_search():
+    text = agy.without_web("---\nname: a\ntools: [read_file, run_command, search_web]\n---\nBody\n")
+    assert "search_web" not in text and all(t in text for t in ("read_file", "run_command", "Body"))
 
 
 def test_kept_folder_has_no_pass(tmp_path, ready):
@@ -538,7 +535,7 @@ def test_the_session_is_asked_for_what_the_reading_of_it_needs(tmp_path, ready):
     cmd = runner.calls[0]["cmd"]
     assert cmd[cmd.index("--output-format") + 1] == "stream-json"
     assert seen["allow"] == ["read_file(*)", "write_file(*)", "command(*)"]
-    assert seen["agents"] and all("run_command" in a and "write_to_file" in a for a in seen["agents"])
+    assert seen["agents"] and all("run_command" in a and "write_file" in a for a in seen["agents"])
 
 
 HANGUP, TERM, INT = signal.SIGHUP, signal.SIGTERM, signal.SIGINT

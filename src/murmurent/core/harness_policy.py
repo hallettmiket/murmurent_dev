@@ -36,6 +36,26 @@ from typing import Any, Iterator
 
 import yaml
 
+#: The options every command that starts murmurent's own Python code is given.
+#: Python otherwise looks for a module in the folder the command was started
+#: in before anywhere else, and in whatever folders ``PYTHONPATH`` names. A
+#: hook is started in the folder the session is working in, and a project's own settings file
+#: can set variables for it, so without these a folder called ``murmurent`` in
+#: a repository would be run in place of the installed guards. ``-P`` leaves
+#: the starting folder out; ``-E`` ignores ``PYTHONPATH`` and every other
+#: ``PYTHON*`` variable. (``-I`` would do both and also drop the member's own
+#: package folder, which is where ``pip install --user`` puts murmurent.)
+SAFE_PYTHON: tuple[str, ...] = ("-E", "-P")
+
+#: Set beside ``SAFE_PYTHON``. ``-E`` does not cover ``PYTHONUSERBASE``, which
+#: moves the member's own package folder; an empty value puts it back where
+#: it belongs. (Python inside a virtual environment never reads that folder.)
+#: Not covered: with no ``PYTHONUSERBASE``, Python finds that folder under
+#: ``HOME``, so a changed ``HOME`` still moves it for a Python outside a
+#: virtual environment. A changed ``HOME`` also moves murmurent's own
+#: settings, so it is left with ``PATH`` among the things a hook trusts.
+SAFE_ENV: dict[str, str] = {"PYTHONUSERBASE": ""}
+
 HARNESSES_ENV = "MURMURENT_HARNESSES_FILE"
 HARNESSES_RELATIVE_PATH = Path("policy") / "harnesses.yaml"
 
@@ -178,12 +198,13 @@ class ToolEvent:
         """The same call in Claude Code's hook shape (``tool_name`` +
         ``tool_input``), which is what the guards evaluate. Every harness's
         payload becomes this, so one guard serves them all."""
+        here = {"cwd": self.cwd} if self.cwd else {}
         if self.tool == "shell":
-            return {"tool_name": "Bash", "tool_input": {"command": self.command}}
+            return {"tool_name": "Bash", "tool_input": {"command": self.command}, **here}
         if self.tool == "write":
-            return {"tool_name": "Write", "tool_input": {"file_path": self.path, "content": self.content}}
+            return {"tool_name": "Write", "tool_input": {"file_path": self.path, "content": self.content}, **here}
         if self.tool == "edit":
-            return {"tool_name": "Edit", "tool_input": {"file_path": self.path}}
+            return {"tool_name": "Edit", "tool_input": {"file_path": self.path}, **here}
         if self.tool == "notebook":
             return {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": self.path}}
         if self.tool == "read":

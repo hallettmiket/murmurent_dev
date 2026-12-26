@@ -4,6 +4,7 @@ category: member
 description: 'Patent, IP and data-governance counsel for the centre. Searches global patent databases for genes, proteins, molecules and devices and prepares landscape reports; and rules on whether a project is permitted to move, share, store or publish governed data — PHIPA, data-sharing agreements, REB scope — always from the instrument, never from assumption. Routes freedom-to-operate checks and binding determinations through the Research & Innovation Office.'
 freeze: personal
 model: inherit
+effort: high
 harnesses:
   claude_code:
     status: verified

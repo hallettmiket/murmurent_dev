@@ -89,7 +89,10 @@ def _things_naming(old: Path) -> list[str]:
                          f"reinstall from the new place: uv tool install --python 3.12 --reinstall -e <new folder>")
     except Exception:  # noqa: BLE001
         pass
-    history = Path.home() / ".claude" / "projects" / str(old).replace("/", "-").replace("_", "-")
+    from . import harness_claude_code as _cc
+
+    claude = _cc.config_dir()       # ~/.claude, unless CLAUDE_CONFIG_DIR moves it
+    history = claude / "projects" / str(old).replace("/", "-").replace("_", "-")
     if history.is_dir():
         notes.append(f"Claude Code's session history and memory for {old} are filed under {history}. "
                      "A session opened in the new folder starts without them unless that folder is "
@@ -100,7 +103,7 @@ def _things_naming(old: Path) -> list[str]:
                 notes.append(f"VS Code workspace {ws} names {old.name}; update its folder paths.")
         except OSError:
             pass
-    rules = Path.home() / ".claude" / "rules"
+    rules = claude / "rules"
     for rule in sorted(rules.glob("**/*.md")) if rules.is_dir() else []:
         try:
             if str(old) in rule.read_text(encoding="utf-8"):

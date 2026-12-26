@@ -32,10 +32,11 @@ from ..core.commons import commons_root, commons_source
 
 
 def _cc_dir() -> Path:
-    import os
+    """The folder Claude Code reads on this machine: ``~/.claude`` unless
+    ``CLAUDE_CONFIG_DIR`` (or, for a test, ``MURMURENT_CC_DIR``) says otherwise."""
+    from ..core import harness_claude_code as _cc
 
-    override = os.environ.get("MURMURENT_CC_DIR")
-    return Path(override).expanduser() if override else Path.home() / ".claude"
+    return _cc.config_dir()
 
 
 def _agents_dir() -> Path | None:
@@ -164,11 +165,21 @@ def cmd_setup(*, force: bool = False, show_next_step: bool = True) -> int:
     """
     root = commons_root()
     source = commons_source()
+    from ..core import harness_claude_code as _cc
+
+    folder = _cc.config_folder()
+    if folder.refused:
+        click.echo(f"  x nothing was linked: {folder.refused}", err=True)
+        return 1
     cc = _cc_dir()
 
     click.echo(f"Wiring the murmurent commons from the {source}:")
     click.echo(f"  {root}")
     click.echo(f"into {cc}\n")
+    _cc.make_private(cc)                # a folder made here is the member's alone
+    moved = _cc.folder_note(folder)
+    if moved:
+        click.echo(f"Note: {moved}\n")
 
     if not (root / "agents").is_dir():
         click.echo(

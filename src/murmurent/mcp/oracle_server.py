@@ -87,6 +87,10 @@ class OracleEntry:
     related: list[str]
     body: str                  # markdown body (no frontmatter)
     audience: list[str] = field(default_factory=lambda: ["me"])  # who may read it (#294)
+    # Optional review fields (rules/oracle_schema.md). ``superseded_by`` is the
+    # one a reader must not miss: the entry has been replaced by another.
+    reviewed: str = ""         # YYYY-MM-DD someone last confirmed the entry
+    superseded_by: str = ""    # wikilink to the entry that replaces this one
 
     def to_dict(self, *, include_body: bool = True) -> dict[str, Any]:
         d = asdict(self)
@@ -329,7 +333,16 @@ def _parse_entry(kind: str, path: Path) -> OracleEntry | None:
         related=[str(r) for r in related] if isinstance(related, list) else [],
         body=body,
         audience=_audience(meta),
+        reviewed=_scalar(meta.get("reviewed")),
+        superseded_by=_scalar(meta.get("superseded_by")),
     )
+
+
+def _scalar(value: Any) -> str:
+    """A frontmatter value as text; a one-item list gives its item."""
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    return "" if value is None else str(value)
 
 
 def _audience(meta: dict[str, Any]) -> list[str]:
@@ -620,7 +633,9 @@ def _build_server():  # pragma: no cover - exercised only when mcp is installed
             "source. `oracle_get(path)` fetches one entry (notebooks "
             "tolerate missing frontmatter; personal + lab require it). "
             "`oracle_list` browses everything. `oracle_publish_draft("
-            "slug)` promotes a vault draft to lab. Schema for the "
+            "slug)` promotes a vault draft to lab. An entry whose "
+            "`superseded_by` is set has been replaced: read the entry it "
+            "names and say so. Schema for the "
             "structured tiers: rules/oracle_schema.md."
         ),
     )

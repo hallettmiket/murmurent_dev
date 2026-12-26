@@ -63,7 +63,7 @@ get() {
     if command -v jq >/dev/null 2>&1; then
         echo "$INPUT" | jq -r --arg k "$key" '. | getpath($k | split(".")) // ""' 2>/dev/null
     else
-        echo "$INPUT" | /usr/bin/python3 -c "
+        echo "$INPUT" | /usr/bin/python3 -I -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
@@ -119,17 +119,23 @@ AGENT="$(get tool_input.subagent_type)"
 DESC="$(get tool_input.description)"
 LAST_MSG="$(get last_assistant_message)"
 
-# In the Claude desktop app a subagent returns its report through a
-# SubagentHandback tool call rather than a plain text message, so
-# last_assistant_message arrives empty and the line (and the spoken verdict)
-# would be a bare "done". Fall back to the agent's own transcript: the
-# message in its last SubagentHandback call, else its last text message.
+# A subagent may return its report through a SubagentHandback tool call
+# rather than a plain text message. last_assistant_message then holds only
+# the agent's closing words, if any (Claude Code 2.1.271 and later), or is
+# empty, so the line, the spoken verdict and the count of runs would carry
+# the wrong words or a bare "done". The report is the message of the agent's
+# last SubagentHandback call in its own transcript, and it wins whenever the
+# transcript holds one. With no handback, last_assistant_message stands, and
+# only when that is empty too is the agent's last text message used.
+#   verdict_from_transcript <path> handback   the last handback message, or nothing
+#   verdict_from_transcript <path> any        that, else the last text message
 verdict_from_transcript() {
-    local path="$1"
+    local path="$1" mode="${2:-any}"
     [[ -n "$path" && -f "$path" ]] || return 0
-    /usr/bin/python3 - "$path" <<'PY' 2>/dev/null
+    /usr/bin/python3 -I - "$path" "$mode" <<'PY' 2>/dev/null
 import json, sys
 best = ""
+handback = ""
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     try:
         d = json.loads(line)
@@ -150,13 +156,14 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
             txt = str((part.get("input") or {}).get("message") or "")
             if txt.strip():
                 best = txt
+                handback = txt
         elif part.get("type") == "text" and str(part.get("text") or "").strip():
             best = part["text"]
-print(best)
+print(handback if sys.argv[2] == "handback" else best)
 PY
 }
 
-if [[ "$EVENT" == "SubagentStop" && -z "$(printf '%s' "$LAST_MSG" | tr -d '[:space:]')" ]]; then
+if [[ "$EVENT" == "SubagentStop" ]]; then
     AGENT_TRANSCRIPT="$(get agent_transcript_path)"
     if [[ -z "$AGENT_TRANSCRIPT" ]]; then
         # Derive it: <session transcript dir>/<session id>/subagents/agent-<id>.jsonl
@@ -165,7 +172,12 @@ if [[ "$EVENT" == "SubagentStop" && -z "$(printf '%s' "$LAST_MSG" | tr -d '[:spa
             AGENT_TRANSCRIPT="$(dirname "$SESSION_T")/$(basename "${SESSION_T%.jsonl}")/subagents/agent-${AGENT_ID}.jsonl"
         fi
     fi
-    LAST_MSG="$(verdict_from_transcript "$AGENT_TRANSCRIPT")"
+    HANDBACK_MSG="$(verdict_from_transcript "$AGENT_TRANSCRIPT" handback)"
+    if [[ -n "$(printf '%s' "$HANDBACK_MSG" | tr -d '[:space:]')" ]]; then
+        LAST_MSG="$HANDBACK_MSG"
+    elif [[ -z "$(printf '%s' "$LAST_MSG" | tr -d '[:space:]')" ]]; then
+        LAST_MSG="$(verdict_from_transcript "$AGENT_TRANSCRIPT" any)"
+    fi
 fi
 
 # Deterministic colour per agent name. Hash the name → 1 of N ANSI
@@ -439,7 +451,7 @@ speak_verdict() {
     # sentence for the ear, and anything a person would need to read stays in
     # the log.
     aloud="$(printf '%s' "$full" | grep -m1 -E '^[[:space:]]*[*_]*Aloud:' | sed -E 's/^[[:space:]]*[*_]*Aloud:[*_]*[[:space:]]*//' || true)"
-    clean="$(printf '%s' "${aloud:-$text}" | ALOUD="${aloud:+1}" /usr/bin/python3 -c '
+    clean="$(printf '%s' "${aloud:-$text}" | ALOUD="${aloud:+1}" /usr/bin/python3 -I -c '
 import os, re, sys
 t = sys.stdin.read().strip().splitlines()
 t = t[0] if t else ""
@@ -528,7 +540,7 @@ case "$EVENT" in
         [[ -n "$lang" ]] || exit 0
         lang_name="$(language_voice "$lang" | cut -d'|' -f1)"
         lang_name="${lang_name:-the language with code $lang}"
-        printf '%s' "$lang_name" | /usr/bin/python3 -c '
+        printf '%s' "$lang_name" | /usr/bin/python3 -I -c '
 import json, sys
 name = sys.stdin.read()
 ctx = ("Spoken verdicts on this machine are in " + name + ". Write your Aloud: line "

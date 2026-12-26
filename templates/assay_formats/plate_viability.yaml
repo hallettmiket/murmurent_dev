@@ -1,0 +1,51 @@
+# Assay format: cell viability on a plate. Shipped with murmurent as a starting point:
+# the units, the controls and above all the plate rules are examples, and
+# your group must set them for the way it runs the assay. To change it, copy
+# it into your project (loops/assay_formats/) or your lab records
+# (assay_formats/) and edit the copy; the copy then replaces this one.
+# Guide: docs/lab_loop.md.
+
+assay: plate_viability
+version: 1
+description: >
+  Viability by plate reader. A starting point: edit it to match your assay.
+  One row per well. The raw signal is the reader's own number; the value is
+  the fraction of cells alive relative to the vehicle-only wells of the same
+  plate, which the analysis works out again from the raw signal.
+
+measures:
+  viability: {raw_unit: [RFU, RLU, OD], unit: [fraction_viable]}
+
+# One row is one well: a sample at a dose, on a plate, in one biological
+# repeat (bio_rep) and one repeated well of it (tech_rep).
+row_key: [sample_id, dose_uM, plate, bio_rep, tech_rep]
+
+extra_columns:
+  - {name: dose_uM, type: number, required: true, min: 0,
+     description: concentration the well was treated with; 0 for vehicle only}
+
+# sample: what the memo asked for. reference: the loop's reference set.
+# negative_control: vehicle only. positive_control: a compound known to kill
+# the cells. blank: wells with no cells.
+roles: [sample, reference, positive_control, negative_control, blank]
+
+required_controls: {negative_control: 3, positive_control: 3}
+
+# Examples. Z prime compares the spread of the two controls with the gap
+# between them; 0.5 is the usual lower limit for a screening plate (the usual
+# definition: Zhang, Chung and Oldenburg 1999, doi 10.1177/108705719900400206).
+# `high` is the control that reads HIGH in the raw signal and `low` the one
+# that reads low: here vehicle-only wells are alive and read high, and killed
+# wells read low. This is about the signal, not the biology: for an assay
+# whose kill control gives the larger number, swap the two. A plate whose
+# `high` control does not read above its `low` control fails the rule
+# whatever its score: the controls read the wrong way round.
+# The 3 wells of each control asked for above are the least Z prime can be
+# worked out from, a starting point and not a recommendation: with so few
+# wells a poor plate often passes by chance (with a true Z prime of 0.2,
+# about one plate in four clears 0.5 on 3 wells per control, and about one in
+# thirty on 8). Eight or more per control is where the limit starts to mean
+# something. A control whose wells all read the same number is flagged.
+plate_rules:
+  - {rule: z_prime, high: negative_control, low: positive_control, min: 0.5}
+  - {rule: control_cv, role: negative_control, max: 0.15}

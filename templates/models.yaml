@@ -23,7 +23,10 @@ routes:
   software_build:
     harness: claude_code            # a harness murmurent knows: murmurent harness list
     model: claude-opus-5-5          # the model, as the harness names it; checked at
-                                    # install against the harness's own list, never trusted
+                                    # install against the harness's own list, never trusted.
+                                    # Write the full name, not a short one such as opus:
+                                    # Claude Code decides what a short name means, and that
+                                    # changes (docs/harnesses.md, "Naming a Claude model")
     place: anthropic_cloud          # optional (default: the harness's usual place);
                                     # must be one of the places the harness can reach
     data: [standard, restricted, protected]   # the sensitivity tiers a project may carry

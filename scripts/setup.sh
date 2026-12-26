@@ -32,7 +32,17 @@ export PATH="$HOME/.local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-CC_DIR="$HOME/.claude"
+# Claude Code reads ~/.claude unless CLAUDE_CONFIG_DIR names another folder,
+# and then it reads nothing under ~/.claude. Wire the folder it reads. (A
+# value set only in a settings file's env block is not seen here; `murmurent
+# install` asks Claude Code and finds it.)
+CC_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+if [[ "$CC_DIR" != /* ]]; then
+  echo "CLAUDE_CONFIG_DIR is \"$CC_DIR\", which is not a full path. Claude Code takes it as it" >&2
+  echo "stands, so it reads a different folder from each folder it is started in, and there" >&2
+  echo "is no one folder to install into. Set CLAUDE_CONFIG_DIR to a full path. Nothing was done." >&2
+  exit 1
+fi
 AGENTS_SRC="$REPO_DIR/agents"
 RULES_SRC="$REPO_DIR/rules"
 SKILLS_SRC="$REPO_DIR/skills"
@@ -51,6 +61,14 @@ if [[ ! -d "$AGENTS_SRC" ]]; then
   exit 1
 fi
 
+if [[ "$CC_DIR" != "$HOME/.claude" ]]; then
+  echo "Note: CLAUDE_CONFIG_DIR is set, so Claude Code reads $CC_DIR, not ~/.claude."
+  echo "      Where a line below says ~/.claude, read $CC_DIR."
+fi
+
+# A folder made here is the member's alone, and so is any folder made on the
+# way to it: its settings hold commands that run as them.
+[[ -d "$CC_DIR" ]] || (umask 077 && mkdir -p "$CC_DIR")
 mkdir -p "$CC_DIR/agents"
 
 echo "[1/5] Wiring ~/.claude/agents/ → $AGENTS_SRC/"

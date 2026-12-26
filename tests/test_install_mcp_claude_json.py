@@ -57,7 +57,7 @@ def test_install_preserves_user_added_mcps(fake_home):
     assert data["mcpServers"]["slack"]["command"] == "npx"
     # Murmurent entries are refreshed to current spec (stale stub replaced).
     assert data["mcpServers"]["murmurent-inventory"]["args"] == [
-        "-m", "murmurent.mcp.inventory_server",
+        "-E", "-P", "-m", "murmurent.mcp.inventory_server",
     ]
     # Non-MCP keys preserved.
     assert data["otherKey"] == {"preserved": True}

@@ -12,6 +12,11 @@ Input: A manuscript path (``.tex``, ``.md``, ``.txt``, ``.bib`` or ``.pdf``),
        ``check --json`` printed.
 Output: A report on stdout; exit status 1 when any finding is PROVEN, so an
         agent or a script can stop on it. ``report`` writes the files it names.
+
+``kept`` (lookout report #460, item 7) is the third command here: it sets a
+text beside a rewrite of it and lists every number, citation, link, code span,
+label and reference that went missing or is new. Exit status 1 when anything
+is listed, 2 when a file could not be read.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from pathlib import Path
 import click
 
 from ..core import integrity_check as ic
+from ..core import rewrite_kept as rk
 
 REGISTRY = Path(__file__).resolve().parents[3] / "docs" / "journals.md"
 
@@ -51,3 +57,14 @@ def cmd_report(findings_json: str, *, out: str, pdf_out: str, title: str) -> Non
         except RuntimeError as exc:
             raise click.ClickException(str(exc))
         click.echo(f"wrote {pdf_out} ({n} highlight{'s' if n != 1 else ''})")
+
+
+def cmd_kept(before: str, after: str, *, as_json: bool) -> None:
+    try:
+        result = rk.compare_files(before, after)
+    except rk.KeptError as exc:
+        click.echo(f"integrity kept: {exc}", err=True)
+        sys.exit(2)
+    click.echo(rk.format_result(result, as_json=as_json))
+    if not result.clean:
+        sys.exit(1)

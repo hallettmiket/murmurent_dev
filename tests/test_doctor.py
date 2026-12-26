@@ -16,6 +16,7 @@ import pytest
 from click.testing import CliRunner
 
 from murmurent.cli import cli
+from murmurent.core import harness_claude_code as _cc
 from murmurent.commands import doctor_cmd, setup_cmd
 
 
@@ -62,6 +63,10 @@ def cc_dir(tmp_path, monkeypatch) -> Path:
     cc = tmp_path / "claude"
     cc.mkdir()
     monkeypatch.setenv("MURMURENT_CC_DIR", str(cc))
+    # A healthy install is one in the folder Claude Code reads. Without this
+    # the doctor would rightly warn that the folder named above is not it.
+    from murmurent.core import harness_claude_code as _cc
+    monkeypatch.setattr(_cc, "claude_code_folder", lambda: str(cc))
     return cc
 
 
@@ -70,13 +75,33 @@ def _write_settings(cc: Path, interpreter: str = sys.executable) -> None:
         "hooks": {
             "PreToolUse": [
                 {"matcher": "Write", "hooks": [
-                    {"type": "command", "command": f"{interpreter} -m murmurent.hooks.raw_guard"},
+                    {"type": "command", "command": f"PYTHONUSERBASE= {interpreter} -E -P -m murmurent.hooks.raw_guard"},
                 ]},
+            ],
+            _cc.SKILL_COMMAND_EVENT: [
+                {"matcher": "Bash", "hooks": [
+                    {"type": "command", "command": f"PYTHONUSERBASE= {interpreter} -E -P -m {reg['module']}", "name": reg["label"]},
+                ]}
+                for reg in _cc.HOOK_REGISTRATIONS if reg["event"] == _cc.SKILL_COMMAND_EVENT
             ],
         },
         "mcpServers": {"murmurent-oracle": {"command": "x"}},
+        "permissions": _cc.permission_rules(),
     }
     (cc / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+
+
+def test_missing_permission_rules_warn_and_name_the_fix(commons, cc_dir):
+    _healthy(commons, cc_dir)
+    path = cc_dir / "settings.json"
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    del settings["permissions"]
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    result = CliRunner().invoke(cli, ["doctor"])
+    assert result.exit_code == 0, result.output            # a warning, not a failure
+    assert "permission rules" in result.output
+    assert "murmurent install --hooks" in result.output
+    assert "All checks passed." not in result.output
 
 
 def _healthy(commons: Path, cc: Path) -> None:

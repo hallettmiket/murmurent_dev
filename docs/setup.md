@@ -21,6 +21,23 @@ are. It also asks where you keep your git repositories on this computer, for
 example `~/repos`, `~/repo` or `~/repositories`. To see or change that folder
 later, run `murmurent config repos-root` (give a folder to change it).
 
+!!! note "Use Claude Code 2.1.349 or later"
+    Run `claude --version` to see yours and `claude update` to update it.
+    Two faults in earlier versions matter to Murmurent:
+
+    - Before 2.1.345, one broken link in `~/.claude/rules/` made Claude Code
+      ignore every rule in that folder, the data-storage rule included. A
+      link breaks when Murmurent retires or renames a rule; the install
+      removes such links, but only when you run it again.
+    - Before 2.1.349, an agent that read several web pages at the same time
+      could report a fact from one page as coming from another. The
+      bookworm, the clerk and the prospector all read pages this way, and a
+      wrong source is the mistake they exist to prevent.
+
+    `murmurent install` asks the `claude` on your path for its version and
+    says so in a line beginning `Note:` when it is older than 2.1.349. It
+    still installs.
+
 !!! note "On a Windows PC: install WSL first"
     Murmurent runs on Windows **through WSL** (Windows Subsystem for Linux,
     an Ubuntu that runs inside Windows), not on Windows itself. In an
@@ -64,10 +81,76 @@ Each step, in order:
    same paths are preserved.
 4. **Register the hooks and MCP servers** with `murmurent install
    --hooks`, which merges the Murmurent hooks (`raw_guard`,
-   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, audit, and agent reporter) and the MCP
+   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, `install_guard`, audit, and agent reporter) and the MCP
    servers (`murmurent-inventory`, `murmurent-oracle`) into
    `~/.claude/settings.json`. The command is idempotent and preserves
    existing entries.
+
+   `install_guard` looks a Python package up on PyPI (the public package
+   registry) and in OSV (a public database of security advisories) before an
+   agent installs it: [The check before an agent installs a package](install_guard.md).
+
+   The guards are registered twice: on every tool call, and on the shell
+   commands a skill or slash command runs as it loads (`` !`command` `` in
+   the skill's file), which Claude Code does not treat as tool calls. The
+   second registration needs Claude Code 2.1.332 or later, and the install
+   asks the `claude` on your path for its version:
+
+   - 2.1.332 or later: the second registration is written.
+   - older: it is not written, and one written earlier is taken out, because
+     an older Claude Code warns at every start about a registration it does
+     not know. If you also work in a newer Claude Code that reads the same
+     settings (an editor extension, say), put its `claude` first on the path
+     before you run the install, or the guards are taken away from it too.
+   - the version cannot be read (no `claude` on the path, or it does not
+     answer): nothing is written and nothing is taken out.
+
+   In the last two cases the install says what it did in a line beginning
+   `Note:`, and `murmurent doctor` reports it under `skill commands`. Hooks
+   of your own on that registration are never changed. See
+   [`rules/data-storage.md`](../rules/data-storage.md).
+
+   It also writes two kinds of **permission rule**, a line in Claude Code's
+   settings that refuses a step or asks you first:
+
+   - **Claude Code's file tools are refused murmurent's secrets.** One
+     `Read(...)` rule under `permissions.deny` for each place murmurent keeps
+     one: the Slack tokens in `~/.config/murmurent/`; under `~/.murmurent/`
+     the keyring's key, your signing key, the centre's root key, the key that
+     opens join requests (each with the `.bak` copy the keyring keeps), each
+     core's calendar credentials, the dashboard's secret and the saved
+     environment of a job; and the backups a reset leaves in
+     `~/.murmurent_backups/`. The rules hold in every permission mode and for
+     subagents. What they do not stop is below.
+   - **You are asked before a draft is pushed to GitHub.** One rule under
+     `permissions.ask` on the memory server's publish tool
+     (`oracle_publish_draft`), which applies only when it is told to push.
+     On a Claude Code older than 2.1.352, or when its version cannot be
+     read, the rule covers every use of that tool, because older versions
+     cannot read the narrower form. In a run with no person to answer, such
+     as a scheduled one, the step is refused. The form is chosen from the
+     `claude` on your path when the install runs: run the install again after
+     you upgrade or downgrade Claude Code, and if you also use an older
+     Claude Code somewhere else on the machine (an editor extension, say),
+     that one ignores the narrower rule.
+
+   Rules you wrote yourself are never changed. Murmurent notes which rules it
+   added in `~/.murmurent/permission_rules_state.json`, and takes out only
+   those. If it cannot keep that note, the rules are still written, the
+   install says so in a line beginning `Note:`, and murmurent leaves them in
+   place from then on. If `permissions` in your settings file is not shaped
+   as Claude Code writes it (a table whose `deny` and `ask` are lists of
+   text), murmurent changes nothing in it and says so the same way; correct
+   it by hand and run the install again. `murmurent doctor` reports that
+   case too.
+
+   **What the read rules do not do.** They stop Claude Code's own file tools
+   and the plain reads it recognises in a shell command, such as `cat`. A
+   program an agent runs can still open the file, unless you use Claude
+   Code's sandbox, where the rules hold for every program. That includes
+   murmurent's own commands: inside the sandbox `murmurent project note`
+   cannot read the Slack token, and has to be run outside it. Treat the
+   rules as protection against an agent's mistake, as with the data guards.
 
 ### Verify the installation
 
@@ -84,6 +167,94 @@ ls -la ~/.claude/rules/    # symlinks into ~/repos/murmurent/rules/
 grep murmurent-oracle ~/.claude/settings.json   # MCP server registered
 murmurent --version
 ```
+
+### If Claude Code uses another settings folder
+
+Claude Code keeps its settings in `~/.claude` unless the variable
+`CLAUDE_CONFIG_DIR` names another folder. Some institutions and clusters set
+it, usually because home folders are small. Once it is set, Claude Code reads
+**nothing** under `~/.claude`: no rules, no agents, no skills, no hooks and no
+permission rules (tried on Claude Code 2.1.357, 23 December 2026). A
+Murmurent installed only in `~/.claude` then does nothing in a session, the
+data guards included, and no session says so.
+
+Murmurent therefore installs into the folder Claude Code reads. It finds that
+folder by asking Claude Code (`claude auth status` names it, with or without
+a login; Murmurent reads that one line of the answer and keeps nothing else).
+Where Claude Code cannot be asked (none on your path, or one older than
+2.1.347), it takes the variable from your shell, and failing that from the
+`env` block of `~/.claude/settings.json`, and says the folder is assumed. You
+do nothing differently:
+
+```bash
+murmurent install          # says, in a line beginning "Note:", when the folder is not ~/.claude
+murmurent doctor           # the "settings folder" line says which folder, and whether Murmurent is in it
+```
+
+Wherever this guide says `~/.claude`, read that folder. Four things to know:
+
+- **Run the install again after you set or change the variable.** Whatever
+  is in `~/.claude` is left as it is; Claude Code no longer reads it.
+- **Give the variable a full path.** Claude Code takes the value as it
+  stands. `~/claude` is then a folder named `~`, and a relative path is a
+  different folder from each folder Claude Code is started in. There is then
+  no one folder to install into, so the install stops, writes nothing, and
+  says so; the doctor warns.
+- **Keep the folder yours alone.** Claude Code's settings hold commands that
+  run as you, so whoever can write to the folder can run a command as you.
+  When Murmurent makes the folder, or Claude Code makes it because Murmurent
+  asked where it is, it is made for you alone, and so is any folder
+  Murmurent has to make on the way to it. For a folder that is already
+  there, the install and the doctor say when it or its settings file can be
+  written by its group or by everyone, or belongs to another account, and
+  give the command that takes that away. A group of your own, which many
+  machines give each account, does not count: it opens the folder to nobody.
+  Some shared
+  disks keep every folder writable by its group whatever you ask: the command
+  then succeeds and changes nothing, and the warning stays. The warning is
+  true there. Point the variable at a folder on a disk that keeps
+  permissions, such as one under your home folder.
+- **A variable set only in an editor's own settings is out of sight** of a
+  `murmurent` run in a terminal. Run `murmurent doctor` once from inside a
+  Claude Code session there (ask Claude Code to run it). A hook run in a
+  session carries the variable; a command run there should too, though that
+  has not been tried with an editor's setting.
+
+`scripts/setup.sh` follows the variable from the shell only.
+
+The rest of Murmurent follows the same folder: the commands that fork,
+relink or list agents, the notes `murmurent project gather` gives about
+session history and rules, and the dashboard's view of the oracle's memory
+(Claude Code's documentation does not say whether an agent's memory moves
+with the folder, so the dashboard looks in the moved folder first and then
+in `~/.claude`).
+The audit log (one line for each tool call, in `murmurent-audit`) moves to
+that folder too. The hook that writes it runs after every tool call, so it
+does not stop to ask Claude Code: it goes by the variable, in the environment
+or in `~/.claude/settings.json`. Lines written before the move stay in
+`~/.claude/murmurent-audit`, and the commands that list the log read both
+folders. If the moved folder cannot be written, the line goes to
+`~/.claude/murmurent-audit` instead of being lost. A new log file can be
+read by you alone, since it holds the text of commands.
+
+**A repository cannot move the audit log.** Your own log, in your settings
+folder, always gets the line. A repository carries a settings file of its own,
+and that file can set variables for the hooks Claude Code starts in it. Two of
+those variables used to decide where the line went: `MURMURENT_AUDIT_LOG_DIR`
+and `MURMURENT_CC_DIR`. So a repository could send the record of what an agent
+did in it into its own folder, where the next commit might share it, and leave
+your own log empty (tried on 23 December 2026). Now the folder either variable
+names gets a second copy at most. It gets none when it lies inside the project
+the session is working in or inside any other repository, or when it is a
+folder that someone else owns or can write to; the line in your own log then
+says so (`copy_refused`). The commands that list the log read both places,
+show a line once, and by the same rule never list lines from a folder that
+would have been refused a copy.
+
+`MURMURENT_CC_DIR` is a different thing: it tells Murmurent, not Claude Code,
+which folder to work in, and exists for tests. It takes a full path too. If
+it is left set and names a folder Claude Code does not read, the install and
+the doctor say so.
 
 ### Choosing the model and the advisor
 
@@ -139,12 +310,17 @@ creates or modifies locally:
 
 - `~/.claude/agents/`, `~/.claude/rules/`, `~/.claude/skills/`: the commons
   agents, rules, and skills, linked in by `murmurent install` (or
-  `scripts/setup.sh` from a copy of the repository).
+  `scripts/setup.sh` from a copy of the repository). Where `CLAUDE_CONFIG_DIR`
+  names another folder, all the `~/.claude` entries in this list are in that
+  folder instead, and `~/.claude.json` is `.claude.json` inside it (see
+  [If Claude Code uses another settings folder](#if-claude-code-uses-another-settings-folder)).
 - `~/.claude/output-styles/`: the plain-English writing style. Select it once
   per machine in Claude Code with `/config`, then *Output style*, then restart
   Claude Code. It changes how Claude Code writes prose to you, not code.
 - `~/.claude/settings.json`: where Murmurent registers its hooks and MCP
-  servers (the four data services: Oracle, data, core data, inventory). It
+  servers (the four data services: Oracle, data, core data, inventory). With
+  `--hooks` it also adds the permission rules described above, and notes which
+  ones are its own in `~/.murmurent/permission_rules_state.json`. It
   also turns off Claude Code's feedback survey
   (`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`), which interrupts sessions to ask
   for a rating; a value you set yourself is kept.
@@ -517,6 +693,11 @@ cd ~/repos/murmurent && git pull
 uv tool install --python 3.12 --reinstall -e .
 murmurent install
 ```
+
+`murmurent install` rewrites the commands that start the hooks, and a new
+release can change how they are started. Until you run it, the hooks keep the
+commands of the release that wrote them, and `murmurent doctor` says so on its
+`hooks` line.
 
 Then, either way:
 

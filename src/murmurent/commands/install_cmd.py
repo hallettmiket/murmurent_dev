@@ -43,12 +43,15 @@ def cmd_install(
     """Install hooks + MCP servers into the CC settings file."""
     if not hooks:
         raise click.ClickException("phase 4 supports --hooks only (full install lands in phase 5).")
+    notes: list[str] = []
     try:
-        target, changed = _cc.install(settings_path, backup=backup)
+        target, changed = _cc.install(settings_path, backup=backup, notes=notes)
     except _cc.SettingsUnreadable as exc:
         raise click.ClickException(str(exc))
     if changed:
         click.echo(f"Installed murmurent hooks + MCP into {target}")
     else:
         click.echo(f"{target}: no changes (already installed).")
+    for note in notes:
+        click.echo(f"Note: {note}")
     return target

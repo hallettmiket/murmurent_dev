@@ -14,7 +14,9 @@ Input:   ``--harness <name> --event <PreToolUse|PostToolUse|SessionStart|PreInvo
          and the harness's payload on stdin.
 Output:  The harness's answer on stdout: a deny, or nothing to say.
 
-Failure policy: the guards are the only thing that may refuse. Everything
+Failure policy: the guards are the only thing that may refuse, and a guard
+that breaks refuses the write it could not judge, as on Claude Code
+(``rules/data-storage.md``, point 4). Everything
 else (the audit, the session record, the context) never blocks and never
 raises; a hook that throws would stop the harness, which is worse than a
 missing log line. ``MURMURENT_HOOK_DEBUG=1`` prints the reason on stderr.
@@ -60,15 +62,32 @@ def guards() -> list[tuple[str, Any]]:
     ]
 
 
+#: The kinds of call a guard protects the data from; reading goes on without it.
+MAY_CHANGE_FILES = ("shell", "write", "edit", "notebook")
+BROKEN = {"decision": "deny", "reason": "a murmurent data guard failed on this step, so the step is refused; "
+                                        "a person can check the guards with: murmurent doctor"}
+
+
+#: The data guards' answers while one step is judged.
+_ANSWERED: dict[tuple[str, str] | None, dict[str, Any]] = {}
+
+
 def decide(event: _hp.ToolEvent) -> tuple[dict[str, Any], str]:
     """Run every guard on the event; the first deny wins. Returns the
     decision and the name of the guard that made it ('' for allow)."""
     call = event.as_claude_call()
     for name, evaluate in guards():
+        # A step is judged in each folder it names, for the patient-data
+        # check; the data guards go by the call alone and answer once.
+        seen = (name, json.dumps(call, sort_keys=True, default=str)) if name != "phi_check" else None
         try:
-            decision = evaluate(call)
-        except Exception as exc:  # noqa: BLE001 - a guard that throws must not stop the harness
-            _debug(f"{name} raised {exc!r}; treated as allow")
+            decision = _ANSWERED[seen] if seen in _ANSWERED else evaluate(call)
+            if seen:
+                _ANSWERED[seen] = decision
+        except Exception as exc:  # noqa: BLE001
+            _debug(f"{name} raised {exc!r}")
+            if event.tool in MAY_CHANGE_FILES:
+                return dict(BROKEN), name
             continue
         if decision.get("decision") == "deny":
             return decision, name
@@ -193,17 +212,40 @@ def handle(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, 
     return {}
 
 
-def neutral(harness: str, event_name: str) -> dict[str, Any]:
-    """The answer that leaves the harness to its own rules: what the adapter
-    says when it cannot decide. For a PreToolUse call that is the profile's
-    allow shape (a harness may require a decision field; an empty object
-    was a refusal to Antigravity's command-line tool), and ``{}`` otherwise."""
+def _folders(payload: dict[str, Any]) -> list[str]:
+    """The folder this hook was started in and every folder the call names.
+    Antigravity starts its hooks in its own settings folder and names the
+    project's in the call."""
+    listed = payload.get("workspacePaths")
+    named = [payload.get("cwd"), *(listed if isinstance(listed, list) else [listed])]
+    named = [f.get("path") if isinstance(f, dict) else f for f in named]
+    named = [f.removeprefix("file://") for f in named if isinstance(f, str)]
+    return list(dict.fromkeys([os.getcwd(), *(f for f in named if os.path.isabs(f) and os.path.isdir(f))]))
+
+
+def judge(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """:func:`handle`, for a step in each of its folders, since the
+    patient-data check asks which project it is in: a refusal in one refuses."""
     if event_name != "PreToolUse":
-        return {}
+        return handle(harness, event_name, payload)
+    here = os.getcwd()
+    _ANSWERED.clear()
     try:
-        return _hp.profiles()[harness].from_decision({"decision": "allow"})
-    except Exception:  # noqa: BLE001
-        return {}
+        for folder in _folders(payload):
+            os.chdir(folder)
+            answer = handle(harness, event_name, payload)
+            if answer.get("decision") == "deny":
+                break
+        return answer
+    finally:
+        _ANSWERED.clear()
+        os.chdir(here)
+
+
+def cannot_decide(harness: str, event_name: str) -> dict[str, Any]:
+    """The answer when the adapter itself fails: a refusal before a step,
+    which may be a write to the data, and nothing to say otherwise."""
+    return _hp.profiles()[harness].from_decision(dict(BROKEN)) if event_name == "PreToolUse" else {}
 
 
 def main(argv: list[str] | None = None, stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
@@ -215,20 +257,21 @@ def main(argv: list[str] | None = None, stdin: IO[str] | None = None, stdout: IO
     dst = stdout or sys.stdout
     raw = src.read()
     try:
-        payload = json.loads(raw) if raw.strip() else {}
+        payload = json.loads(raw)
     except json.JSONDecodeError:
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
+        payload = None
+    unreadable = not isinstance(payload, dict)
     if args.harness not in _hp.profiles():
         _debug(f"unknown harness {args.harness!r}; nothing done")
         dst.write("{}")
         return 0
     try:
-        answer = handle(args.harness, args.event, payload)
+        if unreadable and args.event == "PreToolUse":
+            raise ValueError("the harness sent something that is not a call")
+        answer = judge(args.harness, args.event, {} if unreadable else payload)
     except Exception as exc:  # noqa: BLE001 - never stop the harness
         _debug(f"{args.event} failed: {exc!r}")
-        answer = neutral(args.harness, args.event)
+        answer = cannot_decide(args.harness, args.event)
     dst.write(json.dumps(answer))
     return 0
 

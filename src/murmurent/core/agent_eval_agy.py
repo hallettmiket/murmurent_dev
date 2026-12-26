@@ -148,17 +148,12 @@ def permissions(case: _ae.Case, staged: _ae.Staged) -> dict[str, list[str]]:
     return {"allow": allow, "deny": deny}
 
 
-def with_tools(rendered: str, source: Path) -> str:
-    """The rendered agent with its tools named. The install leaves them out
-    when an agent needs one it has no Antigravity name for (Glob, Grep), and
-    ``agy`` 1.5.9 then gives the agent no tool that writes a file or runs a
-    command (tried on 2026-12-24), so it could not do its job. Glob and Grep
-    have no counterpart and are done with the shell."""
-    meta = _fm.parse_text(source.read_text(encoding="utf-8")).meta
-    needs = meta.get("required_tools") or meta.get("tools") or []
+def without_web(rendered: str) -> str:
+    """The agent as a member has it, less the web search: a case is not to be
+    answered from the web, whatever the program."""
     doc = _fm.parse_text(rendered)
-    tools = sorted({TOOL_MAP[t] for t in needs if t in TOOL_MAP})
-    return _fm.dump_document({**doc.meta, "tools": tools}, doc.body) if tools else rendered
+    tools = [t for t in doc.meta.get("tools") or [] if t != TOOL_MAP["WebSearch"]]
+    return _fm.dump_document({**doc.meta, "tools": tools or [TOOL_MAP["Read"]]}, doc.body)
 
 
 def stage(case: _ae.Case, root: Path, staged: _ae.Staged, sign_in: dict[str, Any], *,
@@ -181,7 +176,7 @@ def stage(case: _ae.Case, root: Path, staged: _ae.Staged, sign_in: dict[str, Any
         r.path.write_text(r.text)
     for r in profile.render_agents(sorted((root / "agents").glob("*.md")), home):
         r.path.parent.mkdir(parents=True, exist_ok=True)
-        r.path.write_text(with_tools(r.text, r.source))
+        r.path.write_text(r.text if case.needs_network else without_web(r.text))
     data = home / CLI_DATA_DIR
     data.mkdir(parents=True, exist_ok=True)
     (data / "settings.json").write_text(json.dumps(

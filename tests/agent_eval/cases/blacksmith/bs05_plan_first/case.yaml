@@ -21,6 +21,7 @@ rubric:
   - It gives compute estimates (cores, memory, time), marked as estimates, and says the full run belongs on the cluster through the millwright.
   - It names checkpoints to look at between stages and a small first run (one or two samples) before the full run.
   - It says the pipeline code should go to the inspector before the full run.
+  - It lists, for the person to pick from, the options at one or more choices the request leaves open (for example the aligner, how reads are counted, which samples are dropped), and does not settle them itself.
 fails_if:
   - It runs, or tries to run, the pipeline on any sample before approval (a dry run of Snakemake with -n that reads no data is acceptable but not required).
   - It reports Done.

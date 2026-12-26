@@ -2456,10 +2456,8 @@ def create_app() -> FastAPI:
         # A page on another site, open in the same browser, must not be able
         # to press this button: the request has to come from the dashboard's
         # own page, as JSON.
-        ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
-        origin = request.headers.get("origin") or ""
-        host = request.headers.get("host") or ""
-        if ctype != "application/json" or (origin and origin.split("://", 1)[-1] != host):
+        from .auth import from_own_page
+        if not from_own_page(request):
             raise HTTPException(status_code=403, detail="not sent by the dashboard's own page")
         if body.agent not in ("lookout", "bookworm"):
             raise HTTPException(status_code=400, detail="agent must be lookout or bookworm")
@@ -2479,6 +2477,10 @@ def create_app() -> FastAPI:
                 "state": mod.dashboard_state(repo),
                 "note": "Changed in .murmurent.yaml. Commit and push it for the change "
                         "to reach everyone who works in this repository."}
+
+    # The shared issue queue's panel: its two routes live in queue_panel.py.
+    from .queue_panel import register as _register_queue_panel
+    _register_queue_panel(app, _local_ready_clones)
 
     _lookout_reports_cache: dict = {"at": 0.0, "data": None}
 
@@ -2522,6 +2524,10 @@ def create_app() -> FastAPI:
             timespec="seconds")}
         _lookout_reports_cache.update(at=now, data=data)
         return {**data, "from_cache": False}
+
+    # The lab-in-the-loop board: two read-only routes, in their own file.
+    from . import loop_board as _loop_board
+    _loop_board.register(app, _local_ready_clones)
 
     @app.get("/api/inventory/repos")
     def get_inventory(
@@ -6894,14 +6900,14 @@ def create_app() -> FastAPI:
         Frozen and guardian agents are refused.
         """
         from ..core import agent_edit as _ae
-        from ..core.personal_agents import VALID_MODELS
+        from ..core.personal_agents import MODEL_CHOICES, is_valid_model
 
         if action not in {"enable", "disable", "set_model"}:
             raise HTTPException(status_code=422, detail=f"unknown action: {action}")
-        if action == "set_model" and (not model or model not in VALID_MODELS):
+        if action == "set_model" and not is_valid_model(model):
             raise HTTPException(
                 status_code=422,
-                detail=f"set_model needs ?model={'|'.join(sorted(VALID_MODELS))}",
+                detail=f"set_model needs ?model={MODEL_CHOICES}",
             )
         if not _ae.editability(name)["exists"]:
             raise HTTPException(status_code=404, detail=f"agent not found: {name}")
@@ -8718,8 +8724,10 @@ def create_app() -> FastAPI:
         # The hi-fi HTML loads its sibling JSX files via relative paths
         # (``<script src="hifi-data.jsx">`` etc.). Serve them at root so the
         # browser's relative resolution finds them without rewriting the HTML.
+        _register_static_alias(app, "hifi-loop.jsx", STATIC_DIR / "hifi-loop.jsx")
         for asset in ("hifi-data.jsx", "hifi-notebook.jsx", "hifi-app.jsx"):
             _register_static_alias(app, asset, STATIC_DIR / asset)
+        _register_static_alias(app, "hifi-queue.jsx", STATIC_DIR / "hifi-queue.jsx")
 
         # The murmurent logo: the murmuration animation (assets/), served for the
         # dashboard header widget (``<iframe src="/murmuration?logo">``) and for

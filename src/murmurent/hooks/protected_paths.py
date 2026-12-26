@@ -30,6 +30,12 @@ What gets blocked:
   - Append-redirect (``>>``) into a protected path (still modifies)
   - ``mv`` / ``cp`` / ``rsync`` / ``install`` whose destination is an
     existing protected file
+  - a delete or a change that ``xargs`` or ``parallel`` runs on paths a
+    pipe hands it from a protected root (``find <root> ... | xargs rm``)
+  - a recursive delete, a move, a recursive ``chmod``/``chown`` or a
+    deleting ``find`` aimed at a folder that holds a protected root (the
+    data root, the vault, anything above them), or at a wildcard the shell
+    expands to one (``<data-root>/*``); only where that root exists
 
 What stays allowed:
   - ``Write`` of a new path under a protected root
@@ -54,16 +60,16 @@ import sys
 from pathlib import Path
 from typing import IO, Any
 
-from . import _shell
+from . import _event, _follow, _shell
 
 DEFAULT_DATA_ROOT = Path("~/lab_vm/data").expanduser()
 APPEND_ONLY_SUBDIR = "append_only"
 LEGACY_APPEND_ONLY_SUBDIR = "refined"
 WRITE_TOOLS: frozenset[str] = frozenset({"Write", "Edit", "NotebookEdit"})
 DESTRUCTIVE_COMMANDS: frozenset[str] = frozenset(
-    {"rm", "rmdir", "unlink", "truncate", "shred", "dd", "chmod", "chown"}
+    {"rm", "rmdir", "unlink", "truncate", "shred", "dd", "chmod", "chown", "chgrp"}
 )
-COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "install"})
+COPY_LIKE_COMMANDS: frozenset[str] = frozenset({"cp", "rsync", "scp", "install"})
 
 
 # ---------------------------------------------------------------------------
@@ -134,6 +140,22 @@ def _protected_prefixes() -> list[str]:
     return _dedup_prefixes(_refined_prefixes() + _notebook_prefixes())
 
 
+#: The protected folders of each machine, while one call is judged.
+_LOOKED_UP: dict[str, list[str]] | None = None
+
+
+def _prefixes() -> list[str]:
+    """:func:`_protected_prefixes`, looked up once for a call: a call is
+    judged as typed and with its paths in full."""
+    if _LOOKED_UP is None:
+        return _protected_prefixes()
+    from . import remote_paths
+    host = remote_paths.active_host()
+    if host not in _LOOKED_UP:
+        _LOOKED_UP[host] = _protected_prefixes()
+    return _LOOKED_UP[host]
+
+
 def _dedup_prefixes(paths: list[str]) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
@@ -145,12 +167,19 @@ def _dedup_prefixes(paths: list[str]) -> list[str]:
     return out
 
 
-def _is_protected_path(candidate: str) -> bool:
-    """Lexical 'under any protected prefix' check (no symlink chasing)."""
+def _is_protected_path(candidate: str, prefixes: list[str] | None = None) -> bool:
+    """Lexical 'under any protected prefix' check (no symlink chasing).
+
+    ``prefixes`` are the protected prefixes when the caller already has
+    them; finding the notebook folder reads the machine's settings, so a
+    caller with several paths to judge looks them up once.
+    """
     if not candidate:
         return False
-    expanded = str(Path(candidate).expanduser())
-    for prefix in _protected_prefixes():
+    # os.path.expanduser leaves a "~name" it cannot resolve as it is;
+    # Path.expanduser raises on one, and a file pattern such as '~*' is one.
+    expanded = str(Path(os.path.expanduser(candidate)))
+    for prefix in (_prefixes() if prefixes is None else prefixes):
         if expanded == prefix or expanded.startswith(prefix + "/"):
             return True
     return False
@@ -173,11 +202,30 @@ def _exists(candidate: str) -> bool:
 
 
 def _bash_violation(command: str) -> str:
+    """The rejection reason for ``command`` or for a command text it hands
+    to a shell to run (``bash -c '...'``, ``eval``), or ``""`` if allowed."""
+    reason = _command_violation(command)
+    if reason or not command:
+        return reason
+    inner_texts, complete = _shell.inner_commands_read(command)
+    for inner in inner_texts:
+        reason = _command_violation(inner)
+        if reason:
+            return f"{reason} (in a command handed to a shell to run)"
+    if not complete:
+        for prefix in _prefixes():
+            if prefix in command:
+                return f"{_shell.NOT_FOLLOWED}, and it names the protected path {prefix}"
+    return ""
+
+
+def _command_violation(command: str) -> str:
     """Return the rejection reason for ``command``, or ``""`` if allowed.
 
-    Conservative: when the parser can't make sense of the command (bad
-    quoting, very long pipelines), the hook errs on the side of
-    allowing — we'd rather miss a violation than block legitimate work.
+    Conservative: where the parser can't make sense of a line (a quote
+    that never closes), the hook errs on the side of allowing. We'd rather
+    miss a violation than block legitimate work. The lines it can read are
+    judged as usual.
     """
     if not command or not command.strip():
         return ""
@@ -195,30 +243,90 @@ def _bash_violation(command: str) -> str:
         # `>>` to existing file = append/modify; `>>` to new file = create (ok)
         if _exists(path):
             return f"shell redirect ({op}) would overwrite protected file: {path}"
+    # The same, read with the parser: a redirect with no space after the
+    # ``>``, with something written against the file name, or a ``tee``
+    # that is not the first word after a pipe, which the pattern above does
+    # not see. A new file is still allowed.
+    for op, path in _shell.written_files(command):
+        if _is_protected_path(path) and _exists(path):
+            return f"shell redirect ({op}) would overwrite protected file: {path}"
 
-    segs = _shell.segments(command)
-    if segs is None:
-        # Bad quoting — coarse substring check.
-        for prefix in _protected_prefixes():
+    pipelines, complete = _shell.read(command)
+    if not complete:
+        # Bad quoting: a coarse substring check, and the lines the parser
+        # could read are judged below as well.
+        for prefix in _prefixes():
             if prefix in command and _exists(prefix):
                 return f"command references protected prefix: {prefix}"
-        return ""
-    # Each simple command is judged on its own arguments.
-    for tokens in segs:
-        reason = _segment_violation(tokens)
-        if reason:
-            return reason
+    # Each simple command is judged on its own arguments. A command that
+    # xargs runs is also judged on the paths the pipe hands it.
+    for pipeline in pipelines:
+        for tokens in pipeline:
+            reason = _segment_violation(tokens)
+            if reason:
+                return reason
+    return ""
+
+
+def _reaches_protected(candidate: str, deep: bool, prefixes: list[str] | None = None) -> str:
+    """The protected folder that a delete or change aimed at ``candidate``
+    reaches where :func:`_is_protected_path` sees nothing, else ``""``.
+
+    Two cases. ``candidate`` carries a wildcard (or a ``..``) that brings it
+    into the folder: ``<root>/*``, ``<root>/app*/x``. Or the command is
+    ``deep``, acting on its target and everything beneath it, and
+    ``candidate`` is a folder that holds the protected one: the data root,
+    the vault, or anything above them. Both are refused only where the
+    protected folder is there to be harmed; a host that does not answer
+    counts as holding it.
+    """
+    expanded = os.path.expanduser(candidate or "")
+    if not os.path.isabs(expanded):
+        return ""               # an option, a mode, a relative path: nothing to look up
+    from . import remote_paths
+    for prefix in (_prefixes() if prefixes is None else prefixes):
+        how = _shell.reach(expanded, prefix)
+        if (how == "inside" or (how == "holds" and deep)) and remote_paths.present(prefix):
+            return prefix
     return ""
 
 
 def _segment_violation(tokens: list[str]) -> str:
-    """The rejection reason for one simple command, or ``""``."""
+    """The rejection reason for one simple command, or ``""``.
+
+    A command that xargs or parallel runs is judged on the words the pipe
+    hands it as well (see :func:`_shell.fed`).
+    """
+    looked_up: list[list[str]] = []
+
+    def prefixes() -> list[str]:
+        # Once for the whole command, and only when it has a path to judge.
+        if not looked_up:
+            looked_up.append(_prefixes())
+        return looked_up[0]
+
+    def under(arg: str) -> bool:
+        return _is_protected_path(arg, prefixes())
+
+    def reached(arg: str, deep: bool, what: str) -> str:
+        held = _reaches_protected(arg, deep, prefixes())
+        return f"{what} {arg}, which reaches the protected folder {held}" if held else ""
+
     for arg in _shell.in_place_targets(tokens):
-        if _is_protected_path(arg):
+        if under(arg):
             return f"in-place edit of protected file: {arg}"
+        reason = reached(arg, False, "in-place edit of")
+        if reason:
+            return reason
     for arg in _shell.find_mutation_targets(tokens):
-        if _is_protected_path(arg):
+        if under(arg):
             return f"find that deletes or changes files under protected path: {arg}"
+        reason = reached(arg, True, "find that deletes or changes files under")
+        if reason:
+            if _shell.find_prune_is_void(tokens):
+                reason += ("; -prune does not protect a folder once -delete is used, because"
+                           " -delete handles a folder's contents before the folder itself")
+            return reason + "; start the find inside the folder you mean"
     for i, tok in enumerate(tokens):
         cmd_name = Path(tok).name
         args = tokens[i + 1 :]
@@ -227,28 +335,56 @@ def _segment_violation(tokens: list[str]) -> str:
             # rm/rmdir/truncate/shred/dd/chmod/chown of a protected path
             # is a violation regardless of existence — these always
             # delete or in-place modify.
+            deep = _shell.deep_targets(cmd_name, args)
             for arg in positionals:
-                if _is_protected_path(arg):
+                if under(arg):
                     return f"{cmd_name} on protected path: {arg}"
+                reason = reached(arg, arg in deep, f"{cmd_name} on")
+                if reason:
+                    return reason
         elif cmd_name == "mv":
             # mv SRC... DEST. Two violations: deleting from protected
             # (any positional except the last under protected) OR
             # overwriting at protected destination (last positional
             # under protected AND that path exists).
-            if len(positionals) >= 2:
-                *sources, dest = positionals
+            # (Run by a find -exec, its arguments end at the ";".)
+            moved = [a for a in _shell.until_semicolon(args) if not a.startswith("-")]
+            if len(moved) >= 2:
+                *sources, dest = moved
                 for src in sources:
-                    if _is_protected_path(src):
+                    if under(src):
                         return f"mv would remove protected file: {src}"
-                if _is_protected_path(dest) and _exists(dest):
+                if under(dest) and _exists(dest):
                     return f"mv would overwrite protected file: {dest}"
+            # Moving away a folder that holds the protected one moves it too.
+            for src in _shell.mv_sources(args):
+                reason = reached(src, True, "mv would remove")
+                if reason:
+                    return reason
         elif cmd_name in COPY_LIKE_COMMANDS:
             # cp/rsync/install write to their last positional. Allow if
             # the destination is new; deny if it would overwrite.
-            if positionals:
-                dest = positionals[-1]
-                if _is_protected_path(dest) and _exists(dest):
+            for dest in _shell.copy_destinations(args):
+                if under(dest) and _exists(dest):
                     return f"{cmd_name} would overwrite protected file: {dest}"
+    fed = _shell.fed(tokens, DESTRUCTIVE_COMMANDS | {"mv", "tee"})
+    if fed:
+        what = f"{fed.label} (run on paths handed over a pipe) on"
+        for word, deep in fed.targets:
+            if under(word):
+                return f"{what} protected path: {word}"
+            reason = reached(word, deep, what)
+            if reason:
+                return reason
+    # A copy whose destination is each path a find found or a pipe handed
+    # over: those files exist, so each is overwritten.
+    what = "copy (onto paths that a find or a pipe supplies) on"
+    for word, deep in _shell.copied_onto(tokens, COPY_LIKE_COMMANDS):
+        if under(word):
+            return f"{what} protected path: {word}"
+        reason = reached(word, deep, what)
+        if reason:
+            return reason
     return ""
 
 
@@ -258,7 +394,18 @@ def _segment_violation(tokens: list[str]) -> str:
 
 
 def evaluate(call: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate a tool-call payload and return the CC hook decision dict."""
+    """The decision for a call, as typed and with its paths in full
+    (:mod:`_follow`), whichever is stricter."""
+    global _LOOKED_UP
+    _LOOKED_UP = {}
+    try:
+        return _follow.strictest(_judge, call, _prefixes, new_files=True)
+    finally:
+        _LOOKED_UP = None
+
+
+def _judge(call: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate a tool-call payload as written and return the CC hook decision dict."""
     tool = call.get("tool_name") or call.get("tool") or ""
     args = call.get("tool_input") or call.get("args") or {}
 
@@ -301,10 +448,17 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
                 "decision": "deny",
                 "reason": f"protected path is write-once by lab policy; {reason}",
             }
+        if call.get(_follow.SPELLED_OUT):
+            return {"decision": "allow"}
         # The same rule for a stretch of the command that runs on another
         # machine whose data root is declared (ssh, scp, rsync).
         from . import remote_paths
-        for host, root, view in remote_paths.views(command):
+        # A command for the server may itself be handed to a shell here
+        # (``bash -c "ssh server '...'"``): each such text is looked through too.
+        inner = _shell.inner_commands(command)
+        roots = remote_paths.remote_roots() if inner else {}    # read once, and only when it is needed
+        for host, root, view in (*(found for text in (command, *(t for t in inner if _shell.may_name(t, roots)))
+                                   for found in remote_paths.views(text)), *_follow.far_views(command, roots)):
             with remote_paths.on_host(host, root):
                 reason = _bash_violation(view)
             if reason:
@@ -312,6 +466,18 @@ def evaluate(call: dict[str, Any]) -> dict[str, Any]:
                     "decision": "deny",
                     "reason": f"protected path is write-once by lab policy; on {host}: {reason}",
                 }
+        if not _shell.inner_commands_read(command)[1]:
+            # More was handed to a shell than is followed, so a command for
+            # a server may be among what was not read.
+            for host, root in roots.items():
+                with remote_paths.on_host(host, root):
+                    named = next((p for p in _refined_prefixes() if p in command), "")
+                if named:
+                    return {
+                        "decision": "deny",
+                        "reason": ("protected path is write-once by lab policy; "
+                                   f"on {host}: {_shell.NOT_FOLLOWED}, and it names the protected path {named}"),
+                    }
     return {"decision": "allow"}
 
 
@@ -334,9 +500,9 @@ def main(stdin: IO[str] | None = None, stdout: IO[str] | None = None) -> int:
     if decision.get("decision") == "deny":
         dst.write(json.dumps({
             "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
+                "hookEventName": _event.event_name(call),
                 "permissionDecision": "deny",
-                "permissionDecisionReason": decision.get("reason", ""),
+                "permissionDecisionReason": _event.final(decision.get("reason", "")),
             },
         }))
     return 0

@@ -102,6 +102,22 @@ def _isolate_machine_settings(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_audit_log(monkeypatch, tmp_path):
+    """Keep a test's audit rows out of the log of whoever runs the tests.
+
+    The audit hook always writes the member's own log, wherever
+    ``MURMURENT_AUDIT_LOG_DIR`` points (issue #455), so a test that sets only
+    that variable would add its rows to the developer's real
+    ``~/.claude/murmurent-audit``. A test that gives itself a home folder keeps
+    it; any other test gets a throwaway one for the audit hook alone."""
+    from murmurent.hooks import audit as _audit
+
+    real = Path.home()
+    monkeypatch.setattr(_audit, "_home",
+                        lambda: Path.home() if Path.home() != real else tmp_path / "_audit_home")
+
+
+@pytest.fixture(autouse=True)
 def _isolate_repos_root(monkeypatch, tmp_path):
     """Point ``MURMURENT_REPOS_ROOT`` at a per-test temp dir so anything that creates
     a lab-mgmt repo (``pi-init`` → ``~/repos/wigamig_<lab>``) never writes into the
@@ -132,3 +148,64 @@ def _isolate_systemd_units(monkeypatch, tmp_path):
     test that did not set it wrote pytest temp paths into the lab server's live
     space-scan unit, and the scan of 2026-10-25 ran against an empty data root."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "_xdg_config"))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_code_version(monkeypatch):
+    """The installer asks the ``claude`` on the path for its version, to choose
+    the form of one permission rule. A test must not depend on what is
+    installed on the machine it runs on, so here the version is unknown. A
+    test that needs one sets ``claude_code_version`` again."""
+    from murmurent.core import harness_claude_code as _cc
+    monkeypatch.setattr(_cc, "claude_code_version", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_json(monkeypatch, tmp_path):
+    """Keep the member's own ``~/.claude.json`` out of the tests.
+
+    The installer writes the MCP servers to ``~/.claude.json`` unless told
+    another file, and the entries name the interpreter that is running. A test
+    that installs into a temporary settings file therefore re-pointed the real
+    ``~/.claude.json`` at whatever copy of the repository ran the suite. Here
+    that file is a temporary one, unless the test has moved the home folder
+    itself, in which case its own ``~/.claude.json`` is used as before."""
+    from murmurent.core import harness_claude_code as _cc
+
+    real_home = Path.home()
+
+    def _mcp_file() -> Path:
+        home = Path.home()
+        return tmp_path / "_claude.json" if home == real_home else home / ".claude.json"
+
+    monkeypatch.setattr(_cc, "default_mcp_path", _mcp_file)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_claude_code_folder(monkeypatch):
+    """Setup, the install and the doctor ask where Claude Code keeps its
+    settings: ``CLAUDE_CONFIG_DIR``, and the ``claude`` on the path. A test
+    must not follow either to a real folder on the machine it runs on, so
+    here the variable is unset and Claude Code is never asked. A test that
+    needs one sets it again.
+
+    They also say when that folder can be written by others. Whether a
+    temporary folder can depends on the machine's umask and on its disk (some
+    shared disks keep every folder writable by its group), so that finding
+    is silenced here; the tests about it put the real check back."""
+    from murmurent.core import harness_claude_code as _cc
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(_cc, "claude_code_folder", lambda: None)
+    monkeypatch.setattr(_cc, "_folder_risk", lambda folder, *, moved: "")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_install_guard_cache(monkeypatch, tmp_path):
+    """Keep the package-install guard's remembered answers out of the real
+    ``~/.murmurent/cache`` of whoever runs the tests. The guard keeps them in
+    the member's own home on purpose, whatever ``MURMURENT_HOME`` says
+    (docs/install_guard.md), so a test's made-up answers would otherwise be
+    found by the real guard for a day."""
+    from murmurent.hooks import install_guard as _ig
+
+    monkeypatch.setattr(_ig, "_home", lambda: tmp_path / "_install_guard_home")

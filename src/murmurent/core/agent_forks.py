@@ -82,7 +82,9 @@ def commons_agents_dir() -> Path:
 
 
 def installed_agents_dir() -> Path:
-    """The Claude Code agents dir this machine loads (``~/.claude/agents``).
+    """The Claude Code agents dir this machine loads: ``agents`` in the
+    settings folder Claude Code reads, which is ``~/.claude`` unless
+    ``CLAUDE_CONFIG_DIR`` moves it (docs/setup.md).
 
     Honours ``$MURMURENT_CC_AGENTS_DIR`` so tests (and unusual installs) can
     redirect it without touching the developer's real ``~/.claude``.
@@ -90,7 +92,9 @@ def installed_agents_dir() -> Path:
     override = os.environ.get("MURMURENT_CC_AGENTS_DIR")
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".claude" / "agents"
+    from . import harness_claude_code as _cc
+
+    return _cc.config_dir() / "agents"
 
 
 def _wig_home() -> Path:

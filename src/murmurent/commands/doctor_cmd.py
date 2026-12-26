@@ -27,8 +27,10 @@ you nothing about the third.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -80,8 +82,48 @@ class Check:
 
 
 def _cc_dir() -> Path:
-    override = os.environ.get("MURMURENT_CC_DIR")
-    return Path(override).expanduser() if override else Path.home() / ".claude"
+    """The folder Claude Code reads on this machine, which every check below
+    looks in: ``~/.claude`` unless ``CLAUDE_CONFIG_DIR`` says otherwise."""
+    from ..core import harness_claude_code as _cc
+
+    return _cc.config_dir()
+
+
+def check_settings_folder() -> Check:
+    """Is murmurent installed in the folder Claude Code reads?
+
+    ``CLAUDE_CONFIG_DIR`` moves Claude Code to another settings folder, and it
+    then reads nothing under ``~/.claude``: a member whose murmurent is only
+    there works with no rules, no agents and no data guards, and nothing in
+    a session says so. Not a failure of the doctor's run: a warning."""
+    from ..core import harness_claude_code as _cc
+
+    name = "settings folder"
+    folder = _cc.config_folder()
+    fix = "run: murmurent install"
+    if folder.refused:
+        which = _cc.CONFIG_DIR_OVERRIDE if folder.source == "override" else _cc.CONFIG_DIR_VARIABLE
+        return Check(name, WARN, f"{folder.refused} The other lines here describe {folder.path}, which may "
+                                 "not be the folder Claude Code reads",
+                     f"set {which} to a full path, then {fix}")
+    if folder.source == "override":
+        if folder.problem:
+            return Check(name, WARN, folder.problem,
+                         f"unset {_cc.CONFIG_DIR_OVERRIDE}, then {fix}" if "is set, so" in folder.problem else "")
+        return Check(name, OK, f"murmurent works in {folder.path} ({_cc.CONFIG_DIR_OVERRIDE}), which Claude Code reads")
+    reads = (f"Claude Code reads {folder.path}" if folder.confirmed
+             else f"Claude Code is taken to read {folder.path} (assumed: Claude Code could not be asked)")
+    if folder.moved and not _cc.installed_in(folder.path):
+        where = ("murmurent is installed only in ~/.claude, which Claude Code does not read"
+                 if _cc.installed_in(Path.home() / ".claude") else "murmurent is not installed there")
+        also = f". {folder.problem}" if folder.problem else ""
+        return Check(name, WARN, f"{reads}, not ~/.claude, and {where}: its rules, agents and data guards "
+                                 f"are not in force{also}", fix)
+    if folder.problem:
+        return Check(name, WARN, f"{reads}. {folder.problem}")       # the text carries its own cure
+    if folder.moved:
+        return Check(name, OK, f"{reads}, not ~/.claude, and murmurent is installed there")
+    return Check(name, OK, reads)
 
 
 def _clone_hint(root: Path) -> str:
@@ -246,18 +288,92 @@ def check_links() -> list[Check]:
     return out
 
 
+def _command_text(command: object) -> str:
+    """A hook's command as one line: Claude Code also takes it as a list of words."""
+    if isinstance(command, (list, tuple)):
+        return " ".join(str(word) for word in command)
+    return str(command or "")
+
+
 def _hook_interpreters(settings: dict) -> set[str]:
     found: set[str] = set()
     for groups in (settings.get("hooks") or {}).values():
         for grp in groups or []:
             for h in grp.get("hooks") or []:
-                cmd = str(h.get("command") or "")
+                cmd = _command_text(h.get("command"))
                 if "murmurent.hooks" not in cmd:
                     continue
-                first = cmd.split()[0] if cmd.split() else ""
-                if first and "=" not in first:
+                # The interpreter is the first word that sets no variable.
+                first = next((w for w in cmd.split() if "=" not in w), "")
+                if first:
                     found.add(first)
     return found
+
+
+LOG_SCRIPT = "murmurent_log_agent_event.sh"
+
+
+def _command_words(command: object) -> list[str]:
+    """A hook's command as its words, quotes taken off."""
+    if isinstance(command, (list, tuple)):
+        return [str(word) for word in command]
+    text = str(command or "")
+    try:
+        return shlex.split(text)
+    except ValueError:                      # an open quote: read it as it stands
+        return text.split()
+
+
+def _started_unsafely(hook: object) -> bool:
+    """Is ``hook`` one of murmurent's, started the way an install before
+    ``SAFE_PYTHON`` wrote it: its Python without the options that keep a
+    ``murmurent`` folder in the working folder from being run, or its
+    logging script by a shell that still reads a startup file."""
+    from ..core.harness_policy import SAFE_ENV, SAFE_PYTHON
+
+    if not isinstance(hook, dict):
+        return False
+    words = _command_words(hook.get("command"))
+    if any(w.endswith(LOG_SCRIPT) for w in words):
+        # Past any variables set on the line: ``bash -p`` or ``/bin/bash -p``.
+        rest = [w for i, w in enumerate(words) if not all("=" in x for x in words[:i + 1])]
+        return not (len(rest) >= 2 and Path(rest[0]).name == "bash" and rest[1] == "-p")
+    if "-m" not in words or not any(w.startswith("murmurent.hooks.") for w in words):
+        return False
+    before = set(words[:words.index("-m")])
+    return not (set(SAFE_PYTHON) | {f"{k}={v}" for k, v in SAFE_ENV.items()}) <= before
+
+
+def _each_hook(settings: object):
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    for event, groups in (hooks.items() if isinstance(hooks, dict) else ()):
+        for grp in groups if isinstance(groups, list) else ():
+            inner = grp.get("hooks") if isinstance(grp, dict) else None
+            for h in inner if isinstance(inner, list) else ():
+                yield event, h
+
+
+def _hooks_started_unsafely(settings: dict) -> int:
+    """How many murmurent hooks are started the old way."""
+    return sum(1 for _event, h in _each_hook(settings) if _started_unsafely(h))
+
+
+def _unsafe_hooks_an_install_leaves(settings: dict, version: tuple[int, ...] | None = None) -> list[str]:
+    """The hook point of each old-way hook that ``murmurent install --hooks``
+    would not rewrite, found by running the install's own pass on a copy.
+    An install rewrites the entries it wrote. It leaves a hook under another
+    matcher, a logging script at another path, and at the skill hook point
+    any hook that does not carry murmurent's name there, since each may be
+    the member's own. ``version`` is the Claude Code version the install
+    would see."""
+    from ..core import harness_claude_code as _cc
+
+    trial = copy.deepcopy(settings)
+    try:
+        _cc.ensure_hooks(trial, version)
+    except Exception:                       # a file the install itself cannot read
+        return []
+    return [str(event) for event, h in _each_hook(trial) if _started_unsafely(h)]
 
 
 def check_hooks() -> Check:
@@ -287,6 +403,28 @@ def check_hooks() -> Check:
             f"hooks run under {', '.join(stale)}, murmurent runs under {sys.executable}",
             "run: murmurent install --hooks   (re-pins the hooks to this interpreter)",
         )
+    unsafe = _hooks_started_unsafely(settings)
+    if unsafe:
+        from ..core import harness_claude_code as _cc
+
+        left = _unsafe_hooks_an_install_leaves(settings, _cc.claude_code_version())
+        detail = (f"{unsafe} hook(s) are started the old way, in which the folder a session is working in "
+                  "is searched for murmurent's code before the installed copy")
+        if not left:
+            return Check("hooks", WARN, detail, "run: murmurent install --hooks")
+        where = ", ".join(sorted(set(left)))
+        why = ("an install rewrites only the entries it wrote, and these differ from them "
+               "(another matcher, another path, or no murmurent name)")
+        if len(left) >= unsafe:
+            return Check(
+                "hooks", WARN, f"{detail}; an install leaves them as they are",
+                f"remove them by hand from {settings_path} (under {where}): {why}",
+            )
+        return Check(
+            "hooks", WARN, f"{detail}; an install leaves {len(left)} of them as they are",
+            f"run: murmurent install --hooks   then remove by hand the {len(left)} it leaves in "
+            f"{settings_path} (under {where}): {why}",
+        )
     twice = _project_settings_with_agent_hook()
     if twice:
         return Check(
@@ -297,6 +435,78 @@ def check_hooks() -> Check:
         )
     n_mcp = sum(1 for k in (settings.get("mcpServers") or {}) if str(k).startswith("murmurent"))
     return Check("hooks", OK, f"{len(interpreters)} interpreter, {n_mcp} murmurent MCP servers registered")
+
+
+def check_permission_rules() -> Check:
+    """Are the permission rules of ``murmurent install --hooks`` in place:
+    Claude Code's file tools are refused murmurent's secrets, and a person is
+    asked before a draft is pushed to GitHub. A warning, not a failure: the
+    data guards do not depend on them. It says the rules are written, not
+    that the secrets are safe: a program an agent runs can still open them
+    unless the sandbox is on."""
+    from ..core import harness_claude_code as _cc
+
+    settings_path = _cc_dir() / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):       # unreadable, not text, or not JSON
+        return Check("permission rules", WARN, f"{settings_path} could not be read",
+                     "run: murmurent install --hooks")
+    if isinstance(settings, dict) and not _cc.permissions_readable(settings):
+        return Check("permission rules", WARN,
+                     f"\"permissions\" in {settings_path} is not shaped as Claude Code writes it, so murmurent "
+                     "leaves it alone and its rules are not there",
+                     "make \"permissions\" a table whose \"deny\" and \"ask\" are lists of text, "
+                     "then run: murmurent install --hooks")
+    missing = _cc.missing_permission_rules(settings if isinstance(settings, dict) else {})
+    if missing:
+        return Check("permission rules", WARN,
+                     f"{len(missing)} missing from {settings_path}: Claude Code's file tools could read a "
+                     "murmurent secret, or a draft could be pushed without asking",
+                     "run: murmurent install --hooks")
+    return Check("permission rules", OK,
+                 "written: Claude Code's file tools are refused murmurent's secrets; a push of a draft asks first")
+
+
+def check_skill_command_guards() -> Check:
+    """Do the data guards also judge a shell command that a skill runs as it
+    loads? Claude Code does not send those through the hook the guards have
+    always used; from version 2.1.332 it has a second hook point for them,
+    and ``murmurent install --hooks`` registers the guards there. A warning,
+    not a failure: the guards on ordinary tool calls do not depend on it."""
+    from ..core import harness_claude_code as _cc
+
+    name = "skill commands"
+    first = ".".join(map(str, _cc.SKILL_COMMANDS_FROM))
+    settings_path = _cc_dir() / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):       # unreadable, not text, or not JSON
+        return Check(name, WARN, f"{settings_path} could not be read", "run: murmurent install --hooks")
+    missing = _cc.missing_skill_command_guards(settings if isinstance(settings, dict) else {})
+    version = _cc.claude_code_version()
+    old = version is not None and version < _cc.SKILL_COMMANDS_FROM
+    here = "unknown" if version is None else ".".join(map(str, version))
+    if not missing:
+        if old:
+            return Check(name, WARN,
+                         f"the settings register guards that Claude Code {here} does not know, so it shows a "
+                         f"warning at each start and the guards do not see a skill's commands (needs {first})",
+                         "update Claude Code, or run: murmurent install --hooks   (takes the entries out)")
+        return Check(name, OK, "the guards also judge a command a skill runs as it loads")
+    gap = f"{len(missing)} guard(s) do not see a command a skill runs as it loads"
+    if isinstance(settings, dict) and not _cc.skill_hooks_readable(settings) and not old and version is not None:
+        return Check(name, WARN,
+                     f"{gap}: \"{_cc.SKILL_COMMAND_EVENT}\" under \"hooks\" in {settings_path} is not a list, "
+                     "so murmurent leaves it alone",
+                     f"make \"{_cc.SKILL_COMMAND_EVENT}\" a list (or take it out), then run: murmurent install --hooks")
+    if old:
+        return Check(name, WARN, f"{gap}: Claude Code {here} cannot show it to them (needs {first} or later)",
+                     "update Claude Code, then run: murmurent install --hooks")
+    if version is None:
+        return Check(name, WARN, f"{gap}, and the version of Claude Code could not be read (needs {first} or later)",
+                     "make sure `claude --version` works in this shell, then run: murmurent install --hooks")
+    return Check(name, WARN, gap, "run: murmurent install --hooks")
 
 
 def _project_settings_with_agent_hook(start: Path | None = None) -> str:
@@ -417,6 +627,9 @@ def check_harnesses() -> list[Check]:
         if name == "claude_code":
             out.extend(check_links())
             out.append(check_hooks())
+            out.append(check_settings_folder())
+            out.append(check_permission_rules())
+            out.append(check_skill_command_guards())
             continue
         state = _hp.profiles()[name].installed(Path.home())
         if state.yes:
@@ -430,10 +643,32 @@ def check_harnesses() -> list[Check]:
     return out
 
 
+def check_routes() -> list[Check]:
+    """What is wrong with the lab's routing table (``policy/models.yaml``),
+    one warning for each problem ``murmurent route`` would print: a row that
+    was dropped, or a route that carries restricted or protected data to
+    Anthropic's cloud under a short model name. Nothing when the table is
+    sound or the lab has none. A lab that never runs ``murmurent route``
+    would otherwise not see these."""
+    from ..core import harness_policy as _hp
+    from ..core import route_policy as _rp
+
+    try:
+        harnesses = _hp.load_harnesses()
+        policy = _rp.load_routes(harnesses=harnesses)
+    except Exception as exc:  # noqa: BLE001 (the doctor reports, it does not stop)
+        return [Check("routes", WARN, f"the routing table could not be read: {exc}",
+                      "fix policy/models.yaml in the lab records")]
+    seen = set(harnesses.problems)      # already shown on the harnesses lines
+    return [Check("routes", WARN, problem, "fix policy/models.yaml in the lab records")
+            for problem in policy.problems if problem not in seen]
+
+
 def run_checks() -> list[Check]:
     checks: list[Check] = [check_platform(), check_python(), check_path_tools(), check_version(),
                            check_clone_remote()]
     checks.extend(check_harnesses())
+    checks.extend(check_routes())
     checks.append(check_packaged_commons())
     checks.append(check_repos_root())
     checks.append(check_launcher())

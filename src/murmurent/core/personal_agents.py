@@ -36,6 +36,19 @@ _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 #: Claude Code model aliases an agent may name. ``inherit`` uses whatever model
 #: the calling session runs on.
 VALID_MODELS = {"fable", "opus", "sonnet", "haiku", "inherit"}
+#: A model named in full, as Anthropic names it (``claude-opus-5-5``), with
+#: or without a suffix in square brackets. A short name means whichever model
+#: Claude Code currently gives it; a full name always means the same model
+#: (``docs/harnesses.md``, "Naming a Claude model").
+FULL_MODEL = re.compile(r"claude-[a-z0-9]+(?:-[a-z0-9]+)*(?:\[[a-z0-9]+\])?")
+#: The same, for a message.
+MODEL_CHOICES = f"{'|'.join(sorted(VALID_MODELS))}, or a model's full name such as claude-opus-5-5"
+
+
+def is_valid_model(model: object) -> bool:
+    """Is ``model`` a name an agent file may carry: one of the short names
+    or a model named in full."""
+    return isinstance(model, str) and (model in VALID_MODELS or bool(FULL_MODEL.fullmatch(model)))
 
 #: Default headline-first verdict vocabulary for a fresh agent (rules/headline_first.md).
 DEFAULT_VERDICT = "Done / Failed / Partial"
@@ -286,9 +299,9 @@ def create_personal_agent(
         raise PersonalAgentError(
             f"a personal agent {name!r} already exists at {canonical}.")
 
-    if model is not None and model not in VALID_MODELS:
+    if model is not None and not is_valid_model(model):
         raise PersonalAgentError(
-            f"unknown model {model!r} (choose fable|opus|sonnet|haiku).")
+            f"unknown model {model!r} (choose {MODEL_CHOICES}).")
 
     text = build_agent_md(
         name,

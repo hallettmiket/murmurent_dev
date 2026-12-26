@@ -44,6 +44,7 @@ Effects:
 - Symlinks `frozen` agents from the group registry; copies `personal` agents.
 - Configures `~/.claude/settings.json` with group-derived permissions and MCP servers.
 - Initialises `~/.claude/agent-memory/` for the agents installed.
+- With `--hooks`: registers the data guards, also for commands a skill runs as it loads, and adds permission rules that keep Claude Code's file tools away from Murmurent's secrets. See [Install & setup](setup.md).
 - Links the plain-English writing style into `~/.claude/output-styles/` (select it with `/config` → *Output style*).
 - Turns off Claude Code's feedback survey in `~/.claude/settings.json`, unless you set `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` yourself.
 - Creates the **Murmurent Dashboard** icon (skip with `--no-launcher`). `murmurent launcher` re-creates it; `murmurent launcher --remove` deletes it; `--user <handle>` makes it always open as that handle.
@@ -81,6 +82,7 @@ Stored in `~/.murmurent/machine.yaml`. Each applies to this computer only.
 | `murmurent agent drift [<name>]` | Merge indicator for forks | Per fork: `UP-TO-DATE` / `LOCAL-ONLY` / `UPSTREAM` / `DIVERGED` / `ORPHANED`, plus a summary of forks needing review |
 | `murmurent agent unfork <name> [--force]` | Restore the commons symlink, dropping the personal copy | Prompts if local edits would be lost, unless `--force` |
 | `murmurent agent relink` | Re-link the vault's personal agents (symlinks) + forks (hardlinks) into `~/.claude/agents/` | Run after a vault pull on another machine (`scripts/setup.sh` also runs it). Migrates a legacy `~/.murmurent/agent_forks/` into the vault once; idempotent and non-destructive |
+| `murmurent agent new <name> [-d "..."] [--model M] [--tool T]` | Create a personal agent of your own, kept in your vault. It is never part of the shared set |  |
 
 ### Preferences
 
@@ -107,6 +109,17 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent group-reconcile <group> [--apply]` *PI* | Compare the group's members with its Slack workspace and GitHub repository and report who is missing. `--apply` adds the missing GitHub collaborators; Slack on a free plan cannot invite by program, so it prints the invite link |
 | `murmurent group-remove-member <group> <handle> [--delete] [--yes]` *PI* | Remove a member: out of the group's Slack channel, off its GitHub repository, and marked `removed` in the roster (`--delete` removes the roster file instead) |
 | `murmurent group-init-toolkit <group> [--dir D] [--create-repo OWNER/REPO]` *PI* | Create the group's private toolkit repository, `<group>_toolkit`, where group agents that replace the commons agents live. `--create-repo` also makes the private GitHub repository and records it on the group |
+
+### Members of the lab
+
+| Command | Effect |
+|---|---|
+| `murmurent member list` | List every member with their status |
+| `murmurent member add <handle> --full-name "..."` *PI* | Add a member to the roster, the lab's list of its members |
+| `murmurent member deactivate <handle>` / `activate <handle>` *PI* | Mark a member inactive, or active again |
+| `murmurent request join <project> [--reason "..."]` | Ask the PI to admit you to a project |
+| `murmurent request list [--all]` | Your own requests; with `--all`, every pending one (PI) |
+| `murmurent request approve <id>` / `decline <id> --reason "..."` *PI* | Approve a request, which adds the person to the project, or decline it with a reason |
 
 ### Roles (PI-only commands marked)
 
@@ -168,6 +181,9 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent project note "<text>" [--project <name>] [--dry-run]` | Post a short note (a release note after a push) to the channel this repository's notes belong in: its project's channel, else the lab's; never a shared channel. Prints where it went or why it was not posted. `--dry-run` shows the destination only |
 | `murmurent project channels` | Audit every project's Slack channel: id, name, archived or not, whether the bot is in it; lists repositories in more than one project (a note about one goes to each project's channel) and projects with no channel. Read-only |
 | `murmurent project channel [--project <name>]` | Print the project's Slack channel id, one per line when the repository is in several projects, or fail with the reason (no channel yet) |
+| `murmurent project workspace-check <name>` *PI* | Report which of the project's certified members are in the Slack workspace, and so who still needs the invitation link |
+| `murmurent project invite-guests <name>` *PI* | Invite members from other groups into the project's channel as guests. Where the Slack plan does not allow guests, it prints the invitation link |
+| `murmurent project backfill` / `migrate-charters [--keep]` | For older projects: copy `CHARTER.md` projects into the current project records. `migrate-charters` then deletes each charter file whose copy was checked; `--keep` keeps them |
 | `murmurent project provision-slack <name>` *PI* | Create the project's private Slack channel, named `proj-<name>`, and invite its certified members. Idempotent |
 | `murmurent project rename-slack <name> [--to <channel>]` *PI* | Rename the project's Slack channel to `proj-<name>`, or to the name given. For channels made before 2026.10.0 without the `proj-` prefix (#157) |
 | `murmurent project provision-github <name> [--create] [--org <org>]` *PI* | Give the project's certified members collaborator access on every GitHub repository it lists. Creates nothing unless `--create`, which makes a private `<org>/<name>` repository for a project with no repository yet |
@@ -220,8 +236,42 @@ Experiments follow the lab project structure: `exp/<integer>_<slug>/` in the pro
 | `murmurent experiment new --project <project> --name <slug> [--output-tier append_only\|modifiable]` | Scaffold `exp/<next-int>_<slug>/` with `README.md`, `run_all.py` skeleton, `notebook.md` template; create `$MURMURENT_DATA_ROOT/immutable/<project>/<exp>/` and the output folder in the chosen tier (`append_only/` by default, `modifiable/` for working data that may change; the repository's `.murmurent.yaml` may set `output_tier:` as its default); open `notebook.md` in Obsidian |
 | `murmurent experiment list [--project <project>]` | List experiments and their `status` |
 | `murmurent experiment status <project> <slug> --set <state>` | Update the `status` field on a notebook entry |
-| `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. |
+| `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. **A file already filed is never replaced**, in either folder: the same name with the same content is left alone and reported; the same name with different content is refused for that file, the rest are still filed, and the command exits 1. To file a new version, give it a new name ending in the next number (`plate.csv`, then `plate_2.csv`). Two files in `<source>` with one name (in different sub-folders) would land on the same name, so both are refused; `--dry-run` warns of this. |
 | `murmurent experiment attach <project> <slug> <file>` | Place a documentation file (photo of paper notebook page, sketch) into the appropriate subfolder; downsamples camera photos; never used for data files |
+
+### Lab in the loop
+
+A **loop** is one question worked in cycles of design, make, test and analyze.
+Bench work is asked for in a written **job memo** and comes back as a table in
+an **assay format**, a file that says which columns, units and controls a
+result must hold. Full page: [Lab in the loop](lab_loop.md). The four commands
+marked **terminal** sign a record: they show what is being signed, ask, and
+refuse when no person is at a terminal to answer. Every command takes
+`--repo PATH` (default: the repository the current folder is in).
+
+| Command | Effect |
+|---|---|
+| `murmurent assay list [--json]` | The assay formats this project can use, with version and source: the project (`loops/assay_formats/`), the lab's records, or murmurent (`plate_viability`, `qpcr`, `binding`). A file that looks like a format and is not read as one (`.yml`, capital letters, a link that leads nowhere, a folder) is listed as "not read", and the command exits 1 |
+| `murmurent assay show <name> [--header] [--json]` | What a result table for that assay must hold; `--header` prints the first line of a blank table |
+| `murmurent assay new <name>` | Start a format in `loops/assay_formats/<name>.yaml` as a commented file to edit; never replaces one |
+| `murmurent assay check <table.csv> --assay <name> [--memo ID] [--samples CSV] [--json]` | Check a table against a format. Prints `OK`, `OK WITH FLAGS`, `FAILED RUN` or `NOT ACCEPTED`, a verdict for each plate, every problem and every flag. Exits 0, 0, 3, 1. Changes nothing. In a protected project, or one whose sensitivity is not on record, it prints nothing a row holds |
+| `murmurent loop new <loop> [--project P] [--kind hypothesis\|selection] [--question T] [--designated @h ...] [--involvement people_led\|shared]` | Start a loop: `loops/<loop>/loop.md`, an empty reference set, and cycle 1 with its experiment folder `exp/<n>_<loop>_c01/`. Needs the data root and a project record with a sensitivity. Refuses `model_driven`, which is not built |
+| `murmurent loop approve [<loop>]` | **Terminal.** The project's lead signs the loop record |
+| `murmurent loop design [<loop>]` | Start the current cycle's `design.md` from the template and print which agent to ask for what |
+| `murmurent loop audited [<loop>] --verdict <line> --report <file>` | Record the adversary's audit of the design as it stands: the verdict line, a copy of the report, the fingerprint of what was audited. A design changed afterwards needs a new audit |
+| `murmurent loop approve [<loop>] --design [--reason T]` | **Terminal.** A designated member signs the design. Signing again after a first return is recorded as an amendment and needs `--reason` |
+| `murmurent loop memo new [<loop>] --stage make\|test --assay <name> --assign <who> [--to member\|lab\|core\|remote_lab] [--due D] [--protocol PATH] [--reagent R ...] [--agreement T] [--request-id ID] [--predictions F] [--repeat-of ID]` | Write a draft memo (`C01-T1`: cycle 1, first test memo) and its sample list. Needs a signed design |
+| `murmurent loop memo list [<loop>] [--cycle N] [--json]`, `murmurent loop memo show <memo>` | The memos of a cycle and the state of each; one memo with its signature, history and the first line of the table to send back |
+| `murmurent loop memo counsel <memo> --verdict <line>` | Record the lawyer's verdict on what a memo sends out of the project |
+| `murmurent loop approve [<loop>] --memo <memo>` | **Terminal.** A designated member signs the memo; the lead, for work that leaves the project |
+| `murmurent loop memo send <memo>` | Signed to sent. Compares the memo's reagents with the lab's stock by name. Work leaving the project needs its agreement, counsel and the lead's signature first |
+| `murmurent loop memo agree\|start <memo>`, `murmurent loop memo propose <memo> --change T --reason T`, `murmurent loop memo decline <memo> --reason T` | The person the memo is for agrees, starts, proposes a change to the protocol, or declines |
+| `murmurent loop return <memo> [<table.csv>] [--original PATH ...] [--report FILE] [--supersedes K --reason T]` | File what came back, where the data root is: originals to `immutable/<project>/<exp>/<memo>/return_<k>/`; the table, the two parts of the report and a manifest to the same path under `append_only/`. **Nothing already filed is ever replaced**; a corrected file is a new numbered return that names the one it replaces (`--supersedes`). A table that is not UTF-8 text, and a link among the originals, are refused before anything is filed. The table is checked; exits 0 for `OK` and `OK WITH FLAGS`, 3 for `FAILED RUN`, 1 for `NOT ACCEPTED`, and the files are filed whatever the verdict |
+| `murmurent loop memo accept <memo> [--close-failed \| --admit-despite-failure] [--reason T]` | **Terminal.** A designated member who did not do the work signs the return: accepted, closed as a failed run (kept out of the primary analysis), or a failed run admitted as a recorded deviation by a second designated member with a written reason |
+| `murmurent loop analyze [<loop>] [--with-reading]` | Build the next **context pack**: one numbered folder under `append_only/`, never overwritten, holding the question, the signed design, every memo and return of the cycle with its final state, each admitted table and the first part of each report. `--with-reading` builds a second pack that adds the researchers' reading, after the primary analysis is written. Starts no agent and no model |
+| `murmurent loop decide [<loop>] --next\|--repeat\|--stop --reason T [--outcome complete\|failed\|inconclusive]` | **Terminal.** End the cycle: writes and signs `decision.md`, writes a pointer under `decisions/`, sets the notebook's `status`, and opens the next cycle unless stopping. What would stop the next cycle from opening is asked before anything is signed; if the command signs and then stops, running it again opens the cycle and signs nothing twice |
+| `murmurent loop status [<loop>] [--json]` | Where each loop stands: cycle, stage, what is signed, who it waits on. Worked out from the records each time |
+| `murmurent loop check [<loop>] [--json]` | Check every record against its rules: what is missing, what is unsigned, which signature a later change has undone. Where the data root can be reached, each filed table is checked again against its assay format and compared with what its manifest and its memo's history say. Exits 1 on a problem. Changes nothing |
 
 ### Lab notebook
 
@@ -307,7 +357,7 @@ Finalisation runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `exp
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent freeze <project> --purpose <text> [--include-raw]` | Compute manifest, create tag, encrypt bundle. Tag created only after PI approves the manifest PR. | Project lead initiates; PI approves |
+| `murmurent freeze create <project> --purpose <text> [--include-raw]` | Compute manifest, create tag, encrypt bundle. Tag created only after PI approves the manifest PR. | Project lead initiates; PI approves |
 | `murmurent freeze list <project>` | List past freezes with their purposes and dates | Anyone with project access |
 | `murmurent freeze restore <project> <tag> [--to <path>]` | Extract a freeze into a temp location for inspection (read-only; never modifies the live project) | Anyone with project access |
 
@@ -358,6 +408,27 @@ The full workflow is in [Assembling a question](assembling_a_question.md).
 
 The full guide is [Running long jobs](run_launcher.md).
 
+### The shared issue queue
+
+Issues a project member marked ready, taken one at a time by a member's own
+Claude Code session in a separate copy of the repository, and returned as a
+draft pull request for a different person to review. Guide:
+[`issue_queue.md`](issue_queue.md).
+
+| Command | What it does |
+|---|---|
+| `murmurent queue status [path]` | `RUN` or `STOP` with every reason; exit 0 and 1. `RUN` needs `queue: on` in `.murmurent.yaml` on the default branch on GitHub, a rule on that branch that requires a pull request with an approving review, sensitivity `standard` across the marker and every project that lists the repository, and `gh` signed in with write permission. |
+| `murmurent queue on` / `off` | Write the switch into `.murmurent.yaml`, keeping its comments; `on` also creates the four labels. Takes effect once merged into the default branch. |
+| `murmurent queue list [--json]` | Ready, claimed (until when), needs review, needs a person, and not ready. An issue with no valid stamp is shown by number and reason only. Finds labelled issues, issues with a queue comment in the last 30 days, and issues this computer picked. Reads only. |
+| `murmurent queue ready <issue>... [--long]` | Show each issue's title and text as a session would be given them, with what the website hides and every link, ask, and stamp what was shown. Terminal only; an edit to the issue undoes the stamp. |
+| `murmurent queue show <issue> [--json]` | One issue's place in the queue, and its record and report if this computer picked it. |
+| `murmurent queue pick <issue> [--lease 4h]` | Claim the issue (four hours unless set, at most 24), make a worktree at `.claude/worktrees/issue-<n>` on branch `queue/issue-<n>`, and print the task. |
+| `murmurent queue renew <issue> [--lease 4h]` / `release <issue>` | Hold the issue longer, or give it back at once. |
+| `murmurent queue submit <issue> [--tests "..."] [--unsure "..."] [--yes-names]` | Read the claim again, check every commit on the branch, show the names and addresses the commits carry and wait for a yes (asked at the terminal, or given with `--yes-names`; with neither it stops), push the commit that was checked, open a draft pull request, post the report. A branch the check stops is not pushed; exit 1. Safe to run again. |
+| `murmurent queue submit <issue> --needs-person "..."` / `--failed "..."` | End the run with a question or a reason. Nothing is pushed. |
+| `murmurent queue submit <issue> --dry-run` / `--json` | Show what would be pushed and posted and change nothing / print the report's fields. |
+| `murmurent queue clean <issue> [--discard]` | Remove the issue's worktree and local branch. Refuses to lose work that exists nowhere else unless `--discard`. |
+
 ### Funding search (the Prospector)
 
 The deterministic half of the [prospector](agents.md#prospector). Guide:
@@ -385,6 +456,12 @@ repository's own watch list. Guide: [`lookout.md`](lookout.md).
 | `murmurent lookout sources [path]` | Print what a run may read, one per line (`page`, `video` or `search`, tab-separated). Only from an approved list in a repository where the lookout runs; otherwise nothing, and exit 1. `--videos` prints the channels in the form `scripts/lookout_videos.py` reads. |
 | `murmurent lookout approve [path]` | Show every page, channel and search and ask; then stamp the list as approved. Terminal only. |
 | `murmurent config lookout [on\|off]` | Show, or turn on or off, for every repository on this computer; off wins. |
+| `murmurent config install-guard [on\|off]` | Show, or turn on or off, the check before an agent installs a Python package on this computer. On unless turned off. Guide: [`install_guard.md`](install_guard.md). |
+| `murmurent lookout report where` | Say whether the next report will be a GitHub discussion or an issue, with the address. |
+| `murmurent lookout report post --title T --body-file F` | File a report and print its address. |
+| `murmurent lookout report list [--limit N]` / `view <url>` | The newest reports first, or one report with its comments. |
+| `murmurent lookout report comment <url> --body-file F` | Add a comment to a report. |
+| `murmurent lookout report move-issues [--dry-run]` | Copy each open issue labelled `lookout` into a discussion, then close the issue with the new address. |
 
 ### The Bookworm's literature watch
 
@@ -417,6 +494,7 @@ of the lab records repository (`templates/clusters.yaml` is an example).
 | `murmurent cluster policy [--cluster c]` | The cluster's settings: account, partitions, storage tiers, polling. |
 | `murmurent cluster submit [--name n] [--cores N] [--gpus N] [--memory 32G] [--time 2h] [--out dir] [--output-tier append_only\|modifiable] -- <command>` | Copy this folder to the cluster, run the command as a job, start a watcher. Results come back to the experiment's output folder in its tier. |
 | `murmurent cluster status [<id>]` | Where a job stands (asks the scheduler), or every cluster job. |
+| `murmurent cluster jobs [--all]` | Every cluster job, newest last. The same as `cluster status` with no job named; `--all` includes jobs that ended long ago. |
 | `murmurent cluster watch <id> [--once]` | Poll until the job ends; then copy results back and post to Slack. |
 | `murmurent cluster cancel <id>` | Ask the scheduler to stop a job. |
 | `murmurent cluster fetch <id> [--to dir]` | Copy a job's results and log back here (never overwrites). |
@@ -490,6 +568,11 @@ else `$MURMURENT_INSTITUTION_PACK`, else the centre's `unique_name` under
 | `murmurent institution init <unique_name> --name ... --domain ... [--seed-thesis]` | Scaffold a pack; `--seed-thesis` writes `procedures/thesis_examination.yaml` from the seed built into murmurent. Never overwrites. |
 | `murmurent institution validate [--pack P]` | Every fact has `source` and `date_read`, every source is inside the pack's domains, dates parse; lists stale facts. Exits 1 on an error. |
 | `murmurent institution show <office\|procedure\|holiday\|term\|deadline\|course\|letterhead\|packs> [key]` | One thing from the pack with its source, date and age note; `Unknown` with the nearest facts when absent. |
+| `murmurent institution recall <question>` | What the pack already holds on a question, best match first. |
+| `murmurent institution lookup <question> [--max-pages N]` | Look for pages on the institution's own site that mention the question, without a web search. |
+| `murmurent institution learn <question> --answer A --source URL [--evidence E]` | Remember a fact read on one of the institution's pages. The page is fetched and must state it. `--office`, `--title` and `--email` record an office holder instead. |
+| `murmurent institution learn-rule <policy> --id I --says TEXT --source URL` | Remember a rule, quoted as the page words it. |
+| `murmurent institution verify <key>` | Re-read one remembered fact from its page now, and renew its date if the page still says so. |
 | `murmurent institution review <file> [--level undergraduate\|graduate] [--term T] [--html OUT] [--markdown]` | A whole course outline: the term day by day (every date with the outline's events, the pack's holidays and deadlines, and the cutoffs the rules imply), then every policy for the level, the schedule against the pack's holidays and non-instructional days, the grade weights, what is unclear. Writes an HTML report (default `outputs/clerk/<name>_review.html`); exits 1 on a `Fix`. |
 | `murmurent institution check <file> [--pack P]` | Office holders, emails, postal codes, colours and fonts in a document against the pack. `Correct / Fix / Unknown` per finding; exits 1 on a `Fix`. |
 | `murmurent institution date <YYYY-MM-DD> --days N [--pack P]` | N working days before (negative) or after the date, skipping weekends and the pack's holidays; says which holidays it skipped. `--days 0` moves a holiday to the next working day. |
@@ -503,6 +586,7 @@ else `$MURMURENT_INSTITUTION_PACK`, else the centre's `unique_name` under
 |---|---|
 | `murmurent space scan [project] [--no-checksums]` | Look through one project's repositories and data folders and list what could be deleted, compressed, moved or asked about, most pressing first. Reads sizes, dates, owners and names; changes nothing. The table is kept in `~/.murmurent/space/`, readable by you only |
 | `murmurent space show [project] [--category C] [--owner O] [--min-size 10G] [--all]` | The table from the last scan: emergencies, the top three, then every row waiting for a decision |
+| `murmurent space rows [--project P] [--category C] [--suggestion S] [--owner O] [--min-size 10G] [--limit N] [--offset N] [--json]` | Rows waiting for a decision, largest first, a page at a time |
 | `murmurent space decide <row> keep\|delete\|mothball\|compress\|move\|undo [--note …]` | Record your decision on one row. Nothing is carried out; see `carry-out` |
 | `murmurent space carry-out [project] [--row N] [--to <place>] [--apply]` | Carry out mothball, compress and move decisions: copy, check the copy against fingerprints of the original, and log it. Shows the plan unless `--apply` is given. Never removes an original |
 | `murmurent space removable [project]` | Originals a person may now remove: those whose copy was checked, and rows decided `delete`. Projects with a keep-until date in the future are listed as held. Removes nothing |
@@ -531,7 +615,7 @@ The full guide is [Tidying a project's space](space_table.md).
 | Command | Effect |
 |---|---|
 | `murmurent onboard <group> --profile <profile>` | One-shot setup for a new member: clone Murmurent, install agents per profile, configure MCP, generate age key, push key + member profile via PR |
-| `murmurent doctor` | Check the local install and print the one command that fixes each problem: Python version, whether `pip`/`python` on PATH match the interpreter murmurent runs under, agent/rule/skill links into the commons (including dangling ones), registered hooks and their interpreter, whether a clone's `origin` can still `git pull`, whether the Murmurent Dashboard icon exists, and whether this machine has the lab's records repository or, if not, whether your GitHub account can get it (invitation waiting, expired, never sent, or `gh` signed in as another account). Exit 0 = healthy (warnings allowed), 1 = something failed |
+| `murmurent doctor` | Check the local install and print the one command that fixes each problem: Python version, whether `pip`/`python` on PATH match the interpreter murmurent runs under, agent/rule/skill links into the commons (including dangling ones), registered hooks and their interpreter, the guards for commands a skill runs as it loads (`skill commands`), the permission rules that protect Murmurent's secrets, whether a clone's `origin` can still `git pull`, whether the Murmurent Dashboard icon exists, and whether this machine has the lab's records repository or, if not, whether your GitHub account can get it (invitation waiting, expired, never sent, or `gh` signed in as another account). Exit 0 = healthy (warnings allowed), 1 = something failed |
 | `murmurent offboard --member @<handle>` *PI* | Mirror of onboard: revoke roles, release from projects, archive age key, mark profile alumni |
 
 ### This machine
@@ -569,6 +653,7 @@ Guide: [The Oracle](oracle-workflow.md).
 |---|---|
 | `murmurent oracle path` | Print where your personal Oracle is on this machine |
 | `murmurent oracle doctor` | Check that murmurent can read your Obsidian vault; names the macOS Full Disk Access problem on an iCloud vault |
+| `murmurent oracle review [--tier personal\|lab\|both] [--older-than DAYS] [--out FILE]` | List entries worth a second look: schema problems, likely duplicates, links that point at nothing, old entries nobody has revisited. Reads only; each finding is a proposal |
 | `murmurent oracle vault-drafts` | List the drafts in your vault that are waiting to be published |
 | `murmurent oracle publish <slug> [--push] [--dry-run]` | Publish a vault draft to the Lab Oracle. Refuses `restricted` and `protected` entries |
 | `murmurent oracle drafts` | List Lab Oracle entries awaiting approval |
@@ -660,7 +745,8 @@ Note: `provision` is no longer a CLI command; it is a tool on the `inventory` MC
 | `murmurent cite fetch <file> [--out ledger.md] [--email] [--resolver]` | For every DOI, PMID and arXiv ID, whether the paper can be read in full and where: Unpaywall, Europe PMC, PubMed Central, the bioRxiv or medRxiv preprint, the publisher's page (a bot check is `BLOCKED`, a paywall `ABSTRACT ONLY`), the library's link (`--resolver`, else `MURMURENT_LIBRARY_RESOLVER`, else the institution pack's `library.yaml`). Writes the reading ledger the bookworm reports from; always exits 0. `--json` for agents |
 | `murmurent integrity check <manuscript> [--journal NAME \| --issn ISSN]` | The detective's deterministic checks on a `.tex`, `.md`, `.txt`, `.bib` or `.pdf`: every citation through the registries, every data accession at its archive, the availability wording, leftover language-model phrases, the journal in DOAJ and `docs/journals.md`. Findings in four tiers, `PROVEN / SUSPECTED / NOTED / CLEAN`; exits 1 on a `PROVEN` one. `--json` for the detective. Guide: `docs/integrity.md` |
 | `murmurent integrity report <findings.json> [--out page.html] [--pdf-out copy.pdf]` | The manuscript's own text with every finding highlighted where it sits, as a self-contained HTML page; for a PDF, the same as highlight annotations in a copy of the PDF (needs PyMuPDF) |
-| `murmurent audit <target>` | Invoke `adversary` on a path or PR |
+| `murmurent integrity kept <before> <after> [--json]` | Set a text beside a rewrite of it and list every number, name that holds a digit, citation, link, code span, label and reference that the rewrite lost or added. Reads the two files only. Exits 1 when anything is listed, 2 when a file could not be read. The scribe runs it on every revision. See [`integrity.md`](integrity.md). |
+| `murmurent audit run <target>` | Invoke `adversary` on a path or PR |
 | `murmurent publish <artefact> --to <oracle>` | Promote a finding to the group oracle |
 | `murmurent request-sea --to <member> --kind <skill\|experiment\|analysis> --description <...>` | File an SEA request on the group request board |
 | `murmurent review <PR-url>` | Open a review session |
@@ -745,6 +831,27 @@ Computed SHA-256 checksums.
 Set $MURMURENT_DATA_ROOT/immutable/brca_imaging/3_titration/ to chmod a-w (read-only).
 Updated immutable_data and checksums in exp/3_titration/notebook.md.
 ```
+
+Running it again on the same folder copies nothing and says so: a file that is
+already filed is never replaced. If a file of the same name has changed, it is
+refused with a line such as the one below, the other files are still filed,
+and the command exits 1:
+
+```
+NOT COPIED: 1 files. Nothing already filed was replaced.
+  plate.csv: a different file of this name is already filed at
+  $MURMURENT_DATA_ROOT/immutable/brca_imaging/3_titration/plate.csv. It was not
+  replaced. If this is a new version, give it a new name ending in the next
+  number (plate_2.csv) and ingest again.
+```
+
+If an ingest is stopped part-way (Ctrl-C, a closed terminal, a full disk), run
+it again: files that were finished are left alone and the rest are filed. A
+file being copied has a working name that starts with a dot and ends in
+`.partial-` and some letters, and gets its real name only once the whole copy
+has been checked. If the program was killed, the terminal was closed or the
+computer went down mid-copy, such a working file may be left behind. It is not
+a filed copy, a later ingest ignores it, and it may be removed.
 
 ### Reagent check before tomorrow's experiment
 

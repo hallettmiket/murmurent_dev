@@ -1,0 +1,13 @@
+memo,sample_id,role,dose_uM,measure,raw_value,raw_unit,value,unit,censor,plate,well,run_id,instrument,bio_rep,tech_rep,qc,performed_by,performed_on,note
+C01-T1,SYNTHETIC_ref_01,reference,1,viability,71.0,RFU,0.71,fraction_viable,none,SYNTHETIC_P1,B2,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_ref_01,reference,10,viability,34.0,RFU,0.34,fraction_viable,none,SYNTHETIC_P1,B3,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_cmpd_01,sample,1,viability,88.0,RFU,0.88,fraction_viable,none,SYNTHETIC_P1,C2,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_cmpd_01,sample,10,viability,55.0,RFU,0.55,fraction_viable,none,SYNTHETIC_P1,C3,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_cmpd_02,sample,1,viability,97.0,RFU,0.97,fraction_viable,none,SYNTHETIC_P1,D2,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_cmpd_02,sample,10,viability,93.0,RFU,0.93,fraction_viable,none,SYNTHETIC_P1,D3,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,flag,@bench,2026-12-01,SYNTHETIC: bubble seen in this well
+C01-T1,SYNTHETIC_vehicle,negative_control,0,viability,100.0,RFU,1.0,fraction_viable,none,SYNTHETIC_P1,E2,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_vehicle,negative_control,0,viability,110.0,RFU,1.1,fraction_viable,none,SYNTHETIC_P1,E3,SYNTHETIC_run_1,SYNTHETIC_reader,1,2,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_vehicle,negative_control,0,viability,90.0,RFU,0.9,fraction_viable,none,SYNTHETIC_P1,E4,SYNTHETIC_run_1,SYNTHETIC_reader,1,3,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_kill,positive_control,10,viability,10.0,RFU,0.1,fraction_viable,none,SYNTHETIC_P1,F2,SYNTHETIC_run_1,SYNTHETIC_reader,1,1,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_kill,positive_control,10,viability,12.0,RFU,0.12,fraction_viable,none,SYNTHETIC_P1,F3,SYNTHETIC_run_1,SYNTHETIC_reader,1,2,pass,@bench,2026-12-01,
+C01-T1,SYNTHETIC_kill,positive_control,10,viability,8.0,RFU,0.08,fraction_viable,none,SYNTHETIC_P1,F4,SYNTHETIC_run_1,SYNTHETIC_reader,1,3,pass,@bench,2026-12-01,

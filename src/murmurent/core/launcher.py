@@ -20,6 +20,7 @@ pretending.
 from __future__ import annotations
 
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,8 @@ from pathlib import Path
 APP_NAME = "Murmurent Dashboard"
 PORT = 8770
 ICON_NAME = "murmurent_app_icon.png"
+MAC_JOB = "org.murmurent.dashboard.server"   # the server's name in launchd
+MAC_SUPPORT = "Library/Application Support/murmurent"   # under the home folder
 
 MAC = "darwin"
 LINUX = "linux"
@@ -97,21 +100,69 @@ def _linux_paths() -> dict[str, Path]:
     }
 
 
-def _launcher_script(shebang: str, open_cmd: str, notify: str, user: str) -> str:
+def _who(user: str) -> str:
+    """The shell line that says whose dashboard it is."""
+    return (f'MURMURENT_USER="{user}"' if user else
+            'MURMURENT_USER="$(head -1 "$HOME/.murmurent/user" 2>/dev/null | tr -d \'[:space:]\')"')
+
+
+# How the script starts the server on Linux: as its own child, which it then
+# waits for.
+_START_CHILD = """nohup "$PROGRAM" dashboard --hifi --port "$PORT" > "$LOG" 2>&1 &
+SERVER=$!
+"""
+_CHILD_GONE = """  kill -0 "$SERVER" 2>/dev/null || break
+"""
+_WAIT_CHILD = """    # Stay alive until the server stops (Ctrl+C has no terminal here; the
+    # dashboard's stop button or `murmurent dashboard --stop` ends it).
+    wait "$SERVER"
+"""
+
+# How it starts the server on a Mac: launchd, the system's own service
+# manager, runs the server script. `kickstart` starts the job if launchd
+# already knows it, and leaves a running one alone; `bootstrap` tells launchd
+# about it the first time after a login, which also starts it.
+_START_LAUNCHD = f"""if [ ! -f "$HOME/{MAC_SUPPORT}/dashboard_server.sh" ]; then
+  notify "Some of the icon's files are missing. To make it again, run: murmurent launcher"
+  exit 1
+fi
+JOB="gui/$(id -u)/{MAC_JOB}"
+start_server() {{
+  launchctl kickstart "$JOB" >/dev/null 2>&1 && return
+  WHY="$(launchctl bootstrap "${{JOB%/*}}" "$HOME/{MAC_SUPPORT}/{MAC_JOB}.plist" 2>&1)" \\
+    || echo "launchd could not start the dashboard: $WHY. Run: murmurent launcher" >> "$LOG"
+}}
+start_server
+STARTS=1
+"""
+# A start does nothing while an earlier dashboard is still shutting down, so
+# ask once more when launchd says nothing is running. Twice stopped is a failure.
+_JOB_STOPPED = """  if launchctl print "$JOB" 2>/dev/null | grep -q "^.state = not running"; then
+    [ "$STARTS" -ge 2 ] && break
+    start_server
+    STARTS=2
+  fi
+"""
+
+
+def _launcher_script(shebang: str, open_cmd: str, notify: str, user: str,
+                     *, launchd: bool = False) -> str:
     """The shell script the icon runs: open the dashboard if it is already up,
     otherwise start it in the background and open it when it answers.
 
-    The script then stays running until the server stops. On a Mac the system
-    ends an app's leftover background processes as soon as the app's own
-    process exits, so a launcher that started the server and exited took the
-    server down with it a few seconds after the login page appeared, and the
-    sign-in click failed with "Network error: Failed to fetch" (#235). While
-    the script waits, the app counts as running, so a second click on the icon
-    does not open the browser again; the dashboard is at the usual address.
+    On a Mac (``launchd=True``) the server must not be a child of this script.
+    The system ends an app's leftover processes as soon as the app exits, so a
+    script that started the server and exited took the server down with it
+    (#235); and a script that waited for the server kept the app "running", so
+    macOS answered every later click on the icon with error -1712 and never
+    ran the script again. Started by launchd, the server belongs to no app:
+    the script opens the browser and exits, and each click runs it afresh.
     """
+    start = _START_LAUNCHD if launchd else _START_CHILD
+    gone = _JOB_STOPPED if launchd else _CHILD_GONE
+    wait = "" if launchd else _WAIT_CHILD
+    tries = 100 if launchd else 30   # each is 0.3 s
     program = murmurent_program()
-    who = (f'MURMURENT_USER="{user}"' if user else
-           'MURMURENT_USER="$(head -1 "$HOME/.murmurent/user" 2>/dev/null | tr -d \'[:space:]\')"')
     return f"""{shebang}
 # Murmurent Dashboard launcher, written by `murmurent launcher`.
 # Re-run `murmurent launcher` after moving or reinstalling murmurent.
@@ -134,24 +185,17 @@ if [ ! -x "$PROGRAM" ]; then
   exit 1
 fi
 
-{who}
+{_who(user)}
 export MURMURENT_USER
 mkdir -p "$HOME/.murmurent"
-nohup "$PROGRAM" dashboard --hifi --port "$PORT" > "$LOG" 2>&1 &
-SERVER=$!
-
-for i in $(seq 1 30); do
+{start}
+for i in $(seq 1 {tries}); do
   sleep 0.3
   if healthy; then
     {open_cmd} "$URL" >/dev/null 2>&1
-    # Stay alive until the server stops (Ctrl+C has no terminal here; the
-    # dashboard's stop button or `murmurent dashboard --stop` ends it). If
-    # this script exited now, the system would end the server with it.
-    wait "$SERVER"
-    exit 0
+{wait}    exit 0
   fi
-  kill -0 "$SERVER" 2>/dev/null || break
-done
+{gone}done
 notify "The dashboard did not start. Details are in ~/.murmurent/dashboard.log"
 exit 1
 """
@@ -175,6 +219,43 @@ _PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 """
+
+
+def _mac_support_files() -> dict[str, Path]:
+    """The server script and launchd's description of it. They are kept out of
+    the app, so that an icon someone moves or renames still works."""
+    d = Path.home() / MAC_SUPPORT
+    return {"server": d / "dashboard_server.sh", "job": d / f"{MAC_JOB}.plist"}
+
+
+def _write_mac_job(user: str) -> list[Path]:
+    """Write what launchd runs.
+
+    Not in ``~/Library/LaunchAgents``, where the system would start the
+    dashboard at every login. There is no ``KeepAlive``, so a stopped dashboard
+    stays stopped. ``AbandonProcessGroup`` leaves alone whatever the dashboard
+    itself started (an editor window, say) when it stops.
+
+    launchd reads the description once and keeps it until the person logs out,
+    so a change to it would be ignored until then. Put changes in the server
+    script instead; if the description itself must change, change ``MAC_JOB``.
+    """
+    f = _mac_support_files()
+    f["server"].parent.mkdir(parents=True, exist_ok=True)
+    f["server"].write_text(f"""#!/bin/zsh -l
+# Run by launchd for the Murmurent Dashboard icon; written by `murmurent launcher`.
+{_who(user)}
+export MURMURENT_USER
+exec "{murmurent_program()}" dashboard --hifi --port {PORT} > "$HOME/.murmurent/dashboard.log" 2>&1
+""", encoding="utf-8")
+    f["job"].write_bytes(plistlib.dumps({
+        "Label": MAC_JOB,
+        "ProgramArguments": ["/bin/zsh", "-l", str(f["server"])],
+        "RunAtLoad": True,
+        "ProcessType": "Interactive",
+        "AbandonProcessGroup": True,
+    }))
+    return list(f.values())
 
 
 def _mac_icon(png: Path, resources: Path) -> bool:
@@ -212,8 +293,9 @@ def _create_mac(user: str) -> LauncherResult:
     script.write_text(_launcher_script(
         "#!/bin/zsh -l", "open",
         "osascript -e \"display notification \\\"$1\\\" with title \\\"Murmurent Dashboard\\\"\" "
-        ">/dev/null 2>&1 || true;", user), encoding="utf-8")
+        ">/dev/null 2>&1 || true;", user, launchd=True), encoding="utf-8")
     script.chmod(0o755)
+    support = _write_mac_job(user)
     (app / "Contents" / "Info.plist").write_text(_PLIST, encoding="utf-8")
     (app / "Contents" / "PkgInfo").write_text("APPL????", encoding="utf-8")
     png = icon_source()
@@ -221,7 +303,7 @@ def _create_mac(user: str) -> LauncherResult:
     if shutil.which("xattr"):
         subprocess.run(["xattr", "-cr", str(app)], capture_output=True, check=False)
     return LauncherResult(
-        platform=MAC, supported=True, present=True, location=app, files=[app],
+        platform=MAC, supported=True, present=True, location=app, files=[app, *support],
         note="" if has_icon else "made with the default icon",
     )
 
@@ -303,6 +385,14 @@ def remove(*, platform: str | None = None) -> LauncherResult:
         if app.is_dir():
             shutil.rmtree(app)
             removed.append(app)
+        support = _mac_support_files()
+        for f in support.values():
+            if f.is_file():
+                f.unlink()
+                removed.append(f)
+        folder = support["job"].parent
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
     elif plat == LINUX:
         for f in _linux_paths().values():
             if f.is_file():

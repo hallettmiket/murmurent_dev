@@ -182,4 +182,4 @@ def test_install_registers_data_mcp(tmp_path):
     data = json.loads(settings.read_text())
     assert "murmurent-data" in data["mcpServers"]
     spec = data["mcpServers"]["murmurent-data"]
-    assert spec["args"] == ["-m", "murmurent.mcp.data_server"]
+    assert spec["args"] == ["-E", "-P", "-m", "murmurent.mcp.data_server"]

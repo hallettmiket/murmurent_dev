@@ -48,7 +48,26 @@ murmurent launcher --remove   # delete it
 
 `murmurent doctor` says whether the icon is there. The icon opens
 `http://127.0.0.1:8770/`, starting the dashboard first if it is not already
-running.
+running. Click it as often as you like: each click opens the page again.
+Closing the page leaves the dashboard running; stop it with the stop button in
+its top bar or with `murmurent dashboard --stop`.
+
+**On a Mac, if clicking the icon does nothing** while the dashboard is running,
+the icon was made by an earlier version of murmurent. Make it again, and stop
+the old dashboard once:
+
+```bash
+murmurent launcher
+```
+
+```bash
+murmurent dashboard --stop
+```
+
+Then click the icon. On a Mac the icon hands the dashboard to `launchd`, the
+system's own program for running things in the background, so the dashboard
+does not depend on the icon staying open. It does not start by itself when you
+log in.
 
 ## What the dashboard shows
 
@@ -68,6 +87,15 @@ At a high level, it shows:
   has not been turned off with a **🔭 lookout** badge: green when it runs,
   amber when it is waiting for approval, grey when it is stopped. Details:
   [Turning it off](lookout.md#turning-it-off).
+- your **lab-in-the-loop projects**: for each loop in a ready repository on
+  this computer, the cycle, its four stages and its memos. See
+  [Lab in the loop on the dashboard](#lab-in-the-loop-on-the-dashboard).
+- **the shared issue queue**: for one project at a time, each of its
+  repositories on this computer with a play or pause button and the queue as
+  three lanes of cards: ready, in a session, and submitted. Play and pause are
+  the queue's switch for a repository. They start no session, no agent and no
+  job, and the panel never marks an issue ready or takes one. Details:
+  [On the dashboard](issue_queue.md#on-the-dashboard).
 
 **Which projects you see.** Exactly the ones you are on: every project that
 lists you as a member or lead, in any lab, plus any project you hold a project
@@ -102,7 +130,31 @@ you can work from whichever you prefer. A few concrete pairs:
 | Projects and repos panel, **Make ready** button | `murmurent repo adopt` |
 | Machines panel, **edit this machine** | edit `~/.murmurent/machine.yaml` |
 | Lookout and bookworm panel, **turn off** / **turn on** | `murmurent lookout off` / `on`, `murmurent bookworm watch off` / `on` |
+| Shared issue queue panel, **▶ play** / **⏸ pause** | `murmurent queue on` / `off` (the button writes the same line, and does not create the labels) |
+| Shared issue queue panel, the state and the lanes | `murmurent queue status`, `murmurent queue list` |
 | **New Project** flow | how projects get created (created here; see [`ready_vs_projects.md`](ready_vs_projects.md) and [`project_intra.md`](project_intra.md)) |
+
+## Lab in the loop on the dashboard
+
+A loop is one question worked in cycles of design, make, test and analyze
+(see [Lab in the loop](lab_loop.md)). The panel **Lab in the loop** shows each
+loop in the ready repositories on this computer as a board: a choice of loop
+and cycle, a scale from "people do the work" to "a model does the work" with
+the loop's place marked, and the four stages as four columns, with one card
+for the design, one for each memo, and one for each context pack and
+decision. A card that waits on someone says who, and shows the command to
+type.
+
+This panel has no CLI twin to press, because it changes nothing. Signing a
+design, a memo, a return or a decision is done by a person in a terminal, and
+the board only shows the command. Its "check this loop" button asks what
+`murmurent loop check` reports and lists it.
+
+What the board shows for a project depends on the project's sensitivity. For
+a protected project it shows the loop's name, its cycle and stage and each
+memo's state, and nothing else. The full rule, and the reason for it, are in
+[On the dashboard](lab_loop.md#on-the-dashboard). The panel is not drawn when
+no repository on this computer has a loop.
 
 The Machines panel is **this-machine-only** (issue #94): it edits the current
 machine and shows your other machines read-only (mirrored through the personal

@@ -205,7 +205,8 @@ def _raise_new_window(class_token: str, before_ids: list[str]) -> None:
         "    time.sleep(0.2)\n"
     ) % (class_token.lower(), list(before_ids))
     try:
-        subprocess.Popen([sys.executable, "-c", poller], **_POPEN_KW)  # noqa: S603
+        # -I: only Python's own modules, never a file in the folder it is started in.
+        subprocess.Popen([sys.executable, "-I", "-c", poller], **_POPEN_KW)  # noqa: S603
     except OSError:
         pass
 

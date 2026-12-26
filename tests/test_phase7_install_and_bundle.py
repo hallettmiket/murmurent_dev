@@ -41,7 +41,7 @@ def test_install_registers_core_data_mcp(tmp_path):
     data = json.loads(settings.read_text())
     assert "murmurent-core-data" in data["mcpServers"]
     spec = data["mcpServers"]["murmurent-core-data"]
-    assert spec["args"] == ["-m", "murmurent.mcp.core_data_server"]
+    assert spec["args"] == ["-E", "-P", "-m", "murmurent.mcp.core_data_server"]
 
 
 # ---- Phase 7b: bundle_job ---------------------------------------------

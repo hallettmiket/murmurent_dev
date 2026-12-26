@@ -3892,13 +3892,14 @@ function AgentToggleButton({ agent }) {
         }}>
         <option value="">model…</option>
         {/* Values are floating aliases (what gets written to the agent's
-            model: frontmatter); the parenthetical is just the current tier
-            version for display — keep in sync with VALID_MODELS in
-            core/personal_agents.py when models bump. */}
-        <option value="fable">fable (5.1)</option>
-        <option value="opus">opus (5.5)</option>
-        <option value="sonnet">sonnet (5.5)</option>
-        <option value="haiku">haiku (5.5)</option>
+            model: frontmatter); a short name means whichever model of that
+            family Claude Code currently gives it, so the label names no
+            version. Keep the values in step with VALID_MODELS in
+            core/personal_agents.py. */}
+        <option value="fable">fable (the current Fable)</option>
+        <option value="opus">opus (the current Opus)</option>
+        <option value="sonnet">sonnet (the current Sonnet)</option>
+        <option value="haiku">haiku (the current Haiku)</option>
         <option value="inherit">inherit (same as the session)</option>
       </select>
       <button className="btn sm" disabled={busy} onClick={onToggle}>
@@ -4184,10 +4185,10 @@ function AgentWizardFields({ form, set, locked }) {
             <select value={form.model} onChange={set("model")}
                     style={{...WIZ_MONO, width:"auto", background:"#fff"}}>
               <option value="">default (inherit)</option>
-              <option value="fable">fable (5.1)</option>
-              <option value="opus">opus (5.5)</option>
-              <option value="sonnet">sonnet (5.5)</option>
-              <option value="haiku">haiku (5.5)</option>
+              <option value="fable">fable (the current Fable)</option>
+              <option value="opus">opus (the current Opus)</option>
+              <option value="sonnet">sonnet (the current Sonnet)</option>
+              <option value="haiku">haiku (the current Haiku)</option>
               <option value="inherit">inherit (same as the session)</option>
             </select>
           </WizField>
@@ -8455,6 +8456,15 @@ function App() {
           <CCLaunchBar span="c-12" />
         </div>
 
+        {/* The shared issue queue (hifi-queue.jsx): a project selector, the
+            queue's switch for each repository, and the issues as three lanes.
+            Skipped when that file did not load, so the page still opens. */}
+        {typeof QueuePanel !== "undefined" && (
+          <div className="grid" style={{marginBottom:14}}>
+            <QueuePanel span="c-12" />
+          </div>
+        )}
+
         {/* Repo inventory: this machine's repos + the GitHub org, one
             column for this machine (#94). Cached weekly, on-demand
             refresh. Per-row "↑ adopt" / "Install on <machine>" pre-fill
@@ -8471,6 +8481,17 @@ function App() {
         <div className="grid" style={{marginBottom:14}}>
           <QuestionsPanel questions={D.questions} span="c-12" />
         </div>
+
+        {/* Lab in the loop: each loop's cycle, its four stages and its memos
+            (hifi-loop.jsx). Read-only. Draws nothing when no repository on
+            this computer has a loop. The check on the name keeps the page
+            opening when a dashboard started before an update does not serve
+            that file yet. */}
+        {typeof LoopBoard !== "undefined" && (
+          <div className="grid" style={{marginBottom:14}}>
+            <LoopBoard span="c-12" />
+          </div>
+        )}
 
         {/* Core services browse + my bookings (Phase 3e of cores rollout).
             Hidden when no cores are registered. Every member sees both
