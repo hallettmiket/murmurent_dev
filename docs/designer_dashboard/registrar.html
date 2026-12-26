@@ -5,12 +5,6 @@
     <title>Murmurent · Registrar dashboard</title>
     <link rel="icon" type="image/x-icon" href="/assets/favicon.ico" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700&family=Courier+Prime:ital,wght@0,400;0,700&display=swap"
-      rel="stylesheet"
-    />
     <style>
       :root {
         --purple:        #4F2683;
@@ -23,15 +17,15 @@
         --rule:          #E0DAD0;
         --rule-strong:   #C7BFB1;
         --ink:           #1A1A1A;
-        --muted:         #5B5B5B;
+        --muted:         #444444;
         --green:         #4F6B3A;
         --red:           #B23A2B;
-        --serif: "EB Garamond", Georgia, serif;
-        --mono:  "Courier Prime", "IBM Plex Mono", Menlo, monospace;
+        --sans:  -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono:  ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
       }
       *, *::before, *::after { box-sizing: border-box; }
       html, body { margin: 0; background: var(--paper); color: var(--ink);
-                   font-family: var(--serif); }
+                   font-family: var(--sans); }
       /* Column layout so the brand footer sits at the bottom of a short
          page instead of floating under the last panel (issue #109). */
       body { min-height: 100vh; display: flex; flex-direction: column; }
@@ -44,11 +38,11 @@
       }
       .banner h1 { margin: 0; font-size: 22px; font-weight: 600; }
       .banner h1 small {
-        font-family: var(--mono); font-size: 11px; font-weight: 400;
-        letter-spacing: 1px; opacity: 0.75; margin-left: 6px;
+        font-family: var(--sans); font-size: 13px; font-weight: 400;
+        letter-spacing: 0.4px; opacity: 0.75; margin-left: 6px;
       }
       .banner .meta {
-        font-family: var(--mono); font-size: 11px; letter-spacing: 1px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase; opacity: 0.9;
       }
       .container { max-width: 1200px; margin: 24px auto; padding: 0 28px; }
@@ -58,11 +52,11 @@
         border-radius: 2px; padding: 14px 18px; flex: 1;
       }
       .stat .label {
-        font-family: var(--mono); font-size: 10px; letter-spacing: 1.2px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase; color: var(--muted);
       }
       .stat .value {
-        font-family: var(--serif); font-size: 32px; font-weight: 600;
+        font-family: var(--sans); font-size: 32px; font-weight: 600;
         color: var(--purple-deep); line-height: 1.1;
       }
       .panel {
@@ -75,25 +69,25 @@
         background: var(--paper-2);
       }
       .panel > header h2 {
-        margin: 0; font-family: var(--serif); font-size: 17px; color: var(--purple-deep);
+        margin: 0; font-family: var(--sans); font-size: 17px; color: var(--purple-deep);
       }
       .panel > header .meta {
-        font-family: var(--mono); font-size: 11px; color: var(--muted);
-        letter-spacing: 1px; text-transform: uppercase;
+        font-family: var(--sans); font-size: 13px; color: var(--muted);
+        letter-spacing: 0.4px; text-transform: uppercase;
       }
       table { width: 100%; border-collapse: collapse; font-size: 13px; }
       th {
-        text-align: left; font-family: var(--mono); font-size: 10px;
-        letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
+        text-align: left; font-family: var(--sans); font-size: 13px;
+        letter-spacing: 0.4px; text-transform: uppercase; color: var(--muted);
         padding: 9px 14px; border-bottom: 1px solid var(--rule);
         background: var(--paper);
       }
       td { padding: 9px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
       tr:last-child td { border-bottom: 0; }
-      .mono { font-family: var(--mono); font-size: 12px; }
+      .mono { font-family: var(--mono); font-size: 13px; }
       /* Copyable command block: terminal-styled, its own line, click-selects all. */
       .cmd {
-        display: block; font-family: var(--mono); font-size: 12.5px;
+        display: block; font-family: var(--sans); font-size: 13px;
         background: #0d1117; color: #e6edf3;
         border-radius: 7px; padding: 10px 13px; margin: 7px 0 12px;
         overflow-x: auto; white-space: pre; line-height: 1.5;
@@ -102,7 +96,7 @@
       /* Prominent OAuth-scope chips so none get missed. */
       .scopes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
       .scope {
-        font-family: var(--mono); font-size: 12px;
+        font-family: var(--sans); font-size: 13px;
         background: #eef6ff; border: 1px solid #b6d4fe; color: #0b5cad;
         border-radius: 5px; padding: 3px 9px;
         user-select: all; -webkit-user-select: all;
@@ -112,7 +106,7 @@
       .setup-steps ol { margin: 5px 0 4px 14px; }
       .pill {
         display: inline-block; padding: 1px 8px; border-radius: 999px;
-        font-family: var(--mono); font-size: 10px; letter-spacing: 1px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase;
       }
       .pill-active { background: rgba(79,107,58,0.12); color: var(--green); }
@@ -120,8 +114,8 @@
       .pill-warn { background: rgba(240,167,87,0.20); color: #8a560f; }
       .lab-detail { padding: 6px 14px 14px; background: var(--paper); }
       .lab-detail h4 {
-        margin: 4px 0 6px; font-family: var(--mono); font-size: 10px;
-        letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+        margin: 4px 0 6px; font-family: var(--sans); font-size: 13px;
+        letter-spacing: 0.4px; text-transform: uppercase; color: var(--muted);
       }
       details > summary { cursor: pointer; padding: 6px 0; }
       .muted { color: var(--muted); }
@@ -131,7 +125,7 @@
       .error {
         padding: 12px 18px; background: rgba(178,58,43,0.08);
         color: var(--red); border-left: 4px solid var(--red);
-        font-family: var(--mono); font-size: 12px;
+        font-family: var(--sans); font-size: 13px;
       }
       /* Dark-purple branding footer — mirrors the user dashboard Footer
          (lab logo, Schulich + Western marks, contact line, land ack) so
@@ -142,7 +136,7 @@
         background: var(--purple-deep);
         color: rgba(255,255,255,0.85);
         border-top: 3px solid var(--tiger);
-        font-family: var(--serif); font-size: 13px;
+        font-family: var(--sans); font-size: 13px;
       }
       .footer .bar {
         max-width: 1200px; margin: 0 auto;
@@ -156,7 +150,7 @@
         height: 18px; filter: brightness(0) invert(1); opacity: 0.85;
       }
       .footer .dept {
-        font-size: 12px; color: rgba(255,255,255,0.7);
+        font-size: 13px; color: rgba(255,255,255,0.7);
         flex-grow: 1;
       }
       .footer .links { display: flex; gap: 18px; }
@@ -165,13 +159,13 @@
         text-decoration: none;
       }
       .footer .links a {
-        font-size: 12px; color: rgba(255,255,255,0.85);
+        font-size: 13px; color: rgba(255,255,255,0.85);
         border-bottom: 0;
       }
       .footer .links a:hover { color: var(--tiger); }
       .footer .ack {
         max-width: 1200px; margin: 10px auto 0;
-        font-style: italic; font-size: 12px;
+        font-style: italic; font-size: 13px;
         color: rgba(255,255,255,0.75); line-height: 1.55;
       }
       /* New-lab form (Phase B) */
@@ -184,17 +178,17 @@
         background: var(--card); border: 1px solid var(--rule-strong);
         border-radius: 2px; padding: 18px; width: min(560px, 96vw);
       }
-      .modal h2 { margin: 0 0 4px; font-family: var(--serif); font-size: 18px;
+      .modal h2 { margin: 0 0 4px; font-family: var(--sans); font-size: 18px;
                   color: var(--purple-deep); }
-      .modal p.muted { font-size: 12px; margin: 4px 0 12px; color: var(--muted); }
+      .modal p.muted { font-size: 13px; margin: 4px 0 12px; color: var(--muted); }
       .modal label {
         display: block; margin-top: 8px;
-        font-family: var(--mono); font-size: 10px; letter-spacing: 1px;
+        font-family: var(--sans); font-size: 13px; letter-spacing: 0.4px;
         text-transform: uppercase; color: var(--muted);
       }
       .modal input, .modal textarea {
         width: 100%; padding: 6px 8px; border: 1px solid var(--rule-strong);
-        border-radius: 2px; font-family: var(--mono); font-size: 12px;
+        border-radius: 2px; font-family: var(--sans); font-size: 13px;
         box-sizing: border-box; background: var(--paper);
       }
       .modal .actions {
@@ -202,7 +196,7 @@
         margin-top: 14px; align-items: center;
       }
       .btn {
-        padding: 5px 12px; font-family: var(--mono); font-size: 11px;
+        padding: 5px 12px; font-family: var(--sans); font-size: 13px;
         letter-spacing: 0.5px; cursor: pointer; border-radius: 2px;
         border: 1px solid var(--rule-strong); background: var(--card);
       }
@@ -212,7 +206,7 @@
       }
       .btn.primary:hover { background: var(--purple-deep); }
       .btn.ghost { background: transparent; }
-      .form-msg { font-size: 11px; margin-right: auto; }
+      .form-msg { font-size: 13px; margin-right: auto; }
       .form-msg.error { color: var(--red); }
       .form-msg.ok { color: var(--green); }
     </style>
@@ -400,7 +394,7 @@
       else if (status === "expired") { cls += "pill-archived"; }
       else if (status === "missing") { cls += "pill-archived"; }
       else if (status === "n/a") { cls = "pill"; label = "n/a"; }
-      const expiry = cell.expires ? ' <span class="mono muted" style="font-size:10px;">' + escapeHTML(cell.expires) + '</span>' : '';
+      const expiry = cell.expires ? ' <span class="mono muted" style="font-size:13px;">' + escapeHTML(cell.expires) + '</span>' : '';
       return '<span class="' + cls + '">' + escapeHTML(label) + '</span>' + expiry;
     }
 
@@ -505,19 +499,19 @@
           + escapeHTML(r.justification) + '</div>'
         : '';
       const declineInfo = r.decline_reason
-        ? '<div class="mono muted" style="font-size:11px;">reason: ' + escapeHTML(r.decline_reason) + '</div>'
+        ? '<div class="mono muted" style="font-size:13px;">reason: ' + escapeHTML(r.decline_reason) + '</div>'
         : '';
       const actions = r.state === "pending"
         ? '<button class="btn collabreq-action" data-action="approve" data-reqid="' + idAttr + '">approve</button> '
         + '<button class="btn collabreq-action" data-action="decline" data-reqid="' + idAttr + '">decline</button>'
-        : '<span class="muted mono" style="font-size:11px;">'
+        : '<span class="muted mono" style="font-size:13px;">'
           + (r.resolved_by ? "by " + escapeHTML(r.resolved_by) + " " : "")
           + (r.resolved_at ? "@ " + escapeHTML(r.resolved_at.slice(0,10)) : "")
           + '</span>';
       return ''
         + '<tr>'
         + '<td><strong>' + escapeHTML(r.proposed_name) + '</strong>'
-        + '<div class="mono muted" style="font-size:11px;">#' + idAttr + '</div>'
+        + '<div class="mono muted" style="font-size:13px;">#' + idAttr + '</div>'
         + justification + '</td>'
         + '<td>' + pill(r.state) + declineInfo + '</td>'
         + '<td class="mono">' + escapeHTML(r.requester) + '</td>'
@@ -797,7 +791,7 @@
         + '</span></header>'
         + '<div id="broadcasts-compose" style="display:none; padding:10px 14px; background:var(--paper); border-bottom:1px solid var(--rule);">'
         +   '<div style="display:flex; gap:8px; align-items:baseline; margin-bottom:6px;">'
-        +     '<label style="font-size:11px;">to</label>'
+        +     '<label style="font-size:13px;">to</label>'
         +     '<select id="broadcasts-audience">'
         +       '<option value="everyone">everyone</option>'
         +       '<option value="pis">pis</option>'
@@ -806,7 +800,7 @@
         +     '</select>'
         +   '</div>'
         +   '<textarea id="broadcasts-message" rows="3" placeholder="Your message …" style="width:100%; font-family:inherit; font-size:13px; padding:6px; border:1px solid var(--rule); border-radius:2px;"></textarea>'
-        +   '<div id="broadcasts-err" class="err" style="display:none; font-size:11px; margin-top:4px;"></div>'
+        +   '<div id="broadcasts-err" class="err" style="display:none; font-size:13px; margin-top:4px;"></div>'
         +   '<div style="display:flex; justify-content:flex-end; margin-top:6px;">'
         +     '<button id="btn-broadcast-send" class="btn">Send</button>'
         +   '</div>'
@@ -822,7 +816,7 @@
         + '<h2>Common SEAs (centre-wide catalog)</h2>'
         + '<span class="meta" style="display:flex; align-items:center; gap:10px;">'
         + '<span id="common-seas-count">…</span>'
-        + '<label style="font-size:11px;"><input type="checkbox" id="common-seas-show-deprecated"> include deprecated</label>'
+        + '<label style="font-size:13px;"><input type="checkbox" id="common-seas-show-deprecated"> include deprecated</label>'
         + '</span></header>'
         + '<div id="common-seas-body"><div class="empty">Loading…</div></div>'
         + '</div>';
@@ -841,7 +835,7 @@
         html += '<div class="empty">No certifications to report. Make sure each lab\'s <code>compliance.md</code> declares a <code>required:</code> list and members\' <code>certifications:</code> frontmatter is populated.</div>';
       } else {
         // Mini stat row inside the panel
-        html += '<div style="display:flex; gap:14px; padding:10px 16px; background:var(--paper); border-bottom:1px solid var(--rule); font-size:12px;">'
+        html += '<div style="display:flex; gap:14px; padding:10px 16px; background:var(--paper); border-bottom:1px solid var(--rule); font-size:13px;">'
           + '<span><strong style="color:var(--red);">' + (a.expired_count || 0) + '</strong> <span class="muted">expired</span></span>'
           + '<span><strong style="color:#8a560f;">' + (a.expiring_count || 0) + '</strong> <span class="muted">expiring</span></span>'
           + '<span><strong style="color:var(--purple-deep);">' + (a.missing_count || 0) + '</strong> <span class="muted">missing</span></span>'
@@ -1031,12 +1025,12 @@
           + '</tr></thead><tbody>';
         for (const b of rows) {
           html += '<tr>'
-            + '<td class="mono" style="font-size:11px;">' + escapeHTML(fmtTs(b.iso_ts)) + '</td>'
+            + '<td class="mono" style="font-size:13px;">' + escapeHTML(fmtTs(b.iso_ts)) + '</td>'
             + '<td><span class="pill">' + escapeHTML(b.audience) + '</span></td>'
-            + '<td class="mono" style="font-size:11px;">@' + escapeHTML(b.sender) + '</td>'
+            + '<td class="mono" style="font-size:13px;">@' + escapeHTML(b.sender) + '</td>'
             + '<td><div style="white-space:pre-wrap; font-size:13px;">' + escapeHTML(b.message) + '</div>'
             + (b.message_link
-              ? '<a href="' + escapeHTML(b.message_link) + '" target="_blank" rel="noopener" style="font-size:11px;">open in Slack ↗</a>'
+              ? '<a href="' + escapeHTML(b.message_link) + '" target="_blank" rel="noopener" style="font-size:13px;">open in Slack ↗</a>'
               : '')
             + '</td>'
             + '</tr>';
@@ -1108,22 +1102,22 @@
           + '<th style="text-align:right;">actions</th>'
           + '</tr></thead><tbody>';
         for (const s of rows) {
-          const tags = (s.tags || []).map(x => '<span class="pill" style="font-size:10px;">' + escapeHTML(x) + '</span>').join(" ");
+          const tags = (s.tags || []).map(x => '<span class="pill" style="font-size:13px;">' + escapeHTML(x) + '</span>').join(" ");
           html += '<tr style="' + (s.status === "deprecated" ? "opacity:0.55;" : "") + '">'
-            + '<td class="mono" style="font-size:11px;">' + escapeHTML(s.slug) + '</td>'
+            + '<td class="mono" style="font-size:13px;">' + escapeHTML(s.slug) + '</td>'
             + '<td>' + escapeHTML(s.name)
-              + (s.url ? ' <a href="' + escapeHTML(s.url) + '" target="_blank" rel="noopener" style="font-size:11px;">↗</a>' : "")
-              + (s.description ? '<br><span class="muted" style="font-size:11px;">' + escapeHTML(s.description) + '</span>' : "")
+              + (s.url ? ' <a href="' + escapeHTML(s.url) + '" target="_blank" rel="noopener" style="font-size:13px;">↗</a>' : "")
+              + (s.description ? '<br><span class="muted" style="font-size:13px;">' + escapeHTML(s.description) + '</span>' : "")
               + (tags ? '<br>' + tags : "")
               + '</td>'
-            + '<td class="mono" style="font-size:11px;">' + escapeHTML(s.kind) + '</td>'
-            + '<td class="mono" style="font-size:11px;">' + escapeHTML(s.owner_lab) + '</td>'
+            + '<td class="mono" style="font-size:13px;">' + escapeHTML(s.kind) + '</td>'
+            + '<td class="mono" style="font-size:13px;">' + escapeHTML(s.owner_lab) + '</td>'
             + '<td><span class="pill ' + escapeHTML(s.status) + '">' + escapeHTML(s.status) + '</span></td>'
-            + '<td><code style="font-size:11px;">' + escapeHTML(s.install || "—") + '</code></td>'
+            + '<td><code style="font-size:13px;">' + escapeHTML(s.install || "—") + '</code></td>'
             + '<td style="text-align:right;">'
             +   (s.status === "active"
                 ? '<button class="btn common-sea-action" data-action="archive" data-slug="' + escapeHTML(s.slug) + '">archive</button>'
-                : '<span class="muted" style="font-size:11px;">—</span>')
+                : '<span class="muted" style="font-size:13px;">—</span>')
             + '</td></tr>';
         }
         html += '</tbody></table>';
@@ -1188,7 +1182,7 @@
           + '</tr></thead><tbody>';
         for (const r of showRows) {
           const probes = (r.probes || []).map(p =>
-            '<div style="font-size:11px; color:'
+            '<div style="font-size:13px; color:'
             + (p.severity === "block" ? "#b23a2b"
               : p.severity === "warn" ? "#8a560f" : "#2d7a2d")
             + ';">[' + escapeHTML(p.severity) + '] '
@@ -1201,11 +1195,11 @@
             + '<td class="mono">' + escapeHTML(r.kind) + '</td>'
             + '<td>' + escapeHTML(r.proposed_name)
               + (r.institution_affiliation
-                ? '<br><span class="muted" style="font-size:11px;">'
+                ? '<br><span class="muted" style="font-size:13px;">'
                   + escapeHTML(r.institution_affiliation) + '</span>'
                 : '')
               + (r.justification
-                ? '<br><span class="muted" style="font-size:11px;">'
+                ? '<br><span class="muted" style="font-size:13px;">'
                   + escapeHTML(r.justification.slice(0, 80))
                   + (r.justification.length > 80 ? '…' : '')
                   + '</span>'
@@ -1223,7 +1217,7 @@
                   + '<button class="btn join-action" data-action="decline" data-id="' + r.id + '">decline</button>'
                 : (r.state === "failed"
                   ? '<button class="btn join-action" data-action="approve" data-id="' + r.id + '">retry</button>'
-                  : '<span class="muted" style="font-size:11px;">—</span>'))
+                  : '<span class="muted" style="font-size:13px;">—</span>'))
             + '</td></tr>';
         }
         html += '</tbody></table>';
@@ -1371,19 +1365,19 @@
         p.city    ? escapeHTML(p.city) : null,
       ].filter(Boolean).join(" · ");
       const titleLine = p.title
-        ? '<div class="mono muted" style="font-size:11px;">' + escapeHTML(p.title) + '</div>'
-        : '<div class="mono muted" style="font-size:11px;">role: registrar</div>';
+        ? '<div class="mono muted" style="font-size:13px;">' + escapeHTML(p.title) + '</div>'
+        : '<div class="mono muted" style="font-size:13px;">role: registrar</div>';
       const departmentLine = p.department
-        ? '<div class="muted" style="font-size:12px; margin-top:6px;">' + escapeHTML(p.department) + '</div>'
+        ? '<div class="muted" style="font-size:13px; margin-top:6px;">' + escapeHTML(p.department) + '</div>'
         : '';
       const institutionLine = p.institution
-        ? '<div class="muted" style="font-size:12px;">' + escapeHTML(p.institution) + '</div>'
+        ? '<div class="muted" style="font-size:13px;">' + escapeHTML(p.institution) + '</div>'
         : '';
 
       footer.innerHTML =
         '<div class="panel">'
         + '<header><h2>' + escapeHTML(p.full_name || data.registrar_handle) + ' '
-          + '<span class="mono muted" style="font-size:12px; font-weight:normal;">' + escapeHTML(data.registrar_handle) + '</span>'
+          + '<span class="mono muted" style="font-size:13px; font-weight:normal;">' + escapeHTML(data.registrar_handle) + '</span>'
           + '</h2>'
           + '<div style="display:flex; gap:8px; align-items:center;">'
             + '<a class="btn" target="_blank" rel="noopener" href="/dashboard?user=' + encodeURIComponent(data.registrar_handle.replace(/^@/, "")) + '&persona=member" title="Open the lab dashboard (PI / member view) for the same handle in a new tab">→ Lab dashboard</a>'
@@ -1398,7 +1392,7 @@
           + departmentLine
           + institutionLine
           + (!contactBits && !locationBits && !p.department && !p.institution
-              ? '<div class="muted" style="margin-top:8px; font-size:12px; font-style:italic;">Click <strong>⚙ profile</strong> to fill in your contact and location.</div>'
+              ? '<div class="muted" style="margin-top:8px; font-size:13px; font-style:italic;">Click <strong>⚙ profile</strong> to fill in your contact and location.</div>'
               : '')
         + '</div>'
         + '</div>';
@@ -1741,7 +1735,7 @@
         + '<label>PIs (comma-separated @handles)</label>'
         + '<input name="pis" value="' + escapeHTML((initial.pis || []).join(", ")) + '" placeholder="e.g. @the_pi, @jortega" />'
         + '<label>member subset (one group per line: <code>group: @h1, @h2</code>)</label>'
-        + '<textarea name="member_subset" rows="4" style="width:100%; padding:6px 8px; border:1px solid var(--rule-strong); border-radius:2px; font-family:var(--mono); font-size:12px; box-sizing:border-box;" placeholder="hallett: @the_pi, @bob&#10;ortega: @jortega">' + escapeHTML(_serializeSubset(initial.member_subset || {})) + '</textarea>'
+        + '<textarea name="member_subset" rows="4" style="width:100%; padding:6px 8px; border:1px solid var(--rule-strong); border-radius:2px; font-family:var(--mono); font-size:13px; box-sizing:border-box;" placeholder="hallett: @the_pi, @bob&#10;ortega: @jortega">' + escapeHTML(_serializeSubset(initial.member_subset || {})) + '</textarea>'
         + '<label>oracle vault (optional; defaults to wigamig_collab_&lt;name&gt;)</label>'
         + '<input name="oracle_vault" value="' + v("oracle_vault") + '" placeholder="wigamig_collab_…" />';
     }

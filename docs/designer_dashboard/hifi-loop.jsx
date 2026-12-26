@@ -33,21 +33,21 @@
 
   const CSS = `
     .lb-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
-    .lb-top select { font-family: var(--mono); font-size: 12px; padding: 3px 6px;
+    .lb-top select { font-family: var(--mono); font-size: 13px; padding: 3px 6px;
       border: 1px solid var(--rule-strong); border-radius: 2px; background: var(--card);
       color: var(--ink); max-width: 100%; }
-    .lb-label { font-family: var(--mono); font-size: 10px; letter-spacing: 1px;
+    .lb-label { font-family: var(--mono); font-size: 13px; letter-spacing: 1px;
       text-transform: uppercase; color: var(--muted); }
     .lb-facts { font-size: 13px; color: var(--ink-2); margin-bottom: 10px; line-height: 1.6; }
     .lb-facts b { color: var(--purple-deep); }
-    .lb-note { font-size: 12px; color: var(--muted); }
-    .lb-warn { font-size: 12px; color: var(--tiger-deep); }
-    .lb-bad { font-size: 12px; color: var(--red); }
+    .lb-note { font-size: 13px; color: var(--muted); }
+    .lb-warn { font-size: 13px; color: var(--tiger-deep); }
+    .lb-bad { font-size: 13px; color: var(--red); }
     .lb-scale { display: flex; align-items: stretch; gap: 6px; margin: 4px 0 4px; flex-wrap: wrap; }
-    .lb-scale-end { font-family: var(--mono); font-size: 10px; letter-spacing: 1px;
+    .lb-scale-end { font-family: var(--mono); font-size: 13px; letter-spacing: 1px;
       text-transform: uppercase; color: var(--muted); align-self: center; }
     .lb-place { flex: 1 1 120px; border: 1px solid var(--rule-strong); border-radius: 2px;
-      padding: 5px 8px; font-size: 12px; color: var(--muted); background: var(--paper); }
+      padding: 5px 8px; font-size: 13px; color: var(--muted); background: var(--paper); }
     .lb-place.here { border: 2px solid var(--purple); color: var(--purple-deep);
       background: var(--card); font-weight: 600; }
     .lb-place.unbuilt { border-style: dashed; color: var(--muted-2); }
@@ -56,7 +56,7 @@
     @media (max-width: 900px) { .lb-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .lb-col { border: 1px solid var(--rule); border-radius: 2px; background: var(--paper);
       min-width: 0; display: flex; flex-direction: column; }
-    .lb-col > h3 { margin: 0; padding: 7px 10px; font-family: var(--serif); font-size: 14px;
+    .lb-col > h3 { margin: 0; padding: 7px 10px; font-family: var(--sans); font-size: 14px;
       font-weight: 600; color: var(--purple-deep); border-bottom: 1px solid var(--rule);
       display: flex; align-items: center; gap: 8px; }
     .lb-col.now { border-color: var(--purple); }
@@ -67,22 +67,22 @@
     @media (prefers-reduced-motion: reduce) { .lb-dot { animation: none; } }
     .lb-col-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
     .lb-card { background: var(--card); border: 1px solid var(--rule-strong); border-radius: 2px;
-      padding: 7px 9px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+      padding: 7px 9px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
     .lb-card.waits { border-left: 3px solid var(--tiger); }
-    .lb-card .lb-id { font-family: var(--mono); font-weight: 700; font-size: 12px;
+    .lb-card .lb-id { font-family: var(--mono); font-weight: 700; font-size: 13px;
       color: var(--purple-deep); }
     .lb-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 4px; }
     .lb-line { margin-top: 3px; color: var(--ink-2); }
-    .lb-cmd { display: block; font-family: var(--mono); font-size: 11px; background: var(--paper-2);
+    .lb-cmd { display: block; font-family: var(--mono); font-size: 13px; background: var(--paper-2);
       border: 1px solid var(--rule); border-radius: 2px; padding: 3px 6px; margin-top: 3px;
       color: var(--ink); overflow-wrap: anywhere; user-select: all; }
     .lb-open { margin-top: 6px; border: 0; background: none; padding: 0; cursor: pointer;
-      font-family: var(--mono); font-size: 10px; letter-spacing: 0.5px; color: var(--purple); }
+      font-family: var(--mono); font-size: 13px; letter-spacing: 0.5px; color: var(--purple); }
     .lb-detail { margin-top: 6px; padding-top: 6px; border-top: 1px dotted var(--rule-strong);
       color: var(--ink-2); }
     .lb-detail ul { margin: 3px 0 6px; padding-left: 16px; }
     .lb-check { margin-top: 12px; border: 1px solid var(--rule); border-radius: 2px;
-      padding: 8px 10px; font-size: 12px; background: var(--paper); }
+      padding: 8px 10px; font-size: 13px; background: var(--paper); }
     .lb-check ul { margin: 4px 0 0; padding-left: 16px; }
   `;
 
@@ -619,7 +619,7 @@
       return (
         <div className={"panel " + text(this.props.span || "c-12")}>
           <header><h2>Lab in the loop</h2></header>
-          <div className="body" style={{fontSize: 12, color: "var(--muted)"}}>
+          <div className="body" style={{fontSize: 13, color: "var(--muted)"}}>
             The board could not be drawn. The same is printed by murmurent loop status,
             run in the repository.
           </div>

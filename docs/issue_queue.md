@@ -204,24 +204,30 @@ GitHub. Those stay commands that a person types.
 - **Project**: a selector on top chooses one project. Its repositories on
   this computer are listed below it. A repository that no project lists
   appears under its own name.
-- **Play and pause**: one button for each repository. Play writes `queue: on`
-  into `.murmurent.yaml` in your copy and pause writes `queue: off`, as
+- **Turn on and Turn off**: one button for each repository. It writes
+  `queue: on` or `queue: off` into `.murmurent.yaml` in your copy, as
   `murmurent queue on` and `off` do. The page asks first. Nothing is
   committed or pushed, so the setting takes effect only when you commit the
   file and it is merged into the default branch through a reviewed pull
-  request. Until then the panel reads "stopped" and says why. Play does not
-  create the four labels; `murmurent queue on` in a terminal does.
-- **The state**, in words beside the button: "on" when the queue may run;
-  "off" when your copy does not turn it on; "stopped" with the first reason
-  `murmurent queue status` gives, and the other reasons one click away.
-- **Three lanes**: "Ready", "In a session" (which account holds the issue,
-  and until when) and "Submitted". Each issue is a card with its number, its
-  title and a link to it on GitHub. A ready card shows the command that takes
-  it, `murmurent queue pick <n>`, to type in a session opened in that
-  repository. While the queue may run, the Ready lane moves gently. When the
-  queue is off or stopped, the lanes are grey and still. If your system asks
+  request. The button does not create the four labels; `murmurent queue on`
+  in a terminal does.
+- **The state**, in words beside the button: "On" when the queue may run;
+  "Off" when your copy does not turn it on; "Not working yet" when something
+  else is missing, with each reason in plain words. **Technical details**
+  holds the reasons as `murmurent queue status` gives them.
+- **Each repository once.** If this computer has several copies of a
+  repository, the panel shows one: a full copy before an extra working folder
+  made with `git worktree`, then the folder named after the repository. The
+  others are listed under it. If any copy is marked protected, the repository
+  is shown as protected.
+- **Three columns**, shown once the issues have been read: "Ready to work
+  on", "Being worked on" (which account has the issue, and until when) and
+  "Waiting for review". Each issue is a card with its number, its title and a
+  link to it on GitHub. A ready card shows the command that takes it,
+  `murmurent queue pick <n>`, to type in a session opened in that repository.
+  While the queue may run, the first column moves gently. If your system asks
   for reduced motion, nothing moves.
-- **Under the lanes**: issues waiting for a person, and how many open issues
+- **Under the columns**: issues waiting for a person, and how many open issues
   are not yet marked ready, with the command a project member types in a
   terminal to mark one, `murmurent queue ready <n>`.
 
@@ -248,20 +254,20 @@ What the panel leaves out or changes:
 - Names of projects and repositories are cleaned and cut like text from
   GitHub. A `<` in a title reads as written unless it could open a tag,
   where a look-alike character stands in for it.
-- The play button cannot turn the queue on for protected work, or for a
+- The button cannot turn the queue on for protected work, or for a
   repository whose sensitivity cannot be read because the lab's records
   cannot be read. The page shows no button for protected work, and the server
-  refuses the request too. Pause is always allowed.
+  refuses the request too. Turning it off is always allowed.
 
 **When GitHub is asked.** Only for a repository whose own copy turns the
 queue on. For a repository that is off in your copy the panel says "off" and
 does not ask, so if the default branch says on and your copy is behind, pull
 first. The issues are read only when the default branch also says on.
-GitHub's answer is kept for 15 minutes; **↻ refresh** reads it again. The
+GitHub's answer is kept for 15 minutes; **Refresh** reads it again. The
 switch in your copy is read every time the page loads.
 
 **From another computer.** When the dashboard is reached over a tunnel and a
-dashboard secret is set, the play button needs a signed-in session, like every
+dashboard secret is set, the button needs a signed-in session, like every
 button that changes something. Reading the panel does not, like the rest of
 the dashboard.
 
@@ -863,7 +869,7 @@ built.
   come.
 - Limits on how much a run may use, and the `STOPPED AT LIMIT` result.
 - Running on a timer.
-- A play button that starts work. The play button on the dashboard is the
+- A play button that starts work. The button on the dashboard is the
   queue's switch and starts nothing (see "On the dashboard").
 - Listing across repositories, and assigning the issue to the member's
   account.

@@ -86,7 +86,7 @@ function PathTree({ root, children, indent = 120 }) {
   const kids = (children || []).filter(Boolean);
   if (kids.length === 0) return null;
   return (
-    <div style={{marginLeft:indent, fontSize:11, color:"var(--muted)",
+    <div style={{marginLeft:indent, fontSize:13, color:"var(--muted)",
                  fontFamily:"var(--mono)", lineHeight:1.6}}>
       {kids.map((name, i) => {
         const last = i === kids.length - 1;
@@ -111,7 +111,7 @@ function LabFolderTree({ root, folders, fallback, indent = 120 }) {
                "per-person": "one folder per person",
                "shared": "shared by the lab"};
   return (
-    <div style={{marginLeft:indent, fontSize:11, color:"var(--muted)", lineHeight:1.6}}>
+    <div style={{marginLeft:indent, fontSize:13, color:"var(--muted)", lineHeight:1.6}}>
       {folders.map((f, i) => {
         const last = i === folders.length - 1;
         return (
@@ -134,7 +134,7 @@ function LabFolderTree({ root, folders, fallback, indent = 120 }) {
 // place of a tree when a root is unset / NA.
 function NoRootLine({ label, indent = 120 }) {
   return (
-    <div style={{marginLeft:indent, fontSize:11, color:"var(--muted)",
+    <div style={{marginLeft:indent, fontSize:13, color:"var(--muted)",
                  fontStyle:"italic"}}>
       No {label} on this machine
     </div>
@@ -203,7 +203,7 @@ function SeaActionButton({ sea, action, label, tone, needsDelivery }) {
         {busy ? "…" : label}
       </button>
       {err && (
-        <span style={{fontSize:10, color:"var(--red)", maxWidth:160, textAlign:"right"}}>
+        <span style={{fontSize:13, color:"var(--red)", maxWidth:160, textAlign:"right"}}>
           {err}
         </span>
       )}
@@ -418,7 +418,7 @@ function UpdateBanner() {
         {updateLine}{branchLine}
       </span>
       {(st.changes || []).length > 0 && (
-        <details style={{fontSize:12}}>
+        <details style={{fontSize:13}}>
           <summary style={{cursor:"pointer"}}>what changed</summary>
           <ul style={{margin:"4px 0 0 18px", padding:0}}>
             {st.changes.map((c, i) => <li key={i}>{c}</li>)}
@@ -437,7 +437,7 @@ function UpdateBanner() {
                 <button type="button" className="btn sm primary" disabled={busy} onClick={doUpdate}>
                   {busy ? "updating…" : "update & restart"}
                 </button>
-                <span className="muted" style={{fontSize:11}}>pulls latest + restarts — you may lose unsaved build progress.</span>
+                <span className="muted" style={{fontSize:13}}>pulls latest + restarts — you may lose unsaved build progress.</span>
               </>}
       <button type="button" className="btn sm ghost" style={{marginLeft:"auto"}}
         onClick={() => setDismissed(true)}>dismiss</button>
@@ -457,7 +457,7 @@ function RunningCodeBadge() {
     + (b.dirty ? " · has uncommitted changes" : "");
   return (
     <span title={tip} style={{
-      marginLeft:14, fontFamily:"var(--mono)", fontSize:11, padding:"1px 8px",
+      marginLeft:14, fontFamily:"var(--mono)", fontSize:13, padding:"1px 8px",
       borderRadius:10, whiteSpace:"nowrap",
       // Light text on the purple top bar: purple or grey text there could
       // hardly be read. A development copy gets a stronger outline.
@@ -505,7 +505,7 @@ function StopDashboardButton() {
             title={isService
               ? "This dashboard is run by the server's system service, which would start it again. Ask whoever manages the server to stop it."
               : "Stop the dashboard program on this machine (closing the window does not)"}
-            style={{marginLeft:10, fontSize:12, fontWeight:700, padding:"3px 10px",
+            style={{marginLeft:10, fontSize:13, fontWeight:700, padding:"3px 10px",
                     borderRadius:3, opacity:1,
                     color: isService ? "var(--muted)" : "#fff",
                     border: "1px solid " + (isService ? "var(--rule-strong)" : "#b3261e"),
@@ -533,7 +533,7 @@ function TopBar() {
                  alignItems:"center", lineHeight:1.05, textDecoration:"none",
                  color:"inherit"}}>
         <span style={{fontSize:20}} aria-hidden="true">📖</span>
-        <span style={{fontFamily:"var(--mono)", fontSize:11, fontWeight:600,
+        <span style={{fontFamily:"var(--mono)", fontSize:13, fontWeight:600,
                       letterSpacing:0.5, textDecoration:"underline"}}>docs</span>
       </a>
       <RunningCodeBadge />
@@ -569,7 +569,7 @@ function MachineBadge() {
   return (
     <div title={tip} style={{
       display:"inline-flex", alignItems:"center", gap:6, marginLeft:10,
-      padding:"3px 11px", borderRadius:14, fontWeight:700, fontSize:12,
+      padding:"3px 11px", borderRadius:14, fontWeight:700, fontSize:13,
       fontFamily:"var(--mono)", letterSpacing:0.2, whiteSpace:"nowrap",
       color:"var(--paper)",
       background: isLaptop
@@ -582,7 +582,7 @@ function MachineBadge() {
       <span>{name}</span>
       {roleHint && (
         <span style={{
-          fontSize:9, letterSpacing:1, textTransform:"uppercase", opacity:0.85,
+          fontSize:13, letterSpacing:1, textTransform:"uppercase", opacity:0.85,
           borderLeft:"1px solid rgba(255,255,255,0.4)", paddingLeft:6,
         }}>{roleHint}</span>
       )}
@@ -635,13 +635,13 @@ function CmdBar({ query, setQuery }) {
           textShadow:"0 1px 2px rgba(244,241,234,0.92)", pointerEvents:"none",
         }}>Murmurent</div>
         {window.DATA.version ? <div style={{
-          position:"absolute", bottom:7, right:9, fontSize:11, fontWeight:600,
+          position:"absolute", bottom:7, right:9, fontSize:13, fontWeight:600,
           color:"#4a1e70", opacity:0.9, lineHeight:1, pointerEvents:"none",
           textShadow:"0 1px 2px rgba(244,241,234,0.92)",
         }}>v{window.DATA.version}</div> : null}
       </div>
       <div className="search">
-        <span className="mono muted" style={{fontSize:12}}>›</span>
+        <span className="mono muted" style={{fontSize:13}}>›</span>
         <input
           value={query}
           onChange={e => setQuery(e.target.value)}
@@ -656,7 +656,7 @@ function CmdBar({ query, setQuery }) {
           onClick={() => setShowLabTop(true)}
           title={groupNoun() + " settings — set your group's parameters (PI / admin)"}
           style={{
-            marginLeft: 10, fontFamily: "var(--mono)", fontSize: 11,
+            marginLeft: 10, fontFamily: "var(--mono)", fontSize: 13,
             letterSpacing: 1, textTransform: "uppercase",
             color: "var(--paper)", background: "var(--purple)",
             border: "1px solid var(--purple)", borderRadius: 2,
@@ -683,9 +683,9 @@ function CmdBar({ query, setQuery }) {
           title="Open the security audit: file permissions, secrets and setup checks (/security)"
           target="_blank" rel="noopener"
           style={{
-            marginLeft: 10, fontFamily: "var(--mono)", fontSize: 11,
+            marginLeft: 10, fontFamily: "var(--mono)", fontSize: 13,
             letterSpacing: 1, textTransform: "uppercase",
-            color: "var(--tiger)", textDecoration: "none",
+            color: "var(--tiger-deep)", textDecoration: "none",
             border: "1px solid var(--tiger)", borderRadius: 2,
             padding: "3px 8px",
           }}>
@@ -700,9 +700,9 @@ function CmdBar({ query, setQuery }) {
           title="Open the space audit: how much disk each project and member uses (/space)"
           target="_blank" rel="noopener"
           style={{
-            marginLeft: 10, fontFamily: "var(--mono)", fontSize: 11,
+            marginLeft: 10, fontFamily: "var(--mono)", fontSize: 13,
             letterSpacing: 1, textTransform: "uppercase",
-            color: "var(--tiger)", textDecoration: "none",
+            color: "var(--tiger-deep)", textDecoration: "none",
             border: "1px solid var(--tiger)", borderRadius: 2,
             padding: "3px 8px",
           }}>
@@ -714,7 +714,7 @@ function CmdBar({ query, setQuery }) {
         className="switch-role"
         title="Switch user or role — returns to the sign-in page"
         style={{
-          marginLeft: 12, fontFamily: "var(--mono)", fontSize: 11,
+          marginLeft: 12, fontFamily: "var(--mono)", fontSize: 13,
           letterSpacing: 1, textTransform: "uppercase",
           color: "var(--purple)", textDecoration: "none",
           border: "1px solid var(--rule-strong)", borderRadius: 2,
@@ -774,14 +774,14 @@ function CCLaunchBar({ span = "c-12" }) {
                  gap:14, padding:"12px 16px"}}>
       <div style={{display:"flex", flexDirection:"column", gap:2}}>
         <strong style={{fontSize:14}}>Claude Code</strong>
-        <span className="muted" style={{fontSize:11}}>
+        <span className="muted" style={{fontSize:13}}>
           Launch a Claude Code CLI session in a new terminal — no repo needed.
           Per-repo sessions are in the list below.
         </span>
       </div>
       <div style={{display:"flex", alignItems:"center", gap:10}}>
         {msg && (
-          <span style={{fontSize:11, color:/open/i.test(msg) ? "var(--muted)" : "var(--red)"}}>
+          <span style={{fontSize:13, color:/open/i.test(msg) ? "var(--muted)" : "var(--red)"}}>
             {msg}
           </span>
         )}
@@ -978,17 +978,17 @@ function RepoInventoryPanel({ span = "c-12" }) {
       <header className="card-header" style={{display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:8}}>
         <h3>Projects and repos</h3>
         <div style={{display:"flex", alignItems:"center", gap:10, flexWrap:"wrap"}}>
-          <span className="mono muted" style={{fontSize:11, letterSpacing:0.5}}>
+          <span className="mono muted" style={{fontSize:13, letterSpacing:0.5}}>
             {nProjects} project{nProjects === 1 ? "" : "s"}
           </span>
           <button className="btn sm" onClick={() => setShowNewProj(true)}>＋ new project</button>
           {stats && (
-            <span className="mono muted" style={{fontSize:11, letterSpacing:0.5}}>
+            <span className="mono muted" style={{fontSize:13, letterSpacing:0.5}}>
               {stats.cloned} cloned · {stats.ghOnly} GitHub-only · {stats.local} local-only · {stats.total} total
             </span>
           )}
           {report && report.generated_at && (
-            <span className="mono muted" style={{fontSize:10.5}}
+            <span className="mono muted" style={{fontSize:13}}
                   title={`scan timestamp (${report.generated_at})`}>
               scanned {_fmtLocalStamp(report.generated_at)}
               {report.from_cache ? " (cached)" : ""}
@@ -1003,12 +1003,12 @@ function RepoInventoryPanel({ span = "c-12" }) {
                        + "that changes how repos are set up; agent edits reach repos on their own."}>
             {upgradingAll ? "upgrading…" : "Upgrade all repos"}
           </button>
-          <label style={{fontSize:11, display:"inline-flex", alignItems:"center", gap:4}}>
+          <label style={{fontSize:13, display:"inline-flex", alignItems:"center", gap:4}}>
             <input type="checkbox" checked={showAllGithub}
                    onChange={e => setShowAllGithub(e.target.checked)} />
             include {stats ? stats.ghOnly : "?"} repos not cloned here
           </label>
-          <label style={{fontSize:11, display:"inline-flex", alignItems:"center", gap:4}}
+          <label style={{fontSize:13, display:"inline-flex", alignItems:"center", gap:4}}
                  title="Show murmurent's own repos (murmurent, murmurent_*) that belong to no project. Those in a project are always listed under it.">
             <input type="checkbox" checked={showInfra}
                    onChange={e => setShowInfra(e.target.checked)} />
@@ -1020,7 +1020,7 @@ function RepoInventoryPanel({ span = "c-12" }) {
       <PendingProjectRequests />
       <div className="body" style={{padding:0}}>
         <div style={{
-          padding:"10px 14px", fontSize:11.5, lineHeight:1.55,
+          padding:"10px 14px", fontSize:13, lineHeight:1.55,
           background:"var(--paper-2)", borderBottom:"1px solid var(--rule)",
           color:"var(--ink-2)",
         }}>
@@ -1088,23 +1088,23 @@ function RepoInventoryPanel({ span = "c-12" }) {
           </div>
         </div>
         {err && (
-          <div style={{padding:"10px 14px", color:"var(--red)", fontSize:12}}>
+          <div style={{padding:"10px 14px", color:"var(--red)", fontSize:13}}>
             {err}
           </div>
         )}
         {upgraded && (
-          <div style={{padding:"8px 14px", fontSize:11.5, color:"var(--green)"}}>
+          <div style={{padding:"8px 14px", fontSize:13, color:"var(--green)"}}>
             <strong>{upgraded.name}</strong> upgraded — {upgraded.verdict}
             {upgraded.version ? ` (murmurent ${upgraded.version})` : ""}.
           </div>
         )}
         {report && report.errors && report.errors.length > 0 && (
-          <div style={{padding:"8px 14px", fontSize:11, color:"var(--tiger)"}}>
+          <div style={{padding:"8px 14px", fontSize:13, color:"var(--tiger-deep)"}}>
             <strong>warnings:</strong> {report.errors.join(" · ")}
           </div>
         )}
         {!busy && groups.length === 0 && !err && (
-          <div style={{padding:"14px 16px", color:"var(--muted)", fontSize:12, fontFamily:"var(--mono)"}}>
+          <div style={{padding:"14px 16px", color:"var(--muted)", fontSize:13, fontFamily:"var(--mono)"}}>
             {showAllGithub
               ? <>No repos found on GitHub or on this computer. Click Refresh to scan.</>
               : <>No cloned repos found. Click Refresh to scan, or tick
@@ -1144,7 +1144,7 @@ function RepoInventoryPanel({ span = "c-12" }) {
                         ? () => setOpenProj(openProj === g.title ? null : g.title)
                         : undefined}>
                     <td colSpan={3 + knownHosts.length}
-                        style={{paddingTop:8, paddingBottom:6, fontWeight:600, fontSize:12.5,
+                        style={{paddingTop:8, paddingBottom:6, fontWeight:600, fontSize:13,
                                 color: g.isProject ? "var(--purple-deep)" : "var(--muted)",
                                 borderTop:"1px solid var(--rule-strong)",
                                 borderBottom:"1px solid var(--rule-strong)"}}>
@@ -1155,7 +1155,7 @@ function RepoInventoryPanel({ span = "c-12" }) {
                       )}
                       {g.isProject && <span style={{marginRight:6}}><Pill tone="purple">project</Pill></span>}
                       {g.title}
-                      <span className="mono muted" style={{fontWeight:400, fontSize:10.5, marginLeft:8}}>
+                      <span className="mono muted" style={{fontWeight:400, fontSize:13, marginLeft:8}}>
                         {g.rows.length} repo{g.rows.length === 1 ? "" : "s"}
                       </span>
                       {g.project && <ProjectHeadingMeta p={g.project} />}
@@ -1165,7 +1165,7 @@ function RepoInventoryPanel({ span = "c-12" }) {
                     <tr>
                       <td colSpan={3 + knownHosts.length} style={{
                         background:"var(--paper-2)", padding:"10px 12px 10px 22px",
-                        fontSize:12, fontFamily:"var(--mono)",
+                        fontSize:13, fontFamily:"var(--mono)",
                         borderBottom:"1px solid var(--rule)",
                         wordBreak:"break-all", overflowWrap:"anywhere",
                       }}>
@@ -1177,16 +1177,16 @@ function RepoInventoryPanel({ span = "c-12" }) {
                   {g.isProject && g.rows.length === 0 && report && (
                     <tr>
                       <td colSpan={3 + knownHosts.length} className="muted"
-                          style={{fontSize:11, paddingLeft:22}}>
+                          style={{fontSize:13, paddingLeft:22}}>
                         No repos listed for this project.
                       </td>
                     </tr>
                   )}
                   {g.rows.map((r, i) => r.missing ? (
                     <tr key={g.title + ":" + r.key}>
-                      <td colSpan={3 + knownHosts.length} style={{fontSize:12, paddingLeft:22}}>
+                      <td colSpan={3 + knownHosts.length} style={{fontSize:13, paddingLeft:22}}>
                         <strong>{r.name}</strong>
-                        <span className="muted" style={{marginLeft:8, fontSize:11}}>
+                        <span className="muted" style={{marginLeft:8, fontSize:13}}>
                           listed in this project, but not found on this machine or on GitHub
                         </span>
                       </td>
@@ -1295,7 +1295,7 @@ function LookoutBadge({ state }) {
   ].filter(Boolean).join("\n");
   return (
     <span title={title}
-          style={{fontSize:10, marginLeft:6, padding:"1px 6px", borderRadius:4,
+          style={{fontSize:13, marginLeft:6, padding:"1px 6px", borderRadius:4,
                   color:colour, border:"1px solid " + colour,
                   fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>
       🔭 {label}
@@ -1318,7 +1318,7 @@ function LookoutLabel({ label }) {
   const colour = label === "ADOPT" || label === "READ" ? "var(--green)"
                : label === "CONSIDER" ? "var(--tiger)" : "var(--muted)";
   return (
-    <span style={{fontSize:10, padding:"0 5px", borderRadius:4, marginRight:6,
+    <span style={{fontSize:13, padding:"0 5px", borderRadius:4, marginRight:6,
                   color:colour, border:"1px solid " + colour,
                   fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>{label || "?"}</span>
   );
@@ -1335,20 +1335,20 @@ function WatchReports({ block, agent }) {
   return (
     <div>
       {newest && (
-        <div style={{fontSize:12, marginBottom:4, color: age.stale && agent === "lookout" ? "var(--tiger)" : "var(--muted)"}}>
+        <div style={{fontSize:13, marginBottom:4, color: age.stale && agent === "lookout" ? "var(--tiger)" : "var(--muted)"}}>
           last report {age.text}
           {block.issues_url && (
             <a href={block.issues_url} target="_blank" rel="noreferrer" style={{marginLeft:10}}>all reports ↗</a>
           )}
         </div>
       )}
-      {block.error && <div style={{color:"var(--muted)", fontSize:12}}>{block.error}</div>}
+      {block.error && <div style={{color:"var(--muted)", fontSize:13}}>{block.error}</div>}
       {!block.error && !newest && (
-        <div style={{color:"var(--muted)", fontSize:12}}>No report yet.</div>
+        <div style={{color:"var(--muted)", fontSize:13}}>No report yet.</div>
       )}
       {newest && (
         <div style={{borderLeft:"3px solid var(--green)", paddingLeft:10, marginBottom:8}}>
-          <div style={{fontSize:12, marginBottom:4}}>
+          <div style={{fontSize:13, marginBottom:4}}>
             {newest.local
               ? <span>{newest.date} · kept on this computer</span>
               : <a href={newest.url} target="_blank" rel="noreferrer">{newest.date} · #{newest.number} ↗</a>}
@@ -1360,7 +1360,7 @@ function WatchReports({ block, agent }) {
           </div>
           <div style={{fontSize:13, marginBottom:6}}>{newest.headline}</div>
           {newest.items.length > 0 && (
-            <ul style={{margin:0, paddingLeft:0, listStyle:"none", fontSize:12}}>
+            <ul style={{margin:0, paddingLeft:0, listStyle:"none", fontSize:13}}>
               {newest.items.map((it, i) => (
                 <li key={i} style={{marginBottom:3}}>
                   <LookoutLabel label={it.label} />{it.name}
@@ -1375,7 +1375,7 @@ function WatchReports({ block, agent }) {
         </div>
       )}
       {reports.slice(1).map((rep, i) => (
-        <div key={i} style={{fontSize:12, marginBottom:3, paddingLeft:13, whiteSpace:"nowrap",
+        <div key={i} style={{fontSize:13, marginBottom:3, paddingLeft:13, whiteSpace:"nowrap",
                              overflow:"hidden", textOverflow:"ellipsis"}}>
           {rep.local ? <span>{rep.date}</span>
                      : <a href={rep.url} target="_blank" rel="noreferrer">{rep.date} · {where(rep)}</a>}
@@ -1412,9 +1412,9 @@ function WatchAgentCell({ repo, agent, block, onSwitch, busy }) {
   const turnOn = !s.asked;
   return (
     <div style={{minWidth:0}}>
-      <div style={{fontSize:12, marginBottom:6, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
+      <div style={{fontSize:13, marginBottom:6, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
         <span>{A.icon} <b>{A.name}</b> <span style={{color:"var(--muted)"}}>· {A.does}</span></span>
-        <span style={{fontSize:10, padding:"1px 6px", borderRadius:4, color:chip.colour,
+        <span style={{fontSize:13, padding:"1px 6px", borderRadius:4, color:chip.colour,
                       border:"1px solid " + chip.colour, fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>
           {chip.text}
         </span>
@@ -1426,19 +1426,19 @@ function WatchAgentCell({ repo, agent, block, onSwitch, busy }) {
         </button>
       </div>
       {s.asked && !s.run && !s.waiting && (
-        <div style={{fontSize:12, color:"var(--muted)"}}>
+        <div style={{fontSize:13, color:"var(--muted)"}}>
           It does not run here: {s.why}
         </div>
       )}
       {s.waiting && s.profile === "none" && (
-        <div style={{fontSize:12, color:"var(--muted)"}}>
+        <div style={{fontSize:13, color:"var(--muted)"}}>
           It reads nothing until a person approves a list. In a session in this
           repository, ask: <code>{A.ask}</code>
         </div>
       )}
       {s.waiting && s.profile !== "none" && (
-        <div style={{fontSize:12}}>
-          <div style={{color:"var(--tiger)", marginBottom:4}}>
+        <div style={{fontSize:13}}>
+          <div style={{color:"var(--tiger-deep)", marginBottom:4}}>
             Waiting for you: read <code>{s.file}</code>, then run <code>{s.approve}</code> in
             a terminal in this repository. Nothing is sent until then.
           </div>
@@ -1494,7 +1494,7 @@ function WatchQuietRow({ e, onSwitch, busy }) {
     );
   };
   return (
-    <div style={{fontSize:12, marginBottom:5, display:"flex", alignItems:"center", flexWrap:"wrap"}}>
+    <div style={{fontSize:13, marginBottom:5, display:"flex", alignItems:"center", flexWrap:"wrap"}}>
       <b style={{minWidth:180}}>{e.repo}</b>{cell("lookout")}{cell("bookworm")}
     </div>
   );
@@ -1566,26 +1566,26 @@ function WatchPanel({ span = "c-12" }) {
         </button>
       </header>
       <div style={{padding:"10px 14px"}}>
-        <div style={{color:"var(--muted)", fontSize:12, marginBottom:10}}>
+        <div style={{color:"var(--muted)", fontSize:13, marginBottom:10}}>
           The lookout watches for new tools, models and releases that would improve a
           repository; the bookworm watches for new papers on its goals. Both are on in
           every repository unless turned off, and neither reads or searches anything
           until a person has approved its list in a terminal.
         </div>
         {(anyMachineOff("lookout") || anyMachineOff("bookworm")) && (
-          <div style={{fontSize:12, color:"var(--tiger)", marginBottom:10}}>
+          <div style={{fontSize:13, color:"var(--tiger-deep)", marginBottom:10}}>
             Turned off on this computer:
             {anyMachineOff("lookout") ? " the lookout (murmurent config lookout on)" : ""}
             {anyMachineOff("lookout") && anyMachineOff("bookworm") ? " and" : ""}
             {anyMachineOff("bookworm") ? " the bookworm's watch (murmurent config bookworm-watch on)" : ""}.
           </div>
         )}
-        {err && <div style={{color:"var(--red)", fontSize:12, marginBottom:8}}>could not do that: {err}</div>}
-        {note && <div style={{color:"var(--green)", fontSize:12, marginBottom:8}}>{note}</div>}
+        {err && <div style={{color:"var(--red)", fontSize:13, marginBottom:8}}>could not do that: {err}</div>}
+        {note && <div style={{color:"var(--green)", fontSize:13, marginBottom:8}}>{note}</div>}
         {shown.map(e => <WatchRepoRow key={e.path} e={e} onSwitch={onSwitch} busy={busy} />)}
         {quiet.length > 0 && (
           <details open={shown.length === 0}>
-            <summary style={{cursor:"pointer", fontSize:12, color:"var(--muted)", marginBottom:8}}>
+            <summary style={{cursor:"pointer", fontSize:13, color:"var(--muted)", marginBottom:8}}>
               {quiet.length} repositor{quiet.length === 1 ? "y" : "ies"} with nothing yet
               (no list drafted, or turned off)
             </summary>
@@ -1631,14 +1631,14 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
   // the same "p", so every repo rendered an identical, meaningless "✓ p".)
   const ghCell = gh ? (
     <a href={`https://github.com/${gh.full_name}`} target="_blank" rel="noopener"
-       className="mono" style={{fontSize:11}}
+       className="mono" style={{fontSize:13}}
        title={`Open ${gh.full_name} on GitHub (${gh.visibility})`}>
       {gh.visibility === "private" ? "🔒 private" : "public"} ↗
     </a>
   ) : (
     // No GitHub copy. A plain folder already says so in its own cell, so
     // only a git repo without an origin gets the words here.
-    <span className="muted" style={{fontSize:11}}>
+    <span className="muted" style={{fontSize:13}}>
       {row.local_only && (row.clones || []).some(c => c.is_git !== false)
         ? "none (no origin)" : "—"}
     </span>
@@ -1653,7 +1653,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
     const c = cloneByHost[host];
     if (!c) {
       return (
-        <span className="muted" style={{fontSize:11, fontFamily:"var(--mono)"}}>
+        <span className="muted" style={{fontSize:13, fontFamily:"var(--mono)"}}>
           Not cloned
         </span>
       );
@@ -1671,7 +1671,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
       return (
         <span title={c.path + " — murmurent infrastructure — not a project; "
                      + "cannot be made ready"}
-              style={{fontSize:11, color:"var(--purple)", fontFamily:"var(--mono)",
+              style={{fontSize:13, color:"var(--purple)", fontFamily:"var(--mono)",
                       whiteSpace:"nowrap"}}>
           ◆ murmurent
         </span>
@@ -1685,7 +1685,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
         <span title={c.path + " — a folder here, but not a git repo. Run "
                      + "`git -C " + c.path + " init` (and add a remote) to make it "
                      + "a repo, then it can be made murmurent-ready."}
-              style={{fontSize:11, color:"var(--muted)", fontFamily:"var(--mono)",
+              style={{fontSize:13, color:"var(--muted)", fontFamily:"var(--mono)",
                       whiteSpace:"nowrap"}}>
           ○ folder · not a git repo
         </span>
@@ -1695,7 +1695,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
       return (
         <span style={{display:"inline-flex", alignItems:"center", gap:8, whiteSpace:"nowrap"}}>
           <span title={c.path} style={{
-            fontSize:11, color:"var(--green)", fontFamily:"var(--mono)", whiteSpace:"nowrap",
+            fontSize:13, color:"var(--green)", fontFamily:"var(--mono)", whiteSpace:"nowrap",
           }}>
             ● Cloned · ready
           </span>
@@ -1707,12 +1707,12 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
     return (
       <span style={{display:"inline-flex", alignItems:"center", gap:8, whiteSpace:"nowrap"}}>
         <span title={c.path} style={{
-          fontSize:11, color:"var(--muted)", fontFamily:"var(--mono)", whiteSpace:"nowrap",
+          fontSize:13, color:"var(--muted)", fontFamily:"var(--mono)", whiteSpace:"nowrap",
         }}>
           ○ Cloned · not ready
         </span>
         {onAdopt && (
-          <button className="btn sm" style={{fontSize:11, padding:"3px 9px", whiteSpace:"nowrap"}}
+          <button className="btn sm" style={{fontSize:13, padding:"3px 9px", whiteSpace:"nowrap"}}
                   title={"Write .murmurent.yaml into this repo"
                     + (host === "local" ? "" : ` on ${host}, over SSH`)
                     + ". If no project lists it yet, it becomes a project of its own."}
@@ -1731,7 +1731,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
 
   return (
     <tr style={projectBadge ? {background: PROJECT_TINT} : undefined}>
-      <td style={{fontSize:12, paddingLeft: indent ? 22 : undefined}}>
+      <td style={{fontSize:13, paddingLeft: indent ? 22 : undefined}}>
         {projectBadge && (
           <span style={{marginRight:6}} title="This repo is a project of its own (same name)">
             <Pill tone="purple">project</Pill>
@@ -1740,19 +1740,19 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
         <strong>{row.name}</strong>
         {rowInfra && (
           <span title="murmurent infrastructure — not a project; cannot be made ready"
-                style={{fontSize:10, marginLeft:6, padding:"1px 6px", borderRadius:4,
+                style={{fontSize:13, marginLeft:6, padding:"1px 6px", borderRadius:4,
                         color:"var(--purple)", border:"1px solid var(--purple)",
                         fontFamily:"var(--mono)", whiteSpace:"nowrap"}}>
             ◆ murmurent infra
           </span>
         )}
         {gh && gh.archived && (
-          <span className="muted" style={{fontSize:10, marginLeft:6}}>(archived)</span>
+          <span className="muted" style={{fontSize:13, marginLeft:6}}>(archived)</span>
         )}
         <LookoutBadge state={localClone && localClone.lookout} />
         {localClone && (
           <button className="btn sm"
-            style={{marginLeft:8, fontSize:11, padding:"2px 8px", whiteSpace:"nowrap"}}
+            style={{marginLeft:8, fontSize:13, padding:"2px 8px", whiteSpace:"nowrap"}}
             disabled={ccBusy}
             title={"Open a terminal running Claude Code in " + localClone.path}
             onClick={launchCC}>
@@ -1760,7 +1760,7 @@ function RepoInventoryRow({ row, knownHosts, onAdopt, onUpgrade, upgrading, onRe
           </button>
         )}
         {ccMsg && (
-          <span style={{marginLeft:6, fontSize:10,
+          <span style={{marginLeft:6, fontSize:13,
                         color:/open/i.test(ccMsg) ? "var(--muted)" : "var(--red)"}}>
             {ccMsg}
           </span>
@@ -1832,7 +1832,7 @@ function AdoptCloneModal({ clone, onClose }) {
     } finally { setBusy(false); }
   };
 
-  const lbl = {fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+  const lbl = {fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
                textTransform:"uppercase", color:"var(--muted)",
                marginTop:8, marginBottom:2};
 
@@ -1848,28 +1848,28 @@ function AdoptCloneModal({ clone, onClose }) {
         display:"flex", flexDirection:"column", gap:2,
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18,
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18,
                       color:"var(--purple-deep)"}}>
             Make repo murmurent-ready
           </h2>
           <button type="button" className="btn sm ghost"
                   onClick={() => onClose(false)}>✕ close</button>
         </div>
-        <p className="muted" style={{fontSize:12, margin:"4px 0 6px"}}>
+        <p className="muted" style={{fontSize:13, margin:"4px 0 6px"}}>
           Bootstraps <code className="mono">{clone.name}</code>
           {clone.host && clone.host !== "local" ? <> on <strong>{clone.host}</strong> (one SSH session)</> : null}
           {" "}— writes the readiness marker and symlinks the picked commons agents into
           {" "}<code>.claude/agents/</code>.
         </p>
 
-        <div className="muted" style={{fontSize:12, marginTop:8, marginBottom:2}}>
+        <div className="muted" style={{fontSize:13, marginTop:8, marginBottom:2}}>
           Click agents to de-select.
         </div>
         <div style={{display:"flex", flexWrap:"wrap", gap:6}}>
           {(window.DATA.agents || []).filter(a => !a.disabled).map(a => (
             <button key={a.name} type="button" onClick={() => toggleAgent(a.name)}
               className="mono" style={{
-                fontSize:11, padding:"4px 10px", border:"1px solid var(--rule-strong)",
+                fontSize:13, padding:"4px 10px", border:"1px solid var(--rule-strong)",
                 borderRadius:2, cursor:"pointer",
                 background: pickedAgents.includes(a.name) ? "var(--purple)" : "var(--paper-2)",
                 color: pickedAgents.includes(a.name) ? "#fff" : "var(--ink-2)",
@@ -1880,7 +1880,7 @@ function AdoptCloneModal({ clone, onClose }) {
         </div>
 
         {probes && (
-          <div style={{marginTop:10, fontSize:11, fontFamily:"var(--mono)",
+          <div style={{marginTop:10, fontSize:13, fontFamily:"var(--mono)",
                        border:"1px solid var(--rule)", borderRadius:2, padding:"6px 8px"}}>
             {probes.map((p, i) => (
               <div key={i} style={{
@@ -1895,7 +1895,7 @@ function AdoptCloneModal({ clone, onClose }) {
         )}
 
         <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:10, alignItems:"baseline"}}>
-          {err && <span style={{color:"var(--red)", fontSize:11, marginRight:"auto"}}>{err}</span>}
+          {err && <span style={{color:"var(--red)", fontSize:13, marginRight:"auto"}}>{err}</span>}
           <button type="button" className="btn sm ghost"
                   onClick={() => onClose(false)} disabled={busy}>cancel</button>
           <button type="submit" className="btn sm primary" disabled={busy}>
@@ -1952,7 +1952,7 @@ function RemoveRepoModal({ repo, onClose }) {
         display:"flex", flexDirection:"column", gap:8,
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18, color:"var(--red)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18, color:"var(--red)"}}>
             Remove repo
           </h2>
           <button type="button" onClick={() => onClose(false)}
@@ -1960,19 +1960,19 @@ function RemoveRepoModal({ repo, onClose }) {
         </div>
 
         {done ? (
-          <div style={{fontSize:12.5, color:"var(--green)"}}>
+          <div style={{fontSize:13, color:"var(--green)"}}>
             Removed <strong>{repo.name}</strong>. {done.note}
           </div>
         ) : (
           <>
-            <p style={{margin:0, fontSize:12.5, lineHeight:1.5}}>
+            <p style={{margin:0, fontSize:13, lineHeight:1.5}}>
               This removes the <strong>local clone</strong> of{" "}
               <strong>{repo.name}</strong> at{" "}
-              <span className="mono" style={{fontSize:11}}>{repo.path}</span>.
+              <span className="mono" style={{fontSize:13}}>{repo.path}</span>.
               It is <strong>moved to trash</strong> (~/.murmurent/trash/repos/),
               not permanently deleted — recoverable — and GitHub is untouched.
             </p>
-            <label style={{fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+            <label style={{fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
                            textTransform:"uppercase", color:"var(--muted)", marginTop:4}}>
               Type{" "}
               {/* textTransform:none so the repo name shows its REAL casing — the
@@ -1984,7 +1984,7 @@ function RemoveRepoModal({ repo, onClose }) {
               placeholder={repo.name}
               style={{fontFamily:"var(--mono)", fontSize:13, padding:"7px 9px",
                       border:"1px solid var(--rule-strong)", borderRadius:2}} />
-            {err && <div style={{color:"var(--red)", fontSize:12}}>{err}</div>}
+            {err && <div style={{color:"var(--red)", fontSize:13}}>{err}</div>}
             <div className="row" style={{justifyContent:"flex-end", gap:8, marginTop:6}}>
               <button type="button" className="btn sm" onClick={() => onClose(false)}>Cancel</button>
               <button type="submit" className="btn sm"
@@ -2018,7 +2018,7 @@ function Strip({ persona }) {
         <div className="lab">compliance</div>
         <div className="row">
           <div className="big num">{c.expired}</div>
-          <div className="muted mono" style={{fontSize:11}}>expired</div>
+          <div className="muted mono" style={{fontSize:13}}>expired</div>
         </div>
         <div className="sub">{c.expiring} expiring soon · {c.missing} missing</div>
       </div>
@@ -2027,7 +2027,7 @@ function Strip({ persona }) {
         <div className="lab">inventory</div>
         <div className="row">
           <div className="big num">{inv.expired}</div>
-          <div className="muted mono" style={{fontSize:11}}>expired · {inv.low} low</div>
+          <div className="muted mono" style={{fontSize:13}}>expired · {inv.low} low</div>
         </div>
         <div className="sub">{inv.expiring30} expiring &lt; 30d</div>
       </div>
@@ -2035,8 +2035,8 @@ function Strip({ persona }) {
       <div className="stat green">
         <div className="lab">notebook</div>
         <div className="row">
-          <div className="big num">{nb.entries_this_week}<span className="mono muted" style={{fontSize:11,fontWeight:400,marginLeft:4}}>/5</span></div>
-          <div className="muted mono" style={{fontSize:11}}>entries</div>
+          <div className="big num">{nb.entries_this_week}<span className="mono muted" style={{fontSize:13,fontWeight:400,marginLeft:4}}>/5</span></div>
+          <div className="muted mono" style={{fontSize:13}}>entries</div>
         </div>
         <div className="sub">last written {nb.last_written}</div>
       </div>
@@ -2182,7 +2182,7 @@ function ProjectMembersBlock({ proj: p }) {
   return (
     <div style={{marginBottom:8, paddingBottom:8, borderBottom:"1px solid var(--rule)"}}>
       <div style={{display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
-        <span style={{fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+        <span style={{fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
               textTransform:"uppercase", color:"var(--muted)"}}>members</span>
         {/* The viewer is shown once — as their own "@handle (you)" entry in the
             cert list below — so there's no separate "you: <cert>" chip that
@@ -2192,7 +2192,7 @@ function ProjectMembersBlock({ proj: p }) {
           const isMe = h.toLowerCase() === viewer;
           return (
             <span key={m} className="mono"
-                  style={{fontSize:11, padding:"2px 6px", borderRadius:2,
+                  style={{fontSize:13, padding:"2px 6px", borderRadius:2,
                           background:"rgba(79,38,131,0.08)", color:"var(--purple)",
                           display:"inline-flex", alignItems:"center", gap:4}}>
               🔑 @{h}{isMe ? " (you)" : ""}{h.toLowerCase() === leadNorm ? " · lead" : ""}
@@ -2212,7 +2212,7 @@ function ProjectMembersBlock({ proj: p }) {
           const h = m.replace(/^@/, "");
           return (
             <span key={m} className="mono"
-                  style={{fontSize:11, padding:"2px 6px", borderRadius:2,
+                  style={{fontSize:13, padding:"2px 6px", borderRadius:2,
                           border:"1px dashed var(--rule-strong)", color:"var(--muted)",
                           display:"inline-flex", alignItems:"center", gap:4}}
                   title="On the member list but holds NO project certificate yet.">
@@ -2220,7 +2220,7 @@ function ProjectMembersBlock({ proj: p }) {
               {canManage && (
                 <button type="button" className="btn sm" disabled={busy === h}
                         onClick={() => addMember(h)}
-                        style={{fontSize:10, padding:"0 5px"}}>
+                        style={{fontSize:13, padding:"0 5px"}}>
                   {busy === h ? "…" : "issue"}
                 </button>
               )}
@@ -2228,7 +2228,7 @@ function ProjectMembersBlock({ proj: p }) {
           );
         })}
         {certMembers.length === 0 && uncertified.length === 0 && (
-          <span className="muted" style={{fontSize:11}}>no certified members yet</span>
+          <span className="muted" style={{fontSize:13}}>no certified members yet</span>
         )}
         {canManage && uncertified.length > 1 && (
           <button type="button" className="btn sm" disabled={busy === "__batch__"}
@@ -2239,7 +2239,7 @@ function ProjectMembersBlock({ proj: p }) {
         {canManage && (
           <select value="" disabled={!!busy}
                   onChange={e => addMember(e.target.value.replace(/^@/, ""))}
-                  style={{fontSize:11, padding:"2px 4px", fontFamily:"var(--mono)",
+                  style={{fontSize:13, padding:"2px 4px", fontFamily:"var(--mono)",
                           border:"1px solid var(--rule-strong)", borderRadius:2}}>
             <option value="">＋ add member…</option>
             {addable.map(h => <option key={h} value={h}>{h}</option>)}
@@ -2247,7 +2247,7 @@ function ProjectMembersBlock({ proj: p }) {
         )}
         {invited.map(r => (
           <span key={"inv:" + r.email} className="mono"
-                style={{fontSize:11, padding:"2px 6px", borderRadius:2,
+                style={{fontSize:13, padding:"2px 6px", borderRadius:2,
                         border:"1px dotted var(--rule-strong)", color:"var(--muted)"}}
                 title={"Invited by email" + (r.by ? " by " + r.by : "") + (r.at ? " on " + r.at : "") +
                        ". murmurent has not met them yet; their handle takes this place when their enrollment arrives."}>
@@ -2261,7 +2261,7 @@ function ProjectMembersBlock({ proj: p }) {
                      addMember(outside.trim()); setOutside(""); } }}
                    placeholder="@handle or email, from another group"
                    title="Someone outside this lab: type their murmurent handle, or their email address, and press Enter. A handle joins the member list at once, shown as 'no cert' until you paste the enrollment request they send you. An email murmurent knows becomes the handle; any other records an invitation and drafts the email for you to send."
-                   style={{fontSize:11, padding:"2px 4px", fontFamily:"var(--mono)", width:200,
+                   style={{fontSize:13, padding:"2px 4px", fontFamily:"var(--mono)", width:200,
                            border:"1px solid var(--rule-strong)", borderRadius:2}} />
             <button type="button" className="btn sm" disabled={!!busy || !outside.trim()}
                     onClick={() => { addMember(outside.trim()); setOutside(""); }}>
@@ -2270,12 +2270,12 @@ function ProjectMembersBlock({ proj: p }) {
           </span>
         )}
         {!canManage && (
-          <span className="muted" style={{fontSize:10}}
+          <span className="muted" style={{fontSize:13}}
                 title="Only the project lead (or the PI) controls who joins.">
             membership controlled by {p.lead || "the lead"}
           </span>
         )}
-        {err && <span style={{color:"var(--red)", fontSize:11}}>{err}</span>}
+        {err && <span style={{color:"var(--red)", fontSize:13}}>{err}</span>}
       </div>
       {enrollFor && (
         <EnrollHelpModal
@@ -2324,12 +2324,12 @@ function EnrollHelpModal({ handle, project, recorded, dm, onClose, onSubmit }) {
         borderRadius:2, padding:18, width:"min(560px, 96vw)",
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <strong style={{fontFamily:"var(--serif)", fontSize:16, color:"var(--purple-deep)"}}>
+          <strong style={{fontFamily:"var(--sans)", fontSize:16, color:"var(--purple-deep)"}}>
             Enroll @{h} in {project}
           </strong>
           <button type="button" className="btn sm ghost" onClick={onClose}>✕ close</button>
         </div>
-        <p className="muted" style={{fontSize:12, margin:"6px 0 8px"}}>
+        <p className="muted" style={{fontSize:13, margin:"6px 0 8px"}}>
           {recorded
             ? <>@{h} is now on the member list of {project}, shown as <em>no cert</em> until
                 they hold a certificate. Send them this command; they run it and send back
@@ -2347,24 +2347,24 @@ function EnrollHelpModal({ handle, project, recorded, dm, onClose, onSubmit }) {
         </p>
         <div className="row" style={{gap:6, alignItems:"center"}}>
           <input readOnly value={cmd} onFocus={e => e.target.select()} className="mono"
-                 style={{flex:1, minWidth:0, fontSize:12, padding:"5px 8px",
+                 style={{flex:1, minWidth:0, fontSize:13, padding:"5px 8px",
                          border:"1px solid var(--rule-strong)", borderRadius:2,
                          background:"var(--paper-2)"}} />
           <button type="button" className="btn sm" onClick={copy}>
             {copied ? "copied ✓" : "copy"}
           </button>
         </div>
-        <div style={{fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+        <div style={{fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
                      textTransform:"uppercase", color:"var(--muted)", margin:"10px 0 2px"}}>
           paste their enrollment JSON
         </div>
         <textarea value={json} onChange={e => setJson(e.target.value)}
                   placeholder={'{"handle": "@' + h + '", "project": "' + project + '", ...}'}
                   style={{width:"100%", minHeight:120, boxSizing:"border-box",
-                          fontFamily:"var(--mono)", fontSize:12, padding:"6px 8px",
+                          fontFamily:"var(--mono)", fontSize:13, padding:"6px 8px",
                           border:"1px solid var(--rule-strong)", borderRadius:2,
                           resize:"vertical"}} />
-        {err && <div style={{color:"var(--red)", fontSize:11, marginTop:4}}>{err}</div>}
+        {err && <div style={{color:"var(--red)", fontSize:13, marginTop:4}}>{err}</div>}
         <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:10}}>
           <button type="button" className="btn sm ghost" onClick={onClose}>{recorded ? "later" : "cancel"}</button>
           <button type="button" className="btn sm primary" onClick={submit}>{recorded ? "issue certificate" : "add @" + h}</button>
@@ -2423,11 +2423,11 @@ function ProjectReposBlock({ proj: p, isPI, userParam }) {
   return (
     <div style={{marginBottom:8, paddingBottom:8, borderBottom:"1px solid var(--rule)"}}>
       <div style={{display:"flex", alignItems:"center", gap:8, flexWrap:"wrap"}}>
-        <span style={{fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+        <span style={{fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
               textTransform:"uppercase", color:"var(--muted)"}}>repos</span>
         {repos.map((r, i) => (
           <span key={i} title={(r.host && r.host !== "local" ? r.host + ":" : "") + (r.path || "")}
-                style={{fontFamily:"var(--mono)", fontSize:11, padding:"1px 7px",
+                style={{fontFamily:"var(--mono)", fontSize:13, padding:"1px 7px",
                 borderRadius:3, color:"#fff", background:REPO_ROLE_COLOUR[r.role] || "#555",
                 display:"inline-flex", alignItems:"center", gap:4}}>
             {r.role}: {r.name}{r.overleaf ? " · OL" : ""}
@@ -2442,8 +2442,8 @@ function ProjectReposBlock({ proj: p, isPI, userParam }) {
             )}
           </span>
         ))}
-        {repos.length === 0 && <span className="muted" style={{fontSize:11}}>none assigned</span>}
-        {err && <span style={{color:"var(--red)", fontSize:11}}>{err}</span>}
+        {repos.length === 0 && <span className="muted" style={{fontSize:13}}>none assigned</span>}
+        {err && <span style={{color:"var(--red)", fontSize:13}}>{err}</span>}
         {isPI && !show && (
           <button className="btn sm" onClick={() => setShow(true)}>+ add repo</button>
         )}
@@ -2454,11 +2454,11 @@ function ProjectReposBlock({ proj: p, isPI, userParam }) {
         const machines = (p.machines && p.machines.length) ? p.machines : [p.host || "local"];
         return (
           <div style={{display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginTop:6}}>
-            <span style={{fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+            <span style={{fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
                   textTransform:"uppercase", color:"var(--muted)"}}>machines</span>
             {machines.map((m, i) => (
               <span key={i}
-                    style={{fontFamily:"var(--mono)", fontSize:11, padding:"1px 7px",
+                    style={{fontFamily:"var(--mono)", fontSize:13, padding:"1px 7px",
                     borderRadius:3, border:"1px solid var(--rule-strong)",
                     color: m === "local" ? "var(--ink-2)" : "var(--purple)"}}>
                 {m === "local" ? "local" : "🌐 " + m}{i === 0 && machines.length > 1 ? " · primary" : ""}
@@ -2471,10 +2471,10 @@ function ProjectReposBlock({ proj: p, isPI, userParam }) {
         <div style={{marginTop:6, display:"flex", gap:6, flexWrap:"wrap", alignItems:"center"}}>
           <input placeholder="repo name (e.g. X_manuscript)" value={f.repo_name}
                  onChange={e => setF({...f, repo_name: e.target.value})}
-                 style={{fontSize:12, padding:"2px 6px", width:180}} />
+                 style={{fontSize:13, padding:"2px 6px", width:180}} />
           <select value={f.role} onChange={e => setF({...f, role: e.target.value,
                   overleaf: e.target.value === "manuscript"})}
-                  style={{fontSize:12, padding:"2px 4px"}}>
+                  style={{fontSize:13, padding:"2px 4px"}}>
             <option value="code">code</option>
             <option value="manuscript">manuscript</option>
             <option value="data">data</option>
@@ -2482,12 +2482,12 @@ function ProjectReposBlock({ proj: p, isPI, userParam }) {
           </select>
           <input placeholder="path (~/repos/…)" value={f.path}
                  onChange={e => setF({...f, path: e.target.value})}
-                 style={{fontSize:12, padding:"2px 6px", width:200}} />
-          <label style={{fontSize:11, display:"flex", alignItems:"center", gap:3}}>
+                 style={{fontSize:13, padding:"2px 6px", width:200}} />
+          <label style={{fontSize:13, display:"flex", alignItems:"center", gap:3}}>
             <input type="checkbox" checked={f.overleaf}
                    onChange={e => setF({...f, overleaf: e.target.checked})} /> Overleaf
           </label>
-          <label style={{fontSize:11, display:"flex", alignItems:"center", gap:3}}
+          <label style={{fontSize:13, display:"flex", alignItems:"center", gap:3}}
                  title="For a clone with no GitHub remote: create a private <org>/<repo> on GitHub, push it, and grant every member access (needs gh on this machine).">
             <input type="checkbox" checked={f.create_remote}
                    onChange={e => setF({...f, create_remote: e.target.checked})} /> create on GitHub + grant access
@@ -2496,7 +2496,7 @@ function ProjectReposBlock({ proj: p, isPI, userParam }) {
             {busy ? "…" : "add"}
           </button>
           <button className="btn sm" onClick={() => { setShow(false); setErr(null); }}>cancel</button>
-          {err && <span style={{color:"var(--red)", fontSize:11}}>{err}</span>}
+          {err && <span style={{color:"var(--red)", fontSize:13}}>{err}</span>}
         </div>
       )}
     </div>
@@ -2605,7 +2605,7 @@ function ProjectDetailRows({ proj: p }) {
   const remoteLabel = repoKind === "local" ? "local repo" : "github";
   const remoteRendered = repoKind === "local"
     ? (remoteUrl
-        ? <span className="mono" style={{fontSize:12}}>{remoteUrl}</span>
+        ? <span className="mono" style={{fontSize:13}}>{remoteUrl}</span>
         : <span style={{color:"var(--muted)"}}>not created</span>)
     : (p.github_pushed
         ? <a href={"https://github.com/" + p.github_repo} target="_blank" rel="noopener">{p.github_repo}</a>
@@ -2629,14 +2629,14 @@ function ProjectDetailRows({ proj: p }) {
           </button>
         )}
         {done.github && <Pill tone="green">done</Pill>}
-        {errs.github && <span style={{color:"var(--red)", fontSize:11}}>{errs.github}</span>}
+        {errs.github && <span style={{color:"var(--red)", fontSize:13}}>{errs.github}</span>}
       </div>
 
       {/* Host — remote install pointer (Item 3 R3). */}
       {p.host && p.host !== "local" && (
         <div style={row}>
           <span style={lbl}>host</span>
-          <span className="mono" style={{fontSize:12}}>
+          <span className="mono" style={{fontSize:13}}>
             {p.host}{p.remote_ssh_host && p.remote_ssh_host !== p.host
               ? " (ssh " + p.remote_ssh_host + ")"
               : ""}:{p.remote_path}
@@ -2676,7 +2676,7 @@ function ProjectDetailRows({ proj: p }) {
             }
             style={{
               padding:"3px 6px", border:"1px solid var(--rule)",
-              borderRadius:2, fontFamily:"var(--mono)", fontSize:11,
+              borderRadius:2, fontFamily:"var(--mono)", fontSize:13,
               // Grow to fill the row but shrink to fit the panel — never force
               // horizontal overflow into the Machines panel beside it.
               flex:"1 1 220px", minWidth:0, maxWidth:"100%", boxSizing:"border-box",
@@ -2702,7 +2702,7 @@ function ProjectDetailRows({ proj: p }) {
         )}
         {done.slack && <Pill tone="green">done — refresh to see channel</Pill>}
         {errs.slack && (
-          <span style={{color:"var(--red)", fontSize:11,
+          <span style={{color:"var(--red)", fontSize:13,
                         maxWidth:520, lineHeight:1.4}}>
             {errs.slack}
           </span>
@@ -2744,7 +2744,7 @@ function SlackSyncButton({ project, userParam }) {
         {busy ? "…" : "sync members"}
       </button>
       {result && (
-        <span style={{fontSize:11, color:"var(--muted)"}}>
+        <span style={{fontSize:13, color:"var(--muted)"}}>
           {result.invited && result.invited.length > 0 && (
             <> invited <strong style={{color:"var(--green)"}}>{result.invited.length}</strong></>
           )}
@@ -2762,7 +2762,7 @@ function SlackSyncButton({ project, userParam }) {
           )}
         </span>
       )}
-      {err && <span style={{color:"var(--red)", fontSize:11}}>{err}</span>}
+      {err && <span style={{color:"var(--red)", fontSize:13}}>{err}</span>}
     </span>
   );
 }
@@ -2880,7 +2880,7 @@ function ProjectManageBar({ p, actions }) {
   const btn = (color) => ({
     background:"transparent", border:"1px solid var(--rule-strong)",
     borderRadius:2, padding:"1px 6px", cursor:"pointer",
-    fontSize:11, color, fontFamily:"var(--mono)", marginRight:4,
+    fontSize:13, color, fontFamily:"var(--mono)", marginRight:4,
   });
   const busy = busyDecom === p.name;
   return (
@@ -2888,7 +2888,7 @@ function ProjectManageBar({ p, actions }) {
                  marginBottom:8, paddingBottom:8,
                  borderBottom:"1px solid var(--rule)"}}
          onClick={(e) => e.stopPropagation()}>
-      <span className="muted" style={{fontSize:11}}>Manage this project:</span>
+      <span className="muted" style={{fontSize:13}}>Manage this project:</span>
       {p.is_cert && (
         <>
           <button type="button" disabled={busy} style={btn("var(--ink)")}
@@ -2914,7 +2914,7 @@ function ProjectManageBar({ p, actions }) {
 
 // Small labels on a project heading: certificate-scoped, and remote host.
 const PROJ_TAG = {
-  fontFamily:"var(--mono)", fontSize:10, letterSpacing:0.5,
+  fontFamily:"var(--mono)", fontSize:13, letterSpacing:0.5,
   padding:"1px 5px", borderRadius:2,
 };
 
@@ -2923,7 +2923,7 @@ const PROJ_TAG = {
 function ProjectHeadingMeta({ p }) {
   return (
     <span style={{display:"inline-flex", alignItems:"center", gap:10, flexWrap:"wrap",
-                  fontWeight:400, fontSize:11.5, color:"var(--ink-2)", marginLeft:12}}>
+                  fontWeight:400, fontSize:13, color:"var(--ink-2)", marginLeft:12}}>
       {p.is_cert && (
         <span title={"Cert-scoped project — membership is certified via project cards"
                      + ((p.cert_members && p.cert_members.length)
@@ -2977,7 +2977,7 @@ function PendingProjectRequests() {
   if (!isPI || pendingCreate.length === 0) return null;
   return (
     <div style={{borderBottom:"2px solid var(--rule)"}}>
-      <div className="mono muted" style={{fontSize:11, padding:"6px 14px 2px",
+      <div className="mono muted" style={{fontSize:13, padding:"6px 14px 2px",
                                          textTransform:"uppercase", letterSpacing:"0.05em"}}>
         Pending approval
       </div>
@@ -3137,7 +3137,7 @@ function AddMemberModal({ onClose }) {
     finally { setBusy(false); }
   };
 
-  const lbl = {fontFamily:"var(--mono)", fontSize:11, letterSpacing:1,
+  const lbl = {fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
                textTransform:"uppercase", color:"var(--muted)", marginTop:8};
   const bundleText = result ? JSON.stringify(result.bundle, null, 2) : "";
 
@@ -3165,12 +3165,12 @@ function AddMemberModal({ onClose }) {
         borderRadius:2, padding:18, width:"min(560px, 94vw)",
         display:"flex", flexDirection:"column", gap:8,
       }}>
-        <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18, color:"var(--purple-deep)"}}>
+        <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18, color:"var(--purple-deep)"}}>
           Add member — issue certificate
         </h2>
 
         {!result && <>
-          <p className="muted" style={{fontSize:12, margin:0, lineHeight:1.5}}>
+          <p className="muted" style={{fontSize:13, margin:0, lineHeight:1.5}}>
             Paste the enrollment request the person sent you (they generate it with
             <code> murmurent enroll --group &lt;lab&gt;</code>). It carries their public
             key and a proof they hold the matching private key. Issuing verifies
@@ -3181,24 +3181,24 @@ function AddMemberModal({ onClose }) {
             placeholder='{ "payload": { "handle": "jdoe", "pubkey": "…", … }, "signature": "…" }'
             spellCheck={false}
             style={{minHeight:120, padding:"8px 9px", border:"1px solid var(--rule-strong)",
-                    borderRadius:2, fontFamily:"var(--mono)", fontSize:11.5, resize:"vertical"}}/>
+                    borderRadius:2, fontFamily:"var(--mono)", fontSize:13, resize:"vertical"}}/>
           {parseErr && trimmed &&
-            <div className="muted" style={{fontSize:11.5, color:"var(--tiger-deep)"}}>{parseErr}</div>}
+            <div className="muted" style={{fontSize:13, color:"var(--tiger-deep)"}}>{parseErr}</div>}
           {parsed && (
             <div style={{border:"1px solid var(--rule)", borderRadius:2, background:"var(--paper-2)",
-                         padding:"8px 10px", fontSize:12.5, lineHeight:1.6}}>
+                         padding:"8px 10px", fontSize:13, lineHeight:1.6}}>
               <div style={{fontWeight:600, marginBottom:2}}>You are certifying:</div>
               {/* Enrollment payloads store the handle WITH a leading @
                   (idcert._norm) — strip before prefixing or it renders @@. */}
-              <div><span className="muted">handle</span> <code className="mono">@{String(parsed.handle).replace(/^@+/,"")}</code> <span className="muted" style={{fontSize:11}}>(murmurent netname, not Slack)</span></div>
+              <div><span className="muted">handle</span> <code className="mono">@{String(parsed.handle).replace(/^@+/,"")}</code> <span className="muted" style={{fontSize:13}}>(murmurent netname, not Slack)</span></div>
               {parsed.email  && <div><span className="muted">email</span> <code className="mono">{parsed.email}</code></div>}
               {parsed.github && <div><span className="muted">github</span> <code className="mono">@{String(parsed.github).replace(/^@/,"")}</code></div>}
-              {parsed.slack  && <div><span className="muted">slack</span> <code className="mono">@{String(parsed.slack).replace(/^@/,"")}</code> <span className="muted" style={{fontSize:11}}>(card DM'd here)</span></div>}
+              {parsed.slack  && <div><span className="muted">slack</span> <code className="mono">@{String(parsed.slack).replace(/^@/,"")}</code> <span className="muted" style={{fontSize:13}}>(card DM'd here)</span></div>}
               {parsed.group  && <div><span className="muted">group</span> <code className="mono">{parsed.group}</code></div>}
-              <div><span className="muted">key</span> <code className="mono" style={{fontSize:10}}>{String(parsed.pubkey).slice(0,44)}…</code></div>
+              <div><span className="muted">key</span> <code className="mono" style={{fontSize:13}}>{String(parsed.pubkey).slice(0,44)}…</code></div>
             </div>
           )}
-          {err && <div style={{color:"var(--red)", fontSize:12}}>{err}</div>}
+          {err && <div style={{color:"var(--red)", fontSize:13}}>{err}</div>}
           <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:6}}>
             <button type="button" className="btn sm ghost" onClick={onClose}>cancel</button>
             <button type="button" className="btn sm primary" disabled={busy || !parsed} onClick={issue}>
@@ -3212,24 +3212,24 @@ function AddMemberModal({ onClose }) {
                        padding:"8px 10px", fontSize:13}}>
             ✓ Issued a certificate to <code className="mono">@{result.handle}</code> in
             <code className="mono"> {result.group}</code>. They're now on the roster, carded.
-            <div className="mono muted" style={{fontSize:10, marginTop:3}}>fingerprint {String(result.fingerprint).slice(0,24)}…</div>
+            <div className="mono muted" style={{fontSize:13, marginTop:3}}>fingerprint {String(result.fingerprint).slice(0,24)}…</div>
           </div>
-          <div className="muted" style={{fontSize:12, lineHeight:1.5}}>
+          <div className="muted" style={{fontSize:13, lineHeight:1.5}}>
             {result.dm && result.dm.sent
               ? <>The card bundle was <strong>DM'd to them on Slack</strong> as a <code>bundle.json</code> file attachment. They download it and run the command below.</>
               : <>Send them this bundle (Slack DM couldn't be sent{result.dm && result.dm.detail ? `: ${result.dm.detail}` : ""}). Download it as <code>bundle.json</code> and they run:</>}
           </div>
-          <code className="mono" style={{display:"block", fontSize:11, background:"var(--paper-2)",
+          <code className="mono" style={{display:"block", fontSize:13, background:"var(--paper-2)",
                 border:"1px solid var(--rule)", borderRadius:2, padding:"6px 8px", overflowX:"auto"}}>
             {result.import_hint}
           </code>
           {result.records && (
-            <div className="muted" style={{fontSize:12, lineHeight:1.5}}>
+            <div className="muted" style={{fontSize:13, lineHeight:1.5}}>
               {result.records.ok
                 ? <>✓ Lab records: {result.records.detail}</>
                 : <><strong style={{color:"var(--red)"}}>Lab records:</strong> {result.records.detail}</>}
               {result.records.clone_command && (
-                <code className="mono" style={{display:"block", fontSize:11, marginTop:4, background:"var(--paper-2)",
+                <code className="mono" style={{display:"block", fontSize:13, marginTop:4, background:"var(--paper-2)",
                       border:"1px solid var(--rule)", borderRadius:2, padding:"6px 8px", overflowX:"auto"}}>
                   {result.records.clone_command}
                 </code>
@@ -3240,7 +3240,7 @@ function AddMemberModal({ onClose }) {
           <textarea readOnly value={bundleText} spellCheck={false}
             onFocus={e => e.target.select()}
             style={{minHeight:110, padding:"8px 9px", border:"1px solid var(--rule-strong)",
-                    borderRadius:2, fontFamily:"var(--mono)", fontSize:10.5, resize:"vertical"}}/>
+                    borderRadius:2, fontFamily:"var(--mono)", fontSize:13, resize:"vertical"}}/>
           <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:6}}>
             <button type="button" className="btn sm ghost"
               onClick={() => { try { navigator.clipboard.writeText(bundleText); } catch (_) {} }}>
@@ -3363,17 +3363,17 @@ function LabMembersPanel({ peers, span="c-6" }) {
       </header>
       {showAdd && <AddMemberModal onClose={() => setShowAdd(false)} />}
       {window.DATA.lab_records && !window.DATA.lab_records.present && (
-        <div style={{margin:"0 14px 8px", padding:"8px 10px", borderRadius:2, fontSize:12.5, lineHeight:1.5,
+        <div style={{margin:"0 14px 8px", padding:"8px 10px", borderRadius:2, fontSize:13, lineHeight:1.5,
              border:"1px solid var(--amber, #b58900)", background:"rgba(181,137,0,0.07)"}}>
           <strong>Your copy of the lab records is not on this computer yet.</strong>{" "}
           The members, projects, inventory and lab oracle shown here come from it.
           {window.DATA.lab_records.hint && (
-            <code className="mono" style={{display:"block", fontSize:11, marginTop:6, background:"var(--paper-2)",
+            <code className="mono" style={{display:"block", fontSize:13, marginTop:6, background:"var(--paper-2)",
                   border:"1px solid var(--rule)", borderRadius:2, padding:"6px 8px", overflowX:"auto"}}>
               {window.DATA.lab_records.hint.replace(/^.*?:\s+/, "")}
             </code>
           )}
-          <div className="muted" style={{fontSize:11.5, marginTop:4}}>
+          <div className="muted" style={{fontSize:13, marginTop:4}}>
             If GitHub refuses, ask your PI to grant you access (they press "update" on their own members panel, or run
             <code className="mono"> murmurent group-reconcile {window.DATA.lab_records.group} --apply</code>).
             Then press <strong>update</strong> above.
@@ -3381,7 +3381,7 @@ function LabMembersPanel({ peers, span="c-6" }) {
         </div>
       )}
       {isPI && audit && (
-        <div style={{margin:"0 14px 8px", padding:"8px 10px", borderRadius:2, fontSize:12.5, lineHeight:1.5,
+        <div style={{margin:"0 14px 8px", padding:"8px 10px", borderRadius:2, fontSize:13, lineHeight:1.5,
              border:"1px solid " + (audit.counts.flagged ? "var(--red)" : "var(--green)"),
              background: audit.counts.flagged ? "rgba(194,57,43,0.06)" : "rgba(46,125,50,0.07)"}}>
           {audit.counts.flagged === 0
@@ -3393,7 +3393,7 @@ function LabMembersPanel({ peers, span="c-6" }) {
                     <li key={f.handle}><code className="mono">@{f.handle}</code> — {f.detail}</li>
                   ))}
                 </ul>
-                <div className="muted" style={{fontSize:11.5}}>
+                <div className="muted" style={{fontSize:13}}>
                   Nobody was removed. Deactivate any that shouldn't have access using the
                   button on their row below.
                 </div>
@@ -3407,7 +3407,7 @@ function LabMembersPanel({ peers, span="c-6" }) {
         </div>
       )}
       {roster && !roster.is_git && !roster.ok && (
-        <div style={{margin:"0 14px 8px", padding:"8px 10px", borderRadius:2, fontSize:12.5,
+        <div style={{margin:"0 14px 8px", padding:"8px 10px", borderRadius:2, fontSize:13,
              lineHeight:1.5, border:"1px solid var(--amber, #b8860b)",
              background:"rgba(184,134,11,0.07)"}}>
           <strong>This machine has no clone of the governance repository for
@@ -3430,7 +3430,7 @@ function LabMembersPanel({ peers, span="c-6" }) {
             <div style={{display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8}}>
               <div>
                 <span style={{fontWeight:500}}>{p.name}</span>
-                <span className="mono muted" style={{fontSize:11, marginLeft:6}}>
+                <span className="mono muted" style={{fontSize:13, marginLeft:6}}>
                   @{p.handle} · {p.role}
                   {p.slack && <> · slack <span style={{color:"var(--purple)"}}>@{p.slack}</span></>}
                 </span>
@@ -3450,7 +3450,7 @@ function LabMembersPanel({ peers, span="c-6" }) {
               <div className="row" style={{gap:4, marginTop:5, flexWrap:"wrap"}}>
                 {p.projects.map(name => (
                   <span key={name} className="mono"
-                        style={{fontSize:10, color:"var(--purple)",
+                        style={{fontSize:13, color:"var(--purple)",
                                 background:"rgba(79,38,131,0.07)",
                                 padding:"1px 6px", borderRadius:2}}>
                     {name}
@@ -3461,7 +3461,7 @@ function LabMembersPanel({ peers, span="c-6" }) {
             <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginTop:5}}>
               <span />
               {p.handle.toLowerCase() === myHandle && (
-                <span className="mono muted" style={{fontSize:11}}>
+                <span className="mono muted" style={{fontSize:13}}>
                   {isPI ? "you (PI)" : "you"}
                 </span>
               )}
@@ -3551,7 +3551,7 @@ function SecurityAccessPanel({ peers, span = "c-12" }) {
           )}
         </div>
       </header>
-      <div className="body" style={{padding:"10px 14px", fontSize:12, lineHeight:1.55}}>
+      <div className="body" style={{padding:"10px 14px", fontSize:13, lineHeight:1.55}}>
         <p className="muted" style={{margin:"0 0 6px 0"}}>
           The <strong>security audit</strong> checks a lab machine for files that
           should not be readable or writable by others (for example original data
@@ -3578,33 +3578,33 @@ function SecurityAccessPanel({ peers, span = "c-12" }) {
         </p>
 
         <div style={{marginBottom:14}}>
-          <div className="mono" style={{fontSize:11, color:"var(--muted)",
+          <div className="mono" style={{fontSize:13, color:"var(--muted)",
                                           letterSpacing:1, textTransform:"uppercase",
                                           marginBottom:6}}>
             currently granted ({grantees.length + 1 /* +PI */})
           </div>
           <div className="row" style={{gap:6, flexWrap:"wrap"}}>
             <span className="mono" style={{
-              fontSize:11, padding:"2px 8px", border:"1px solid var(--purple)",
+              fontSize:13, padding:"2px 8px", border:"1px solid var(--purple)",
               borderRadius:2, color:"var(--purple)",
             }}>
               @{piHandle} <span className="muted">(PI · implicit)</span>
             </span>
             {grantees.map(p => (
               <span key={p.handle} className="mono" style={{
-                fontSize:11, padding:"2px 8px", border:"1px solid var(--rule-strong)",
+                fontSize:13, padding:"2px 8px", border:"1px solid var(--rule-strong)",
                 borderRadius:2, display:"inline-flex", gap:6, alignItems:"center",
               }}>
                 @{p.handle}
                 <button className="btn xs" disabled={busy === p.handle}
                         onClick={() => onToggle(p, false)}
-                        style={{fontSize:10, padding:"0 6px"}}>
+                        style={{fontSize:13, padding:"0 6px"}}>
                   {busy === p.handle ? "…" : "revoke"}
                 </button>
               </span>
             ))}
             {grantees.length === 0 && (
-              <span className="muted" style={{fontSize:11}}>
+              <span className="muted" style={{fontSize:13}}>
                 no explicit grants — only you have access
               </span>
             )}
@@ -3612,13 +3612,13 @@ function SecurityAccessPanel({ peers, span = "c-12" }) {
         </div>
 
         <div>
-          <div className="mono" style={{fontSize:11, color:"var(--muted)",
+          <div className="mono" style={{fontSize:13, color:"var(--muted)",
                                           letterSpacing:1, textTransform:"uppercase",
                                           marginBottom:6}}>
             grant access to a lab member
           </div>
           {candidates.length === 0 ? (
-            <span className="muted" style={{fontSize:11}}>
+            <span className="muted" style={{fontSize:13}}>
               all active lab members already have lab_sudo.
             </span>
           ) : (
@@ -3686,7 +3686,7 @@ function NewQuestionModal({ onClose }) {
   const KEYS = ["inchikey", "smiles", "gene_symbol", "uniprot"];
   const field = (label, k, ph) => (
     <label style={{display:"block", marginBottom:10}}>
-      <div className="mono muted" style={{fontSize:11, marginBottom:3}}>{label}</div>
+      <div className="mono muted" style={{fontSize:13, marginBottom:3}}>{label}</div>
       <input value={form[k]} onChange={set(k)} placeholder={ph}
              style={{width:"100%", padding:"6px 8px", border:"1px solid var(--rule-strong)",
                      borderRadius:2, fontFamily:"var(--sans)", fontSize:13}} />
@@ -3696,10 +3696,10 @@ function NewQuestionModal({ onClose }) {
     <div onClick={onClose} style={MODAL_BACKDROP_STYLE}>
       <div onClick={e => e.stopPropagation()} style={{...MODAL_PANEL_STYLE, maxWidth:520}}>
         <div style={{background:"var(--paper-2)", borderBottom:"1px solid var(--rule)", padding:"12px 16px"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:17, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:17, color:"var(--purple-deep)"}}>
             Pose a question
           </h2>
-          <div className="muted" style={{fontSize:12, marginTop:3}}>
+          <div className="muted" style={{fontSize:13, marginTop:3}}>
             Advertise a target. Members contribute contributions that join on the candidate key.
           </div>
         </div>
@@ -3707,17 +3707,17 @@ function NewQuestionModal({ onClose }) {
           {field("Title", "title", "e.g. Target X binders")}
           {field("Question", "question", "the compositional question being posed")}
           <label style={{display:"block", marginBottom:10}}>
-            <div className="mono muted" style={{fontSize:11, marginBottom:3}}>
+            <div className="mono muted" style={{fontSize:13, marginBottom:3}}>
               Candidate key <span style={{textTransform:"none"}}>(the join/identity space)</span>
             </div>
             <input value={form.candidate_key} onChange={set("candidate_key")} list="ck-list"
                    placeholder="inchikey | smiles | gene_symbol | uniprot | other:<text>"
                    style={{width:"100%", padding:"6px 8px", border:"1px solid var(--rule-strong)",
-                           borderRadius:2, fontFamily:"var(--mono)", fontSize:12}} />
+                           borderRadius:2, fontFamily:"var(--mono)", fontSize:13}} />
             <datalist id="ck-list">{KEYS.map(k => <option key={k} value={k} />)}</datalist>
           </label>
           {field("Criteria", "criteria", "how the judge should present + rank candidates")}
-          {err && <div style={{color:"var(--red)", fontSize:12, marginBottom:8}}>{err}</div>}
+          {err && <div style={{color:"var(--red)", fontSize:13, marginBottom:8}}>{err}</div>}
           <div style={{display:"flex", justifyContent:"flex-end", gap:8, marginTop:6}}>
             <button className="btn sm" onClick={onClose} disabled={busy}>cancel</button>
             <button className="btn sm primary" onClick={submit}
@@ -3745,14 +3745,14 @@ function QuestionCard({ c }) {
   return (
     <div style={{padding:"11px 14px", borderBottom:"1px solid var(--rule)"}}>
       <div style={{display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8}}>
-        <div style={{fontWeight:600, fontFamily:"var(--serif)"}}>{c.title}</div>
-        <span className="mono muted" style={{fontSize:10}}>
+        <div style={{fontWeight:600, fontFamily:"var(--sans)"}}>{c.title}</div>
+        <span className="mono muted" style={{fontSize:13}}>
           join on <span style={{color:"var(--purple-deep)"}}>{c.candidate_key || "—"}</span>
         </span>
       </div>
-      {c.question && <div className="muted" style={{fontSize:12, marginTop:2}}>{c.question}</div>}
-      {c.criteria && <div className="muted" style={{fontSize:11, marginTop:2, fontStyle:"italic"}}>criteria: {c.criteria}</div>}
-      <div className="mono muted" style={{fontSize:10, marginTop:3}}>
+      {c.question && <div className="muted" style={{fontSize:13, marginTop:2}}>{c.question}</div>}
+      {c.criteria && <div className="muted" style={{fontSize:13, marginTop:2, fontStyle:"italic"}}>criteria: {c.criteria}</div>}
+      <div className="mono muted" style={{fontSize:13, marginTop:3}}>
         posed by {c.poser || "—"}
         {c.repo && <span style={{marginLeft:8}}>· repository {c.repo}</span>}
         {c.attached.length > 0 && (c.all_join
@@ -3762,13 +3762,13 @@ function QuestionCard({ c }) {
 
       {c.attached.length > 0 && (
         <div style={{marginTop:6}}>
-          <div className="mono muted" style={{fontSize:10, letterSpacing:1}}>CONTRIBUTED</div>
+          <div className="mono muted" style={{fontSize:13, letterSpacing:1}}>CONTRIBUTED</div>
           {c.attached.map((a, i) => (
-            <div key={i} style={{fontSize:12, marginTop:2, display:"flex", gap:6, alignItems:"baseline"}}>
+            <div key={i} style={{fontSize:13, marginTop:2, display:"flex", gap:6, alignItems:"baseline"}}>
               <span style={{color: a.joins ? "var(--green,#2e7d32)" : "var(--red)"}}>{a.joins ? "✓" : "✕"}</span>
               <span>{a.contribution}</span>
-              {a.author && <span className="mono muted" style={{fontSize:10}}>{a.author}</span>}
-              {!a.joins && a.reason && <span className="mono" style={{fontSize:10, color:"var(--red)"}}>{a.reason}</span>}
+              {a.author && <span className="mono muted" style={{fontSize:13}}>{a.author}</span>}
+              {!a.joins && a.reason && <span className="mono" style={{fontSize:13, color:"var(--red)"}}>{a.reason}</span>}
             </div>
           ))}
         </div>
@@ -3776,10 +3776,10 @@ function QuestionCard({ c }) {
 
       {c.joinable.length > 0 && (
         <div style={{marginTop:6}}>
-          <div className="mono muted" style={{fontSize:10, letterSpacing:1}}>JOINABLE — stated group contributions you can attach</div>
+          <div className="mono muted" style={{fontSize:13, letterSpacing:1}}>JOINABLE — stated group contributions you can attach</div>
           {c.joinable.map((j, i) => (
-            <div key={i} style={{fontSize:12, marginTop:2, display:"flex", justifyContent:"space-between", gap:8, alignItems:"baseline"}}>
-              <span>{j.contribution} {j.author && <span className="mono muted" style={{fontSize:10}}>{j.author}</span>}</span>
+            <div key={i} style={{fontSize:13, marginTop:2, display:"flex", justifyContent:"space-between", gap:8, alignItems:"baseline"}}>
+              <span>{j.contribution} {j.author && <span className="mono muted" style={{fontSize:13}}>{j.author}</span>}</span>
               <button className="btn sm" disabled={busy === j.contribution}
                       onClick={() => attach(slugify(j.contribution))}>
                 {busy === j.contribution ? "…" : "attach"}
@@ -3788,7 +3788,7 @@ function QuestionCard({ c }) {
           ))}
         </div>
       )}
-      {err && <div style={{color:"var(--red)", fontSize:11, marginTop:4}}>{err}</div>}
+      {err && <div style={{color:"var(--red)", fontSize:13, marginTop:4}}>{err}</div>}
     </div>
   );
 }
@@ -3872,7 +3872,7 @@ function AgentToggleButton({ agent }) {
 
   if (agent.freeze === "frozen") {
     return (
-      <span className="mono muted" style={{fontSize:10, letterSpacing:1}}
+      <span className="mono muted" style={{fontSize:13, letterSpacing:1}}
             title="Frozen agents change via PR against agents/<name>.md">
         FROZEN
       </span>
@@ -3886,7 +3886,7 @@ function AgentToggleButton({ agent }) {
         disabled={busy}
         title="Pick the model this agent uses"
         style={{
-          fontFamily:"var(--mono)", fontSize:11,
+          fontFamily:"var(--mono)", fontSize:13,
           padding:"2px 6px", border:"1px solid var(--rule-strong)",
           borderRadius:2, background:"#fff", color:"var(--ink)",
         }}>
@@ -3905,7 +3905,7 @@ function AgentToggleButton({ agent }) {
       <button className="btn sm" disabled={busy} onClick={onToggle}>
         {busy ? "…" : (agent.disabled ? "enable" : "disable")}
       </button>
-      {err && <span style={{fontSize:10, color:"var(--red)"}}>{err}</span>}
+      {err && <span style={{fontSize:13, color:"var(--red)"}}>{err}</span>}
     </span>
   );
 }
@@ -3960,10 +3960,10 @@ function AgentVersionsModal({ name, onClose }) {
       <div onClick={e => e.stopPropagation()} style={{background:"var(--card)", padding:18,
            border:"1px solid var(--rule-strong)", borderRadius:2, width:"min(520px, 92vw)",
            display:"flex", flexDirection:"column", gap:8, fontSize:13}}>
-        <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18, color:"var(--purple-deep)",
+        <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18, color:"var(--purple-deep)",
                     textTransform:"capitalize"}}>{name}: versions</h2>
         {v.everywhere && <div>Everywhere: <strong>{v.everywhere.label}</strong></div>}
-        <label className="mono muted" style={{fontSize:11}}>project</label>
+        <label className="mono muted" style={{fontSize:13}}>project</label>
         <select value={project} onChange={e => setProject(e.target.value)}
                 style={{padding:"5px 8px", border:"1px solid var(--rule-strong)"}}>
           {projects.length === 0 && <option value="">(no projects)</option>}
@@ -4001,7 +4001,7 @@ function AgentVersionsModal({ name, onClose }) {
             )}
           </div>
         )}
-        {msg && <div style={{fontSize:12, lineHeight:1.5}}>{msg}</div>}
+        {msg && <div style={{fontSize:13, lineHeight:1.5}}>{msg}</div>}
         <div className="row" style={{justifyContent:"flex-end"}}>
           <button className="btn sm ghost" onClick={onClose}>close</button>
         </div>
@@ -4026,18 +4026,18 @@ function AgentCard({ a }) {
         <div>
           <span style={{fontWeight:500, textTransform:"capitalize"}}>{a.name}</span>
           {a.disabled && (
-            <span className="mono muted" style={{fontSize:10, marginLeft:8}}>
+            <span className="mono muted" style={{fontSize:13, marginLeft:8}}>
               DISABLED
             </span>
           )}
         </div>
         <AgentToggleButton agent={a} />
       </div>
-      <div className="muted" style={{fontSize:12, marginTop:3, lineHeight:1.4}}>
+      <div className="muted" style={{fontSize:13, marginTop:3, lineHeight:1.4}}>
         {a.description}
       </div>
       {a.in_use_label && (
-        <div style={{marginTop:4, fontSize:11}} title={a.in_use_detail}>
+        <div style={{marginTop:4, fontSize:13}} title={a.in_use_detail}>
           <Pill tone={IN_USE_TONE[a.in_use_level] || ""}>in use: {a.in_use_label}</Pill>
           {a.upstream_changed && (
             <span className="muted" style={{marginLeft:6}}>centre version changed since you copied it</span>
@@ -4048,7 +4048,7 @@ function AgentCard({ a }) {
           )}
         </div>
       )}
-      <div className="mono muted" style={{fontSize:10, marginTop:4, letterSpacing:1,
+      <div className="mono muted" style={{fontSize:13, marginTop:4, letterSpacing:1,
            display:"flex", alignItems:"center", gap:0}}>
         {a.model && <span>{a.model.toUpperCase()}</span>}
         {a.required_tools && a.required_tools.length > 0 && (
@@ -4084,7 +4084,7 @@ function AgentGroup({ title, hint, agents }) {
   return (
     <div>
       <div className="mono muted" style={{
-        padding:"7px 14px", fontSize:10, letterSpacing:1, textTransform:"uppercase",
+        padding:"7px 14px", fontSize:13, letterSpacing:1, textTransform:"uppercase",
         borderBottom:"1px solid var(--rule)", background:"var(--paper-2, #faf9f7)",
       }}>
         {title} · {agents.length}
@@ -4100,13 +4100,13 @@ function AgentGroup({ title, hint, agents }) {
 // Shared input styles for the DEFINE / MODIFY wizards.
 const WIZ_INPUT = {width:"100%", padding:"6px 8px", border:"1px solid var(--rule-strong)",
                    borderRadius:2, fontFamily:"var(--sans)", fontSize:13, boxSizing:"border-box"};
-const WIZ_MONO  = {...WIZ_INPUT, fontFamily:"var(--mono)", fontSize:12};
+const WIZ_MONO  = {...WIZ_INPUT, fontFamily:"var(--mono)", fontSize:13};
 // Free-text boxes: readable line spacing and a drag handle, because the rows
 // below are a floor rather than a cap — these fields are where an agent's
 // behaviour actually gets described (issue #110).
 const WIZ_TEXT  = {...WIZ_INPUT, lineHeight:1.5, resize:"vertical", minHeight:64};
 const WIZ_LABEL = {display:"block", marginBottom:10};
-const WIZ_CAP   = {fontSize:11, marginBottom:3};
+const WIZ_CAP   = {fontSize:13, marginBottom:3};
 
 function WizField({ label, hint, children }) {
   return (
@@ -4235,10 +4235,10 @@ function NewPersonalAgentModal({ onClose }) {
     <div onClick={onClose} style={MODAL_BACKDROP_STYLE}>
       <div onClick={e => e.stopPropagation()} style={{...MODAL_PANEL_STYLE, maxWidth:640, maxHeight:"85vh", overflowY:"auto"}}>
         <div style={{background:"var(--paper-2)", borderBottom:"1px solid var(--rule)", padding:"12px 16px"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:17, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:17, color:"var(--purple-deep)"}}>
             New personal agent
           </h2>
-          <div className="muted" style={{fontSize:12, marginTop:3}}>
+          <div className="muted" style={{fontSize:13, marginTop:3}}>
             Yours alone — kept in your vault (backed up to your GitHub on{" "}
             <code className="mono">murmurent vault sync</code>) and loaded by Claude Code.
             Only name + role are required.
@@ -4246,7 +4246,7 @@ function NewPersonalAgentModal({ onClose }) {
         </div>
         <div style={{padding:16}}>
           <AgentWizardFields form={form} set={set} locked={false} />
-          {err && <div style={{color:"var(--red)", fontSize:12, marginBottom:8}}>{err}</div>}
+          {err && <div style={{color:"var(--red)", fontSize:13, marginBottom:8}}>{err}</div>}
           <div style={{display:"flex", justifyContent:"flex-end", gap:8, marginTop:6}}>
             <button className="btn sm" onClick={onClose} disabled={busy}>cancel</button>
             <button className="btn sm primary" onClick={submit}
@@ -4314,11 +4314,11 @@ function ModifyAgentModal({ name, onClose }) {
     <div onClick={onClose} style={MODAL_BACKDROP_STYLE}>
       <div onClick={e => e.stopPropagation()} style={{...MODAL_PANEL_STYLE, maxWidth:640, maxHeight:"85vh", overflowY:"auto"}}>
         <div style={{background:"var(--paper-2)", borderBottom:"1px solid var(--rule)", padding:"12px 16px"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:17, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:17, color:"var(--purple-deep)"}}>
             Modify agent · <code className="mono">{name}</code>
           </h2>
           {ctx && ctx.origin === "commons" && !locked && (
-            <div className="muted" style={{fontSize:12, marginTop:3}}>
+            <div className="muted" style={{fontSize:13, marginTop:3}}>
               Editing a commons agent forks it into your vault on first save, so
               your changes survive commons upgrades and sync across machines.
               <span style={{marginLeft:4}}>Locked: {(ctx.locked_fields||[]).join(", ")}.</span>
@@ -4338,10 +4338,10 @@ function ModifyAgentModal({ name, onClose }) {
               <AgentWizardFields form={form} set={set} locked={true} />
               {ctx.diff_vs_commons && (
                 <details style={{marginBottom:10}}>
-                  <summary className="mono muted" style={{fontSize:11, cursor:"pointer"}}>
+                  <summary className="mono muted" style={{fontSize:13, cursor:"pointer"}}>
                     diff vs commons
                   </summary>
-                  <pre className="mono" style={{fontSize:10, maxHeight:180, overflow:"auto",
+                  <pre className="mono" style={{fontSize:13, maxHeight:180, overflow:"auto",
                        background:"var(--paper-2)", padding:8, border:"1px solid var(--rule)"}}>
                     {ctx.diff_vs_commons}
                   </pre>
@@ -4349,7 +4349,7 @@ function ModifyAgentModal({ name, onClose }) {
               )}
               {warn.length > 0 && (
                 <div style={{marginBottom:10, padding:"8px 10px", border:"1px solid var(--amber, #b8860b)",
-                             borderRadius:3, fontSize:12}}>
+                             borderRadius:3, fontSize:13}}>
                   <b>Integrity warnings</b> (saved anyway):
                   <ul style={{margin:"4px 0 0 16px", padding:0}}>
                     {warn.map((w, i) => <li key={i}><code className="mono">{w.rule}</code> — {w.detail}</li>)}
@@ -4358,7 +4358,7 @@ function ModifyAgentModal({ name, onClose }) {
               )}
             </div>
           )}
-          {err && <div style={{color:"var(--red)", fontSize:12, marginTop:8}}>{err}</div>}
+          {err && <div style={{color:"var(--red)", fontSize:13, marginTop:8}}>{err}</div>}
           <div style={{display:"flex", justifyContent:"flex-end", gap:8, marginTop:10}}>
             <button className="btn sm" onClick={onClose} disabled={busy}>close</button>
             {ctx && !locked && (
@@ -4401,7 +4401,7 @@ function AgentsPanel({ agents, span="c-4" }) {
           hint="— yours; kept in your vault, backed to your GitHub"
           agents={personal} />
         {personal.length === 0 && list.length > 0 && (
-          <div className="muted" style={{padding:"10px 14px", fontSize:12, borderTop:"1px solid var(--rule)"}}>
+          <div className="muted" style={{padding:"10px 14px", fontSize:13, borderTop:"1px solid var(--rule)"}}>
             No personal agents yet. Click <b>+ new</b> to create your own (or{" "}
             <code className="mono">murmurent agent new &lt;name&gt;</code>); fork a
             commons agent with <code className="mono">murmurent agent fork &lt;name&gt;</code>.
@@ -4601,19 +4601,19 @@ function NewProjectModal({ onClose }) {
         display:"flex", flexDirection:"column", gap:8,
         maxHeight:"90vh", overflowY:"auto",
       }}>
-        <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18, color:"var(--purple-deep)"}}>
+        <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18, color:"var(--purple-deep)"}}>
           Create new project
         </h2>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase", marginTop:6}}>name (snake_case)</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase", marginTop:6}}>name (snake_case)</label>
         <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. new_project"
                style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)"}}/>
 
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>description</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>description</label>
         <textarea value={description} onChange={e => setDescription(e.target.value)}
                   rows={3} placeholder="What the project is about."
-                  style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--serif)", fontSize:14}}/>
+                  style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--sans)", fontSize:14}}/>
 
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>slack channel (optional)</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>slack channel (optional)</label>
         <input value={slackChannelName}
                onChange={e => setSlackChannelName(e.target.value)}
                placeholder={
@@ -4622,13 +4622,13 @@ function NewProjectModal({ onClose }) {
                    : "proj-<project>") + "   (default — leave blank to use)"
                }
                style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)"}}/>
-        <div className="muted" style={{fontSize:11, marginTop:-2, lineHeight:1.5}}>
+        <div className="muted" style={{fontSize:13, marginTop:-2, lineHeight:1.5}}>
           Override only when the lab already has a channel that doesn't follow
           the <code>proj-&lt;project&gt;</code> convention. Lowercase, max 80
           chars, only letters / digits / <code>-</code> / <code>_</code>.
         </div>
 
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>proposed members</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>proposed members</label>
         {/* chips: already-selected handles. Bounded + scrolls so adding many
             members doesn't push the repo picker + lower sections out of view,
             and flexShrink:0 stops the flex-column form from collapsing it (#51). */}
@@ -4637,7 +4637,7 @@ function NewProjectModal({ onClose }) {
                                        overflowY:"auto", flexShrink:0}}>
             {selectedMembers.map(h => (
               <span key={h} className="mono"
-                    style={{fontSize:11, padding:"2px 6px",
+                    style={{fontSize:13, padding:"2px 6px",
                             background:"rgba(79,38,131,0.10)",
                             color:"var(--purple)", borderRadius:2,
                             display:"inline-flex", alignItems:"center", gap:4}}>
@@ -4680,10 +4680,10 @@ function NewProjectModal({ onClose }) {
             HALTS if the workspace (or its bot token) is missing. */}
         {externalMembers.length > 0 && (
           <>
-            <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase", color:"var(--tiger-deep)"}}>
+            <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase", color:"var(--tiger-deep)"}}>
               shared slack workspace (required — inter-group project)
             </label>
-            <div className="muted" style={{fontSize:11, marginTop:-2, lineHeight:1.5}}>
+            <div className="muted" style={{fontSize:13, marginTop:-2, lineHeight:1.5}}>
               {externalMembers.join(", ")} {externalMembers.length === 1 ? "is" : "are"} not
               in this lab — the groups must decide on a Slack workspace. Enter the
               group id whose workspace hosts the project (bot token expected at
@@ -4696,7 +4696,7 @@ function NewProjectModal({ onClose }) {
           </>
         )}
 
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>sensitivity</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>sensitivity</label>
         <select value={sensitivity} onChange={e => setSensitivity(e.target.value)}
                 style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)"}}>
           <option value="standard">standard</option>
@@ -4704,17 +4704,17 @@ function NewProjectModal({ onClose }) {
           <option value="protected">protected</option>
         </select>
 
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase", marginTop:6}}>repos (select at least one)</label>
-        <div className="muted" style={{fontSize:11, marginTop:-2, marginBottom:2, lineHeight:1.5}}>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase", marginTop:6}}>repos (select at least one)</label>
+        <div className="muted" style={{fontSize:13, marginTop:-2, marginBottom:2, lineHeight:1.5}}>
           Pick the repos that belong to the project: on this machine, or in the
           lab's GitHub organisation (those are copied here when the project is
           created). Each one is made murmurent-ready for you. Creating a project
           never creates a new repo.
         </div>
         {repoScan.loading ? (
-          <div className="muted" style={{fontSize:11}}>Looking for repos on this machine…</div>
+          <div className="muted" style={{fontSize:13}}>Looking for repos on this machine…</div>
         ) : repoOptions.length === 0 ? (
-          <div className="muted" style={{fontSize:11, lineHeight:1.5}}>
+          <div className="muted" style={{fontSize:13, lineHeight:1.5}}>
             No repos found on this machine. murmurent looks in your repositories
             folder (<code>murmurent config repos-root</code> prints it) and any
             folders added under ⚙ Machines.
@@ -4732,13 +4732,13 @@ function NewProjectModal({ onClose }) {
               return (
                 <label key={opt.name}
                        style={{display:"inline-flex", alignItems:"center", gap:5,
-                               fontSize:12, padding:"3px 8px", cursor:"pointer",
+                               fontSize:13, padding:"3px 8px", cursor:"pointer",
                                border:"1px solid " + (on ? "var(--purple)" : "var(--rule-strong)"),
                                background: on ? "rgba(79,38,131,0.10)" : "transparent",
                                color: on ? "var(--purple)" : "var(--ink-2)", borderRadius:2}}>
                   <input type="checkbox" checked={on} onChange={() => toggleRepo(opt.name)} />
                   <span className="mono">{opt.name}</span>
-                  <span className="muted" style={{fontSize:10}}>
+                  <span className="muted" style={{fontSize:13}}>
                     {opt.github
                       ? "(on GitHub; copied here when the project is created)"
                       : "(" + ((opt.hosts || []).join(", ") || "?") + ")"}
@@ -4750,17 +4750,17 @@ function NewProjectModal({ onClose }) {
         )}
 
         {probes && (
-          <div style={{fontSize:12, lineHeight:1.5, border:"1px solid var(--rule-strong)", padding:"6px 8px"}}>
+          <div style={{fontSize:13, lineHeight:1.5, border:"1px solid var(--rule-strong)", padding:"6px 8px"}}>
             <div style={{fontWeight:600, marginBottom:2}}>Project created. Some steps need attention:</div>
             {probes.filter(pr => pr.status !== "ok").map((pr, i) => (
               <div key={i}><span className="mono">{pr.name}</span>: {pr.detail}</div>
             ))}
           </div>
         )}
-        {err && <div style={{color:"var(--red)", fontSize:12}}>{err}</div>}
+        {err && <div style={{color:"var(--red)", fontSize:13}}>{err}</div>}
         <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:6}}>
           {!isPI && (
-            <span className="muted" style={{fontSize:11, marginRight:"auto", alignSelf:"center"}}>
+            <span className="muted" style={{fontSize:13, marginRight:"auto", alignSelf:"center"}}>
               Your PI confirms new projects before they are set up.
             </span>
           )}
@@ -4819,22 +4819,22 @@ function RequestActionRow({ req, isPI }) {
           </Pill>
           <span style={{fontWeight:500, marginLeft:8}}>{req.requester}</span>
           <span className="muted" style={{marginLeft:6}}>→</span>
-          <span className="mono" style={{marginLeft:6, fontSize:12}}>{req.project}</span>
+          <span className="mono" style={{marginLeft:6, fontSize:13}}>{req.project}</span>
         </div>
-        <span className="mono muted" style={{fontSize:10}}>{req.created_at || ""}</span>
+        <span className="mono muted" style={{fontSize:13}}>{req.created_at || ""}</span>
       </div>
       {isCreate && req.proposed_members && (
-        <div className="mono muted" style={{fontSize:11, marginTop:4}}>
+        <div className="mono muted" style={{fontSize:13, marginTop:4}}>
           members: {req.proposed_members.join(", ")} · sens: {req.proposed_sensitivity || "standard"}
         </div>
       )}
       {isCreate && (req.attach_repos && req.attach_repos.length > 0) && (
-        <div className="mono muted" style={{fontSize:11, marginTop:2}}>
+        <div className="mono muted" style={{fontSize:13, marginTop:2}}>
           repos: {req.attach_repos.join(", ")}
         </div>
       )}
       {req.justification && (
-        <div className="muted" style={{fontSize:12, marginTop:4, lineHeight:1.45}}>
+        <div className="muted" style={{fontSize:13, marginTop:4, lineHeight:1.45}}>
           {req.justification}
         </div>
       )}
@@ -4853,7 +4853,7 @@ function RequestActionRow({ req, isPI }) {
         </div>
       )}
       {err && (
-        <div style={{fontSize:11, color:"var(--red)", marginTop:4, textAlign:"right"}}>
+        <div style={{fontSize:13, color:"var(--red)", marginTop:4, textAlign:"right"}}>
           {err}
         </div>
       )}
@@ -4862,7 +4862,7 @@ function RequestActionRow({ req, isPI }) {
           marginTop:8, padding:"8px 10px",
           background:"var(--paper-2)", border:"1px solid var(--rule)", borderRadius:2,
         }}>
-          <div style={{fontSize:11, marginBottom:4, color:"var(--muted)"}}>
+          <div style={{fontSize:13, marginBottom:4, color:"var(--muted)"}}>
             provisioning: <strong style={{
               color: overall === "ok" ? "var(--green)" :
                      overall === "warn" ? "var(--tiger)" : "var(--red)",
@@ -4870,7 +4870,7 @@ function RequestActionRow({ req, isPI }) {
           </div>
           {probes.map((p, i) => (
             <div key={p.name + i} style={{
-              fontSize:11.5, fontFamily:"var(--mono)",
+              fontSize:13, fontFamily:"var(--mono)",
               display:"flex", gap:6, alignItems:"baseline", marginTop:1,
             }}>
               <span style={{
@@ -4972,41 +4972,41 @@ function CatalogEntryForm({ entry, onClose }) {
         display:"flex", flexDirection:"column", gap:8,
         maxHeight:"90vh", overflowY:"auto",
       }}>
-        <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18, color:"var(--purple-deep)"}}>
+        <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18, color:"var(--purple-deep)"}}>
           {entry ? "Edit catalog entry" : "Add catalog entry"}
         </h2>
-        <p className="muted" style={{fontSize:12, margin:0}}>
+        <p className="muted" style={{fontSize:13, margin:0}}>
           What you publish here is what other groups discover via the sea_catalog MCP.
         </p>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase", marginTop:6}}>slug (lower_snake_case)</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase", marginTop:6}}>slug (lower_snake_case)</label>
         <input value={slug} onChange={e => setSlug(e.target.value)} disabled={!!entry}
                placeholder="e.g. bulk_rnaseq_alignment"
                style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)"}}/>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>title</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>title</label>
         <input value={title} onChange={e => setTitle(e.target.value)}
                placeholder="Bulk RNA-seq alignment"
                style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2}}/>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>kind</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>kind</label>
         <select value={kind} onChange={e => setKind(e.target.value)}
                 style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)"}}>
           <option value="skill">skill</option>
           <option value="experiment">experiment</option>
           <option value="analysis">analysis</option>
         </select>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>contact (member who owns it)</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>contact (member who owns it)</label>
         <input value={contact} onChange={e => setContact(e.target.value)} placeholder="@handle"
                style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)"}}/>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>turnaround (days, optional)</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>turnaround (days, optional)</label>
         <input value={turnaround} onChange={e => setTurnaround(e.target.value)} placeholder="7"
                type="number" min="0" style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--mono)", width:120}}/>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>prerequisites (comma-separated)</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>prerequisites (comma-separated)</label>
         <input value={prereqs} onChange={e => setPrereqs(e.target.value)} placeholder="reference genome, input files"
                style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2}}/>
-        <label className="mono muted" style={{fontSize:11, letterSpacing:1, textTransform:"uppercase"}}>description</label>
+        <label className="mono muted" style={{fontSize:13, letterSpacing:1, textTransform:"uppercase"}}>description</label>
         <textarea value={description} onChange={e => setDescription(e.target.value)}
                   rows={3} placeholder="What we deliver, in one paragraph."
-                  style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--serif)", fontSize:14}}/>
-        {err && <div style={{color:"var(--red)", fontSize:12}}>{err}</div>}
+                  style={{padding:"6px 8px", border:"1px solid var(--rule-strong)", borderRadius:2, fontFamily:"var(--sans)", fontSize:14}}/>
+        {err && <div style={{color:"var(--red)", fontSize:13}}>{err}</div>}
         <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:6}}>
           <button type="button" className="btn sm ghost" onClick={onClose}>cancel</button>
           <button type="submit" className="btn sm primary" disabled={busy}>
@@ -5187,7 +5187,7 @@ function JobFilesModal({ core, jobId, onClose }) {
               <tbody>
                 {data.files.map(f => (
                   <tr key={f.relpath}>
-                    <td className="mono" style={{fontSize:12}}>{f.relpath}</td>
+                    <td className="mono" style={{fontSize:13}}>{f.relpath}</td>
                     <td className="num">{f.size_bytes.toLocaleString()} B</td>
                     <td>
                       <a className="btn sm"
@@ -5316,19 +5316,19 @@ function BookSlotModal({ service, member, onClose, onBooked }) {
           <h3 style={{margin:0, fontSize:16}}>Book {service.name} ({service.core})</h3>
         </header>
         <form onSubmit={submit} style={{padding:14}}>
-          <div className="muted" style={{fontSize:12, marginBottom:10}}>
+          <div className="muted" style={{fontSize:13, marginBottom:10}}>
             Booking as <b>@{member || "?"}</b>. Times are in your local
             timezone ({_tzOffsetIso()}).
           </div>
           <label style={{display:"block", marginBottom:8}}>
-            <div style={{fontSize:11, color:"#666"}}>Start</div>
+            <div style={{fontSize:13, color:"#666"}}>Start</div>
             <input type="datetime-local" value={start}
                    onChange={e=>handleStartChange(e.target.value)}
                    step="900"
                    style={{width:"100%"}} required />
           </label>
           <label style={{display:"block", marginBottom:8}}>
-            <div style={{fontSize:11, color:"#666"}}>End</div>
+            <div style={{fontSize:13, color:"#666"}}>End</div>
             <input type="datetime-local" value={end}
                    onChange={e=>setEnd(e.target.value)}
                    step="900"
@@ -5336,7 +5336,7 @@ function BookSlotModal({ service, member, onClose, onBooked }) {
           </label>
           {tiers.length > 0 && (
             <label style={{display:"block", marginBottom:8}}>
-              <div style={{fontSize:11, color:"#666"}}>Tier</div>
+              <div style={{fontSize:13, color:"#666"}}>Tier</div>
               <select value={tier} onChange={e=>setTier(e.target.value)}>
                 {tiers.map(t => (
                   <option key={t} value={t}>
@@ -5347,7 +5347,7 @@ function BookSlotModal({ service, member, onClose, onBooked }) {
             </label>
           )}
           <label style={{display:"block", marginBottom:8}}>
-            <div style={{fontSize:11, color:"#666"}}>Notes (for the core staff)</div>
+            <div style={{fontSize:13, color:"#666"}}>Notes (for the core staff)</div>
             <textarea value={notes} onChange={e=>setNotes(e.target.value)}
                       rows={3} style={{width:"100%"}} />
           </label>
@@ -5439,7 +5439,7 @@ function CoreServicesPanel({ span="c-12" }) {
           <div key={coreName} style={{padding:"8px 14px", borderTop:"1px solid #eee"}}>
             <div style={{fontWeight:600, marginBottom:6}}>
               {byCore[coreName][0].core_display_name || coreName}
-              <span className="mono muted" style={{marginLeft:8, fontSize:11}}>
+              <span className="mono muted" style={{marginLeft:8, fontSize:13}}>
                 ({coreName})
               </span>
             </div>
@@ -5461,17 +5461,17 @@ function CoreServicesPanel({ span="c-12" }) {
                       <td>
                         <div style={{fontWeight:500}}>{s.name}</div>
                         {s.description && (
-                          <div className="muted" style={{fontSize:11}}>{s.description}</div>
+                          <div className="muted" style={{fontSize:13}}>{s.description}</div>
                         )}
                       </td>
-                      <td className="mono muted" style={{fontSize:11}}>{s.capability || "—"}</td>
-                      <td className="mono" style={{fontSize:12}}>{price}</td>
+                      <td className="mono muted" style={{fontSize:13}}>{s.capability || "—"}</td>
+                      <td className="mono" style={{fontSize:13}}>{price}</td>
                       <td>
                         {s.training_required
                           ? <Pill tone={canBook ? "green" : "warn"}>
                               {s.training_required}
                             </Pill>
-                          : <span className="muted" style={{fontSize:11}}>none</span>}
+                          : <span className="muted" style={{fontSize:13}}>none</span>}
                       </td>
                       <td>
                         {canBook ? (
@@ -5517,7 +5517,7 @@ function CoreServicesPanel({ span="c-12" }) {
                     display:"flex", justifyContent:"space-between",
                     alignItems:"baseline"}}>
         <h3 style={{margin:0, fontSize:14}}>My bookings</h3>
-        <label style={{fontSize:11}}>
+        <label style={{fontSize:13}}>
           <input type="checkbox" checked={showTerm}
                  onChange={e=>setShowTerm(e.target.checked)} />
           {" "}show cancelled / completed
@@ -5545,9 +5545,9 @@ function CoreServicesPanel({ span="c-12" }) {
                 return (
                   <tr key={r.core+"::"+r.request_id}
                       style={{opacity: terminal ? 0.55 : 1}}>
-                    <td className="mono" style={{fontSize:11}}>{r.core}</td>
-                    <td className="mono" style={{fontSize:12}}>{r.service}</td>
-                    <td className="mono" style={{fontSize:11}}>{r.slot.start}</td>
+                    <td className="mono" style={{fontSize:13}}>{r.core}</td>
+                    <td className="mono" style={{fontSize:13}}>{r.service}</td>
+                    <td className="mono" style={{fontSize:13}}>{r.slot.start}</td>
                     <td>
                       <Pill tone={terminal ? "outline" :
                                   r.state === "in_progress" ? "warn" : "green"}>
@@ -5753,7 +5753,7 @@ function BroadcastsPanel({ span="c-12" }) {
         <div style={{padding:"10px 14px", borderBottom:"1px solid #eee",
                       background:"#fafafa"}}>
           <div className="row" style={{gap:8, marginBottom:6, alignItems:"baseline"}}>
-            <label style={{fontSize:11}}>to</label>
+            <label style={{fontSize:13}}>to</label>
             <select value={audience} onChange={e=>setAudience(e.target.value)}>
               <option value="everyone">everyone</option>
               <option value="pis">pis</option>
@@ -5767,7 +5767,7 @@ function BroadcastsPanel({ span="c-12" }) {
                     style={{width:"100%", fontSize:13, fontFamily:"inherit",
                              padding:6, border:"1px solid var(--rule)",
                              borderRadius:2}} />
-          {err && <div className="error" style={{fontSize:11, marginTop:4}}>{err}</div>}
+          {err && <div className="error" style={{fontSize:13, marginTop:4}}>{err}</div>}
           <div className="row" style={{justifyContent:"flex-end", marginTop:6}}>
             <button className="btn sm primary" disabled={busy}
                     onClick={onSend}>
@@ -5793,14 +5793,14 @@ function BroadcastsPanel({ span="c-12" }) {
           <tbody>
             {recent.map(b => (
               <tr key={b.iso_ts + "::" + b.sender}>
-                <td className="mono" style={{fontSize:11}}>{fmtTs(b.iso_ts)}</td>
+                <td className="mono" style={{fontSize:13}}>{fmtTs(b.iso_ts)}</td>
                 <td><Pill tone="outline">{b.audience}</Pill></td>
-                <td className="mono" style={{fontSize:11}}>@{b.sender}</td>
+                <td className="mono" style={{fontSize:13}}>@{b.sender}</td>
                 <td>
                   <div style={{whiteSpace:"pre-wrap", fontSize:13}}>{b.message}</div>
                   {b.message_link && (
                     <a href={b.message_link} target="_blank" rel="noopener"
-                       style={{fontSize:11}}>open in Slack ↗</a>
+                       style={{fontSize:13}}>open in Slack ↗</a>
                   )}
                 </td>
               </tr>
@@ -5954,21 +5954,21 @@ function CentreProjectsPanel({ span="c-12" }) {
                   <td>
                     <div style={{fontWeight:500}}>{r.name}</div>
                     {r.description && (
-                      <div className="muted" style={{fontSize:11}}>{r.description}</div>
+                      <div className="muted" style={{fontSize:13}}>{r.description}</div>
                     )}
                   </td>
-                  <td className="mono" style={{fontSize:11}}>{r.primary_lab}</td>
+                  <td className="mono" style={{fontSize:13}}>{r.primary_lab}</td>
                   <td>
                     {(r.members || []).map(h => (
-                      <code key={h} style={{fontSize:11, marginRight:4}}>
+                      <code key={h} style={{fontSize:13, marginRight:4}}>
                         @{h}
                       </code>
                     ))}
                   </td>
-                  <td className="mono" style={{fontSize:11}}>
+                  <td className="mono" style={{fontSize:13}}>
                     {(r.machines || []).join(", ") || "—"}
                   </td>
-                  <td className="mono" style={{fontSize:11}}>
+                  <td className="mono" style={{fontSize:13}}>
                     {r.github_org ? `${r.github_org}/${r.github_repo}` : "—"}
                   </td>
                   {isPI && (
@@ -5984,8 +5984,8 @@ function CentreProjectsPanel({ span="c-12" }) {
                 {(deltas[r.name] || []).length > 0 && (
                   <tr><td colSpan={isPI ? 6 : 5}
                           style={{padding:"6px 14px", background:"#fffbe6"}}>
-                    <strong style={{fontSize:11}}>Reconcile drift:</strong>
-                    <ul style={{margin:"4px 0 0", paddingLeft:18, fontSize:11}}>
+                    <strong style={{fontSize:13}}>Reconcile drift:</strong>
+                    <ul style={{margin:"4px 0 0", paddingLeft:18, fontSize:13}}>
                       {deltas[r.name].map((d, i) => (
                         <li key={i}>
                           <Pill tone={d.severity === "block" ? "red"
@@ -5995,7 +5995,7 @@ function CentreProjectsPanel({ span="c-12" }) {
                           {d.summary}
                           {d.apply_hint && (
                             <div className="muted" style={{fontFamily:"monospace",
-                                                            fontSize:10, marginTop:2}}>
+                                                            fontSize:13, marginTop:2}}>
                               {d.apply_hint}
                             </div>
                           )}
@@ -6007,7 +6007,7 @@ function CentreProjectsPanel({ span="c-12" }) {
                 {deltas[r.name] && deltas[r.name].length === 0 && (
                   <tr><td colSpan={isPI ? 6 : 5}
                           style={{padding:"6px 14px", background:"#f0fff4",
-                                   fontSize:11, color:"#2d7a2d"}}>
+                                   fontSize:13, color:"#2d7a2d"}}>
                     ✓ Reconcile clean — no drift.
                   </td></tr>
                 )}
@@ -6104,9 +6104,9 @@ function DecommissionsPanel({ span = "c-12" }) {
       {expanded && (
         <div className="body" style={{padding:0}}>
           {reports === null ? (
-            <div style={{padding:"14px 18px", color:"var(--muted)", fontSize:12}}>loading…</div>
+            <div style={{padding:"14px 18px", color:"var(--muted)", fontSize:13}}>loading…</div>
           ) : reports.length === 0 ? (
-            <div style={{padding:"14px 18px", color:"var(--muted)", fontSize:12}}>
+            <div style={{padding:"14px 18px", color:"var(--muted)", fontSize:13}}>
               No decommission reports yet. They appear here when you archive a
               project, disconnect an installation, deactivate a member, etc.
               Stored at <code>~/.murmurent/decommissions/</code>.
@@ -6115,7 +6115,7 @@ function DecommissionsPanel({ span = "c-12" }) {
             <>
               <div style={{padding:"6px 14px", borderBottom:"1px solid var(--rule)",
                            display:"flex", gap:6, alignItems:"center", flexWrap:"wrap"}}>
-                <span className="mono muted" style={{fontSize:10, letterSpacing:1,
+                <span className="mono muted" style={{fontSize:13, letterSpacing:1,
                                                      textTransform:"uppercase"}}>filter:</span>
                 <button
                   type="button"
@@ -6156,10 +6156,10 @@ function DecommissionsPanel({ span = "c-12" }) {
                       </td>
                       <td>
                         <strong>{r.name}</strong>
-                        <div className="mono muted" style={{fontSize:10}}>{r.file}</div>
+                        <div className="mono muted" style={{fontSize:13}}>{r.file}</div>
                       </td>
-                      <td className="mono" style={{fontSize:12}}>{r.decommissioned_by}</td>
-                      <td className="muted" style={{fontSize:11}}>
+                      <td className="mono" style={{fontSize:13}}>{r.decommissioned_by}</td>
+                      <td className="muted" style={{fontSize:13}}>
                         {r.decommissioned_at ? r.decommissioned_at.slice(0, 16).replace("T", " ") : ""}
                       </td>
                       <td style={{textAlign:"right"}}>
@@ -6169,7 +6169,7 @@ function DecommissionsPanel({ span = "c-12" }) {
                           style={{
                             background:"transparent", border:"1px solid var(--rule-strong)",
                             borderRadius:2, padding:"1px 8px", cursor:"pointer",
-                            fontSize:11, color:"var(--purple)", fontFamily:"var(--mono)",
+                            fontSize:13, color:"var(--purple)", fontFamily:"var(--mono)",
                           }}>
                           view
                         </button>
@@ -6191,7 +6191,7 @@ function DecommissionsPanel({ span = "c-12" }) {
 
 function _filterStyle(active) {
   return {
-    fontFamily: "var(--mono)", fontSize: 11, padding: "1px 8px",
+    fontFamily: "var(--mono)", fontSize: 13, padding: "1px 8px",
     border: "1px solid var(--rule-strong)", borderRadius: 2,
     cursor: "pointer",
     background: active ? "var(--purple)" : "var(--card)",
@@ -6211,18 +6211,18 @@ function DecommissionReportModal({ report, onClose }) {
         borderRadius:2, padding:"18px 22px", width:"min(780px, 96vw)",
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:18, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:18, color:"var(--purple-deep)"}}>
             Decommission report
           </h2>
           <button type="button" className="btn sm ghost" onClick={onClose}>✕ close</button>
         </div>
-        <div className="mono muted" style={{fontSize:11, marginBottom:8}}>
+        <div className="mono muted" style={{fontSize:13, marginBottom:8}}>
           ~/.murmurent/decommissions/{report.file}
         </div>
         <pre style={{
           background:"var(--paper-2)", border:"1px solid var(--rule)",
           borderRadius:2, padding:"12px 14px",
-          fontFamily:"var(--mono)", fontSize:12, lineHeight:1.5,
+          fontFamily:"var(--mono)", fontSize:13, lineHeight:1.5,
           whiteSpace:"pre-wrap", wordBreak:"break-word",
           maxHeight:"60vh", overflowY:"auto", margin:0,
         }}>{report.body}</pre>
@@ -6262,7 +6262,7 @@ function OracleProcessButton() {
               title="Trigger an oracle distillation pass over recent activity">
         {busy ? "…" : "process input"}
       </button>
-      {msg && <span style={{fontSize:10, color:"var(--muted)", maxWidth:240}}>{msg}</span>}
+      {msg && <span style={{fontSize:13, color:"var(--muted)", maxWidth:240}}>{msg}</span>}
     </span>
   );
 }
@@ -6310,10 +6310,10 @@ function OracleDraftRow({ entry }) {
         <span style={{fontWeight:500, fontSize:14}}>{entry.title}</span>
         <Pill tone="amber">draft</Pill>
       </div>
-      <div className="muted" style={{fontSize:12, marginTop:4, lineHeight:1.45}}>
+      <div className="muted" style={{fontSize:13, marginTop:4, lineHeight:1.45}}>
         {entry.excerpt}
       </div>
-      <div className="mono muted" style={{fontSize:10, marginTop:5}}>
+      <div className="mono muted" style={{fontSize:13, marginTop:5}}>
         {entry.author} · {entry.date}
         {entry.project && <span> · {entry.project}</span>}
         <span style={{marginLeft:10, color:"var(--purple)"}}><code>{entry.path}</code></span>
@@ -6382,7 +6382,7 @@ function PersonalOraclePanel({ data, span="c-4" }) {
               {vaultBusy ? "syncing…" : "⇅ Sync vault"}
             </button>
           )}
-          <span style={{fontFamily:"var(--mono)", fontSize:10, letterSpacing:0.5,
+          <span style={{fontFamily:"var(--mono)", fontSize:13, letterSpacing:0.5,
                 padding:"1px 6px", borderRadius:2, color:hs.color,
                 background:hs.bg, border:"1px solid "+hs.bd}}
                 title={vh.path ? "vault oracle dir: "+vh.path : "no vault registered"}>
@@ -6391,7 +6391,7 @@ function PersonalOraclePanel({ data, span="c-4" }) {
         </div>
       </header>
       <div className="muted" style={{padding:"2px 14px 6px",
-           fontSize:11, borderBottom:"1px solid var(--rule)"}}>
+           fontSize:13, borderBottom:"1px solid var(--rule)"}}>
         <code className="mono">{block.folder}</code>
         <span style={{marginLeft:8}}>{block.entry_count} entries</span>
         {syncMsg && <span style={{marginLeft:8}}>· {syncMsg}</span>}
@@ -6399,7 +6399,7 @@ function PersonalOraclePanel({ data, span="c-4" }) {
       {vh.status === "blocked" && (
         <div style={{margin:"8px 14px", padding:"8px 10px", borderRadius:3,
              color:"var(--red)", background:"rgba(160,50,50,0.08)",
-             border:"1px solid rgba(160,50,50,0.30)", fontSize:12, lineHeight:1.5}}>
+             border:"1px solid rgba(160,50,50,0.30)", fontSize:13, lineHeight:1.5}}>
           <strong>Vault not readable — Full Disk Access needed.</strong> Entries
           below may be incomplete (blocked reads look like "no entries"). Grant FDA
           to VS Code, quit + relaunch, then run <code className="mono">murmurent oracle doctor</code>.
@@ -6410,12 +6410,12 @@ function PersonalOraclePanel({ data, span="c-4" }) {
           <div key={i} style={{padding:"9px 14px", borderBottom:"1px solid var(--rule)"}}>
             <div style={{display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:10}}>
               <span style={{fontWeight:500, fontSize:14, lineHeight:1.3, color:"var(--purple-deep)"}}>{e.title}</span>
-              <span className="mono muted" style={{fontSize:10, whiteSpace:"nowrap"}}>{e.date}</span>
+              <span className="mono muted" style={{fontSize:13, whiteSpace:"nowrap"}}>{e.date}</span>
             </div>
-            <div className="muted" style={{fontSize:12, marginTop:4, lineHeight:1.45}}>
+            <div className="muted" style={{fontSize:13, marginTop:4, lineHeight:1.45}}>
               {e.excerpt}
             </div>
-            <div className="mono muted" style={{fontSize:10, marginTop:5, letterSpacing:0.5, color:"var(--purple)"}}>
+            <div className="mono muted" style={{fontSize:13, marginTop:5, letterSpacing:0.5, color:"var(--purple)"}}>
               <code>{e.path}</code>
             </div>
           </div>
@@ -6454,7 +6454,7 @@ function LabOraclePanel({ entries, drafts, labFolder, span="c-6" }) {
       </header>
       {labFolder && (
         <div className="muted" style={{padding:"2px 14px 6px",
-             fontSize:11, borderBottom:"1px solid var(--rule)"}}>
+             fontSize:13, borderBottom:"1px solid var(--rule)"}}>
           <code className="mono">{labFolder}</code>
         </div>
       )}
@@ -6462,7 +6462,7 @@ function LabOraclePanel({ entries, drafts, labFolder, span="c-6" }) {
         {/* PI-only: drafts queue at the top, awaiting approval. */}
         {isPI && pendingDrafts.length > 0 && (
           <>
-            <div className="mono muted" style={{padding:"6px 14px", fontSize:10,
+            <div className="mono muted" style={{padding:"6px 14px", fontSize:13,
                                                  letterSpacing:1.5, textTransform:"uppercase",
                                                  borderBottom:"1px solid var(--rule)"}}>
               Drafts awaiting approval
@@ -6471,7 +6471,7 @@ function LabOraclePanel({ entries, drafts, labFolder, span="c-6" }) {
               <OracleDraftRow key={"d"+i} entry={e} />
             ))}
             {list.length > 0 && (
-              <div className="mono muted" style={{padding:"6px 14px", fontSize:10,
+              <div className="mono muted" style={{padding:"6px 14px", fontSize:13,
                                                   letterSpacing:1.5, textTransform:"uppercase",
                                                   borderBottom:"1px solid var(--rule)"}}>
                 Published
@@ -6483,12 +6483,12 @@ function LabOraclePanel({ entries, drafts, labFolder, span="c-6" }) {
           <div key={i} style={{padding:"9px 14px", borderBottom:"1px solid var(--rule)"}}>
             <div style={{display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:10}}>
               <span style={{fontWeight:500, fontSize:14, lineHeight:1.3}}>{e.title}</span>
-              <span className="mono muted" style={{fontSize:10, whiteSpace:"nowrap"}}>{e.date}</span>
+              <span className="mono muted" style={{fontSize:13, whiteSpace:"nowrap"}}>{e.date}</span>
             </div>
-            <div className="muted" style={{fontSize:12, marginTop:4, lineHeight:1.45}}>
+            <div className="muted" style={{fontSize:13, marginTop:4, lineHeight:1.45}}>
               {e.excerpt}
             </div>
-            <div className="mono muted" style={{fontSize:10, marginTop:5, letterSpacing:0.5}}>
+            <div className="mono muted" style={{fontSize:13, marginTop:5, letterSpacing:0.5}}>
               {e.author}
               {e.project && <span> · {e.project}</span>}
               <span style={{marginLeft:10, color:"var(--purple)"}}>
@@ -6517,16 +6517,16 @@ function ActivityPanel({ span="c-3" }) {
         <span className="meta">last 12 weeks</span>
       </header>
       <div className="body">
-        <div className="mono" style={{fontSize:10, color:"var(--muted)", letterSpacing:1, textTransform:"uppercase"}}>SEAs closed / week</div>
+        <div className="mono" style={{fontSize:13, color:"var(--muted)", letterSpacing:1, textTransform:"uppercase"}}>SEAs closed / week</div>
         <div className="row" style={{justifyContent:"space-between", alignItems:"flex-end"}}>
           <div className="num" style={{fontSize:28, fontWeight:600, color:"var(--purple-deep)"}}>{D.spark[D.spark.length-1]}</div>
           <Sparkline data={D.spark} w={180} h={42} />
         </div>
-        <div className="mono muted" style={{fontSize:11, marginTop:2}}>+28% vs 4-week avg</div>
+        <div className="mono muted" style={{fontSize:13, marginTop:2}}>+28% vs 4-week avg</div>
 
-        <h4 style={{margin:"14px 0 6px", fontFamily:"var(--mono)", fontSize:10, letterSpacing:1.5, color:"var(--muted)", textTransform:"uppercase"}}>since you last looked</h4>
+        <h4 style={{margin:"14px 0 6px", fontFamily:"var(--mono)", fontSize:13, letterSpacing:1.5, color:"var(--muted)", textTransform:"uppercase"}}>since you last looked</h4>
         {D.notifs.map((n,i) => (
-          <div key={i} style={{display:"flex",gap:8,fontSize:12,padding:"4px 0",borderBottom:"1px dotted var(--rule)"}}>
+          <div key={i} style={{display:"flex",gap:8,fontSize:13,padding:"4px 0",borderBottom:"1px dotted var(--rule)"}}>
             <span className="mono muted" style={{width:60}}>{n.time}</span>
             <span style={{flex:1}}>{n.text}</span>
           </div>
@@ -6582,7 +6582,7 @@ function NotebookEditButton({ date, label="edit", style }) {
         {busy ? "…" : label}
       </button>
       {msg && (
-        <span style={{fontSize:11, color: /failed|HTTP/i.test(msg) ? "var(--red)" : "var(--muted)"}}>
+        <span style={{fontSize:13, color: /failed|HTTP/i.test(msg) ? "var(--red)" : "var(--muted)"}}>
           {msg}
         </span>
       )}
@@ -6640,9 +6640,9 @@ function NotebookPanel({ span="c-9" }) {
               border: d.has_entry ? "1px solid var(--rule)" : "1px dashed var(--rule)",
             }}
           >
-            <div style={{fontSize:10, opacity:0.85}}>{d.weekday.toUpperCase()}</div>
+            <div style={{fontSize:13, opacity:0.85}}>{d.weekday.toUpperCase()}</div>
             <div style={{fontSize:13, fontWeight:600}}>{d.iso.slice(8)}</div>
-            <div style={{fontSize:9, opacity:0.7}}>
+            <div style={{fontSize:13, opacity:0.7}}>
               {d.has_entry ? `${d.word_count}w` : "—"}
             </div>
           </div>
@@ -6749,20 +6749,20 @@ function MemberProfileModal({ onClose }) {
   };
 
   const labelStyle = {
-    fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+    fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
     textTransform:"uppercase", color:"var(--muted)",
     marginTop:8, marginBottom:2,
   };
   const inputStyle = {
     padding:"5px 8px", border:"1px solid var(--rule-strong)",
-    borderRadius:2, fontFamily:"var(--mono)", fontSize:12, width:"100%",
+    borderRadius:2, fontFamily:"var(--mono)", fontSize:13, width:"100%",
     boxSizing:"border-box", background:"var(--paper)",
   };
   const sectionStyle = {
     borderTop:"1px solid var(--rule)", paddingTop:10, marginTop:10,
   };
   const sectionHeader = {
-    margin:0, fontFamily:"var(--mono)", fontSize:10, letterSpacing:1.5,
+    margin:0, fontFamily:"var(--mono)", fontSize:13, letterSpacing:1.5,
     textTransform:"uppercase", color:"var(--purple-deep)",
   };
 
@@ -6778,12 +6778,12 @@ function MemberProfileModal({ onClose }) {
         display:"flex", flexDirection:"column", gap:4,
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:20, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:20, color:"var(--purple-deep)"}}>
             Personal Profile
           </h2>
           <button type="button" className="btn sm ghost" onClick={onClose}>✕ close</button>
         </div>
-        <p className="muted" style={{fontSize:12, margin:"4px 0 0", lineHeight:1.5}}>
+        <p className="muted" style={{fontSize:13, margin:"4px 0 0", lineHeight:1.5}}>
           <strong>You, on all your machines.</strong>{" "}
           {(window.DATA.persona || "member") === "pi"
             ? <>Saved to your entry in the lab roster
@@ -6898,7 +6898,7 @@ function MemberProfileModal({ onClose }) {
           return (
             <div style={sectionStyle}>
               <h4 style={sectionHeader}>Other git logins</h4>
-              <div style={{fontSize:11, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
+              <div style={{fontSize:13, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
                 Your username on the lab's other git providers. The PI uses these
                 to add you as a collaborator when you join a project.
               </div>
@@ -6930,13 +6930,13 @@ function MemberProfileModal({ onClose }) {
             marginTop:12, padding:"8px 10px",
             background:"var(--paper-2)", border:"1px solid var(--rule)", borderRadius:2,
           }}>
-            <div style={{fontSize:10.5, marginBottom:4, color:"var(--muted)",
+            <div style={{fontSize:13, marginBottom:4, color:"var(--muted)",
                          textTransform:"uppercase", letterSpacing:1, fontFamily:"var(--mono)"}}>
               persisted to lab_mgmt
             </div>
             {probes.map((p, i) => (
               <div key={p.name + i} style={{
-                fontSize:11.5, fontFamily:"var(--mono)",
+                fontSize:13, fontFamily:"var(--mono)",
                 display:"flex", gap:6, alignItems:"baseline", marginTop:1,
               }}>
                 <span style={{
@@ -6955,7 +6955,7 @@ function MemberProfileModal({ onClose }) {
 
         <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:14, alignItems:"center"}}>
           {msg && (
-            <span className="muted" style={{fontSize:11, marginRight:"auto"}}>{msg}</span>
+            <span className="muted" style={{fontSize:13, marginRight:"auto"}}>{msg}</span>
           )}
           <button type="button" className="btn sm ghost" onClick={onClose}>close</button>
           <button type="submit" className="btn sm primary" disabled={busy}>
@@ -6995,13 +6995,13 @@ function OtherMachinesView() {
   // Hide this section entirely when no other machines are mirrored yet — no
   // verbose empty-state placeholder (maintainer request).
   if (others.length === 0) return null;
-  const lbl = {fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+  const lbl = {fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
                textTransform:"uppercase", color:"var(--muted)", width:96,
                display:"inline-block"};
   return (
     <div style={{marginTop:14}}>
-      <div style={{fontFamily:"var(--serif)", fontSize:14, marginBottom:2}}>
-        Your other machines <span className="muted" style={{fontSize:11}}>· synced, read-only</span>
+      <div style={{fontFamily:"var(--sans)", fontSize:14, marginBottom:2}}>
+        Your other machines <span className="muted" style={{fontSize:13}}>· synced, read-only</span>
       </div>
       {(
         <div style={{display:"flex", flexWrap:"wrap", gap:10}}>
@@ -7011,11 +7011,11 @@ function OtherMachinesView() {
               border:"1px solid var(--rule-strong)", borderRadius:2,
               padding:"10px 12px", background:"var(--paper-2)",
             }}>
-              <div style={{fontFamily:"var(--serif)", fontSize:14}}>
+              <div style={{fontFamily:"var(--sans)", fontSize:14}}>
                 {m.machine_name || m.machine_id}
                 {m.platform && <Pill tone="purple">{m.platform}</Pill>}
               </div>
-              <div style={{marginTop:6, fontSize:11.5, lineHeight:1.7}}>
+              <div style={{marginTop:6, fontSize:13, lineHeight:1.7}}>
                 <div><span style={lbl}>data root</span>
                   <code className="mono">{m.wigamig_base || "—"}</code></div>
                 <div><span style={lbl}>vault</span>
@@ -7053,8 +7053,8 @@ function HarnessMapView() {
       .catch(e => setErr(String(e.message || e)))
       .finally(() => setBusy(false));
   };
-  const cell = {padding:"3px 8px", borderBottom:"1px solid var(--rule)", verticalAlign:"top", fontSize:11.5};
-  const head = {...cell, fontFamily:"var(--mono)", fontSize:10, letterSpacing:1, textTransform:"uppercase",
+  const cell = {padding:"3px 8px", borderBottom:"1px solid var(--rule)", verticalAlign:"top", fontSize:13};
+  const head = {...cell, fontFamily:"var(--mono)", fontSize:13, letterSpacing:1, textTransform:"uppercase",
                 color:"var(--muted)", textAlign:"left"};
   const rows = [];
   ((map && map.machines) || []).forEach(m => {
@@ -7080,15 +7080,15 @@ function HarnessMapView() {
   });
   return (
     <div style={{marginTop:14}}>
-      <div style={{fontFamily:"var(--serif)", fontSize:14, marginBottom:4}}>
-        What you can use <span className="muted" style={{fontSize:11}}>· machines, harnesses, models; chooses nothing</span>
+      <div style={{fontFamily:"var(--sans)", fontSize:14, marginBottom:4}}>
+        What you can use <span className="muted" style={{fontSize:13}}>· machines, harnesses, models; chooses nothing</span>
         <button className="btn sm" style={{marginLeft:10}} onClick={check} disabled={busy}>
           {busy ? "checking…" : "check now"}
         </button>
       </div>
-      {err && <div className="muted" style={{fontSize:11}}>check failed: {err}</div>}
+      {err && <div className="muted" style={{fontSize:13}}>check failed: {err}</div>}
       {!map ? (
-        <div className="muted" style={{fontSize:11.5}}>
+        <div className="muted" style={{fontSize:13}}>
           Not checked yet. Press "check now", or run <code className="mono">murmurent harness map</code>.
         </div>
       ) : (
@@ -7105,7 +7105,7 @@ function HarnessMapView() {
               </tr>
             ))}</tbody>
           </table>
-          <div className="muted" style={{fontSize:10.5, marginTop:4}}>
+          <div className="muted" style={{fontSize:13, marginTop:4}}>
             checked {String(map.checked_at || "").slice(0, 16).replace("T", " ")} UTC.
             "allowed for" comes only from the lab's routing table (policy/models.yaml).
           </div>
@@ -7159,7 +7159,7 @@ function ScanDirsEditor({ hostName, initial, onSaved, onCancel }) {
     } finally { setBusy(false); }
   };
   const inp = {padding:"5px 8px", border:"1px solid var(--rule-strong)", borderRadius:2,
-               fontFamily:"var(--mono)", fontSize:12, width:"100%",
+               fontFamily:"var(--mono)", fontSize:13, width:"100%",
                boxSizing:"border-box", minHeight:64, resize:"vertical"};
   return (
     <div style={{marginTop:6, padding:"6px 8px",
@@ -7167,7 +7167,7 @@ function ScanDirsEditor({ hostName, initial, onSaved, onCancel }) {
       <textarea style={inp} value={text} onChange={e => setText(e.target.value)}
                 placeholder={"repos\nwork/clones\n/srv/projects"} />
       <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:6, alignItems:"baseline"}}>
-        {err && <span style={{color:"var(--red)", fontSize:11, marginRight:"auto"}}>{err}</span>}
+        {err && <span style={{color:"var(--red)", fontSize:13, marginRight:"auto"}}>{err}</span>}
         <button type="button" className="btn sm ghost" onClick={onCancel} disabled={busy}>cancel</button>
         <button type="button" className="btn sm primary" onClick={save} disabled={busy}>
           {busy ? "…" : "save"}
@@ -7181,7 +7181,7 @@ function MachineCard({ machine, isCurrent, onEditClick, onRemove, onScanDirsSave
   const wb = machine.wigamig_base;
   const scanDirs = machine.scan_dirs || [];
   const labelStyle = {
-    fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+    fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
     textTransform:"uppercase", color:"var(--muted)",
     display:"inline-block", width:120,
   };
@@ -7193,12 +7193,12 @@ function MachineCard({ machine, isCurrent, onEditClick, onRemove, onScanDirsSave
     }}>
       <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
         <div>
-          <strong style={{fontFamily:"var(--serif)", fontSize:15}}>{machine.display_name || machine.name}</strong>
+          <strong style={{fontFamily:"var(--sans)", fontSize:15}}>{machine.display_name || machine.name}</strong>
           {" "}
           <Pill tone={machine.kind === "ssh" ? "purple" : "green"}>
             {machine.kind === "ssh" ? "SSH" : "this machine"}
           </Pill>
-          {isCurrent && <span className="muted" style={{fontSize:11, marginLeft:6}}>· you are here</span>}
+          {isCurrent && <span className="muted" style={{fontSize:13, marginLeft:6}}>· you are here</span>}
         </div>
         <div style={{display:"flex", gap:6}}>
           {onEditClick && (
@@ -7211,12 +7211,12 @@ function MachineCard({ machine, isCurrent, onEditClick, onRemove, onScanDirsSave
         </div>
       </div>
       {machine.kind === "ssh" && (
-        <div style={{fontSize:11, fontFamily:"var(--mono)", color:"var(--muted)", marginTop:4}}>
+        <div style={{fontSize:13, fontFamily:"var(--mono)", color:"var(--muted)", marginTop:4}}>
           {machine.remote_user ? machine.remote_user + "@" : ""}{machine.ssh_host}
         </div>
       )}
       {machine.description && (
-        <div style={{fontSize:11, color:"var(--muted)", marginTop:4}}>{machine.description}</div>
+        <div style={{fontSize:13, color:"var(--muted)", marginTop:4}}>{machine.description}</div>
       )}
       {/* Per-machine locations. Two vaults (issue #25):
             • PERSONAL vault — the member's own ``murmurent_vault`` clone;
@@ -7226,7 +7226,7 @@ function MachineCard({ machine, isCurrent, onEditClick, onRemove, onScanDirsSave
           Then Files (raw/ + refined/ live under it) and Repo location.
           The personal vault is editable here; the lab vault clone location is
           the lab-mgmt clone, managed at install / via the lab_mgmt pin. */}
-      <div style={{marginTop:8, fontSize:12, lineHeight:1.7}}>
+      <div style={{marginTop:8, fontSize:13, lineHeight:1.7}}>
         {/* Personal vault — root shown ONCE, then oracle/ + lab-notebook/ +
             murmurent_data/ as bare indented extensions (issue #99 §1–2). */}
         <div><span style={labelStyle}>Personal vault</span>
@@ -7245,7 +7245,7 @@ function MachineCard({ machine, isCurrent, onEditClick, onRemove, onScanDirsSave
           <code className="mono">{!_pathUnset(machine.lab_vault_path)
             ? machine.lab_vault_path : <span className="muted">—</span>}</code>
           {!_pathUnset(machine.lab_vault_path) &&
-            <span className="muted" style={{fontSize:10, marginLeft:6}}>(lab-mgmt clone)</span>}</div>
+            <span className="muted" style={{fontSize:13, marginLeft:6}}>(lab-mgmt clone)</span>}</div>
         {_pathUnset(machine.lab_vault_path)
           ? <NoRootLine label="lab vault" />
           : <PathTree root={machine.lab_vault_path} children={[
@@ -7291,7 +7291,7 @@ function VaultSyncControl({ vaultPath }) {
 
   if (!hasVault) {
     return (
-      <div style={{marginTop:8, fontSize:11, color:"var(--muted)"}}>
+      <div style={{marginTop:8, fontSize:13, color:"var(--muted)"}}>
         No personal vault on this machine — nothing to sync. Set a vault path above (or run
         {" "}<code className="mono">murmurent vault init</code>) to enable one-click sync.
       </div>
@@ -7319,7 +7319,7 @@ function VaultSyncControl({ vaultPath }) {
         <button type="button" className="btn sm" onClick={sync} disabled={busy}>
           {busy ? "syncing…" : "⇅ Sync vault"}
         </button>
-        <span style={{fontSize:11, color:"var(--muted)"}}>
+        <span style={{fontSize:13, color:"var(--muted)"}}>
           push local edits, then ff-pull other machines
           {stamp && <span title={"last commit " + stamp}>{" · as of " + stamp.slice(0, 10)}</span>}
         </span>
@@ -7331,14 +7331,14 @@ function VaultSyncControl({ vaultPath }) {
         <div style={{
           marginTop:8, padding:"8px 10px", borderRadius:2,
           background:"rgba(214,140,40,0.10)", border:"1px solid var(--tiger)",
-          fontSize:12, color:"var(--ink)",
+          fontSize:13, color:"var(--ink)",
         }}>
           <strong>Vault diverged</strong> — you have unsynced edits on another machine.
           Reconcile there (push), then sync here. Murmurent will not auto-merge or force.
         </div>
       )}
       {result && !diverged && (
-        <div style={{marginTop:6, fontSize:11, color:"var(--muted)", fontFamily:"var(--mono)"}}>
+        <div style={{marginTop:6, fontSize:13, color:"var(--muted)", fontFamily:"var(--mono)"}}>
           {result.message}
         </div>
       )}
@@ -7428,11 +7428,11 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
 
   const inputStyle = {
     padding:"5px 8px", border:"1px solid var(--rule-strong)",
-    borderRadius:2, fontFamily:"var(--mono)", fontSize:12, width:"100%",
+    borderRadius:2, fontFamily:"var(--mono)", fontSize:13, width:"100%",
     boxSizing:"border-box",
   };
   const labelStyle = {
-    fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+    fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
     textTransform:"uppercase", color:"var(--muted)", marginTop:6, marginBottom:2,
   };
 
@@ -7442,7 +7442,7 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
       padding:"10px 14px", background:"var(--paper)",
     }}>
       <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-        <strong style={{fontFamily:"var(--serif)"}}>Edit this machine</strong>
+        <strong style={{fontFamily:"var(--sans)"}}>Edit this machine</strong>
         <button type="button" className="btn sm ghost" onClick={onCancel}>cancel</button>
       </div>
 
@@ -7483,7 +7483,7 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
       <textarea style={{...inputStyle, minHeight:54, resize:"vertical"}} value={repos}
                 onChange={e => setRepos(e.target.value)} placeholder={"~/repos\nwork/clones"} />
 
-      <div style={{...labelStyle, marginTop:14, color:"var(--ink)", fontSize:11}}>
+      <div style={{...labelStyle, marginTop:14, color:"var(--ink)", fontSize:13}}>
         Personal vault <span style={{textTransform:"none", letterSpacing:0, color:"var(--muted)"}}>
           — your own <code className="mono">murmurent_vault</code> clone on THIS machine (identity: your GitHub, set in Profile)
         </span>
@@ -7532,14 +7532,14 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
           via the lab_mgmt pin, and every member gets read access + auto-pull.
           Issue #25: shown so the user sees where the group oracle + lab-notebook
           resolve, without a competing per-machine path field. */}
-      <div style={{...labelStyle, marginTop:14, color:"var(--ink)", fontSize:11}}>
+      <div style={{...labelStyle, marginTop:14, color:"var(--ink)", fontSize:13}}>
         Lab (group) vault <span style={{textTransform:"none", letterSpacing:0, color:"var(--muted)"}}>
           — the lab-mgmt clone <code className="mono">murmurent_lab_mgmt_&lt;lab&gt;</code> (identity: the lab's GitHub, set in Lab Settings)
         </span>
       </div>
       {labVaultPath ? (
         <div style={{
-          fontSize:11, color:"var(--muted)", fontFamily:"var(--mono)",
+          fontSize:13, color:"var(--muted)", fontFamily:"var(--mono)",
           padding:"6px 8px", background:"var(--paper-2)",
           border:"1px solid var(--rule)", borderRadius:2,
         }}>
@@ -7552,7 +7552,7 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
           ]} />
         </div>
       ) : (
-        <div style={{fontSize:11, color:"var(--muted)"}}>
+        <div style={{fontSize:13, color:"var(--muted)"}}>
           No lab-mgmt clone resolved on this machine — clone the lab vault per docs/lab_mgmt.md.
         </div>
       )}
@@ -7562,7 +7562,7 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
           marginTop:12, padding:"10px 12px",
           background:"var(--paper-2)", border:"1px solid var(--rule)", borderRadius:2,
         }}>
-          <div style={{fontSize:11, marginBottom:6, color:"var(--muted)"}}>
+          <div style={{fontSize:13, marginBottom:6, color:"var(--muted)"}}>
             Folder check: <strong style={{
               color: overall === "ok" ? "var(--green)" :
                      overall === "warn" ? "var(--tiger)" : "var(--red)",
@@ -7579,7 +7579,7 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
               row each in the checklist (data-storage detail, not a knob). */}
           {probes.filter(p => p.name !== "raw" && p.name !== "refined").map(p => (
             <div key={p.name} style={{
-              fontSize:12, fontFamily:"var(--mono)",
+              fontSize:13, fontFamily:"var(--mono)",
               display:"flex", gap:8, alignItems:"baseline", marginTop:2,
             }}>
               <span style={{
@@ -7598,7 +7598,7 @@ function ThisMachineEditor({ initial, onSaved, onCancel }) {
 
       <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:10, alignItems:"baseline"}}>
         {msg && <span style={{
-          fontSize:11, marginRight:"auto",
+          fontSize:13, marginRight:"auto",
           color: msg === "saved" ? "var(--green)" : "var(--red)",
         }}>{msg}</span>}
         <button type="submit" className="btn sm primary" disabled={busy}>
@@ -7678,12 +7678,12 @@ function MachinesModal({ onClose }) {
         display:"flex", flexDirection:"column", gap:4,
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:20, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:20, color:"var(--purple-deep)"}}>
             Machines
           </h2>
           <button type="button" className="btn sm ghost" onClick={onClose}>✕ close</button>
         </div>
-        <p className="muted" style={{fontSize:12, margin:"4px 0 8px"}}>
+        <p className="muted" style={{fontSize:13, margin:"4px 0 8px"}}>
           This window configures <strong>this machine only</strong> (issue #80).
           Each install configures itself and mirrors its config to the synced
           vault; your other machines are shown read-only below. Stored in
@@ -7707,7 +7707,7 @@ function MachinesModal({ onClose }) {
         )}
 
         {loadErr && (
-          <div style={{color:"var(--red)", fontSize:12}}>load failed: {loadErr}</div>
+          <div style={{color:"var(--red)", fontSize:13}}>load failed: {loadErr}</div>
         )}
 
         {/* Read-only cross-machine view (synced <vault>/machines/*.yaml).
@@ -7791,7 +7791,7 @@ function MachinesPanel({ span = "c-5" }) {
       </header>
       <div style={{padding:"10px 14px"}}>
         {loadErr && (
-          <div style={{color:"var(--red)", fontSize:12, marginBottom:8}}>
+          <div style={{color:"var(--red)", fontSize:13, marginBottom:8}}>
             load failed: {loadErr}
           </div>
         )}
@@ -7866,12 +7866,12 @@ function GitProvidersEditor({ value, onChange }) {
   }]);
 
   const labelStyle = {
-    fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+    fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
     textTransform:"uppercase", color:"var(--muted)", marginBottom:2,
   };
   const inputStyle = {
     padding:"4px 7px", border:"1px solid var(--rule-strong)",
-    borderRadius:2, fontFamily:"var(--mono)", fontSize:12,
+    borderRadius:2, fontFamily:"var(--mono)", fontSize:13,
     boxSizing:"border-box", background:"var(--paper)", width:"100%",
   };
 
@@ -7879,7 +7879,7 @@ function GitProvidersEditor({ value, onChange }) {
     <div>
       {(!value || value.length === 0) && (
         <div className="muted" style={{
-          fontSize:11.5, padding:"8px 10px",
+          fontSize:13, padding:"8px 10px",
           border:"1px dashed var(--rule)", borderRadius:2,
           background:"var(--paper-2)",
         }}>
@@ -7926,7 +7926,7 @@ function GitProvidersEditor({ value, onChange }) {
                       style={{color:"var(--red)"}}>remove</button>
             </div>
           </div>
-          <div className="muted" style={{fontSize:11, marginTop:4}}>
+          <div className="muted" style={{fontSize:13, marginTop:4}}>
             {HINTS[p.kind || "github"]}
           </div>
         </div>
@@ -8075,16 +8075,16 @@ function LabSettingsModal({ onClose }) {
   };
 
   const labelStyle = {
-    fontFamily:"var(--mono)", fontSize:10, letterSpacing:1,
+    fontFamily:"var(--mono)", fontSize:13, letterSpacing:1,
     textTransform:"uppercase", color:"var(--muted)", marginTop:8, marginBottom:2,
   };
   const inputStyle = {
     padding:"5px 8px", border:"1px solid var(--rule-strong)",
-    borderRadius:2, fontFamily:"var(--mono)", fontSize:12, width:"100%",
+    borderRadius:2, fontFamily:"var(--mono)", fontSize:13, width:"100%",
     boxSizing:"border-box", background:"var(--paper)",
   };
   const sectionHeader = {
-    margin:0, fontFamily:"var(--mono)", fontSize:10, letterSpacing:1.5,
+    margin:0, fontFamily:"var(--mono)", fontSize:13, letterSpacing:1.5,
     textTransform:"uppercase", color:"var(--purple-deep)",
   };
   const sectionStyle = {
@@ -8111,12 +8111,12 @@ function LabSettingsModal({ onClose }) {
         display:"flex", flexDirection:"column", gap:4,
       }}>
         <div className="row" style={{justifyContent:"space-between", alignItems:"baseline"}}>
-          <h2 style={{margin:0, fontFamily:"var(--serif)", fontSize:20, color:"var(--purple-deep)"}}>
+          <h2 style={{margin:0, fontFamily:"var(--sans)", fontSize:20, color:"var(--purple-deep)"}}>
             {groupNoun()} settings
           </h2>
           <button type="button" className="btn sm ghost" onClick={onClose}>✕ close</button>
         </div>
-        <p className="muted" style={{fontSize:12, margin:"4px 0 8px", lineHeight:1.5}}>
+        <p className="muted" style={{fontSize:13, margin:"4px 0 8px", lineHeight:1.5}}>
           <strong>The whole lab.</strong> Only the PI can save. Edits write to
           <code className="mono"> {labMgmtPath}/lab.md</code> and are committed
           and pushed, so every member's dashboard picks them up.
@@ -8143,7 +8143,7 @@ function LabSettingsModal({ onClose }) {
           <div style={labelStyle}>handles (comma-separated)</div>
           <input style={inputStyle} value={form.admins} onChange={update("admins")}
                  placeholder="e.g. jsmith, admin_asst" />
-          <div style={{fontSize:11, color:"var(--muted)", marginTop:4, lineHeight:1.5}}>
+          <div style={{fontSize:13, color:"var(--muted)", marginTop:4, lineHeight:1.5}}>
             The PI always has edit rights; add handles here to let those members
             change these lab settings too.
           </div>
@@ -8156,12 +8156,12 @@ function LabSettingsModal({ onClose }) {
           <input style={inputStyle} value={form.github_org} onChange={update("github_org")}
                  placeholder="your-github-org" />
           {githubOrg
-            ? <div style={{fontSize:11, color:"var(--muted)", marginTop:3}}>
+            ? <div style={{fontSize:13, color:"var(--muted)", marginTop:3}}>
                 Lab GitHub: <a href={`https://github.com/${githubOrg}`} target="_blank" rel="noopener">https://github.com/{githubOrg}</a>
               </div>
             : null}
           <div style={{...labelStyle, marginTop:12}}>additional git providers</div>
-          <div style={{fontSize:11, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
+          <div style={{fontSize:13, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
             Declare extra git origin servers (a self-hosted Gitea, a lab-server
             bare repo) if some projects don't use the GitHub org above. Each
             project picks one; each member registers a username per provider in
@@ -8177,7 +8177,7 @@ function LabSettingsModal({ onClose }) {
         {/* 4 · Slack */}
         <div style={sectionStyle}>
           <h4 style={sectionHeader}>Slack</h4>
-          <div style={{fontSize:11, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
+          <div style={{fontSize:13, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
             The lab's Slack workspace — the PI's workspace, recorded at Slack
             setup. Lab and project channels live here; the invite link is what
             you send new members so they can join.
@@ -8189,7 +8189,7 @@ function LabSettingsModal({ onClose }) {
           <input style={inputStyle} value={form.slack_invite_url} onChange={update("slack_invite_url")}
                  placeholder="https://join.slack.com/t/…/shared_invite/…" />
           {form.slack_invite_url
-            ? <div style={{fontSize:11, color:"var(--muted)", marginTop:3}}>
+            ? <div style={{fontSize:13, color:"var(--muted)", marginTop:3}}>
                 <a href={form.slack_invite_url} target="_blank" rel="noopener" style={{color:"var(--purple)"}}>join link ↗</a>
               </div>
             : null}
@@ -8199,7 +8199,7 @@ function LabSettingsModal({ onClose }) {
             lab's data server, so a PI chooses whether to use it. */}
         <div style={sectionStyle}>
           <h4 style={sectionHeader}>Space audit</h4>
-          <div style={{fontSize:11, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
+          <div style={{fontSize:13, color:"var(--muted)", marginTop:3, marginBottom:6, lineHeight:1.5}}>
             A weekly report of how much disk each project uses on the lab's data
             server, with suggestions for what could be tidied. It runs under your
             own account on that server, only reads, and never needs administrator
@@ -8223,7 +8223,7 @@ function LabSettingsModal({ onClose }) {
             unchanged — they're just no longer edited from this modal. */}
 
         <div className="row" style={{justifyContent:"flex-end", gap:6, marginTop:14, alignItems:"center"}}>
-          {msg && <span className="muted" style={{fontSize:11, marginRight:"auto"}}>{msg}</span>}
+          {msg && <span className="muted" style={{fontSize:13, marginRight:"auto"}}>{msg}</span>}
           <button type="button" className="btn sm ghost" onClick={onClose}>close</button>
           <button type="submit" className="btn sm primary" disabled={busy}>
             {busy ? "…" : "save"}
@@ -8275,7 +8275,7 @@ function FooterMeta() {
                 style={{
                   background:"transparent", border:"1px solid var(--rule-strong)",
                   borderRadius:2, padding:"1px 6px", cursor:"pointer",
-                  fontSize:11, color:"var(--purple)",
+                  fontSize:13, color:"var(--purple)",
                 }}>
                 ⚙ personal profile
               </button>
@@ -8291,7 +8291,7 @@ function FooterMeta() {
                   style={{
                     background:"transparent", border:"1px solid var(--rule-strong)",
                     borderRadius:2, padding:"1px 6px", cursor:"pointer",
-                    fontSize:11, color:"var(--purple)",
+                    fontSize:13, color:"var(--purple)",
                   }}>
                   ⚙ {groupNoun().toLowerCase()}
                 </button>
@@ -8303,14 +8303,14 @@ function FooterMeta() {
                   style={{
                     background:"transparent", border:"1px solid var(--purple)",
                     borderRadius:2, padding:"1px 6px", cursor:"pointer",
-                    fontSize:11, color:"var(--purple)", textDecoration:"none",
+                    fontSize:13, color:"var(--purple)", textDecoration:"none",
                   }}>
                   → registrar
                 </a>
               )}
             </span>
           </h5>
-          <div className="row mono muted" style={{fontSize:11, marginBottom:6}}>
+          <div className="row mono muted" style={{fontSize:13, marginBottom:6}}>
             @{m.handle} · {_displayRole(m.role)} · {_displayLab(m.lab)}
           </div>
           <h5 style={{marginTop:10}}>Location</h5>
