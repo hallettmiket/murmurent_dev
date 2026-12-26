@@ -66,6 +66,19 @@ def test_status_takes_a_path(hub, repo, monkeypatch, tmp_path):
     assert run("status").exit_code != 0             # not inside a repository
 
 
+@pytest.mark.parametrize("address", [
+    "https://evil.example/github.com/o/n.git", "/srv/mirrors/github.com/o/n.git",
+    "https://user@github.com/o/n.git", "",
+])
+def test_a_clone_whose_origin_is_not_githubs_own_address_is_refused(hub, address):
+    hub.remote_url = address
+    done = run("status")
+    assert done.exit_code != 0
+    assert "not one repository on GitHub" in done.output
+    assert "git@github.com:OWNER/NAME.git" in done.output
+    assert not any(c[0] == "gh" for c in hub.calls)
+
+
 def test_status_prints_the_review_warning(hub):
     hub.rules = []
     hub.files[".murmurent.yaml"] = "queue: {enabled: on, review_not_enforced_ok_by: '@pi'}\n"

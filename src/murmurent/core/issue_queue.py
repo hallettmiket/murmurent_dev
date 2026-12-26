@@ -48,6 +48,7 @@ import os
 import re
 import secrets
 import subprocess
+import tempfile
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -117,7 +118,18 @@ MARKER_FILENAME = ".murmurent.yaml"
 _WRITE_PERMISSIONS = frozenset({"admin", "write"})
 _LOGIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _SAFE_WORD = re.compile(r"[^A-Za-z0-9_.-]")
-_SLUG = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", re.I)
+#: The addresses GitHub itself gives a repository, each read from its first
+#: character to its last: over https, over ssh in its short and its long
+#: form, and over ssh on port 443 (GitHub's own way through a firewall).
+#: Nothing else is GitHub's: not another computer whose path ends in
+#: ``github.com/owner/name``, not a folder on this computer, not an address
+#: with a name and an ``@`` before the computer's name, not ``ext::``.
+_GITHUB_ADDRESS = re.compile(
+    r"(https://github\.com/|git@github\.com:|ssh://git@github\.com/"
+    r"|ssh://git@ssh\.github\.com:443/)"
+    r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?", re.I)
+ADDRESS_FORMS = ("https://github.com/OWNER/NAME.git, git@github.com:OWNER/NAME.git or "
+                 "ssh://git@github.com/OWNER/NAME.git")
 
 Runner = Callable[..., Any]
 
@@ -229,24 +241,50 @@ def _missing(exc: Exception) -> bool:
         re.search(r"HTTP 404|not found", str(exc), re.I))
 
 
+def github_address(address: object) -> tuple[str, str, str] | None:
+    """``(address, owner, name)`` when ``address`` is one of the forms GitHub
+    gives a repository, read whole; None for anything else. The address
+    returned is put together again from the three parts that were read."""
+    found = _GITHUB_ADDRESS.fullmatch(str(address or "").strip("\r\n"))
+    if found is None or found.group(3) in (".", ".."):
+        return None
+    owner, name = found.group(2), found.group(3)
+    return f"{found.group(1).lower()}{owner}/{name}.git", owner, name
+
+
+#: The ``GIT_`` variables of the member's own surroundings that the queue's
+#: git commands keep: where the member's own settings file is, how a
+#: password is asked for, and which certificates are trusted. Every other
+#: ``GIT_`` variable is left out, so that one left behind by a hook, an alias
+#: or a shell (``GIT_DIR``, ``GIT_SSH_COMMAND``, settings handed over in the
+#: environment, push options) changes nothing the queue does.
+_GIT_KEPT = frozenset({"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+                       "GIT_ASKPASS", "GIT_TERMINAL_PROMPT", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"})
+#: Settings for every git command the queue runs, whatever the clone's own
+#: configuration says: none of its hooks runs (a branch can supply one where
+#: the clone keeps its hooks in the repository), and no program it names for
+#: watching files runs.
+GIT_SETTINGS: dict[str, str] = {
+    "core.hooksPath": os.devnull,
+    "core.fsmonitor": "false",
+}
+
+
 def _git_env(settings: dict[str, str] | None = None) -> dict[str, str]:
     """The environment of every git call. ``git replace`` shows one commit
     in place of another on this computer only, and a push sends the real
     one; with this set, what is read is what would be sent.
 
-    ``settings`` are git settings for this one call. They are handed over in
-    the environment, where they win over the clone's own configuration
-    files, and no file is changed."""
-    env = {**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"}
-    if settings:
-        try:
-            start = max(0, int(env.get("GIT_CONFIG_COUNT", "0") or 0))
-        except ValueError:
-            start = 0
-        for n, (key, value) in enumerate(settings.items(), start):
-            env[f"GIT_CONFIG_KEY_{n}"] = key
-            env[f"GIT_CONFIG_VALUE_{n}"] = value
-        env["GIT_CONFIG_COUNT"] = str(start + len(settings))
+    ``settings`` are git settings for this one call, on top of
+    ``GIT_SETTINGS``. They are handed over in the environment, where they
+    win over every configuration file, and no file is changed."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in _GIT_KEPT}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    given = {**GIT_SETTINGS, **(settings or {})}
+    for n, (key, value) in enumerate(given.items()):
+        env[f"GIT_CONFIG_KEY_{n}"] = key
+        env[f"GIT_CONFIG_VALUE_{n}"] = value
+    env["GIT_CONFIG_COUNT"] = str(len(given))
     return env
 
 
@@ -267,6 +305,85 @@ def _git(args: list[str], cwd: Path | str | None, runner: Runner | None = None,
         msg = (r.stderr or "").strip().splitlines()
         raise QueueError(f"git {args[0]} failed: " + (msg[-1] if msg else "no message"))
     return (r.stdout or "") if r.returncode == 0 else ""
+
+
+def _addresses(repo: Path | str, runner: Runner | None, *, push: bool,
+               remote: str = "origin") -> list[tuple[str, str, str] | None]:
+    """What git itself says a fetch from, or a push to, ``remote`` would
+    use, after every rewriting rule in its settings: one entry per address,
+    None for an address that is not GitHub's."""
+    text = _git(["remote", "get-url", *(["--push"] if push else []), "--all", remote], repo,
+                runner, check=False)
+    return [github_address(line) for line in text.splitlines() if line.strip()]
+
+
+def origin_slug(repo: Path | str, runner: Runner | None = None) -> tuple[str, str]:
+    """``(owner, name)`` of the repository on GitHub that this clone fetches
+    from. Every address of ``origin`` has to be GitHub's and name the same
+    repository."""
+    found = _addresses(repo, runner, push=False)
+    slugs = {f"{a[1]}/{a[2]}".casefold() for a in found if a}
+    if not found or None in found or len(slugs) != 1:
+        raise QueueError("this clone's origin is not one repository on GitHub. The queue "
+                         f"takes an address of the form {ADDRESS_FORMS}, and nothing else "
+                         "(git remote get-url --all origin shows what it is now)")
+    first = found[0]
+    assert first is not None
+    return first[1], first[2]
+
+
+def _own_ssh_command(repo: Path | str, runner: Runner | None) -> str:
+    """The program the member's OWN settings name for ssh (their settings
+    file, or the computer's), or plain ``ssh``. What the clone's or the
+    worktree's settings say is left out."""
+    text = _git(["config", "--show-scope", "--get-all", "core.sshCommand"], repo, runner,
+                check=False)
+    value = ""
+    for line in text.splitlines():
+        scope, tab, rest = line.partition("\t")
+        if tab and scope in ("system", "global") and rest.strip():
+            value = rest.strip()
+    return value or "ssh"
+
+
+def fetch_checked(repo: Path | str, branch: str, owner: str, name: str,
+                  runner: Runner | None = None) -> str:
+    """Fetch ``branch`` of ``owner/name`` from GitHub and return its newest
+    commit.
+
+    Refused unless every address of ``origin`` is GitHub's own address of
+    that repository. The fetch then names that address itself, put together
+    from the owner and the name, and not ``origin``: what the clone has set
+    for ``origin`` (a program to ask for on the other side, a helper
+    program) does not apply to it. The program that makes an ssh connection
+    is the one the member's own settings name, not one the clone names."""
+    found = _addresses(repo, runner, push=False)
+    want = f"{owner}/{name}".casefold()
+    if not found or any(a is None or f"{a[1]}/{a[2]}".casefold() != want for a in found):
+        raise QueueError(f"a fetch in {repo} would not come from {owner}/{name} on GitHub, "
+                         "the repository the issue belongs to. The queue fetches only from "
+                         f"an address of the form {ADDRESS_FORMS} (git remote get-url --all "
+                         "origin shows what it is now)")
+    first = found[0]
+    assert first is not None
+    address = first[0]
+    # Settings can be filed under an address as under a name, and a
+    # rewriting rule may match the address written out in full.
+    keys = _git(["config", "--name-only", "--get-regexp", r"^remote\."], repo, runner,
+                check=False)
+    if any(key.startswith(f"remote.{address}.") for key in keys.splitlines()):
+        raise QueueError(f"this clone has settings of its own for the address {address}, so "
+                         "the queue does not fetch from it")
+    final = github_address(_git(["ls-remote", "--get-url", address], repo, runner,
+                                check=False).strip())
+    if final is None or f"{final[1]}/{final[2]}".casefold() != want:
+        raise QueueError(f"a git setting rewrites {address} into an address that is not "
+                         f"{owner}/{name} on GitHub (a url.<address>.insteadOf rule), so the "
+                         "queue does not fetch from it")
+    _git(["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", address, branch], repo,
+         runner, timeout=300, settings={"core.sshCommand": _own_ssh_command(repo, runner),
+                                        "fetch.recurseSubmodules": "false"})
+    return _git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], repo, runner).strip()
 
 
 def main_checkout(start: Path | str, runner: Runner | None = None) -> Path:
@@ -610,8 +727,8 @@ def _heading_block(text: str) -> dict[str, Any]:
 
 
 def _slug_of(address: object) -> str:
-    found = _SLUG.search(str(address or "").strip())
-    return f"{found.group(1)}/{found.group(2)}".casefold() if found else ""
+    found = github_address(str(address or "").strip())
+    return f"{found[1]}/{found[2]}".casefold() if found else ""
 
 
 def owning(pool: list[Any], repo_names: str | tuple[str, ...] | list[str],
@@ -1822,8 +1939,7 @@ def pick(owner: str, name: str, number: int, *, repo_path: Path | str,
         raise QueueError(f"a branch named {branch} already exists on GitHub; a person looks "
                          "at it and removes it before this issue is picked again")
     base_branch = d.facts.default_branch
-    _git(["fetch", "--quiet", "origin", base_branch], repo, runner, timeout=300)
-    base = _git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], repo, runner).strip()
+    base = fetch_checked(repo, base_branch, owner, name, runner)
     _keep_out_of_status(repo, runner)
 
     claim = claim_issue(owner, name, number, lease_minutes=lease_minutes, runner=runner, env=env)
@@ -2088,26 +2204,22 @@ _TRAILER = re.compile(r"^\s*(?:co-authored-by|signed-off-by)\s*:", re.I)
 
 
 def _push_slugs(worktree: Path, runner: Runner | None = None) -> list[str]:
-    """``owner/name`` of every place a push from this worktree would go."""
-    text = _git(["remote", "get-url", "--push", "--all", "origin"], worktree, runner,
-                check=False)
-    out = []
-    for line in text.splitlines():
-        found = _SLUG.search(line.strip())
-        out.append(f"{found.group(1)}/{found.group(2)}" if found else "")
-    return out
+    """``owner/name`` of every place a push from this worktree would go, and
+    an empty string for a place that is not a repository on GitHub."""
+    return [f"{a[1]}/{a[2]}" if a else "" for a in _addresses(worktree, runner, push=True)]
 
 
-#: Settings for the queue's own push, whatever the clone's configuration
-#: says. No hook of the clone runs (a branch can supply one); nothing is
+#: The name the one address has in the repository the push is made from.
+PUSH_REMOTE = "target"
+#: Settings for the queue's own push, on top of ``GIT_SETTINGS``. Nothing is
 #: pushed that was not named; no tag and no submodule follows.
 PUSH_SETTINGS: dict[str, str] = {
-    "core.hooksPath": os.devnull,
+    **GIT_SETTINGS,
     "push.default": "nothing",
     "push.followTags": "false",
     "push.recurseSubmodules": "no",
     "push.autoSetupRemote": "false",
-    "remote.origin.mirror": "false",
+    f"remote.{PUSH_REMOTE}.mirror": "false",
 }
 NO_DESIGN_NOTE = ("The first commit message has no body, so there is no design note. Ask for "
                   "the approach and the alternatives rejected before reviewing the change.")
@@ -2115,20 +2227,74 @@ REMOVED_NOTE = (f"Where the note reads {_qt.REMOVED}, the queue took something o
                 "posting: a file path, an address, a name, or the wording of the issue's title.")
 
 
-def push_checked(worktree: Path, sha: str, branch: str, runner: Runner | None = None) -> None:
-    """Push one commit, the one the push check read, to the branch of the
-    same name on ``origin``. Never forced: where the branch on GitHub holds
-    other commits, git refuses and so does this. The clone's settings for
-    where and what to push are not used, and none of its hooks runs."""
+def push_checked(worktree: Path, sha: str, branch: str, runner: Runner | None = None,
+                 *, slug: str = "") -> None:
+    """Push one commit, the one the push check read, to the branch of that
+    name in the repository on GitHub. Never forced: where the branch on
+    GitHub holds other commits, git refuses and so does this.
+
+    The push is not made from the clone. It is made from a new, empty
+    repository in a temporary folder, which borrows the clone's commits and
+    files and has one address: GitHub's own address of the repository, put
+    together from the owner and the name that were checked. So nothing the
+    clone or its worktree has set applies to it: no hook, no address or
+    rewriting rule, no program for the connection, for a password or for
+    watching files, no rule for what to push. The member's own settings (the
+    file in their home folder, and the computer's) apply as they do to any
+    push of theirs, and git's answer to "where would this go" is read once
+    more under them.
+
+    ``slug`` is the ``owner/name`` the push has to go to; without it, the
+    one repository the clone's own push addresses name."""
     if not re.fullmatch(r"[0-9a-f]{40,64}", sha or ""):
         raise QueueError("the push check named no commit, so nothing was pushed")
-    seen = _git(["config", "--get", "core.hooksPath"], worktree, runner, check=False,
-                settings=PUSH_SETTINGS).strip()
-    if seen != PUSH_SETTINGS["core.hooksPath"]:
-        raise QueueError("this git does not take settings for one command (it is older than "
-                         "version 2.31), so the queue cannot push safely. Nothing was pushed")
-    _git(["push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "origin",
-          f"{sha}:refs/heads/{branch}"], worktree, runner, timeout=600, settings=PUSH_SETTINGS)
+    found = _addresses(worktree, runner, push=True)
+    slugs = {f"{a[1]}/{a[2]}".casefold() for a in found if a}
+    want = slug.casefold() or next(iter(slugs), "")
+    if not found or None in found or slugs != {want}:
+        raise QueueError(f"a push from {worktree} would not go to "
+                         f"{slug or 'one repository on GitHub'}"
+                         + (", the repository the issue belongs to" if slug else "")
+                         + f". The queue pushes only to an address of the form {ADDRESS_FORMS}"
+                         ". Nothing was pushed")
+    first = found[0]
+    assert first is not None
+    address = first[0]
+    kind = _git(["rev-parse", "--show-object-format"], worktree, runner, check=False).strip()
+    objects = _git(["rev-parse", "--path-format=absolute", "--git-path", "objects"], worktree,
+                   runner).strip()
+    if not objects or not Path(objects).is_dir():
+        raise QueueError("the clone's store of commits and files was not found, so nothing "
+                         "was pushed")
+    with tempfile.TemporaryDirectory(prefix="murmurent_queue_push_") as folder:
+        empty = Path(folder) / "template"
+        empty.mkdir()
+        bare = Path(folder) / "push.git"
+        _git(["init", "--quiet", "--bare", "--initial-branch=main", f"--template={empty}",
+              *([f"--object-format={kind}"] if kind else []), str(bare)], folder, runner)
+        (bare / "objects" / "info").mkdir(parents=True, exist_ok=True)
+        (bare / "objects" / "info" / "alternates").write_text(objects + "\n", encoding="utf-8")
+        seen = _git(["config", "--get", "core.hooksPath"], bare, runner, check=False,
+                    settings=PUSH_SETTINGS).strip()
+        if seen != PUSH_SETTINGS["core.hooksPath"]:
+            raise QueueError("this git does not take settings for one command (it is older "
+                             "than version 2.31), so the queue cannot push safely. Nothing "
+                             "was pushed")
+        _git(["remote", "add", PUSH_REMOTE, address], bare, runner, settings=PUSH_SETTINGS)
+        # The member's own settings may rewrite an address (https into ssh,
+        # say). Where git says the push would go is read again under them.
+        final = _addresses(bare, runner, push=True, remote=PUSH_REMOTE)
+        if not final or any(a is None or f"{a[1]}/{a[2]}".casefold() != want for a in final):
+            raise QueueError("your own git settings send a push for "
+                             f"{address} somewhere that is not {want} on GitHub (a "
+                             "url.<address>.insteadOf or pushInsteadOf rule). Nothing was "
+                             "pushed")
+        _git(["push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", PUSH_REMOTE,
+              f"{sha}:refs/heads/{branch}"], bare, runner, timeout=600, settings=PUSH_SETTINGS)
+    # A push from the clone would have noted where the branch now stands on
+    # GitHub. This one was made from elsewhere, so the note is written here;
+    # ``clean`` reads it to tell pushed commits from unpushed ones.
+    _git(["update-ref", f"refs/remotes/origin/{branch}", sha], worktree, runner, check=False)
 
 
 def pull_request_text(number: int, messages: list[str], *, title: str = "",
@@ -2393,8 +2559,7 @@ def submit(owner: str, name: str, number: int, *, repo_path: Path | str, tests: 
 
     # 3. The push check, against the freshly fetched default branch.
     default = d.facts.default_branch
-    _git(["fetch", "--quiet", "origin", default], worktree, runner, timeout=300)
-    tip = _git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], worktree, runner).strip()
+    tip = fetch_checked(worktree, default, owner, name, runner)
     gitignore = default_branch_file(owner, name, ".gitignore", default, runner)
     try:
         checked = _gate.check(worktree, tip=tip, extra_paths=d.settings.needs_person_paths,
@@ -2456,11 +2621,7 @@ def submit(owner: str, name: str, number: int, *, repo_path: Path | str, tests: 
                if agreed is False else
                "Nobody could be asked whether that is right. Run submit at a terminal and "
                "answer yes, or add --yes-names once you have read them"))
-    slugs = _push_slugs(worktree, runner)
-    if not slugs or any(s.casefold() != f"{owner}/{name}".casefold() for s in slugs):
-        raise QueueError(f"a push from {worktree} would not go to {owner}/{name}, the "
-                         "repository the issue belongs to")
-    push_checked(worktree, checked.head, branch, runner)
+    push_checked(worktree, checked.head, branch, runner, slug=f"{owner}/{name}")
     if _git(["rev-parse", "--verify", "HEAD^{commit}"], worktree, runner,
             check=False).strip() != checked.head:
         lines.append("WARNING: the branch gained a commit after the push check read it. That "

@@ -50,7 +50,7 @@ class _Here:
         start = Path(path).expanduser() if path else Path.cwd()
         try:
             self.repo = _q.main_checkout(start)
-            self.owner, self.name = _lr.repo_slug(None, cwd=str(self.repo))
+            self.owner, self.name = _q.origin_slug(self.repo)
         except _lr.ReportError as exc:
             raise click.ClickException(str(exc)) from exc
 

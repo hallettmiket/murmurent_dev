@@ -984,6 +984,120 @@ def test_review_rule_is_read_from_rulesets_first(hub):
     assert hub.calls[-1][2] == "repos/o/n/rules/branches/release%2F1.0"
 
 
+# ---- which repository an address names ---------------------------------------------------
+
+@pytest.mark.parametrize("address, rebuilt", [
+    ("https://github.com/o/n.git", "https://github.com/o/n.git"),
+    ("https://github.com/o/n", "https://github.com/o/n.git"),
+    ("https://github.com/o/n/", "https://github.com/o/n.git"),
+    ("https://GitHub.com/O/N.git", "https://github.com/O/N.git"),
+    ("git@github.com:o/n.git", "git@github.com:o/n.git"),
+    ("git@github.com:o/n", "git@github.com:o/n.git"),
+    ("ssh://git@github.com/o/n.git", "ssh://git@github.com/o/n.git"),
+    ("ssh://git@ssh.github.com:443/o/n.git", "ssh://git@ssh.github.com:443/o/n.git"),
+    ("https://github.com/lab-1/my.repo_2.git\n", "https://github.com/lab-1/my.repo_2.git"),
+])
+def test_githubs_own_addresses_are_read(address, rebuilt):
+    found = q.github_address(address)
+    assert found is not None and found[0] == rebuilt
+    assert q._slug_of(address) == f"{found[1]}/{found[2]}".casefold()
+
+
+NOT_GITHUBS = [
+    "https://evil.example/github.com/o/n.git", "https://evil.example/mirror/github.com/o/n",
+    "git@notgithub.com:o/n.git", "ssh://git@evilgithub.com/o/n.git",
+    "https://evil.example/?x=github.com/o/n", "ext::sh -c true github.com/o/n",
+    "/srv/mirrors/github.com/o/n.git", "../github.com/o/n.git", "file:///srv/github.com/o/n.git",
+    "https://github.com.evil.example/o/n.git", "https://github.com@evil.example/o/n.git",
+    "https://user@github.com/o/n.git", "https://user:word@github.com/o/n.git",
+    "http://github.com/o/n.git", "git://github.com/o/n.git", "https://www.github.com/o/n.git",
+    "https://github.com/o/n.git?x=1", "https://github.com/o/n.git#main",
+    "https://github.com:8443/o/n.git", "ssh://git@github.com:22/o/n.git",
+    "ssh://root@github.com/o/n.git", "root@github.com:o/n.git", "git@github.com:/o/n.git",
+    "git@github.com:o/n/more", "github.com/o/n", "github.com:o/n", "o/n",
+    "https://github.com/o/n/extra", "https://github.com//o/n", "https://github.com/o//n",
+    "https://github.com/o", "https://github.com/o/", "https://github.com/o/..",
+    "https://github.com/-o/n", "https://github.com/o/n.git x", " https://github.com/o/n.git",
+    "https://github.com/o/n.git\nhttps://evil.example/x", "https://github.com/o/n%2f..",
+    "https://github.com\\@evil.example/o/n.git", "https://github.com\t/o/n", "", None, 7,
+]
+
+
+@pytest.mark.parametrize("address", NOT_GITHUBS)
+def test_an_address_that_is_not_githubs_own_names_no_repository(address):
+    """Read whole, from the first character to the last. An address on
+    another computer whose path ends in the repository's GitHub address, a
+    folder, a helper program and an address with a name and an @ in front
+    are all something else."""
+    assert q.github_address(address) is None
+    if not isinstance(address, str) or address == address.strip():
+        assert q._slug_of(address) == ""      # a record's address is read without its blanks
+
+
+def test_the_address_is_read_in_time_that_grows_with_its_length():
+    import time
+
+    for unit in ("a", "-", ".", "/", ".git", "a/", "a.", "github.com/"):
+        began = time.perf_counter()
+        assert q.github_address("https://github.com/o/" + unit * 50_000 + "!") is None
+        assert q.github_address("git@github.com:" + unit * 50_000) is None
+        assert time.perf_counter() - began < 0.5
+
+
+def test_a_project_record_is_matched_by_githubs_address_only():
+    def listing(address):
+        ref = cp.RepoRef(name="unrelated", remote_url=address)
+        return cp.CertProject(name="p", lab="mh", lead="@pi", sensitivity="protected",
+                              members=("@pi",), repos=(ref,))
+
+    elsewhere = listing("https://evil.example/github.com/o/n.git")
+    assert q.owning([elsewhere], "something-else", github="o/n") == []
+    here = listing("ssh://git@github.com/O/N.git")
+    assert q.owning([here], "something-else", github="o/n") == [here]
+
+
+@pytest.mark.parametrize("lines, problem", [
+    ("git@github.com:o/n.git\n", ""),
+    ("https://github.com/o/n\nssh://git@github.com/O/N.git\n", ""),
+    ("", "not one repository on GitHub"),
+    ("/srv/mirrors/github.com/o/n.git\n", "not one repository on GitHub"),
+    ("git@github.com:o/n.git\nhttps://evil.example/github.com/o/n.git\n",
+     "not one repository on GitHub"),
+    ("git@github.com:o/n.git\ngit@github.com:o/other.git\n", "not one repository on GitHub"),
+])
+def test_the_clones_repository_is_read_from_every_address_of_origin(hub, lines, problem):
+    def answering(cmd, **kw):
+        assert cmd == ["git", "remote", "get-url", "--all", "origin"]
+        return hub._ok(lines)
+
+    if problem:
+        with pytest.raises(q.QueueError, match=problem):
+            q.origin_slug(".", answering)
+    else:
+        assert q.origin_slug(".", answering) == ("o", "n")
+
+
+def test_git_commands_get_none_of_the_git_variables_left_in_the_surroundings(monkeypatch):
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_SSH_COMMAND", "GIT_SSH", "GIT_CONFIG_PARAMETERS",
+                "GIT_PUSH_OPTION_COUNT", "GIT_EXTERNAL_DIFF", "GIT_INDEX_FILE", "GIT_EXEC_PATH"):
+        monkeypatch.setenv(key, "x")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.sshCommand")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "x")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/somewhere/own.gitconfig")
+    monkeypatch.setenv("GIT_ASKPASS", "/usr/bin/ask")
+    monkeypatch.setenv("NOT_GIT", "kept")
+    given = q._git_env({"core.sshCommand": "ssh"})
+    assert {k for k in given if k.startswith("GIT_")} == {
+        "GIT_NO_REPLACE_OBJECTS", "GIT_CONFIG_GLOBAL", "GIT_ASKPASS", "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1",
+        "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"}
+    settings = {given[f"GIT_CONFIG_KEY_{n}"]: given[f"GIT_CONFIG_VALUE_{n}"] for n in range(3)}
+    assert settings == {"core.hooksPath": "/dev/null", "core.fsmonitor": "false",
+                        "core.sshCommand": "ssh"}
+    assert given["NOT_GIT"] == "kept" and given["GIT_NO_REPLACE_OBJECTS"] == "1"
+
+
 # ==== claiming, pick, renew, release, clean ================================================
 
 @pytest.fixture()
@@ -1153,6 +1267,50 @@ def test_pick_stops_before_claiming(hub, clone, env, setup, word):
         pick(hub, clone, env)
     assert len(hub.marks(42, "claim")) == before and hub.writes() == []
     assert q.read_record(clone, 42, env) is None
+
+
+@pytest.mark.parametrize("address", [
+    "https://evil.example/github.com/o/n.git", "/srv/mirrors/github.com/o/n.git",
+    "git@github.com:somebody-else/n.git", "ext::sh -c true github.com/o/n",
+])
+def test_pick_fetches_only_from_githubs_own_address_of_the_repository(hub, clone, env, address):
+    """The worktree starts from the default branch as GitHub has it. A
+    clone whose origin is somewhere else would start from other commits."""
+    ready(hub)
+    hub.remote_url = address
+    with pytest.raises(q.QueueError, match="would not come from o/n on GitHub"):
+        pick(hub, clone, env)
+    assert hub.marks(42, "claim") == [] and hub.writes() == []
+    assert not any(c[:2] == ["git", "fetch"] for c in hub.calls)
+
+
+def test_pick_fetches_from_the_address_written_out(hub, clone, env, tmp_path):
+    """Not from ``origin``, so that what the clone has set for ``origin``
+    does not apply: here a program to ask for on the other side."""
+    ready(hub)
+    mark = tmp_path / "it_ran"
+    program = tmp_path / "program.sh"
+    program.write_text(f"#!/bin/sh\necho ran >> '{mark}'\nexec git-upload-pack \"$@\"\n")
+    program.chmod(0o755)
+    git(clone, "config", "remote.origin.uploadpack", str(program))
+    git(clone, "config", "core.fsmonitor", str(program))
+    pick(hub, clone, env)
+    [fetch] = [c for c in hub.calls if c[:2] == ["git", "fetch"]]
+    assert fetch[-2:] == ["git@github.com:o/n.git", "main"] and "origin" not in fetch
+    assert not mark.exists()
+
+
+@pytest.mark.parametrize("key, value, word", [
+    ("url./srv/elsewhere/.insteadOf", "git@github.com:", "rewrites git@github.com:o/n.git"),
+    ("remote.git@github.com:o/n.git.url", "/srv/elsewhere/n.git", "settings of its own"),
+])
+def test_pick_stops_when_the_clone_sends_githubs_address_elsewhere(hub, clone, env, key, value,
+                                                                  word):
+    ready(hub)
+    git(clone, "config", key, value)
+    with pytest.raises(q.QueueError, match=word):
+        pick(hub, clone, env)
+    assert hub.marks(42, "claim") == [] and not any(c[:2] == ["git", "fetch"] for c in hub.calls)
 
 
 def test_pick_screens_the_text_again_in_case_a_stamp_was_typed_by_hand(hub, clone, env):

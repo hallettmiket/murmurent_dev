@@ -181,17 +181,330 @@ def test_the_push_names_the_checked_commit_and_is_never_forced(hub, clone, env):
     submit(hub, clone, env)
     [at_call] = pushes(hub)
     assert hub.calls[at_call] == ["git", "push", "--quiet", "--no-follow-tags",
-                                  "--recurse-submodules=no", "origin",
+                                  "--recurse-submodules=no", q.PUSH_REMOTE,
                                   f"{head}:refs/heads/queue/issue-42"]
-    given = hub.envs[at_call]
-    count = int(given["GIT_CONFIG_COUNT"])
-    settings = {given[f"GIT_CONFIG_KEY_{n}"]: given[f"GIT_CONFIG_VALUE_{n}"]
-                for n in range(count)}
+    settings = given_settings(hub.envs[at_call])
     assert settings == q.PUSH_SETTINGS and settings["core.hooksPath"] == os.devnull
-    assert settings["push.default"] == "nothing"
-    assert given["GIT_NO_REPLACE_OBJECTS"] == "1"
-    assert all(e and e.get("GIT_NO_REPLACE_OBJECTS") == "1"
-               for c, e in zip(hub.calls, hub.envs) if c[0] == "git")
+    assert settings["push.default"] == "nothing" and settings["core.fsmonitor"] == "false"
+    assert hub.envs[at_call]["GIT_NO_REPLACE_OBJECTS"] == "1"
+    for call, given in zip(hub.calls, hub.envs):
+        if call[0] == "git":
+            assert given and given.get("GIT_NO_REPLACE_OBJECTS") == "1"
+            now = given_settings(given)
+            assert now["core.hooksPath"] == os.devnull and now["core.fsmonitor"] == "false"
+
+
+def given_settings(given):
+    """The git settings handed to one command in its environment."""
+    return {given[f"GIT_CONFIG_KEY_{n}"]: given[f"GIT_CONFIG_VALUE_{n}"]
+            for n in range(int(given["GIT_CONFIG_COUNT"]))}
+
+
+def test_the_push_is_made_from_a_new_repository_with_one_address(hub, clone, env):
+    """Not from the clone: from an empty repository in a temporary folder
+    that borrows the clone's commits and has GitHub's own address of the
+    repository as its only one. The folder is gone afterwards, and the clone
+    knows where the branch stands on GitHub."""
+    tree = worked(hub, clone, env).worktree
+    head = git(tree, "rev-parse", "HEAD")
+    seen = {}
+
+    def watching(cmd, **kw):
+        if cmd[:2] == ["git", "push"]:
+            folder = kw["cwd"]
+            seen["folder"] = folder
+            seen["address"] = git(folder, "config", "--get", f"remote.{q.PUSH_REMOTE}.url")
+            seen["remotes"] = git(folder, "remote").split()
+            seen["hooks"] = sorted(p.name for p in (os.scandir(os.path.join(folder, "hooks"))
+                                                    if os.path.isdir(os.path.join(folder, "hooks"))
+                                                    else ()))
+            seen["borrowed"] = open(os.path.join(folder, "objects", "info", "alternates")).read()
+        return hub(cmd, **kw)
+
+    assert submit(hub, clone, env, runner=watching).pushed
+    assert seen["address"] == "git@github.com:o/n.git" and seen["remotes"] == [q.PUSH_REMOTE]
+    assert seen["hooks"] == []
+    assert seen["borrowed"].strip() == str(clone / ".git" / "objects")
+    assert str(clone) not in seen["folder"] and not os.path.exists(seen["folder"])
+    assert on_origin(clone) == head
+    assert git(clone, "rev-parse", "refs/remotes/origin/queue/issue-42") == head
+
+
+@pytest.mark.parametrize("given, address", [
+    ("https://github.com/o/n", "https://github.com/o/n.git"),
+    ("https://github.com/O/N.git/", "https://github.com/O/N.git"),
+    ("ssh://git@github.com/o/n.git", "ssh://git@github.com/o/n.git"),
+    ("ssh://git@ssh.github.com:443/o/n.git", "ssh://git@ssh.github.com:443/o/n.git"),
+    ("GIT@GitHub.com:o/n", "git@github.com:o/n.git"),
+])
+def test_the_address_pushed_to_is_put_together_from_the_checked_parts(hub, clone, env, given,
+                                                                      address):
+    worked(hub, clone, env)
+    hub.remote_url = given
+    seen = []
+
+    def watching(cmd, **kw):
+        if cmd[:3] == ["git", "remote", "add"]:
+            seen.append(cmd[-1])
+        return hub(cmd, **kw)
+
+    assert submit(hub, clone, env, runner=watching).pushed
+    assert seen == [address]
+
+
+NOT_GITHUBS = [
+    "https://evil.example/github.com/o/n.git", "https://evil.example/mirror/github.com/o/n",
+    "git@notgithub.com:o/n.git", "ssh://git@evilgithub.com/o/n.git",
+    "https://evil.example/?x=github.com/o/n", "ext::sh -c true github.com/o/n",
+    "/srv/mirrors/github.com/o/n.git", "https://github.com.evil.example/o/n.git",
+    "https://github.com@evil.example/o/n.git", "https://user@github.com/o/n.git",
+    "http://github.com/o/n.git", "git://github.com/o/n.git", "https://github.com/o/n.git?x=1",
+    "https://github.com/o/n.git#main", "https://github.com:8443/o/n.git",
+    "ssh://git@github.com:22/o/n.git", "ssh://root@github.com/o/n.git", "github.com/o/n",
+    "https://github.com/o/n/extra", "https://github.com//o/n", " https://github.com/o/n.git",
+    "https://github.com/o/n.git x", "file:///srv/github.com/o/n.git", "",
+]
+
+
+@pytest.mark.parametrize("address", NOT_GITHUBS)
+def test_a_push_address_that_is_not_githubs_own_stops_the_submit(hub, clone, env, address):
+    """The fetch address is right here and only the push address is not, as
+    a ``pushurl`` or a rewriting rule in the clone would make it."""
+    worked(hub, clone, env)
+
+    def two_addresses(cmd, **kw):
+        if cmd[:3] == ["git", "remote", "get-url"] and "--push" in cmd:
+            return hub._ok(address + "\n")
+        return hub(cmd, **kw)
+
+    with pytest.raises(q.QueueError, match="would not go to o/n"):
+        submit(hub, clone, env, runner=two_addresses)
+    assert pushes(hub) == [] and not on_origin(clone) and hub.pulls == []
+    assert q._push_slugs(clone, two_addresses) == ([""] if address.strip() else [])
+
+
+def test_one_address_of_several_that_is_not_githubs_stops_the_submit(hub, clone, env):
+    worked(hub, clone, env)
+
+    def two_addresses(cmd, **kw):
+        if cmd[:3] == ["git", "remote", "get-url"] and "--push" in cmd:
+            return hub._ok("git@github.com:o/n.git\n/srv/mirror/o/n.git\n")
+        return hub(cmd, **kw)
+
+    with pytest.raises(q.QueueError, match="would not go to o/n"):
+        submit(hub, clone, env, runner=two_addresses)
+    assert pushes(hub) == [] and not on_origin(clone)
+
+
+def _program(tmp_path):
+    """A program that leaves a mark when something runs it."""
+    mark = tmp_path / "it_ran"
+    program = tmp_path / "program.sh"
+    program.write_text(f"#!/bin/sh\necho ran >> '{mark}'\nexit 0\n")
+    program.chmod(0o755)
+    return program, mark
+
+
+CLONE_SETTINGS = {
+    "a program for watching files": lambda p, other: [("core.fsmonitor", str(p))],
+    "a program for the ssh connection": lambda p, other: [("core.sshCommand", str(p))],
+    "a program on the receiving side": lambda p, other: [
+        ("remote.origin.receivepack", f"{p}; git-receive-pack")],
+    "a program on the sending side": lambda p, other: [
+        ("remote.origin.uploadpack", f"{p}; git-upload-pack")],
+    "a program for passwords": lambda p, other: [("credential.helper", f"!{p}")],
+    "a program in place of push": lambda p, other: [("alias.push", f"!{p}")],
+    "another address for pushes": lambda p, other: [("remote.origin.pushurl", str(other))],
+    "a second address": lambda p, other: [("--add remote.origin.url", str(other))],
+    "an address under the name the push uses": lambda p, other: [
+        (f"remote.{q.PUSH_REMOTE}.url", str(other)),
+        (f"remote.{q.PUSH_REMOTE}.pushurl", str(other))],
+    "an address under GitHub's own": lambda p, other: [
+        ("remote.git@github.com:o/n.git.pushurl", str(other))],
+    "a helper program for origin": lambda p, other: [("remote.origin.vcs", "ext")],
+    "submodules fetched too": lambda p, other: [("fetch.recurseSubmodules", "true"),
+                                                ("submodule.recurse", "true")],
+    "GitHub's address rewritten for pushes": lambda p, other: [
+        (f"url.{other}.pushInsteadOf", "git@github.com:o/n.git")],
+    "GitHub's address rewritten": lambda p, other: [
+        (f"url.{other}.insteadOf", "git@github.com:")],
+    "a rule that pushes everything, forced": lambda p, other: [
+        ("remote.origin.push", "+refs/heads/*:refs/heads/*"), ("push.default", "matching")],
+    "a signature made by a program": lambda p, other: [
+        ("push.gpgSign", "if-asked"), ("gpg.program", str(p))],
+}
+
+
+#: The settings that change where a fetch would come from. The queue reads
+#: the branch it checks against from GitHub, so it stops at these.
+STOPS = ("an address under GitHub's own", "GitHub's address rewritten")
+
+
+@pytest.mark.parametrize("case", list(CLONE_SETTINGS))
+@pytest.mark.parametrize("where", ["the clone", "the worktree"])
+def test_nothing_the_clone_or_its_worktree_has_set_applies_to_the_push(hub, clone, env, tmp_path,
+                                                                       case, where):
+    """Each setting is written after the work is done and before submit.
+    The submit either pushes the checked commit to the repository or stops;
+    the program never runs and nothing reaches the other repository."""
+    tree = worked(hub, clone, env).worktree
+    head = git(tree, "rev-parse", "HEAD")
+    program, mark = _program(tmp_path)
+    other = tmp_path / "other.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(other))
+    target, flag = clone, []
+    if where == "the worktree":
+        git(clone, "config", "extensions.worktreeConfig", "true")
+        target, flag = tree, ["--worktree"]
+    for key, value in CLONE_SETTINGS[case](program, other):
+        extra = []
+        if key.startswith("--add "):
+            extra, key = ["--add"], key[6:]
+        git(target, "config", *flag, *extra, key, value)
+    try:
+        pushed = submit(hub, clone, env).pushed
+    except q.QueueError:
+        pushed = False
+    assert pushed is (case not in STOPS)
+    assert not mark.exists(), "a program named by the clone's settings ran"
+    assert git(other, "for-each-ref") == "", "the push reached another repository"
+    there = git(tmp_path / "origin.git", "for-each-ref", "--format=%(refname) %(objectname)")
+    assert (f"refs/heads/queue/issue-42 {head}" in there.splitlines()) is pushed
+    assert len(there.splitlines()) == (2 if pushed else 1)   # main, and the one branch
+
+
+def test_the_fetch_names_githubs_address_and_not_origin(hub, clone, env):
+    """``origin`` can carry settings of its own in the clone. The address
+    written out carries none."""
+    worked(hub, clone, env)
+    assert submit(hub, clone, env).pushed
+    fetches = [c for c in hub.calls if c[:2] == ["git", "fetch"]]
+    assert len(fetches) == 2                     # one at the pick, one at the submit
+    for call in fetches:
+        assert call == ["git", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
+                        "git@github.com:o/n.git", "main"]
+    assert not any(c[:2] == ["git", "fetch"] and "origin" in c for c in hub.calls)
+
+
+def test_git_variables_left_in_the_surroundings_reach_no_git_command(hub, clone, env, tmp_path,
+                                                                     monkeypatch):
+    """Left behind by a hook, an alias or a shell. The member's own settings
+    file is kept; everything else that begins with ``GIT_`` is not."""
+    tree = worked(hub, clone, env).worktree
+    head = git(tree, "rev-parse", "HEAD")
+    program, mark = _program(tmp_path)
+    other = tmp_path / "other.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(other))
+    own = tmp_path / "own.gitconfig"
+    own.write_text("[user]\n\tname = T\n")
+    left = {"GIT_SSH_COMMAND": str(program), "GIT_SSH": str(program), "GIT_DIR": str(other),
+            "GIT_WORK_TREE": str(tmp_path), "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "remote.origin.pushurl", "GIT_CONFIG_VALUE_0": str(other),
+            "GIT_CONFIG_KEY_1": "core.fsmonitor", "GIT_CONFIG_VALUE_1": str(program),
+            "GIT_CONFIG_PARAMETERS": f"'core.sshCommand={program}'",
+            "GIT_PUSH_OPTION_COUNT": "1", "GIT_PUSH_OPTION_0": "ci.skip",
+            "GIT_EXTERNAL_DIFF": str(program), "GIT_INDEX_FILE": str(tmp_path / "index"),
+            "GIT_OBJECT_DIRECTORY": str(other / "objects"), "GIT_EXEC_PATH": str(tmp_path)}
+    for key, value in left.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    before = len(hub.calls)
+    try:
+        assert submit(hub, clone, env).pushed
+    finally:
+        for key in left:
+            monkeypatch.delenv(key)
+    assert len(hub.calls) > before + 10
+    for call, given in list(zip(hub.calls, hub.envs))[before:]:
+        if call[0] != "git":
+            continue
+        kept = {k for k in given if k.startswith("GIT_") and not k.startswith("GIT_CONFIG_KEY_")
+                and not k.startswith("GIT_CONFIG_VALUE_")}
+        assert kept == {"GIT_NO_REPLACE_OBJECTS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL"}, call
+        assert str(program) not in " ".join(given_settings(given).values())
+        assert str(other) not in " ".join(given_settings(given).values())
+    assert not mark.exists() and git(other, "for-each-ref") == ""
+    assert on_origin(clone) == head
+
+
+def test_the_fetch_connects_with_the_members_own_ssh_program_not_the_clones(
+        hub, clone, env, tmp_path, monkeypatch):
+    """A member with two accounts on GitHub names a key in their own
+    settings file. That is kept. What the clone's settings say is not used."""
+    program, mark = _program(tmp_path)
+    own = tmp_path / "own.gitconfig"
+    own.write_text("[core]\n\tsshCommand = ssh -i ~/.ssh/id_work\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    git(clone, "config", "core.sshCommand", str(program))
+    worked(hub, clone, env)
+    assert submit(hub, clone, env).pushed
+    fetches = [given_settings(e) for c, e in zip(hub.calls, hub.envs) if c[:2] == ["git", "fetch"]]
+    assert len(fetches) == 2
+    assert all(s["core.sshCommand"] == "ssh -i ~/.ssh/id_work" for s in fetches)
+    assert all(s["fetch.recurseSubmodules"] == "false" for s in fetches)
+    assert not mark.exists()
+    own.write_text("[user]\n\tname = T\n")
+    assert q._own_ssh_command(clone, None) == "ssh"
+
+
+def _own_rules(hub):
+    """The stand-in for GitHub, except that the new repository the push is
+    made from is asked by git itself where a push would go."""
+    def run(cmd, **kw):
+        if cmd[:3] == ["git", "remote", "get-url"] and q.PUSH_REMOTE in cmd:
+            kept = {k: v for k, v in kw.items()
+                    if k in ("capture_output", "text", "timeout", "cwd", "input", "env")}
+            hub.calls.append(list(cmd))
+            hub.inputs.append(None)
+            hub.envs.append(kw.get("env"))
+            return q.subprocess.run(cmd, **kept)
+        return hub(cmd, **kw)
+    return run
+
+
+def test_a_rule_of_the_members_own_that_sends_the_push_elsewhere_stops_it(
+        hub, clone, env, tmp_path, monkeypatch):
+    worked(hub, clone, env)
+    other = tmp_path / "other.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(other))
+    own = tmp_path / "own.gitconfig"
+    own.write_text(f"[url \"{other}\"]\n\tpushInsteadOf = git@github.com:o/n.git\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    with pytest.raises(q.QueueError, match="your own git settings send a push"):
+        submit(hub, clone, env, runner=_own_rules(hub))
+    assert pushes(hub) == [] and git(other, "for-each-ref") == "" and not on_origin(clone)
+
+
+def test_a_rule_of_the_members_own_that_stays_on_github_is_kept(hub, clone, env, tmp_path,
+                                                               monkeypatch):
+    """Many members turn GitHub's https address into its ssh address in their
+    own settings, so that their key is used. The push still goes through."""
+    tree = worked(hub, clone, env).worktree
+    hub.remote_url = "https://github.com/o/n.git"
+    own = tmp_path / "own.gitconfig"
+    own.write_text("[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(own))
+    assert submit(hub, clone, env, runner=_own_rules(hub)).pushed
+    asked = [c for c in hub.calls if c[:3] == ["git", "remote", "get-url"] and q.PUSH_REMOTE in c]
+    assert len(asked) == 1
+    assert on_origin(clone) == git(tree, "rev-parse", "HEAD")
+
+
+def test_push_checked_alone_refuses_an_address_that_is_not_githubs(hub, clone, env, tmp_path):
+    """With the real git and no stand-in: the address is read before any
+    connection is made, so the program the clone names for ssh never runs.
+    The address ends in .invalid, which no computer answers to."""
+    tree = worked(hub, clone, env).worktree
+    head = git(tree, "rev-parse", "HEAD")
+    program, mark = _program(tmp_path)
+    git(clone, "remote", "set-url", "origin", "ssh://git@host.invalid/o/n.git")
+    git(clone, "config", "core.sshCommand", str(program))
+    with pytest.raises(q.QueueError, match="would not go to"):
+        q.push_checked(tree, head, "queue/issue-42")
+    with pytest.raises(q.QueueError, match="would not go to o/n"):
+        q.push_checked(tree, head, "queue/issue-42", slug="o/n")
+    assert not mark.exists()
 
 
 def _rival_branch(clone, tmp_path):

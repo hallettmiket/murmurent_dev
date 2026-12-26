@@ -9,8 +9,10 @@ import base64
 import datetime as dt
 import email.utils
 import json
+import os
 import subprocess
 import urllib.parse
+from pathlib import Path
 from types import SimpleNamespace
 
 from murmurent.core import issue_queue as q
@@ -124,6 +126,23 @@ class FakeHub:
                 return self._ok(self.remote_url + "\n")
             kept = {k: v for k, v in kw.items() if k in (
                 "capture_output", "text", "timeout", "cwd", "input", "env")}
+            if cmd[1] == "fetch":
+                # The queue fetches from GitHub's own address, written out.
+                # Here that is the folder the clone was made from.
+                done = _REAL_RUN(["git", "config", "--local", "--get-all", "remote.origin.url"],
+                                 capture_output=True, text=True, cwd=kw.get("cwd"), env=_plain())
+                where = (done.stdout.strip().splitlines() or [""])[0]
+                if not where or not Path(where).is_dir():
+                    return self._fail("fatal: the stand-in for GitHub was not found")
+                cmd = [where if q.github_address(part) else part for part in cmd]
+            if cmd[1] == "push":
+                # The queue pushes from a new repository whose one address is
+                # GitHub's. Here GitHub is the folder the clone was made from,
+                # and nothing may reach the real one.
+                where = _local_origin(kw.get("cwd"))
+                if not where or q.PUSH_REMOTE not in cmd:
+                    return self._fail("fatal: the stand-in for GitHub was not found")
+                cmd = [where if part == q.PUSH_REMOTE else part for part in cmd]
             return _REAL_RUN(cmd, **kept)
         if self.no_gh:
             raise FileNotFoundError("gh")
@@ -293,6 +312,26 @@ class FakeHub:
 # ---- a real temporary repository ----------------------------------------------------------
 
 WHO = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
+
+
+def _plain():
+    """The surroundings without any ``GIT_`` variable a test has set."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def _local_origin(folder):
+    """The folder that stands for GitHub, found from the repository a push is
+    made from: that repository borrows the clone's files, and the clone's
+    own ``origin`` is the folder."""
+    try:
+        store = (Path(folder) / "objects" / "info" / "alternates").read_text().strip()
+    except (OSError, TypeError):
+        return ""
+    done = _REAL_RUN(["git", "--git-dir", str(Path(store).parent), "config", "--local",
+                      "--get-all", "remote.origin.url"], capture_output=True, text=True,
+                     env=_plain())
+    where = (done.stdout.strip().splitlines() or [""])[0]
+    return where if where and Path(where).is_dir() else ""
 
 
 def git(cwd, *args, ok=True):

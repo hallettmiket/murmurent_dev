@@ -294,16 +294,26 @@ safely after any failure: each part first looks for its own earlier result.
    the branch, and waits for the member's yes: a question at the terminal, or
    the flag `--yes-names`. With no terminal and no flag it stops.
 5. Pushes **the commit the check read**, by its full id, to
-   `refs/heads/queue/issue-<n>` on `origin`, and nothing else. Never forced.
-   The clone's own settings for what and where to push are not used
-   (`remote.origin.push`, `push.default`, `push.followTags`, a mirror
-   setting), no tag or submodule follows, and no git hook of the clone runs
-   (`core.hooksPath` is pointed at nothing for this one command), because a
-   session can change a setting and a branch can supply a hook. Where
-   `origin` pushes to is read again a moment before. Every git command of
-   the check and of the push runs with `GIT_NO_REPLACE_OBJECTS=1`, so that a
-   commit shown in place of another by `git replace` does not hide what is
-   sent.
+   `refs/heads/queue/issue-<n>`, and nothing else. Never forced. The push
+   does not go to `origin` by its name. It goes to GitHub's own address for
+   the repository, written out again from the owner and the name that were
+   checked, and it is made from a new, empty repository that only borrows
+   the clone's commits. So nothing the clone or the worktree has set takes
+   part in it: no push setting, no rule that rewrites an address, no program
+   named for the connection or for the receiving end, no hook, no tag and no
+   submodule. A session can change a setting and a branch can supply a hook,
+   which is why none of them is trusted. An address counts as GitHub's only
+   in one of four exact forms, read from its first character to its last
+   (`https://github.com/<owner>/<name>`, `git@github.com:<owner>/<name>`,
+   `ssh://git@github.com/<owner>/<name>` and
+   `ssh://git@ssh.github.com:443/<owner>/<name>`, each with or without
+   `.git`); a clone whose `origin` is anything else is refused by every
+   queue command. Every git command of the queue runs with no hook, no file
+   watcher, none of the `GIT_` variables a session could have set, and
+   `GIT_NO_REPLACE_OBJECTS=1`, so that a commit shown in place of another by
+   `git replace` does not hide what is sent. The member's own settings, the
+   ones outside the clone, are kept: their ssh program, and their own
+   rewriting rules where the result is still the same repository on GitHub.
 6. Opens a draft pull request that names the issue without closing it, through
    REST with the JSON on standard input (`gh pr create` uses the interface
    some machines are refused). If the repository's plan has no draft pull
@@ -397,13 +407,20 @@ and the `/murmurent-queue` skill.
 `hooks/watch_approval_guard.py` gains, with its own refusal message and its
 own tests:
 
-- a refusal of a Bash command that holds the words of `murmurent queue ready`
-  **anywhere** in it. A quoted sentence that only mentions the words (a
-  commit message, a search pattern) is set aside first, unless the command
-  hands its quoted text to something that runs it: a shell given a string,
-  `ssh`, `script`, `expect`, `tmux`, `xargs`, `eval`, `find -exec`, inline
-  Python, a here-string, a pipe into a shell. The first version matched only
-  where a command starts and missed 47 ordinary forms the inspector listed;
+- a refusal of a Bash command that runs `murmurent queue ready`. The hook
+  reads the command line once, the way a shell does: it takes out comments,
+  separates quoted text from the rest, and splits the rest into single
+  commands and their words. A single command is refused when the three
+  words stand in it in that order, options and variable settings aside.
+  Text inside `$(...)` and backticks is run, so it is always read. Quoted
+  text is read as a command only when it is handed to something that runs
+  it, and the hook keeps one plain list of those: a shell given a string or
+  fed through a pipe, a here-document or a here-string, `eval`, `ssh`,
+  `xargs`, `watch`, `find -exec`, inline Python and the like. A quoted
+  mention handed to `git commit`, `gh`, `grep` or `echo` is left alone. The
+  first version matched only where a command starts and missed 47 ordinary
+  forms the inspector listed; the second searched the whole line with one
+  pattern, which could be made to take minutes on a 101-character command;
 - a refusal of any Bash, Write or Edit whose text holds the marker word
   joined to its colon, so that a session does not write a stamp, a claim or
   a result by hand through `gh api`. The commands write the marker from
@@ -416,14 +433,18 @@ What the hook does not do, by design: it does not catch a command spelt so
 that its text does not hold the words, a marker put together from pieces, or
 a comment posted through a connector's own tool. Those are the acts of a
 session that sets out to forge a stamp, and the wall for them is the review
-rule (see "What it protects against"). Two false refusals are accepted as the
-safe direction: a here-document outside quotes that holds the words, and a
-quoted mention in a command that also runs text.
+rule (see "What it protects against"). Where the hook cannot cheaply tell a
+mention from a command it refuses, which is the safe direction; the guide
+lists those forms.
 
-Every pattern in the queue's part of the hook starts at a fixed word and
-reads a bounded stretch, and quoted text is read in one pass, so a command of
-60,000 characters is judged in a small fraction of a second. The hook is
-installed to refuse a call it cannot judge in time.
+The queue's part of the hook finds the command with plain loops over words.
+The few patterns left in it each match one character from a fixed set, so
+none can be read two ways and none can slow down on a crafted input. A test
+builds several thousand awkward commands mechanically and requires an answer
+to each in under 0.2 seconds, and a command of 200,000 characters is judged
+in a fraction of a second. If the reader meets something it cannot follow,
+it falls back to the stricter rule: the three words anywhere in the line.
+The hook is installed to refuse a call it cannot judge in time.
 
 ## Files
 
@@ -536,6 +557,16 @@ stop list.
 | The stop list let through the queue's own checks, git hooks, other agent programs' instructions, and files a test run loads. | The list is wider, and a file made executable needs a person. |
 | Text from GitHub was printed raw on the terminal. | Every line is printed with invisible characters shown as their numbers. |
 | The marker was written out in this page. | Described in words. A test now covers every page under `docs/` and every test file. |
+
+The inspector then tested the second build and found five more.
+
+| Finding | Change |
+|---|---|
+| N1. The check of where a push goes looked for GitHub's name anywhere in the address, so a look-alike host, a local folder or a helper program passed. | An address is read whole against GitHub's four forms. The same reader is used for the fetch and for matching a clone to its project. The push goes to the address written out from the checked owner and name, from a new repository that uses none of the clone's settings. |
+| N2. A 101-character command made the hook take minutes, and a hook that gives no answer refuses every call. | The pattern is gone. The hook splits the command into single commands and words and looks for the three words with a plain loop. A test builds awkward inputs mechanically and times each. |
+| N3. Two ordinary forms ran the ready command unrefused: comment lines holding an apostrophe around it, and the command inside `"$( ... )"` after several words. | Comments are taken out before quotes are read; text inside `$(...)` and backticks is always read; one list names what runs the text it is given. |
+| N4. Programs named in the clone's git settings (for the connection, for watching files, for the receiving end) ran during `submit`. | Every queue git command runs with no hook, no file watcher and none of the `GIT_` variables a session could set. The fetch names GitHub's address, so settings attached to `origin` do not apply; the push is made from a new repository. The member's own ssh program, set outside the clone, is kept, because an empty one stops git from connecting at all. |
+| N5. Six forms that only mention the command were refused. | Quoted text is read as a command only when it is an argument of something that runs it. Forms the hook cannot cheaply tell apart are still refused and are listed in the guide. |
 
 ## Questions for the maintainers
 

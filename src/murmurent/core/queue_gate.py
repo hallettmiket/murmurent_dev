@@ -204,12 +204,14 @@ def _secret_shaped(path: str) -> bool:
 
 def _run(args: list[str], cwd: Path, *, data: bytes | None = None, timeout: int = 120,
          ok: tuple[int, ...] = (0,)) -> bytes:
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_DIR", "GIT_WORK_TREE")}
+    # The same surroundings as every other git command of the queue: no
+    # ``GIT_`` variable left behind by a hook or a shell, no hook and no
+    # file-watching program of the clone, and the real commits where `git
+    # replace` shows others (a push sends the real ones).
+    from .issue_queue import _git_env   # here, because issue_queue imports this module
+
+    env = _git_env()
     env["LC_ALL"] = "C"
-    # `git replace` shows one commit in place of another on this computer
-    # only; a push sends the real one. The check reads the real one.
-    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     try:
         done = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=str(cwd),
                               capture_output=True, input=data, timeout=timeout, env=env)

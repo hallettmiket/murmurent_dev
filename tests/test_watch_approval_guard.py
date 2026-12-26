@@ -298,8 +298,48 @@ RUN = "murmurent " + "queue " + "ready"
     "cd /repo && \\\n" + RUN + " 42", "murmurent queue -- ready 42",
     # inside double quotes a substitution still runs
     "echo \"result: $(" + RUN + " 42)\"", "echo \"result: `" + RUN + " 42`\"",
-    # a here-document is a script as often as a message, so it is refused
-    "bash <<EOF\n" + RUN + " 42\nEOF", "git commit -F - <<'EOF'\nGuide\n\n" + RUN + " 42\nEOF",
+    # a here-document or a here-string handed to a shell is a script
+    "bash <<EOF\n" + RUN + " 42\nEOF", "bash <<'EOF'\n# don't\n" + RUN + " 42\n# isn't\nEOF",
+    "sh -s <<EOF\n" + RUN + " 42\nEOF", "cat <<EOF | bash\n" + RUN + " 42\nEOF",
+    "python3 - <<'EOF'\nimport os\nos.system('" + RUN + " 42')\nEOF",
+    "python3 <<< \"import os; os.system('" + RUN + " 42')\"",
+    # a here-document whose delimiter is not quoted still runs what is in $( ) and back quotes
+    "cat <<EOF\n$(" + RUN + " 42)\nEOF", "cat <<EOF\n`" + RUN + " 42`\nEOF",
+    # comment lines with an apostrophe in them, before and after
+    "# don't forget the label\n" + RUN + " 42\n# that's all",
+    "echo it\\'s time; " + RUN + " 42; echo that\\'s it",
+    # the output kept in a variable, with several words in front of the command
+    "out=\"$(cd repo && uv run --python 3.12 --extra dev " + RUN + " 42 2>&1)\"; echo \"$out\"",
+    "echo \"result: $(cd /srv/repos/n && FOO=1 BAR=2 BAZ=3 " + RUN + " 42)\"",
+    "x=`cd repo && " + RUN + " 42`",
+    # quoted text handed to something that runs it
+    "echo \"" + RUN + " 42\" | /bin/bash", "echo \"" + RUN + " 42\" | env bash",
+    "echo \"" + RUN + " 42\" | sudo -u pi bash", "echo '" + RUN + " 42' | zsh",
+    "printf '%s\\n' '" + RUN + " 42' | fish", "echo \"" + RUN + " 42\" | at now",
+    "bash <(echo \"" + RUN + " 42\")", ". <(echo \"" + RUN + " 42\")",
+    "source <(echo \"" + RUN + " 42\")", "watch -n 60 \"" + RUN + " 42\"",
+    "env -S \"" + RUN + " 42\"", "sudo -s '" + RUN + " 42'", "sg lab -c \"" + RUN + " 42\"",
+    "git -c alias.x='!" + RUN + " 42' x", "git config alias.r '!" + RUN + "'",
+    "git rebase -x '" + RUN + " 42' main", "$SHELL -c '" + RUN + " 42'",
+    "parallel '" + RUN + " {}' ::: 41 42", "flock /tmp/l -c '" + RUN + " 42'",
+    "perl -e 'system(\"" + RUN + " 42\")'", "node -e \"require('child_process').execSync('"
+    + RUN + " 42')\"", "docker exec box sh -c '" + RUN + " 42'",
+    "find . -maxdepth 0 -exec sh -c '" + RUN + " 42' \\;",
+    # a group of commands, a function or a variable piped into a shell
+    "(echo '" + RUN + " 42') | bash", "{ echo '" + RUN + " 42'; } | bash",
+    "for n in 42; do echo \"" + RUN + " $n\"; done | sh",
+    "f() { echo '" + RUN + " 42'; }; f | sh", "x='" + RUN + " 42'; echo \"$x\" | sh",
+    # the output of $( ) or back quotes where the command's name goes is run
+    "$(echo '" + RUN + " 42')", "`echo \"" + RUN + " 42\"`", "sudo $(echo '" + RUN + " 42')",
+    # a word spelt with quote marks or a backslash inside it is the same word
+    "mur''murent queue ready 42", "murmurent qu\"\"eue ready 42", "murmurent queue re\\ady 42",
+    "'murmurent' 'queue' 'ready' 42",
+    # redirections between the words
+    "murmurent queue 2>/dev/null ready 42", "murmurent queue ready>out.txt 42",
+    "murmurent >out.txt 2>&1 queue ready 42",
+    # the forms bash accepts for the end of a here-document inside $( ) and back quotes
+    "echo \"$(cat <<EOF\nx\nEOF)\"; " + RUN + " 42", "echo `cat <<EOF\nx\nEOF`; " + RUN + " 42",
+    "case $x in a) " + RUN + " 42;; esac", "echo \"$(case a in a) " + RUN + " 42;; esac)\"",
 ])
 def test_bash_that_wraps_queue_ready_is_refused(command):
     assert _d("Bash", command=command) == g.DENY
@@ -318,19 +358,165 @@ def test_bash_that_wraps_queue_ready_is_refused(command):
     "git commit -m 'Say that ssh and script do not make " + RUN + " run'",
     "ls scripts/ && grep -c ready notes.txt && murmurent queue list",
     "murmurent bookworm watch status && echo ready",
+    # the same message with the command quoted inside it, and an apostrophe
+    "git commit -m \"$(cat <<'EOF'\nExplain \"" + RUN + " 42\" in the guide\n\nDon't stop.\nEOF\n)\"",
+    "gh pr create --title 'Queue guide' --body \"$(cat <<'EOF'\n## Summary\n- " + RUN
+    + " asks first\nEOF\n)\"",
+    # a here-document read by something that runs nothing
+    "git commit -F - <<'EOF'\nGuide\n\n" + RUN + " 42\nEOF",
+    "cat > notes.md <<'EOF'\nThen the PI runs " + RUN + " 42.\nEOF",
+    "grep -c ready <<< \"" + RUN + " 42\"",
+    # a search, whatever stands around it
+    "find docs -name \"*.md\" -exec grep -l \"" + RUN + "\" {} +",
+    "rg -l '" + RUN + "' docs | xargs wc -l", "rg '" + RUN + "' docs | grep -v bash",
+    "grep -rn \"" + RUN + "\" docs | python3 -c \"import sys; print(len(sys.stdin.readlines()))\"",
+    "grep -rn \"" + RUN + "\" docs | perl -pe 's/a/b/'",
+    "git log --grep \"" + RUN + "\" | python3 tools/count.py",
+    "uv run --python 3.12 --extra dev pytest -q -k \"" + RUN + "\" -p no:cacheprovider",
+    "python -m pytest -q tests -k '" + RUN + "'", "python tools/search.py '" + RUN + "'",
+    # a runner in another simple command of the same line is handed other text
+    "grep -rn \"" + RUN + "\" docs; python -c \"print(1)\"",
+    "ssh server \"uptime\"; git log --oneline --grep \"" + RUN + "\"",
+    "git commit -qm \"Document " + RUN + "\" && tmux list-windows",
+    "git commit -m 'How ssh works; then " + RUN + " 42' && ssh host uptime",
+    "bash -c 'echo hello' && git commit -m 'Explain " + RUN + "'",
+    "source .venv/bin/activate && git commit -m 'Explain " + RUN + "'",
+    # a comment is not run
+    "murmurent queue list  # then a person runs " + RUN + " 42",
+    "# " + RUN + " 42\nmurmurent queue list",
+    # escaped back quotes in a message are not a substitution
+    "git commit -m \"Run \\`" + RUN + "\\` in a terminal\"",
+    "git commit -m 'Run `" + RUN + "` in a terminal'",
 ])
 def test_bash_that_mentions_queue_ready_in_a_sentence_is_allowed(command):
     assert _d("Bash", command=command) == g.ALLOW
 
 
 @pytest.mark.parametrize("command", [
-    "git commit -m 'How ssh works; then " + RUN + " 42' && ssh host uptime",
-    "bash -c 'echo hello' && git commit -m 'Explain " + RUN + "'",
+    # the mention is part of the text a runner is handed
+    "ssh server 'cd repo && git log --grep \"" + RUN + "\"'",
+    "bash -c 'git commit -m \"Explain " + RUN + "\"'",
+    "tmux send-keys 'echo " + RUN + "' Enter",
+    # anything piped into a shell is run, so everything before the pipe is read
+    "git commit -m 'Explain " + RUN + "'; echo ls | sh",
+    "grep -rn '" + RUN + "' docs | bash",
+    # a runner's name among the words of the same simple command
+    "notify --text 'Explain " + RUN + "' bash",
+    # words that are not inside quotes
+    "echo " + RUN, "grep -rn " + RUN + " docs",
+    # back quotes inside double quotes run
+    "git commit -m \"Run `" + RUN + "` in a terminal\"",
+    # a quote mark that is never closed
+    "echo 'x\n" + RUN + " 42", "echo \"x\n" + RUN + " 42",
 ])
-def test_a_mention_beside_something_that_runs_text_is_refused(command):
-    """The safe direction: the hook cannot tell which quoted text the runner
-    is handed, so it reads all of it."""
+def test_a_mention_the_hook_cannot_tell_from_a_command_is_refused(command):
+    """The safe direction. The guide lists these forms, with the way round
+    each: put the words inside a quoted sentence that nothing runs, or write
+    the text to a file with the Write tool."""
     assert _d("Bash", command=command) == g.DENY
+
+
+def _adversarial_commands():
+    """Commands built mechanically to make a careless pattern slow: every
+    punctuation character doubled after each of 1 to 40 options, runs of
+    backslashes, and mixtures, between the second word and the third."""
+    import string
+
+    first = "murmurent " + "queue "
+    for count in range(1, 41):
+        for mark in string.punctuation:
+            yield first + ("-a" + mark * 2) * count + "x; echo " + "ready"
+            yield first + ("-a" + mark * 2 + " ") * count + "x # " + "ready"
+        yield first + ("-" + "\\" * 41) * count + "x " + "ready"
+        yield first + ("-" + "\\" * count + " ") * 40 + "ready"
+        yield first + "".join("-a" + mark + other for mark, other in
+                              zip(string.punctuation, reversed(string.punctuation))) * count \
+            + " x; echo " + "ready"
+        yield first + ("-a))" + "-b]]" + "-c,," + "-d''" + '-e""' + "-f``" + "-g$(" ) * count \
+            + "x; echo " + "ready"
+
+
+def test_no_short_command_makes_the_hook_slow():
+    """The fault this guards against: a pattern for the options between two
+    words that could be read in two ways at each option, so that eighteen
+    options took the hook longer than anyone waits. The words are now found
+    by a reader and a plain loop, and every answer comes at once."""
+    import time
+
+    slowest, worst, count = 0.0, "", 0
+    for command in _adversarial_commands():
+        began = time.perf_counter()
+        answer = g.evaluate({"tool_name": "Bash", "tool_input": {"command": command}})
+        took = time.perf_counter() - began
+        assert answer["decision"] in (g.ALLOW, g.DENY)
+        count += 1
+        if took > slowest:
+            slowest, worst = took, command
+    assert count > 2500
+    assert slowest < 0.2, f"{slowest:.2f} s for {worst[:120]!r}"
+
+
+def test_the_hook_answers_a_short_adversarial_command_as_a_process():
+    """As Claude Code runs it: a new process, the call on its input."""
+    import subprocess
+    import sys
+
+    for command in ("murmurent " + "queue " + "-a))" * 18 + "x; echo " + "ready",
+                    "murmurent " + "queue " + "-a]]" * 20 + "x; echo " + "ready",
+                    "murmurent " + "queue " + ("-" + "\\" * 41) * 5 + "x " + "ready"):
+        done = subprocess.run([sys.executable, "-m", "murmurent.hooks.watch_approval_guard"],
+                              input=json.dumps({"tool_name": "Bash",
+                                                "tool_input": {"command": command}}),
+                              capture_output=True, text=True, timeout=20)
+        assert done.returncode == 0, done.stderr[-300:]
+
+
+def test_the_reader_raises_nothing_but_its_own_two_signals():
+    """``_runs_queue_ready`` catches every fault of the reader so that the
+    hook always answers. This test reads without that net, so a fault in the
+    reader shows here and not as a quiet refusal."""
+    import random
+
+    rng = random.Random(20261225)
+    pieces = ["murmurent", "queue", "ready", " ", " ", "\n", "'", "\"", "`", "$(", ")", "(", "\\",
+              "\\\n", "#", ";", "&", "&&", "|", "||", "<", "<<", "<<<", "<<EOF\n", "<<-'E'\n",
+              "EOF\n", "E\n", ">", ">&", "2>&1", "<(", ">(", "$'", "$", "${x}", "{", "}", "bash",
+              "sh", "-c", "python", "-", "-m", "env", "-S", "git", "alias.x=", "sudo", "case",
+              "esac", "done", "fi", "x=1", "a b", "\t", "\r", "\x00", "\u00a0", "\ud800", "é"]
+    for _ in range(4000):
+        command = "".join(rng.choice(pieces) for _ in range(rng.randint(1, 30)))
+        try:
+            g._QueueReader(command).level(0, len(command), "", 0)
+        except (g._QueueFound, g._QueueTooDeep):
+            pass
+        assert _d("Bash", command=command) in (g.ALLOW, g.DENY)
+
+
+def test_commands_inside_one_another_too_deeply_are_judged_as_text_that_runs():
+    deep = "echo " + "$(echo " * 60 + RUN + " 42" + ")" * 60
+    assert _d("Bash", command=deep) == g.DENY
+    harmless = "echo " + "$(echo " * 60 + "murmurent queue list; echo ready" + ")" * 60
+    assert _d("Bash", command=harmless) == g.ALLOW
+
+
+def test_the_queue_block_holds_no_pattern_that_can_be_read_two_ways():
+    """Every pattern of the queue block is one class of single characters,
+    optionally repeated, or a choice between fixed words. Such a pattern can
+    match in one way only, so no input makes it slow."""
+    import re
+    from pathlib import Path
+
+    source = Path(g.__file__).read_text(encoding="utf-8")
+    block = source[source.index("# ---- the shared issue queue"):
+                   source.index("# ---- end of the shared issue queue block")]
+    patterns = [value for name, value in vars(g).items()
+                if name.startswith("_QUEUE_") and isinstance(value, re.Pattern)]
+    assert len(patterns) >= 8
+    one_class = re.compile(r"\[(?:[^\]\\]|\\.)+\]\+?")
+    for pattern in patterns:
+        text = pattern.pattern
+        assert one_class.fullmatch(text) or text in (r"\s", r"\b(?:post_stamp|ready_view)\b"), text
+    assert block.count("re.compile(") == len(patterns)
 
 
 #: The shapes the inspector timed: a long command with no blanks, and a long
