@@ -1,0 +1,18 @@
+# The short set of rules, for a small model.
+#
+# A small model follows a few rules more reliably than many. With
+# `murmurent install --harness opencode --short-rules`, OpenCode is given only
+# the rules named here, in this order, and nothing else: not the other files in
+# rules/, not rules/local/, not the output style.
+#
+# A name that also has a file in this folder (rules/short/<name>) uses that
+# shorter text in place of the full rule. Every other name uses the full rule
+# from rules/.
+#
+# To change what a small model is told, edit this list. See docs/harnesses.md,
+# "A shorter set of rules for a small model".
+keep:
+  - data-storage.md      # shortened: rules/short/data-storage.md
+  - headline_first.md
+  - oracle_schema.md
+  - voice.md

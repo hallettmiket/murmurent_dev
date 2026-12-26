@@ -112,9 +112,21 @@ def cli(ctx: click.Context) -> None:
 @click.option("--dry-run", is_flag=True, help="Say what would be written; write nothing.")
 @click.option("--all-skills", is_flag=True,
               help="Also link the skills meant to be typed by a person into a harness that cannot keep that guard.")
+@click.option("--model-socket", "model_socket", multiple=True,
+              help="OpenCode: use the model a lab server offers at this Unix socket (a file on this machine). "
+                   "Repeat it for a server that offers each model at its own socket: OpenCode then lists "
+                   "every model, and opens with the first socket's.")
+@click.option("--model-url", default="",
+              help="OpenCode: use the model server at this http:// address on this machine.")
+@click.option("--short-rules/--full-rules", "short_rules", default=None,
+              help="OpenCode: give the model only the short set of rules a person keeps in "
+                   "rules/short/keep.yaml, for a small model that follows a few rules more "
+                   "reliably than many; --full-rules gives every rule again. The choice is "
+                   "remembered on this machine.")
 def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
                     no_launcher: bool, harnesses: tuple[str, ...], dry_run: bool,
-                    all_skills: bool) -> None:
+                    all_skills: bool, model_socket: tuple[str, ...], model_url: str,
+                    short_rules: bool | None) -> None:
     """Bare ``murmurent install`` is the whole install: wire the commons,
     register the hooks, then re-link every murmurent-ready repo on the machine.
     It used to say "not yet implemented in v1", which left the obvious command
@@ -137,6 +149,12 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
     """
     from .commands import harness_cmd as _harness_cmd
 
+    if model_socket and model_url:
+        raise click.ClickException("give --model-socket or --model-url, not both")
+    if (model_socket or model_url) and "opencode" not in harnesses:
+        raise click.ClickException("--model-socket and --model-url go with --harness opencode")
+    if short_rules is not None and "opencode" not in harnesses:
+        raise click.ClickException("--short-rules and --full-rules go with --harness opencode")
     targets = _harness_cmd.install_targets(list(harnesses), hooks_only=hooks)
     if "claude_code" in targets:
         if not hooks:
@@ -154,10 +172,16 @@ def install_command(hooks: bool, settings_path: Path | None, no_backup: bool,
                                   all_agents=False, quiet=True, marker_only=True)
             if not no_launcher:
                 _make_launcher_quietly()
+    stopped = []
     for name in targets:
         if name == "claude_code":
             continue
-        _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills)
+        if not _harness_cmd.install_into(name, dry_run=dry_run, all_skills=all_skills,
+                                         model_socket=model_socket, model_url=model_url,
+                                         short_rules=short_rules):
+            stopped.append(name)
+    if stopped:
+        raise click.exceptions.Exit(1)
 
 
 def _make_launcher_quietly() -> None:
@@ -183,12 +207,22 @@ def _make_launcher_quietly() -> None:
                   "Mac, an applications-menu entry on Linux. Run it again to "
                   "re-create the icon; --remove deletes it.")
 @click.option("--remove", is_flag=True, help="Delete the icon.")
+@click.option("--local-model", "local_model", is_flag=True,
+              help="The other icon: OpenCode with the model on this computer "
+                   "(set up with murmurent local-model setup).")
 @click.option("--user", "user", default="",
               help="Always open the dashboard as this handle (for a shared demo "
                    "machine). Default: whoever `murmurent init` recorded.")
-def launcher_command(remove: bool, user: str) -> None:
+def launcher_command(remove: bool, local_model: bool, user: str) -> None:
     from .core import launcher as _launcher
 
+    if local_model:
+        if remove:
+            gone = _launcher.remove_local_model()
+            click.echo(f"Removed the icon ({gone.files[0]})." if gone.files else "There was no such icon to remove.")
+        else:
+            click.echo(_launcher.where_to_find_local_model(_launcher.create_local_model()))
+        return
     if remove:
         res = _launcher.remove()
         if not res.supported:
@@ -414,8 +448,14 @@ def agent_group() -> None:
 
 
 from .commands.agent_eval_cmd import agent_eval as _agent_eval  # noqa: E402
+from .commands.agent_eval_cmd import agent_eval_box as _agent_eval_box  # noqa: E402
+from .commands.agent_eval_cmd import agent_eval_compare as _agent_eval_compare  # noqa: E402
+from .commands.agent_eval_cmd import agent_eval_runs as _agent_eval_runs  # noqa: E402
 
 agent_group.add_command(_agent_eval)
+agent_group.add_command(_agent_eval_box)
+agent_group.add_command(_agent_eval_compare)
+agent_group.add_command(_agent_eval_runs)
 
 
 @agent_group.command("list", help="List installed agents with linked/forked + drift status.")
@@ -3277,6 +3317,12 @@ cli.add_command(_harness_group, name="harnesses")
 
 from .commands.route_cmd import route_command as _route_command  # noqa: E402
 cli.add_command(_route_command)
+from .commands.ask_cmd import ask_command as _ask_command  # noqa: E402
+from .commands.ask_cmd import local_model_group as _local_model_group  # noqa: E402
+from .commands.ask_cmd import routes_command as _routes_command  # noqa: E402
+cli.add_command(_ask_command)
+cli.add_command(_routes_command)
+cli.add_command(_local_model_group)
 
 from .commands.sessions_cmd import sessions_command as _sessions_command  # noqa: E402
 cli.add_command(_sessions_command)

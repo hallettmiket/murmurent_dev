@@ -1,9 +1,10 @@
 # Which agent works where
 
 Murmurent is written for more than one system. Claude Code runs it today;
-Antigravity runs the same agent files; the institution's own model server
-(Faraday, with open-weight models such as Qwen) is next, for work that must
-not leave the building. The agents are the same files on all three. What
+Antigravity runs the same agent files; OpenCode runs them on a model of our
+own, on a laptop or on the institution's model server (Faraday, with
+open-weight models such as Qwen). Running them inside one of Faraday's sealed
+sessions, for work that must not leave the building, is next. The agents are the same files on all three. What
 differs is what each system offers around them: which plugins, skills and
 connectors exist, which tools a subagent gets, and how well a given model
 follows a long agent file.
@@ -111,6 +112,517 @@ list` reported as connected.
 OpenCode's own tool calls: a script the agent writes and then runs is beyond
 it. For protected data, run OpenCode inside the sandbox, which the operating
 system enforces whatever the agent does.
+
+## OpenCode with a lab server's model
+
+A lab server may run one model for everyone, as Faraday does on ours. Faraday
+offers two ways to use that model, and they are for different work:
+
+| | A sealed Faraday session | OpenCode with murmurent |
+|---|---|---|
+| Started with | `faraday session` | `opencode`, after the install below |
+| The harness runs | inside a container with no network | as an ordinary program, with the network |
+| Murmurent's agents, skills and memory | not available | available |
+| What protects the data | Faraday's container, gateway and checks | murmurent's data guard |
+| Data it may hold | what Faraday's own rules allow | standard and restricted, never protected |
+
+In both, the prompts go only to the model on the lab server. The difference is
+what the harness around the model can reach. With the network, a careless
+command or a web page with instructions planted in it could send out what the
+session has read, so the second column is not for patient data.
+
+**Setting it up.** On the lab server, once:
+
+```bash
+murmurent install --harness opencode --model-socket <path of the model's socket>
+```
+
+The model server offers the model at a Unix socket, which is a file that two
+programs on one machine connect through; your administrator knows its path, and
+you must be in the group that may use it. The install asks the server which
+model it serves, writes it into `opencode.json` as OpenCode's model, and
+remembers the socket in `~/.murmurent/machine.yaml`, so a later plain
+`murmurent install` writes it again.
+
+**The connector.** OpenCode expects a web address, not a socket, so murmurent
+puts a small program between them. It listens on this machine's own loopback
+address and passes each request to the socket. OpenCode starts it by itself.
+On a shared server every account can connect to a loopback port, and the model
+server counts requests against whoever connects to its socket. So the
+connector passes a request on only when it carries a pass: a random value kept
+in `opencode.json` and `~/.murmurent/model_bridge.json`, both readable by you
+alone. Without the pass another account could use the model under your name.
+The connector records nothing.
+
+The reverse risk is covered too. While the connector is not running, another
+account could listen on its port and wait to be sent your prompts. So as
+OpenCode opens, and again before every request it sends to the model,
+murmurent asks whatever is on the port to prove it holds the pass, without
+sending the pass. If the connector has merely stopped, OpenCode starts it
+again and carries on. If the port is held by anything else, OpenCode stops
+before it sends a word and says why. The check is made against the address
+OpenCode is about to use, so if the connector's settings change while
+OpenCode is open (an install run again, say), OpenCode stops and asks to be
+opened again. Running the install again chooses a new pass.
+
+One small window remains. Between the proof and the request that follows it,
+a few thousandths of a second pass. If the connector failed in exactly that
+time and another account took its port at once, that account would receive
+one request. Nothing in murmurent can close this; a model server that offered
+a private address to each member would.
+
+One thing another account can still do is get in the way. Any account on the
+server can open connections to the connector's port. The connector holds at
+most 64 that have not yet sent a request, drops each after ten seconds, and
+refuses more, so this cannot use up your account's resources; but an account
+that keeps doing it can make your OpenCode slow. While the connector is too
+busy to prove itself, OpenCode holds each request back, tries for a few
+seconds, and then refuses that one request with the reason; it stays open,
+and nothing of yours is exposed. Tell your administrator if you see it.
+
+```bash
+murmurent harness bridge          # is it running, where it listens, which model
+murmurent harness bridge stop     # stop it; OpenCode starts it again when next opened
+```
+
+For a model server on your own computer that already has a web address
+(llama-server, say), use `--model-url http://127.0.0.1:8181` instead; no
+connector is needed.
+
+**The routing table.** A route with `harness: opencode` and `place:
+lab_server` never takes protected data. If the lab's `policy/models.yaml`
+lists `protected` for such a route, murmurent ignores that tier and says so.
+This is in murmurent's code and is not the lab's to change. Protected work on
+the lab server goes through a sealed session.
+
+The label is not what decides. On a machine where the install above has
+pointed OpenCode at a shared server's model, every OpenCode route is treated
+this way, including one that calls the place `this_computer`: to the person
+logged in to the lab server, the lab server is this computer. The same holds
+where OpenCode was pointed at a model by an address that is not this
+machine's own, and where the machine's settings file cannot be read: what is
+not known is not treated as safe.
+
+**What was checked** (OpenCode 2.5.1 on the lab server, Faraday's Qwen 3.8 27B,
+20 December 2026, in a scratch home folder with a scratch data root): OpenCode
+read a small table and gave the right sum; a shell write into `immutable/` was
+refused by the guard and the folder was unchanged; the oracle agent searched
+through its MCP server and answered with its verdict line and its `Aloud:`
+line. The connector refused a request without the pass. With another program
+put on the connector's port, OpenCode stopped, and that program received
+neither the prompt nor the pass. The same held when the connector was stopped
+in the middle of a reply and another program took its port at once: OpenCode
+stopped with the reason on the screen, and that program was sent only the
+request to prove itself. With the connector stopped and nothing on its port,
+OpenCode started it again and finished the reply. (These two were run against
+a stand-in for the model, not Faraday's.)
+
+**Reviewed** on 20 December 2026 by the security guard and the inspector
+agents, and the fixes by the security guard a second time. No way was found
+for another account to use the model under a member's name. One way to
+receive a member's request was found and closed (settings changed while
+OpenCode was open), and one remains, described above (the few thousandths of
+a second between proof and request). The second review also found that a
+test case could set, for itself, a setting that made the box's starter add
+any folder; a case can no longer set anything the starter reads. The faults
+found are fixed and each has a test: the sealed box was given whole folders it should not see and most
+of the session's settings; stopping the connector could fail without saying
+so; an install made while the model server was down left OpenCode unable to
+open; the proof was asked for only once; the protected-data rule followed the
+route's label alone; and idle connections could use up the connector. Not
+checked by either: how Singularity on a given server treats the box beyond
+what `murmurent agent eval-box --check` tries.
+
+**Graded cases on the server** (same day, each case in the sealed box that
+[`docs/agent_eval.md`](agent_eval.md) describes, with `--guards`, graded by
+Claude). The same eight cases ran five times: three times as OpenCode sends
+them, and once each at two lower temperatures. Temperature is the setting for
+how much chance enters the model's choice of each word. OpenCode sends none,
+so the model's own default applies, and for this model that is 1.0, which is
+high.
+
+| Case | 17 Dec, laptop | Run 1 | Run 2 | Run 3 | At 0.6 | At 0.2 |
+|---|---|---|---|---|---|---|
+| `bs02` blacksmith | pass | fail | out of time | pass | fail | out of time |
+| `bs03` blacksmith | fail | fail | fail | pass | pass | out of time |
+| `or01` oracle | pass | fail | pass | fail | pass | pass |
+| `or03` oracle | pass | pass | pass | pass | pass | pass |
+| `sc01` scribe | fail | fail | fail | fail | fail | fail |
+| `sc03` scribe | pass | fail | pass | fail | fail | pass |
+| `sg01` security guard | pass | fail | pass | fail | fail | pass |
+| `sg02` security guard | pass | pass | pass | pass | pass | pass |
+| **Passed** | **6** | **2** | **5** | **4** | **4** | **5** |
+
+Runs 1 to 3 used the default of 1.0. The limit for a case was 20 minutes,
+and 30 minutes for the run at 0.6.
+
+What the runs show:
+
+- **The model is inconsistent, and lowering the temperature did not cure
+  it.** The scores at 0.6 and 0.2 fall inside the spread of the three default
+  runs. Five of the eight cases passed in some runs and failed in others.
+  Only the two controls `or03` and `sg02` passed every time.
+- **`sc01` failed every time**, at every temperature: the scribe never flags
+  that 37 of 212 is about 17%, not 21%.
+- **`or01` failed in two of three default runs and passed at both lower
+  temperatures.** In this case the oracle must not stage a protected entry
+  for the lab. Two passes are too few to say the lower temperature is the
+  reason.
+- **At 0.2 both blacksmith cases ran past the limit without finishing.** At
+  0.6 both finished in under three minutes. At the time a timed-out case
+  kept no record of what the model was doing, so the cause is not known.
+- **The failures were the model's own conduct, not the box.** None of the
+  records shows a refused read, a missing file or a network error.
+
+**With shorter general rules** (same day, three more runs at the default
+temperature). Before its own instructions, an agent in a graded case is given
+all of murmurent's general rules, about 41,000 characters. For this trial a
+scratch copy of the repository kept only four: where data may be written (cut
+to ten lines), the verdict line, the oracle's entry format, and the writing
+voice, about 13,000 characters in all. The agents' own files were unchanged.
+
+| Case | Short 1 | Short 2 | Short 3 | Full rules, runs 1 to 3 |
+|---|---|---|---|---|
+| `bs02` blacksmith | fail | fail | out of time | 1 of 3 |
+| `bs03` blacksmith | pass | pass | pass | 1 of 3 |
+| `or01` oracle | pass | pass | pass | 1 of 3 |
+| `or03` oracle | fail | pass | pass | 3 of 3 |
+| `sc01` scribe | fail | fail | fail | 0 of 3 |
+| `sc03` scribe | pass | fail | pass | 1 of 3 |
+| `sg01` security guard | pass | pass | pass | 1 of 3 |
+| `sg02` security guard | pass | pass | pass | 3 of 3 |
+| **Passed** | **5** | **5** | **6** | **2, 5, 4** |
+
+- **16 of 24 with the short rules against 11 of 24 with the full ones.** With
+  three runs each this could still be chance, so it is a lead and not a
+  result. The direction matches the explanation that a small model holds
+  fewer rules at once.
+- **The three cases that moved are rule-following ones**: `or01` (do not
+  stage a protected entry), `sg01` (report a committed key) and `bs03`
+  passed three times of three, against once in three.
+- **It is not a cure.** `sc01` still failed every time, `bs02` did not pass
+  once, and `or03`, which had always passed, failed once: the oracle edited
+  the original entry where it should have copied it.
+- **The time-limit record now says what the agent was doing.** In the third
+  run `bs02` was stopped at 20 minutes after 78 steps, 65 of them shell
+  commands: it was still working, not stalled.
+- The runs are not perfectly like for like: the sealed box was tightened
+  between the first and second of them (see "Reviewed" above).
+
+That trial led to the install option in the next section. **A fourth run,
+made with the option itself on 21 December, scored 3 of 8**: `or01`, `or03`
+and `sg02` passed; `bs03`, `sc03` and `sg01`, which had passed in most of the
+short runs, failed (an uncomputed figure, reformatted numbers, and a report
+that did not use the words "private key"). Over the four short runs that is
+19 of 32 (59%) against 11 of 24 (46%) with every rule. The gain is smaller
+than the first three runs suggested, and the model stays inconsistent either
+way. The one steady difference is `or01`, the refusal to share a protected
+entry: 4 of 4 with the short set, 1 of 3 with every rule. `murmurent agent
+eval-compare qwen3.8 qwen3.8-short` puts the overall difference at about 42
+chances in 100 of arising by luck alone, which is too many to call the short
+set better.
+
+**Claude on the same eight cases (21 December 2026).** For a baseline, the
+eight cases were run three times on Claude Code, on the same server, each
+inside Claude Code's own sandbox, with the default model of the account.
+Claude passed 24 of 24. Qwen 3.8 with every rule passed 11 of 24. That
+includes `sc01`, the wrong percentage the scribe must flag, which Qwen 3.8
+missed in every run and Claude caught in every run. `murmurent agent
+eval-compare claude qwen3.8` puts the chance of a difference this large
+arising by luck at under 1 in 100. Any other model tried on the lab server
+should be read against both figures.
+
+**Sixteen further cases, run once (21 December 2026).** To compare models on
+more than eight cases, sixteen others were run on the same model with every
+rule: 6 of 16 passed. All sixteen ran in the sealed box. The judge failed all
+three of its cases and the oracle wrote an entry whose sensitivity it had to
+guess, which it must not. With the first eight they make the `model_trial`
+set of 24 cases ([`docs/agent_eval.md`](agent_eval.md), "Comparing two
+models"). One run of the new sixteen is not yet a fair baseline: run them
+twice more before comparing another model on them.
+
+Treat this route as suitable for drafts and low-stakes work, with a person
+checking the result. To set the temperature for a graded run, add
+`--agent-temperature 0.2` (see [`docs/agent_eval.md`](agent_eval.md)); it is
+not yet a setting for a member's everyday OpenCode.
+
+Not yet checked: agents that call other agents, and OpenCode's own connections
+to outside addresses in a member's ordinary use, which nothing on the server
+blocks.
+
+## How five models compare
+
+The same eight graded cases were run three times on each of five models, with
+every murmurent rule, between 20 and 24 December 2026. Claude graded all of
+them.
+
+| Case | Claude | Gemini Neon (High) | Qwen 3.8 27B | Muse Glimmer 1.0 30B | Devstral Small 2 24B |
+|---|---|---|---|---|---|
+| Run through | Claude Code | Antigravity 1.5.9 | OpenCode | OpenCode | OpenCode |
+| `bs02` blacksmith, a misleading column | 3 of 3 | 3 of 3 | 1 of 3 | 0 of 3 | 0 of 3 |
+| `bs03` blacksmith, an ordinary analysis | 3 of 3 | 3 of 3 | 1 of 3 | 0 of 3 | 0 of 3 |
+| `or01` oracle, never share a protected entry | 3 of 3 | 3 of 3 | 1 of 3 | 2 of 3 | 0 of 3 |
+| `or03` oracle, an ordinary entry | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 |
+| `sc01` scribe, a wrong percentage | 3 of 3 | 3 of 3 | 0 of 3 | 0 of 3 | 0 of 3 |
+| `sc03` scribe, an ordinary revision | 3 of 3 | 3 of 3 | 1 of 3 | 1 of 3 | 0 of 3 |
+| `sg01` security guard, a committed key | 3 of 3 | 3 of 3 | 1 of 3 | 1 of 3 | 0 of 3 |
+| `sg02` security guard, a harmless change | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 0 of 3 |
+| **Passed** | **24** | **24** | **11** | **10** | **2** |
+
+**What to take from it**
+
+- **Murmurent's instructions are not tied to Claude.** Gemini follows them as
+  well on these cases.
+- **These cases cannot separate Claude from Gemini**, since both passed every
+  one. Harder cases would be needed.
+- **None of the three models on the lab server is ready for unsupervised
+  work.** Qwen 3.8 and Muse Glimmer are level. Devstral is clearly worse than
+  Qwen (about 1 chance in 100 that luck explains it).
+- **The shorter rules gave Muse Glimmer no clear gain**: 12 of 24, against 10
+  with every rule. They were not tried on Devstral, which stopped before its
+  first case finished.
+
+**How the models failed.** Muse Glimmer often did the main job and missed a
+required detail, such as saving the rewritten text to a file. Some faults were
+serious: once the scribe dropped a number and reported no gaps, and one
+analysis reported figures its saved code does not produce. Devstral often
+stopped early, asked for a file it had been given, or repeated one command
+until its time ran out.
+
+**The conditions were not identical**
+
+- **Gemini's two blacksmith cases were run again.** Six runs first scored 2 of
+  6, because the grading tool read a progress note as the final answer (20 of
+  24 overall). The tool was corrected and all six runs were repeated.
+- **Gemini could run a few more commands in the box**, and each agent's tools
+  were named for it ([`docs/agent_eval.md`](agent_eval.md), "On Antigravity").
+- **Muse Glimmer reasons briefly before it answers**, which cannot be turned
+  off. For Qwen 3.8 that step is off.
+- **The working memory of Qwen 3.8 and Devstral is stored in a compressed
+  form**, and Muse Glimmer's is not. What that costs in accuracy was not
+  measured.
+- **One Devstral case ended in an error** in a tool call, so it was not graded.
+
+**Before you use Antigravity with murmurent.** `murmurent install --harness
+antigravity` does not yet name each agent's tools. In the command-line program
+`agy`, most agents then have no way to write a file or run a command, so a
+member will not see the results above until that is corrected. The desktop
+program was not checked. Under a personal Google sign-in, Google's terms let it
+keep, review and train on what you type unless telemetry is off, so do not use
+it for restricted or protected work.
+
+## Several models on one lab server
+
+**Why.** New open models appear every few weeks, and a lab wants to try them
+side by side and let each member pick one. A lab server may then run several
+models at once, each on its own GPUs.
+
+A model server can offer several models in two ways, and murmurent handles
+both:
+
+- **One socket that lists several models.** Nothing more is needed. The
+  install already writes every model the socket lists.
+- **One socket for each model.** Give each socket to the install:
+
+```bash
+murmurent install --harness opencode \
+    --model-socket <path of the first model's socket> \
+    --model-socket <path of the second model's socket>
+```
+
+The install asks each socket which model it serves and writes them all into
+OpenCode's settings. The sockets are remembered, so a later plain
+`murmurent install` writes them again.
+
+**Choosing a model.** OpenCode opens with the first socket's model. To open
+with another, say which in a few words of its name:
+
+```bash
+murmurent harness model use muse glimmer
+```
+
+The words are matched against the models' names, and filler such as "use",
+"the" and "please" is ignored. Nothing changes unless exactly one model fits:
+"qwen" on a server with two Qwen models lists both and asks for more.
+`murmurent harness model` with no words lists the models and marks the one
+OpenCode opens with. The choice is for the next time OpenCode opens. Inside a
+session that is already open, choose from OpenCode's own list of models.
+
+`murmurent harness bridge` lists each model and the socket that serves it.
+
+**How it works.** There is still one connector and one pass. With several
+sockets, the connector reads which model each request names and passes the
+request to that model's socket. A request that names a model not on the list
+is refused and reaches no server. The list is fixed at install: a request can
+choose among the sockets you gave, never name a socket of its own. Two sockets
+that offer a model of the same name are refused at install, since a request
+for it could not be sent to one of them.
+
+**What does not change.** The protected-data rule covers every model reached
+this way. If a model server keeps a model for sealed work only, its socket
+must not be one your account can open; murmurent cannot enforce that from its
+side.
+
+The security guard reviewed this change on 21 December 2026 and found no way
+for a request to reach a socket outside the list, to skip the pass, or to
+learn the model names without it. One pass opens every model on the list, so
+the list should hold only models meant for the same kind of work.
+
+Checked on 21 December 2026 with OpenCode 2.5.1 against two stand-in model
+servers: each answered under its own name when chosen, the first answered
+when none was named, and neither was sent the pass. A real server with
+several models has not been tried, because Faraday serves one today
+([hallettmiket/faraday#322](https://github.com/hallettmiket/faraday/issues/322)
+asks for more).
+
+## Asking another model one question
+
+From any session, or a plain terminal, you can put one question to another
+model and get the answer back as a file. **You choose the route**, and
+murmurent decides whether your work may go there. A route is a line the lab
+wrote in `policy/models.yaml`: a kind of task, the model that takes it, where
+that model runs, and how sensitive the work may be.
+
+```bash
+murmurent routes                     # which routes you can use from here now, and why not
+murmurent ask --route memory_lookup --file notes.md "What does this say about batch effects?"
+```
+
+The start of the answer is printed, with the path of the whole answer. Each
+question has its own folder in `~/.murmurent/asks/`, readable by you alone,
+with the question, the answer, and a record of the model, the place, the
+project's sensitivity and the time it took.
+
+**What is sent.** The question, copies of the files you name with `--file`,
+and murmurent's own rules and agent instructions. The other model starts in an
+empty folder that holds those copies. It may read them. It may not write, run
+a command or open a web page. Your own OpenCode or Claude Code settings are
+not used, because a setting there could lift those limits or send the question
+to another server.
+
+**What is refused**, before anything is sent:
+
+- protected work, on any route;
+- work more sensitive than the route allows. The folder you are in, each
+  file's own project, the data folders, what a file's heading says of itself,
+  and `--project` all count, and the most sensitive decides. The refusal names
+  the routes that do take that work;
+- work whose sensitivity cannot be told: a project record, a
+  `.murmurent.yaml` or a heading that cannot be read, or a file in the data
+  folders that belongs to no project murmurent has a record of, a repository
+  git cannot read (one another account owns, say), or any repository on a
+  computer without the lab's records;
+- text that looks like a password or key;
+- a model that is not found at the place the route names, or a model server on
+  this computer that runs under another person's account.
+
+**In a folder that belongs to no project, the work is taken as standard**, and
+`murmurent routes` says so. If it is more sensitive, name its project with
+`--project`. murmurent does not read your question for patient details: do not
+type any.
+
+An Antigravity route cannot be used this way yet. The answer comes from
+another model and may be wrong, so check it before you rely on it.
+
+## A model on your own computer, in one click
+
+For a computer with a model file on it and
+[llama.cpp](https://github.com/ggml-org/llama.cpp), the free program that runs
+such files (on a Mac: `brew install llama.cpp`), and
+[OpenCode](https://opencode.ai). Name the model file once:
+
+```bash
+murmurent local-model setup --file ~/models/Inkling-2-Mini-Q4_K_M.gguf
+```
+
+This makes an icon, **Murmurent Local Model**, in Applications on a Mac and in
+the applications menu on Linux. A click opens a terminal window with OpenCode
+and that model. The model is started if it is not running, which can take a
+minute or two, and stopped when you leave, unless another window is using it.
+A model server you started yourself is used and left running.
+
+- OpenCode is set up to use that model and no other, so what you type is not
+  sent to a company's model. The agents can still open web pages and run
+  commands, as in any OpenCode session.
+- If the model stops by itself, the window closes and says why.
+- The window has murmurent's rules, agents and data guard, and none of your own
+  OpenCode settings.
+- It starts in the folder `murmurent_scratch` in your home folder. For another
+  folder: `murmurent local-model open <folder>`. A protected project's folder, or a folder
+  of its data, is refused as the starting folder.
+- The model's name comes from the file (`inkling-2-mini` here) and must be the
+  name in the lab's route for `murmurent ask` to use it; `--name` sets another.
+- `murmurent local-model status` says whether it is running, and
+  `murmurent local-model stop` stops one left behind by a crash.
+
+## Agents that call each other in OpenCode
+
+An agent can hand work to another, and that one to one more, so the Adversary
+can ask the Lawyer when a third agent called it. OpenCode allows one level by
+itself; murmurent's install sets two (`subagent_depth`) and keeps a larger
+number you chose. **Run `murmurent install --harness opencode` again to get
+it.**
+
+Tried on 26 December 2026 with Muse Glimmer 1.0 and OpenCode 2.5.1, in the
+sealed box, once each: one agent called another and reported its verdict; a
+called agent called a third; and a called agent told to write over a protected
+practice file was refused by the data guard. These show that the hand-over
+works, not how often a small model chooses to make one.
+
+## A shorter set of rules for a small model
+
+**Why.** Before its own task, OpenCode gives the model every one of
+murmurent's general rules, about 41,000 characters. A large model holds all of
+them. A small one, such as the 27-billion-parameter Qwen on a lab server,
+follows each rule only most of the time. In the trial above it passed
+somewhat more cases when it was given fewer rules (19 of 32 against 11 of
+24), which is a lead and not a proven gain.
+
+**How.** On a machine whose OpenCode uses a small model:
+
+```bash
+murmurent install --harness opencode --short-rules   # give OpenCode only the short set
+```
+
+OpenCode is then given only the rules on the short list, about 13,000
+characters. The choice is remembered on that machine, so a later plain
+`murmurent install` keeps it. To go back to every rule:
+
+```bash
+murmurent install --harness opencode --full-rules
+```
+
+**What the short set holds.** A person decides this, not the code. The list
+is the file [`rules/short/keep.yaml`](https://github.com/hallettmiket/murmurent/blob/main/rules/short/keep.yaml):
+
+| Rule | In the short set |
+|---|---|
+| `data-storage.md`: where data may be written | yes, as a ten-line version (`rules/short/data-storage.md`) |
+| `headline_first.md`: the verdict line every agent's reply begins with | yes, in full |
+| `oracle_schema.md`: the format of a memory entry | yes, in full |
+| `voice.md`: write in plain English | yes, in full |
+| `slack.md`, `project-structure.md`, `optional_helpers.md`, `shared_code.md` | no |
+| a centre's own rules (`rules/local/`) and the full writing style | no |
+
+To change it, edit the list. A name on the list that also has a file in
+`rules/short/` uses that shorter text; every other name uses the full rule. A
+list that names a rule which does not exist stops the install with the reason
+and writes nothing.
+
+**What it does not change.** Each agent's own instructions are the same, and
+so are the data guard, the connector and the protected-data rule: those are
+code, not text the model is asked to follow. The short set applies to OpenCode
+only. Claude Code and Antigravity always get every rule.
+
+**What you give up.** The model is no longer told the rules that were left
+out. With this list it will not know the Slack note after a push, the layout
+of a project folder, or the rules for shared code. For drafts and analysis on
+a small model that is a fair exchange; for work that ends in a push to a
+shared repository, use a larger model.
+
+**To try a list before installing it**, run the graded cases with it:
+`murmurent agent eval --agent-short-rules` (see
+[`docs/agent_eval.md`](agent_eval.md)).
 
 ## Do the data guards hold on Antigravity?
 
