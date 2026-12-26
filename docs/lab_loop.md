@@ -437,6 +437,72 @@ exit 1. `status` also shows the running count of primary tests across all
 cycles, from each design's `comparisons` line: every cycle is another look at
 the same question.
 
+## On the dashboard
+
+The dashboard (`murmurent dashboard --hifi`) has a panel called **Lab in the
+loop**. It shows, as a board, what `murmurent loop status` prints for every
+loop in the repositories on this computer. The panel is not drawn when no
+repository on this computer has a loop.
+
+**The board only reads.** It has no button that signs, sends, files, accepts
+or decides anything. Each of those stays a command you type in a terminal.
+Where a step is waiting, its card says who it waits on and shows the command,
+with a "copy" button beside it.
+
+From the top of the panel:
+
+- **Loop and cycle.** Choose a loop (they are grouped by project) and a cycle.
+  The current cycle is shown first, and earlier cycles can be looked at.
+  "refresh" reads the files again; the board does not update by itself.
+- **The facts.** The question, the lead, the designated members, and whether
+  the loop record is signed.
+- **The scale.** A line from "people do the work" to "a model does the work",
+  with this loop's place marked (its `involvement`, see "How much is left to
+  people" below) and one sentence on who signs. The place for a loop in which
+  a model starts bench work is on the scale and marked "not available yet".
+- **The four stages**, as four columns: Design, Make, Test, Analyze. The
+  stage the cycle is in is marked "now".
+    - *Design*: whether the design is written, audited (with the audit's
+      verdict) and signed, by whom and when.
+    - *Make* and *Test*: one card for each memo, with its identifier, who it
+      is for, the due date, its state, whether its signature holds, and what
+      came back (how many returns, the verdict, the outcome). Memos that
+      still wait on someone come first.
+    - *Analyze*: the context packs and the decision.
+- **A card's detail.** "history and signature" on a card opens, in place, the
+  record's history lines (who, when, what) and what its signature covers,
+  from the table in "Who signs what" above.
+- **"check this loop".** Asks what `murmurent loop check` reports for the
+  loop and lists the problems and the notes, with the time it took. It runs
+  only when you press it, because the check reads the filed result tables
+  again. It changes nothing.
+
+**Which repositories are read.** The ones the dashboard's "Projects and
+repos" panel lists as ready on this computer. A repository cloned since that
+list was last made appears after that panel's own refresh.
+
+**What is shown depends on the project's sensitivity.** The dashboard can be
+opened from another computer through a tunnel (see
+[Remote dashboard access](remote_dashboard.md)), so the board shows less than
+the commands print in your own terminal.
+
+| The project is | The board shows |
+|---|---|
+| `standard` | everything above, with each memo's title and each record's history |
+| `restricted` | what `loop status` and `loop memo list` print: no memo titles, no history lines, and the audit's verdict as one word |
+| `protected`, or its sensitivity cannot be read | the loop's name, its project, its place on the scale, the cycle, the stage, and for each memo its identifier, make or test, its state, and whether its signature holds. Nothing else: no question, no person, no date, no verdict. The check gives only "problem" or "note" and the record's path |
+
+For every project the board never shows a measured value, a row of a table, a
+sample's name, a count of rows or samples, or the text of a report, a design,
+a memo, an analysis or a decision. For what it withholds, the board shows the
+command that prints it in the repository.
+
+A loop that cannot be read (a broken loop record, a project with no record)
+is listed with one line saying so, and the other loops are still shown.
+
+On a computer with no data root, a return's verdict is the copy in the
+repository's record, as `loop status` gives it there.
+
 ## Assay formats
 
 An assay format says what a returned table must hold. Three ship with
@@ -589,7 +655,11 @@ work.
 - It does not order, pay, ship or start an instrument.
 - It does not write a hand-over folder for another lab, book a core, or post a
   request where other labs can see it.
-- There is no dashboard view of a loop and no `/murmurent-loop` skill yet.
+- There is no `/murmurent-loop` skill yet.
+- The dashboard's board only shows a loop (see "On the dashboard"). Nothing
+  can be signed, sent, filed or decided from it, and its look has been
+  checked by its tests and by reading its code, not yet by a person
+  looking at the page in a browser.
 - No real return has been filed with it under a real data root, and no person
   has yet run the three signing commands at a real terminal: they have been
   run only by the tests, with the terminal check replaced.
