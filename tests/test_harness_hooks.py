@@ -66,7 +66,8 @@ def test_both_adapters_produce_the_same_event(data_root):
     b = ag.to_event({"toolCall": {"name": "run_command", "args": {"CommandLine": "rm x"}},
                      "conversationId": "s", "cwd": "/w"})
     assert (a.tool, a.command, a.session, a.cwd) == (b.tool, b.command, b.session, b.cwd) == ("shell", "rm x", "s", "/w")
-    assert a.as_claude_call() == b.as_claude_call() == {"tool_name": "Bash", "tool_input": {"command": "rm x"}}
+    assert a.as_claude_call() == b.as_claude_call() == {"tool_name": "Bash", "tool_input": {"command": "rm x"},
+                                                           "cwd": "/w"}
     w = ag.to_event({"toolCall": {"name": "write_to_file", "args": {"TargetFile": "/a/b.csv", "CodeContent": "hi"}}})
     assert (w.tool, w.path, w.content, w.tool_name) == ("write", "/a/b.csv", "hi", "write_to_file")
     other = ag.to_event({"toolCall": {"name": "browser_click", "args": {"x": 1}}})

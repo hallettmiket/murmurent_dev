@@ -319,7 +319,9 @@ class AntigravityProfile(Profile):
         return ToolEvent(
             harness=self.facts.name,
             session=str(payload.get("conversationId") or ""),
-            cwd=str(payload.get("cwd") or (payload.get("workspacePaths") or [""])[0] or ""),
+            # A command names the folder it runs in; a file is named in full.
+            cwd=str((kind == "shell" and args.get("Cwd")) or payload.get("cwd")
+                    or (payload.get("workspacePaths") or [""])[0] or ""),
             tool=kind,
             tool_name=name,
             command=(str(args.get(COMMAND_KEY)

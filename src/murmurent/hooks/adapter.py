@@ -68,13 +68,22 @@ BROKEN = {"decision": "deny", "reason": "a murmurent data guard failed on this s
                                         "a person can check the guards with: murmurent doctor"}
 
 
+#: The data guards' answers while one step is judged.
+_ANSWERED: dict[tuple[str, str] | None, dict[str, Any]] = {}
+
+
 def decide(event: _hp.ToolEvent) -> tuple[dict[str, Any], str]:
     """Run every guard on the event; the first deny wins. Returns the
     decision and the name of the guard that made it ('' for allow)."""
     call = event.as_claude_call()
     for name, evaluate in guards():
+        # A step is judged in each folder it names, for the patient-data
+        # check; the data guards go by the call alone and answer once.
+        seen = (name, json.dumps(call, sort_keys=True, default=str)) if name != "phi_check" else None
         try:
-            decision = evaluate(call)
+            decision = _ANSWERED[seen] if seen in _ANSWERED else evaluate(call)
+            if seen:
+                _ANSWERED[seen] = decision
         except Exception as exc:  # noqa: BLE001
             _debug(f"{name} raised {exc!r}")
             if event.tool in MAY_CHANGE_FILES:
@@ -220,6 +229,7 @@ def judge(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, A
     if event_name != "PreToolUse":
         return handle(harness, event_name, payload)
     here = os.getcwd()
+    _ANSWERED.clear()
     try:
         for folder in _folders(payload):
             os.chdir(folder)
@@ -228,6 +238,7 @@ def judge(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, A
                 break
         return answer
     finally:
+        _ANSWERED.clear()
         os.chdir(here)
 
 
