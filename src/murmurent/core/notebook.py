@@ -124,8 +124,11 @@ def update_with_ingest(
     """Return a copy of ``meta`` with immutable / instrument / checksum fields set.
 
     Existing entries are merged: paths are deduplicated and the checksums map is
-    extended (new digests overwrite old ones for the same path, which is the
-    desired behaviour after a re-ingest).
+    extended. ``murmurent experiment ingest`` never replaces a file that is
+    already filed, so a second ingest passes a path already listed only when
+    the file there has the same content, and its digest is the one on record.
+    This function does not check that itself: a caller that passes a different
+    digest for a listed path overwrites the recorded one.
 
     Dual-name transition: writes the new ``immutable_data`` field but still reads
     a legacy ``raw_data`` field if present (migrating it to the new name).

@@ -231,7 +231,7 @@ Experiments follow the lab project structure: `exp/<integer>_<slug>/` in the pro
 | `murmurent experiment new --project <project> --name <slug> [--output-tier append_only\|modifiable]` | Scaffold `exp/<next-int>_<slug>/` with `README.md`, `run_all.py` skeleton, `notebook.md` template; create `$MURMURENT_DATA_ROOT/immutable/<project>/<exp>/` and the output folder in the chosen tier (`append_only/` by default, `modifiable/` for working data that may change; the repository's `.murmurent.yaml` may set `output_tier:` as its default); open `notebook.md` in Obsidian |
 | `murmurent experiment list [--project <project>]` | List experiments and their `status` |
 | `murmurent experiment status <project> <slug> --set <state>` | Update the `status` field on a notebook entry |
-| `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. |
+| `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. **A file already filed is never replaced**, in either folder: the same name with the same content is left alone and reported; the same name with different content is refused for that file, the rest are still filed, and the command exits 1. To file a new version, give it a new name ending in the next number (`plate.csv`, then `plate_2.csv`). Two files in `<source>` with one name (in different sub-folders) would land on the same name, so both are refused; `--dry-run` warns of this. |
 | `murmurent experiment attach <project> <slug> <file>` | Place a documentation file (photo of paper notebook page, sketch) into the appropriate subfolder; downsamples camera photos; never used for data files |
 
 ### Lab notebook
@@ -766,6 +766,27 @@ Computed SHA-256 checksums.
 Set $MURMURENT_DATA_ROOT/immutable/brca_imaging/3_titration/ to chmod a-w (read-only).
 Updated immutable_data and checksums in exp/3_titration/notebook.md.
 ```
+
+Running it again on the same folder copies nothing and says so: a file that is
+already filed is never replaced. If a file of the same name has changed, it is
+refused with a line such as the one below, the other files are still filed,
+and the command exits 1:
+
+```
+NOT COPIED: 1 files. Nothing already filed was replaced.
+  plate.csv: a different file of this name is already filed at
+  $MURMURENT_DATA_ROOT/immutable/brca_imaging/3_titration/plate.csv. It was not
+  replaced. If this is a new version, give it a new name ending in the next
+  number (plate_2.csv) and ingest again.
+```
+
+If an ingest is stopped part-way (Ctrl-C, a closed terminal, a full disk), run
+it again: files that were finished are left alone and the rest are filed. A
+file being copied has a working name that starts with a dot and ends in
+`.partial-` and some letters, and gets its real name only once the whole copy
+has been checked. If the program was killed, the terminal was closed or the
+computer went down mid-copy, such a working file may be left behind. It is not
+a filed copy, a later ingest ignores it, and it may be removed.
 
 ### Reagent check before tomorrow's experiment
 
