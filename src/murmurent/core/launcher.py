@@ -122,7 +122,11 @@ _WAIT_CHILD = """    # Stay alive until the server stops (Ctrl+C has no terminal
 # manager, runs the server script. `kickstart` starts the job if launchd
 # already knows it, and leaves a running one alone; `bootstrap` tells launchd
 # about it the first time after a login, which also starts it.
-_START_LAUNCHD = f"""JOB="gui/$(id -u)/{MAC_JOB}"
+_START_LAUNCHD = f"""if [ ! -f "$HOME/{MAC_SUPPORT}/dashboard_server.sh" ]; then
+  notify "Some of the icon's files are missing. To make it again, run: murmurent launcher"
+  exit 1
+fi
+JOB="gui/$(id -u)/{MAC_JOB}"
 start_server() {{
   launchctl kickstart "$JOB" >/dev/null 2>&1 && return
   WHY="$(launchctl bootstrap "${{JOB%/*}}" "$HOME/{MAC_SUPPORT}/{MAC_JOB}.plist" 2>&1)" \\
@@ -231,6 +235,10 @@ def _write_mac_job(user: str) -> list[Path]:
     dashboard at every login. There is no ``KeepAlive``, so a stopped dashboard
     stays stopped. ``AbandonProcessGroup`` leaves alone whatever the dashboard
     itself started (an editor window, say) when it stops.
+
+    launchd reads the description once and keeps it until the person logs out,
+    so a change to it would be ignored until then. Put changes in the server
+    script instead; if the description itself must change, change ``MAC_JOB``.
     """
     f = _mac_support_files()
     f["server"].parent.mkdir(parents=True, exist_ok=True)

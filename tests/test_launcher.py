@@ -113,6 +113,7 @@ def test_linux_launcher_still_waits_for_its_server(home: Path) -> None:
     ("new", ["kickstart", "bootstrap", "open"]),
     ("closing", ["kickstart", "kickstart", "open"]),    # the first start does nothing
     ("broken", ["kickstart", "kickstart", "notify"]),   # and gives up, not for ever
+    ("files gone", ["notify"]),
 ])
 def test_mac_script_run_with_stand_ins(home: Path, tmp_path: Path, case, expected) -> None:
     """Run the real script with stand-in system commands: it opens the browser
@@ -122,6 +123,8 @@ def test_mac_script_run_with_stand_ins(home: Path, tmp_path: Path, case, expecte
     calls, flag = tmp_path / "calls", tmp_path / "up"
     if case == "up":
         flag.touch()
+    if case == "files gone":
+        (home / L.MAC_SUPPORT / "dashboard_server.sh").unlink()
     body = _mac_script(res).replace(str(L.murmurent_program()), "/bin/echo")
     stubs = f"""
 curl() {{ [ -e "{flag}" ]; }}
@@ -141,7 +144,7 @@ launchctl() {{
     script.write_text(body.replace("PORT=", stubs + "PORT=", 1), encoding="utf-8")
     r = subprocess.run(["/bin/zsh", "-f", str(script)], timeout=30,
                        env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
-    assert r.returncode == (1 if case == "broken" else 0)
+    assert r.returncode == (1 if case in ("broken", "files gone") else 0)
     assert calls.read_text().splitlines() == expected
 
 
