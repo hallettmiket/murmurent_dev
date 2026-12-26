@@ -640,3 +640,105 @@ def test_a_loops_name_with_an_identifier_shape_is_refused(world, name):
     out = world.run("new", name, "--designated", "@lead", "--question", "SYNTHETIC question?")
     assert out.exit_code != 0 and "the loop's name holds what looks like" in out.output
     assert not (world.repo / "loops" / name).exists()
+
+
+# ---- a record that cannot be read never quotes itself ----------------------------------------
+
+PLANTED = "SYNTHETICPLANTED"
+
+_BROKEN_TOP = (f"line_before: {PLANTED}_before\n"
+               f"broken: \"{PLANTED}_on_the_line\n"
+               f"line_after: {PLANTED}_after\n")
+
+_PROJECTS = {
+    "standard": {},
+    "restricted": {"sensitivity": "restricted"},
+    "protected": {"sensitivity": "protected", "reb_number": "SYNTHETIC-1",
+                  "reb_expires": "2099-01-01"},
+}
+
+
+def _said(world) -> str:
+    """Every message ``loop check`` and ``loop status`` give, in both forms."""
+    said = []
+    for words in (("check", LOOP), ("check", LOOP, "--json"), ("status", LOOP),
+                  ("status", LOOP, "--json")):
+        out = world.run(*words)
+        said.append(out.output)
+        if out.exception is not None and not isinstance(out.exception, SystemExit):
+            said.append(repr(out.exception))
+    return "\n".join(said) + "\n".join(text for _channel, text in world.posted)
+
+
+@pytest.mark.parametrize("kind", sorted(_PROJECTS))
+def test_a_record_that_cannot_be_read_is_not_quoted_in_any_message(world, kind):
+    """A stray quotation mark in a record's top part stops it being read. The
+    parser's own error quotes the lines around the fault, and those are the
+    record's lines. No message carries them: only the kind of error and where."""
+    from .loop_fixtures import analysed
+
+    world.project(slack_channel_id="C0SYNTHETIC1", **_PROJECTS[kind])
+    signed_design(world)
+    memo_id = analysed(world)
+    world.ok("decide", LOOP, "--next", "--reason", "SYNTHETIC: the first outcome was met",
+             user="member")
+    cycle = world.loop_dir / "cycle_01"
+    records = {
+        "loop record": world.loop_dir / "loop.md",
+        "design": cycle / "design.md",
+        "memo": cycle / "memos" / f"{memo_id}.md",
+        "return": cycle / "returns" / f"{memo_id}_r1.md",
+        "analysis": cycle / "analysis.md",
+        "decision": cycle / "decision.md",
+    }
+    for name, path in records.items():
+        assert path.is_file(), name
+        whole = path.read_text(encoding="utf-8")
+        assert whole.startswith("---\n"), name
+        path.write_text("---\n" + _BROKEN_TOP + whole[4:], encoding="utf-8")
+        assert lr.read_record(path).error, name
+        said = _said(world)
+        path.write_text(whole, encoding="utf-8")
+        assert PLANTED not in said, f"{name} ({kind}): {said}"
+        assert "could not be read (" in said and "Error at line " in said, f"{name}: {said}"
+
+    # The same for the files beside the records: the project's own record, and
+    # the manifest of a return under the data root.
+    manifest = next(world.data.rglob("manifest.json"))
+    project = world.lab / "cert_projects" / "project_a.md"
+    for name, path, broken in (
+            ("manifest", manifest, '{"verdict": "' + PLANTED + '_before",\n "broken": '
+                                   + PLANTED + '_on_the_line,\n "after": "' + PLANTED + '_after"}'),
+            ("project record", project, None)):
+        whole = path.read_text(encoding="utf-8")
+        path.chmod(0o644)       # a filed manifest is read-only; this is a temporary data root
+        path.write_text(broken if broken is not None else "---\n" + _BROKEN_TOP + whole[4:],
+                        encoding="utf-8")
+        said = _said(world)
+        if name == "manifest":
+            from murmurent.core import loop_memo, loop_return
+            ret = loop_return.returns_of(loop_memo.memos_of(world.loop(), 1)[0])[0]
+            with pytest.raises(lr.LoopError) as caught:
+                loop_return.read_manifest(ret)
+            said += str(caught.value)
+        path.write_text(whole, encoding="utf-8")
+        assert PLANTED not in said, f"{name} ({kind}): {said}"
+        assert "Error at line " in said, f"{name} ({kind}): {said}"
+
+
+def test_an_error_from_reading_a_file_is_named_by_kind_and_place_only():
+    import yaml
+
+    try:
+        yaml.safe_load(_BROKEN_TOP)
+    except yaml.YAMLError as exc:
+        named = lr.error_kind(exc, first_line=2)
+        assert PLANTED in str(exc)              # the parser's own text does quote the file
+    assert PLANTED not in named and "line" in named and "column" in named
+    try:
+        json.loads('{"a": 1,\n "b": ' + PLANTED + "}")
+    except json.JSONDecodeError as exc:
+        assert lr.error_kind(exc) == "JSONDecodeError at line 2, column 7"
+    assert lr.error_kind(PermissionError(13, "Permission denied", f"/x/{PLANTED}")) == (
+        "PermissionError: Permission denied")
+    assert lr.error_kind(ValueError(PLANTED)) == "ValueError"

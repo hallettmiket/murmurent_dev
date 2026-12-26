@@ -701,8 +701,11 @@ def test_a_file_under_a_folder_named_loops_that_is_no_record_is_not_its_business
     "git show HEAD:loops/a/loop.md | grep 'approved:'",
     "python -c \"import yaml; print(yaml.safe_load(open('loops/a/loop.md').read()"
     ".split('---')[1])['approved_by'])\"",
-    "uv run python scripts/who_signed.py loops/a/loop.md --field approved_by",
     "ssh server \"grep approved_by repo/loops/a/loop.md\"",
+    # a script saved to a file: what it does is not in the command's text
+    "uv run python scripts/who_signed.py loops/a/loop.md --field approved_by",
+    "python3 scripts/who_signed.py loops/a/loop.md --field approved_by > /tmp/who.txt",
+    "Rscript scripts/who_signed.R loops/a/loop.md approved_by",
 ])
 def test_other_folders_named_loops_and_reads_of_a_stamp_line_are_allowed(command):
     assert _d("Bash", command=command) == g.ALLOW
@@ -738,3 +741,422 @@ def test_odd_values_in_a_call_about_a_loop_record_never_raise(value, tmp_path):
                 for cwd in ("", None, 5, str(tmp_path)):
                     decision = g.evaluate({"tool_name": tool, "tool_input": args, "cwd": cwd})
                     assert decision["decision"] in (g.ALLOW, g.DENY)
+
+
+# --- the inspector's third round: bounds on a record's text, one pass, links, folders ---
+
+FILL = "s/^approved_by:.*/approved_by: \"@lead\"/"
+
+
+def _bash(command: str, cwd: str = "/repo") -> str:
+    return g.evaluate({"tool_name": "Bash", "tool_input": {"command": command},
+                       "cwd": cwd})["decision"]
+
+
+def _in_a_child(code: str, seconds: int = 30) -> tuple[str, float]:
+    """Judge one call in another Python with 2 GB of memory at most, so that
+    a fault here cannot hang or fill the computer the tests run on. ``code``
+    must set ``call``. Returns the decision, or TIMEOUT, and the seconds."""
+    import subprocess
+    import sys
+    script = ("import resource, time, json\n"
+              "resource.setrlimit(resource.RLIMIT_AS, (2 * 2**30, 2 * 2**30))\n"
+              "from murmurent.hooks import watch_approval_guard as g\n" + code +
+              "\nt = time.perf_counter()\n"
+              "try:\n    d = g.evaluate(call)['decision']\n"
+              "except BaseException as e:\n    d = 'RAISED ' + type(e).__name__\n"
+              "print(json.dumps([d, time.perf_counter() - t]))\n")
+    try:
+        done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                              timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", float(seconds)
+    assert done.returncode == 0, done.stderr[-1500:]
+    decision, took = json.loads(done.stdout.strip().splitlines()[-1])
+    return decision, took
+
+
+def _alias_chain(levels: int, key: str = "approved_by") -> str:
+    front = "n0: &n0 [" + ",".join(["x"] * 9) + "]\n"
+    for i in range(1, levels + 1):
+        front += f"n{i}: &n{i} [" + ",".join([f"*n{i - 1}"] * 9) + "]\n"
+    return "---\n" + front + f"{key}: *n{levels}\n---\nbody\n"
+
+
+@pytest.mark.parametrize("levels", [3, 8, 12])
+def test_a_small_text_that_stands_for_an_enormous_value_is_refused_at_once(levels):
+    """A chain of YAML aliases: under 600 characters that load in no time
+    and would be billions of characters as text. The hook never turns a
+    loaded value into text and never walks it, and refuses a top part that
+    uses an anchor or an alias before loading it."""
+    text = _alias_chain(levels)
+    assert len(text) < 700
+    decision, took = _in_a_child(f"call = {{'tool_name': 'Write', 'tool_input': "
+                                 f"{{'file_path': '/repo/loops/x/loop.md', 'content': {text!r}}}}}")
+    assert decision == "deny" and took < 1.0, (decision, took)
+
+
+def test_a_top_part_with_an_anchor_or_an_alias_is_refused_with_its_own_sentence(tmp_path):
+    for front in ("a: &a x\napproved_by: *a", "a: &a x\napproved_by: ''",
+                  "base: &b\n  approved_by: '@lead'\n<<: *b", "\"\\x61pproved_by\": &a [x]\nb: *a"):
+        text = f"---\n{front}\n---\nbody\n"
+        assert _d("Write", file_path=LOOP_RECORD, content=text) == g.DENY
+        assert "anchor or alias" in _why("Write", file_path=LOOP_RECORD, content=text)
+    # an asterisk or an ampersand in a title is neither
+    for front in ("title: the *best* loop\napproved_by: ''", "title: 'R&D and *more*'",
+                  "question: does A & B beat *either* alone?\napproved: ''"):
+        assert _d("Write", file_path=LOOP_RECORD, content=f"---\n{front}\n---\n") == g.ALLOW
+    # an edit that would bring one in
+    record = tmp_path / "loops" / "a" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text(LOOP_DRAFT, encoding="utf-8")
+    assert _d("Edit", file_path=str(record), old_string="loop: x",
+              new_string="loop: &l x\nother: *l") == g.DENY
+
+
+@pytest.mark.parametrize("value,filled", [
+    ("''", False), ('""', False), ("~", False), ("null", False), ("", False), ("' '", False),
+    ("'@lead'", True), ("x", True), ("0", True), ("false", True), ("[]", True), ("{}", True),
+    ("[a, [b, [c]]]", True), ("2026-12-25", True), ("1.5", True), ("!!binary aGk=", True),
+])
+def test_a_stamp_line_is_filled_by_anything_but_nothing_and_empty_text(value, filled):
+    text = f"---\nloop: x\napproved_by: {value}\n---\n"
+    assert _d("Write", file_path=LOOP_RECORD, content=text) == (g.DENY if filled else g.ALLOW)
+
+
+def test_a_stamp_value_is_never_turned_into_text_or_walked(monkeypatch):
+    """The value of a stamp line is judged by its kind and its length."""
+    from murmurent.core import frontmatter
+
+    class Loud:
+        def __str__(self):
+            raise AssertionError("turned into text")
+        __repr__ = __iter__ = __len__ = __eq__ = __bool__ = __str__
+
+    class Parsed:
+        meta = {"approved_by": Loud(), "approved": None, "approved_hash": ""}
+    monkeypatch.setattr(frontmatter, "parse_text", lambda text, source=None: Parsed())
+    assert g._loop_stamps("---\nloop: x\n---\n")[1] == "read"
+    assert _d("Write", file_path=LOOP_RECORD, content="---\nloop: x\n---\n") == g.DENY
+
+
+@pytest.mark.parametrize("front", [
+    "approved: " + "[" * 150, "approved: " + "{a: " * 150 + "}" * 150,
+    "\n".join(" " * i + "a:" for i in range(240)) + "\napproved: ''",
+    "\n".join("  " * i + "- a:" for i in range(40)) + "\napproved: ''",
+    "approved: " + "[" * 30 + "]" * 30,
+])
+def test_a_top_part_that_nests_too_deep_is_not_loaded(front, monkeypatch):
+    from murmurent.core import frontmatter
+
+    def never(text, source=None):
+        raise AssertionError("loaded")
+    monkeypatch.setattr(frontmatter, "parse_text", never)
+    text = f"---\n{front}\n---\n"
+    assert g._loop_stamps(text) == ({}, "unreadable")
+    assert _d("Write", file_path=LOOP_RECORD, content=text) == g.DENY
+
+
+def test_a_record_as_murmurent_writes_it_is_within_every_bound():
+    history = "".join(f"  - {{by: '@lead', to: approved, at: '2026-12-25T10:{i:02d}'}}\n"
+                      for i in range(60))
+    text = ("---\nloop: x\nquestion: \"does [A] beat {B}?\"\ndesignated: ['@a', '@b']\n"
+            "limits:\n  cycles: {max: 3}\n  repeats:\n    - {of: 1, max: 2}\n"
+            f"history:\n{history}approved_by: ''\napproved: ''\napproved_hash: ''\n---\nbody\n")
+    assert g._loop_stamps(text) == ({}, "read")
+    assert g._loop_stamps(text.replace("approved_by: ''", "approved_by: '@lead'")) \
+        == ({"approved_by": "@lead"}, "read")
+
+
+@pytest.mark.parametrize("doublings", [24, 40])
+def test_edits_tried_on_a_copy_cannot_make_it_grow_without_end(tmp_path, doublings):
+    """The same small edit many times over: every `q` becomes `qq`. The size
+    the text would have is worked out before each replacement is made."""
+    record = tmp_path / "loops" / "x" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text("---\nloop: x\n---\nq\n", encoding="utf-8")
+    code = (f"edits = [{{'old_string': 'q', 'new_string': 'qq', 'replace_all': True}}] * {doublings}\n"
+            f"call = {{'tool_name': 'MultiEdit', 'tool_input': {{'file_path': {str(record)!r}, "
+            "'edits': edits}}\n")
+    decision, took = _in_a_child(code)
+    assert decision == "deny" and took < 1.0, (decision, took)
+
+
+def test_an_edit_that_would_make_a_record_enormous_is_refused(tmp_path):
+    record = tmp_path / "loops" / "x" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text("---\nloop: x\n---\n" + "q\n" * 50_000, encoding="utf-8")
+    code = (f"call = {{'tool_name': 'Edit', 'tool_input': {{'file_path': {str(record)!r}, "
+            "'old_string': '\\n', 'new_string': '\\n' + 'z' * 10_000, 'replace_all': True}}\n")
+    decision, took = _in_a_child(code)
+    assert decision == "deny" and took < 1.0, (decision, took)
+    assert "very large" in g.LOOP_UNREADABLE_WHY
+    # the same edit made once is an ordinary edit
+    assert _d("Edit", file_path=str(record), old_string="q\n", new_string="r\n") == g.ALLOW
+
+
+def test_one_call_makes_a_bounded_number_of_edits_to_a_record(tmp_path):
+    record = tmp_path / "loops" / "x" / "loop.md"
+    record.parent.mkdir(parents=True)
+    record.write_text(LOOP_DRAFT, encoding="utf-8")
+    edit = {"old_string": "Design", "new_string": "Design"}
+    assert _d("MultiEdit", file_path=str(record), edits=[edit] * 200) == g.ALLOW
+    assert _d("MultiEdit", file_path=str(record), edits=[edit] * 201) == g.DENY
+
+
+def test_what_cannot_be_judged_within_memory_is_refused_and_never_raises(monkeypatch):
+    def out_of_memory(*args, **kwargs):
+        raise MemoryError
+    monkeypatch.setattr(g, "_loop_text_signs", out_of_memory)
+    assert _d("Write", file_path=LOOP_RECORD, content=LOOP_DRAFT) == g.DENY
+
+    def too_deep(*args, **kwargs):
+        raise RecursionError
+    monkeypatch.setattr(g, "_loop_command_signs", too_deep)
+    assert _d("Bash", command="ls") == g.DENY
+
+
+@pytest.mark.parametrize("piece", ["-/murmurent ", "a=/murmurent ", "--cov=src/murmurent ",
+                                   "PYTHONPATH=/repos/murmurent ", "murmurent -a ",
+                                   "murmurent loop -a b ", "x murmurent loop memo "])
+def test_a_long_command_of_words_that_end_in_the_programs_name_grows_in_step(piece):
+    """Twice the text takes about twice the time: the words of a command are
+    walked once. An option or NAME=value that ends in the program's name is
+    not the program."""
+    import time
+    timings = []
+    for size in (100_000, 200_000, 400_000):
+        command = piece * (size // len(piece)) + "approve"
+        best = 99.0
+        for _ in range(2):
+            began = time.perf_counter()
+            decision = _bash(command)
+            best = min(best, time.perf_counter() - began)
+        assert decision == g.ALLOW   # the three words never come in order
+        timings.append(best)
+    assert timings[2] < 2.0, timings
+    assert timings[2] < 3.0 * timings[1] + 0.05 and timings[1] < 3.0 * timings[0] + 0.05, timings
+
+
+@pytest.mark.parametrize("command,signs", [
+    ("pytest --cov=src/murmurent loop approve", False),
+    ("PYTHONPATH=/repos/murmurent loop approve x", False),
+    ("ls -/murmurent loop approve", False),
+    ("murmurent loop memo list accept", False),
+    ("murmurent loop status approve", False),
+    ("murmurent murmurent loop approve x", True),
+    ("murmurent x murmurent --verbose loop A=1 approve x", True),
+    ("murmurent loop memo --json accept C01-T1", True),
+    ("murmurent loop murmurent loop decide", True),
+    ("python3 -mmurmurent.cli loop approve x", True),
+    ("python -mmurmurent loop decide x --stop", True),
+])
+def test_the_signing_words_are_found_in_one_pass(command, signs):
+    assert g._signs(command.split()) is signs
+    assert _bash(command) == (g.DENY if signs else g.ALLOW)
+
+
+@pytest.fixture()
+def linked(tmp_path):
+    """A made-up repository with one loop, a link to its loop record and a
+    link to its memos folder."""
+    memos = tmp_path / "loops" / "x" / "cycle_01" / "memos"
+    memos.mkdir(parents=True)
+    (tmp_path / "loops" / "x" / "loop.md").write_text(LOOP_DRAFT, encoding="utf-8")
+    (memos / "C01-T1.md").write_text(LOOP_DRAFT, encoding="utf-8")
+    (tmp_path / "notes.md").write_text(LOOP_DRAFT, encoding="utf-8")
+    (tmp_path / "link.md").symlink_to(tmp_path / "loops" / "x" / "loop.md")
+    (tmp_path / "plain.md").symlink_to(tmp_path / "notes.md")
+    (tmp_path / "m").symlink_to(memos)
+    return tmp_path
+
+
+def test_a_record_reached_through_a_link_is_the_record(linked):
+    here = str(linked)
+    for path in ("link.md", "m/C01-T1.md", "m/C01-T9.md"):
+        full = str(linked / path)
+        assert _d("Write", file_path=full, content=LOOP_STAMPED) == g.DENY
+        assert _d("Write", file_path=full, content=LOOP_DRAFT) == g.ALLOW
+        assert g.evaluate({"tool_name": "Write", "cwd": here, "tool_input": {
+            "file_path": path, "content": LOOP_STAMPED}})["decision"] == g.DENY
+    for path in ("link.md", "m/C01-T1.md"):
+        full = str(linked / path)
+        assert _d("Edit", file_path=full, old_string="approved_by: ''",
+                  new_string="approved_by: '@lead'") == g.DENY
+        assert _d("MultiEdit", file_path=full, edits=[
+            {"old_string": "approved_by: ''", "new_string": "approved_by: '@lead'"}]) == g.DENY
+        assert _d("Edit", file_path=full, old_string="# Design", new_string="# Plan") == g.ALLOW
+    assert _bash(f"sed -i --follow-symlinks '{FILL}' link.md", here) == g.DENY
+    assert _bash(f"sed -i '{FILL}' m/C01-T1.md", here) == g.DENY
+    assert _bash(f"echo 'approved_by: x' >> link.md", here) == g.DENY
+    assert _bash(f"cd m && sed -i '{FILL}' C01-T1.md", here) == g.DENY
+    # a link that leads to a file that is no record, and reads through a link
+    assert _d("Write", file_path=str(linked / "plain.md"), content=LOOP_STAMPED) == g.ALLOW
+    assert _bash(f"sed -i '{FILL}' plain.md", here) == g.ALLOW
+    assert _bash("grep -n approved_by link.md m/C01-T1.md > /tmp/who.txt", here) == g.ALLOW
+
+
+@pytest.mark.parametrize("path", [
+    "Loops/x/loop.md", "LOOPS/x/cycle_01/memos/C01-T1.md", "loops/x/cycle_01/Memos/C01-T1.md",
+    "loops/x/cycle_01/RETURNS/C01-T1_r1.md", "loops/x/Cycle_01/Design.MD"])
+def test_folder_names_are_compared_without_regard_to_letter_case(path):
+    assert _d("Write", file_path="/repo/" + path, content=LOOP_STAMPED) == g.DENY
+    assert _d("Write", file_path="/repo/" + path, content=LOOP_DRAFT) == g.ALLOW
+    assert _bash(f"sed -i '{FILL}' {path}") == g.DENY
+    assert _bash(f"echo 'approved_by: x' >> {path}") == g.DENY
+    assert _bash(f"grep -n approved_by {path}") == g.ALLOW
+
+
+@pytest.mark.parametrize("command", [
+    f"cd loops/x/cycle_01/memos && sed -i '{FILL}' C01-T1.md",
+    f"cd loops/x/cycle_01 && cd memos && sed -i '{FILL}' C01-T1.md",
+    f"cd loops/x && cd cycle_01/memos; echo 'approved_by: x' >> C01-T1.md",
+    f"pushd loops/x/cycle_01/memos; printf 'approved_by: x\\n' >> C01-T1.md; popd",
+    f"cd /repo/loops/x && sed -i '{FILL}' loop.md",
+    f"(cd /tmp); cd loops/x; sed -i '{FILL}' loop.md",
+    f"cd /tmp && cd /repo/loops/x/cycle_01/returns && sed -i '{FILL}' *",
+    f"cd loops/x/cycle_01/memos && ls && sed -i '{FILL}' ../design.md",
+    # a folder the hook cannot follow, and then a write
+    f"cd \"$LOOP\" && sed -i '{FILL}' loop.md",
+    f"cd $(git rev-parse --show-toplevel)/loops/x && echo 'approved_by: x' >> loop.md",
+    f"pushd \"my folder\" && sed -i '{FILL}' design.md",
+    f"cd - && tee -a loop.md <<< 'approved_by: x'",
+])
+def test_the_folder_a_command_is_in_is_followed_through_cd(command):
+    assert _bash(command) == g.DENY
+
+
+@pytest.mark.parametrize("command", [
+    "cd loops/x/cycle_01/memos && grep -n approved_by C01-T1.md",
+    "cd loops/x/cycle_01/memos && grep -n approved_by C01-T1.md > /tmp/who.txt",
+    f"cd loops/x && cd /tmp && sed -i '{FILL}' scratch.md",
+    f"cd docs && sed -i '{FILL}' design.md",
+    "cd \"$LOOP\" && grep -n approved_by loop.md",
+    "cd $(git rev-parse --show-toplevel) && grep -rn approved_by loops/ | wc -l",
+    "cd \"$ROOT\" && git commit -m 'explain the approved_by: line' docs/lab_loop.md",
+])
+def test_reads_and_writes_elsewhere_after_a_cd_are_allowed(command):
+    assert _bash(command) == g.ALLOW
+
+
+@pytest.mark.parametrize("command", [
+    f"yq -i --front-matter=process '.approved_by = \"@lead\"' loops/x/loop.md",
+    "sd '^approved_by:.*' 'approved_by: \"@lead\"' loops/x/loop.md",
+    f"sed '{FILL}' loops/x/loop.md | sponge loops/x/loop.md",
+    f"gsed -i '{FILL}' loops/x/loop.md",
+    "ruby -pi -e '$_.sub!(/^approved_by:.*/, %q(approved_by: x))' loops/x/loop.md",
+    "git -C . apply <<EOF\n--- a/loops/x/loop.md\n+approved_by: '@lead'\nEOF",
+    "git -c core.editor=true -C /repo am <<EOF\n+++ b/loops/x/loop.md\n+approved_by: x\nEOF",
+    "some_new_editor --set approved_by=@lead loops/x/cycle_01/memos/C01-T1.md",
+    "python3 -c 'import sys; print(sys.argv)' loops/x/loop.md approved_by: x",
+    "python3 scripts/fill.py loops/x/loop.md > loops/x/loop.md; echo approved_by",
+    "some_new_editor --set approved_by=@lead --file=loops/x/loop.md",
+    f"some_new_editor '{FILL}' loops/x/cycle_01/memos/",
+    f"some_new_editor '{FILL}' loops/*/loop.md",
+    "grep -v approved_by /tmp/a.md > loops/x/loop.md",
+    "cat /tmp/signed.md | tee loops/x/cycle_01/design.md | grep approved_by",
+    f"sudo -u lead sed -i '{FILL}' loops/x/loop.md",
+    f"timeout 5 nice -n 3 yq -i '.approved_by = 1' loops/x/loop.md",
+    f"if true; then sd approved_by: x loops/x/loop.md; fi",
+])
+def test_only_a_program_that_reads_may_name_a_record_beside_a_stamp_key(command):
+    """The rule is turned round: not a list of editors that grows, but a
+    short list of programs that only read."""
+    assert _bash(command) == g.DENY
+
+
+@pytest.mark.parametrize("command", [
+    "grep -n 'approved_by' loops/x/loop.md > /tmp/out.txt",
+    "rg -n approved_hash loops/ | wc -l",
+    "sed -n '/^approved_by:/p' loops/x/cycle_01/memos/C01-T1.md | tee /tmp/out.txt",
+    "awk -F: '/^approved_by/{print $2}' loops/x/loop.md > /tmp/who.txt",
+    "cat loops/x/loop.md | grep approved_by | head -3",
+    "head -20 loops/x/loop.md; tail -n 5 loops/x/cycle_01/design.md | grep 'approved:'",
+    "diff <(grep approved_by loops/x/loop.md) <(grep approved_by loops/y/loop.md)",
+    "git diff -- loops/x/loop.md | grep approved_by",
+    "git log -p -S approved_hash -- loops/x/loop.md",
+    "git -C /repo show HEAD:loops/x/loop.md | grep 'approved:'",
+    "git grep -n approved_by -- loops/",
+    "git add loops/x/loop.md && git commit -m 'approved_by: left empty for the lead'",
+    "for f in loops/*/loop.md; do grep -H approved_by \"$f\"; done",
+    "if grep -q \"approved_by: ''\" loops/x/loop.md; then echo unsigned; fi",
+    "cp loops/x/loop.md /tmp/copy.md && grep approved_by /tmp/copy.md",
+    "find loops -name '*.md' | xargs grep -l approved_by",
+    "sudo grep approved_by loops/x/loop.md",
+    "murmurent loop check x && grep approved_by loops/x/loop.md",
+    "wc -l loops/x/loop.md; echo 'approved_by: is the first of three lines'",
+])
+def test_programs_that_only_read_may_name_a_record_beside_a_stamp_key(command):
+    assert _bash(command) == g.ALLOW
+
+
+@pytest.mark.parametrize("sign", SIGNING)
+@pytest.mark.parametrize("shape", [
+    # where the reader of the shell was wrong
+    "echo $'it\\'s done'; {s}",
+    "echo ${{x/ #/a}} ; {s}",
+    "x=${{y:- #}} {s}",
+    "[[ b =~ b|#c ]] && {s}",
+    "if [[ a =~ (#|b) ]]; then {s}; fi",
+    "cat <<'E OF'\nx\nE OF\n{s}",
+    "cat <<\"E OF\"\nit's\nE OF\n{s}",
+    "$'murmurent' {rest}",
+    "$\"murmurent\" {rest}",
+    "${{ {s}; }}",
+    # shells and near-shells, as a group
+    "tcsh -c '{s}'", "csh -c '{s}'", "ash -c '{s}'", "mksh -c '{s}'", "dash -c '{s}'",
+    "pypy3 -c \"import os; os.system('{s}')\"", "pypy -c \"import os; os.system('{s}')\"",
+    "runuser -l someone -c '{s}'", "nix-shell --run '{s}'",
+    "echo '{s}' | bash -s -- a b", "echo '{s}' | bash /dev/stdin", "echo '{s}' | sh -",
+    "trap '{s}' EXIT", "source <(echo '{s}')", ". <(echo '{s}')",
+])
+def test_forms_the_reader_misread_and_runners_the_list_lacked(sign, shape):
+    rest = sign.split(" ", 1)[1]
+    assert _bash(shape.format(s=sign, rest=rest)) == g.DENY
+
+
+@pytest.mark.parametrize("command", [
+    "echo $'it\\'s done'; murmurent loop status",
+    "echo ${x/ #/a} ; murmurent loop check x  # then the lead runs murmurent loop approve x",
+    "[[ b =~ b|#c ]] && echo accept",
+    "[[ -f a ]] # murmurent loop approve x",
+    "echo [[ ;# don't\nmurmurent loop check # it's",
+    "cat <<'E OF'\nmurmurent loop approve x\nE OF\nmurmurent loop status",
+    "trap 'rm -f /tmp/x' EXIT; murmurent loop status",
+    "tcsh -c 'pytest -k accept'", "nix-shell --run 'pytest -k approve'",
+    "source <(echo 'export A=1'); echo accept",
+    "echo ${#x} ${x#y} accept",
+])
+def test_the_same_forms_with_nothing_that_signs_are_allowed(command):
+    assert _bash(command) == g.ALLOW
+
+
+def test_a_comment_inside_a_test_that_is_no_test_still_hides_nothing():
+    """`[[` as an argument is not the start of a test, so the `#` after it
+    begins a comment, and the apostrophes in two comments are not a string
+    around the command between them."""
+    assert _bash("echo [[ ;# don't\nmurmurent loop approve x # it's") == g.DENY
+    assert _bash("x=[[ |# don't\nmurmurent loop decide x --stop # it's") == g.DENY
+
+
+@pytest.mark.parametrize("spelling", [
+    "approved_by: '@lead'", "{loop: x, approved_by: '@lead'}", "? approved_by\n: '@lead'",
+    '"approved\\x5fby": "@lead"', "!!str approved_by: '@lead'",
+    "base: &b\n  approved_by: '@lead'\n<<: *b"])
+def test_an_edit_that_makes_a_new_record_is_judged_as_a_write_of_it(tmp_path, spelling):
+    new = tmp_path / "loops" / "x" / "cycle_01" / "returns" / "C01-T1_r1.md"
+    text = f"---\n{spelling}\n---\nbody\n"
+    assert _d("Write", file_path=str(new), content=text) == g.DENY
+    assert _d("Edit", file_path=str(new), old_string="", new_string=text) == g.DENY
+    assert _d("Edit", file_path=str(new), old_string="", new_string=LOOP_DRAFT) == g.ALLOW
+    assert _d("Edit", file_path=str(new), old_string="",
+              new_string="No top part. approved_by: '@lead'\n") == g.ALLOW
+    # a MultiEdit may make the file with its first edit and go on from there
+    assert _d("MultiEdit", file_path=str(new), edits=[
+        {"old_string": "", "new_string": text}]) == g.DENY
+    assert _d("MultiEdit", file_path=str(new), edits=[
+        {"old_string": "", "new_string": "---\nloop: x\nKEY: '@lead'\n---\n"},
+        {"old_string": "KEY", "new_string": "approved_by"}]) == g.DENY
+    assert _d("MultiEdit", file_path=str(new), edits=[
+        {"old_string": "", "new_string": LOOP_DRAFT},
+        {"old_string": "# Design", "new_string": "# Plan"}]) == g.ALLOW

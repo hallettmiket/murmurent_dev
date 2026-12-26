@@ -389,13 +389,16 @@ def open_cycle(loop: Loop, cycle: int, *, by: str, adopt: bool = False) -> Path:
             lab_vm.ensure_experiment_dirs(loop.project.name, exp_dir.name, loop.env)
         except OSError as exc:
             raise LoopError(f"the cycle's folders under the data root could not be made "
-                            f"({exc})") from exc
+                            f"({_lr.error_kind(exc)})") from exc
     else:
         try:
             exp_dir = _exp.create_experiment(
                 loop.repo, loop.project.name, f"{loop.name}_c{cycle:02d}",
                 performer=[_lr.at(by)], tier="append_only", env=loop.env).exp_dir
-        except (_exp.ExperimentError, OSError) as exc:
+        except OSError as exc:
+            raise LoopError("the cycle's experiment folder could not be made "
+                            f"({_lr.error_kind(exc)})") from exc
+        except _exp.ExperimentError as exc:
             raise LoopError(f"the cycle's experiment folder could not be made ({exc})") from exc
     write_new(cycle_dir / _lr.ANALYSIS_FILE,
               ANALYSIS_TEMPLATE.format(loop=loop.name, cycle=cycle))
@@ -503,7 +506,8 @@ def record_audit(loop: Loop, verdict_line: str, report: Path, cycle: int | None 
         with kept.open("xb") as out:
             out.write(report.read_bytes())
     except OSError as exc:
-        raise LoopError(f"the audit report could not be copied to {kept} ({exc})") from exc
+        raise LoopError(f"the audit report could not be copied to {kept} "
+                        f"({_lr.error_kind(exc)})") from exc
     block = {
         "verdict": word, "line": line, "report": loop.rel(kept),
         "report_sha256": _lr.sha_file(kept),

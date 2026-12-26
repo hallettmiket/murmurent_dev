@@ -362,12 +362,25 @@ def recheck(ret: Return) -> list[str]:
             "filed. A verdict is what the check gives, never what a file says it was"]
 
 
-def not_as_filed(ret: Return) -> list[str]:
+def replaced_returns(memo: Memo) -> dict[int, int]:
+    """The returns of a memo that a later counted return replaces: the number
+    of each, and the number of the return that replaced it."""
+    return {r.supersedes: r.k for r in returns_of(memo)
+            if not r.record.error and r.counted and r.supersedes is not None}
+
+
+def not_as_filed(ret: Return, standing: bool | None = None) -> list[str]:
     """Why a return whose record and manifest agree still cannot be relied
     on: nobody filed it with ``murmurent loop return`` (the memo's history
     has no line for it, or the line names another verdict or another
     manifest), or its table checked again does not give what its manifest
-    says. Empty when the manifest cannot be read here."""
+    says. Empty when the manifest cannot be read here.
+
+    Only a return that stands for its memo has its table checked again
+    (``standing``; worked out when not given). A return that a correction
+    replaced, or one that was not accepted as a table, is kept as it was
+    filed and nothing rests on it: its table is not read, so a format that
+    changed since cannot hold up the correction that followed."""
     facts = ret.facts
     if facts is None:
         return []
@@ -386,7 +399,9 @@ def not_as_filed(ret: Return) -> list[str]:
         if differs:
             out.append(f"{what} is not the return the memo's history says was filed: the "
                        f"history's line and the manifest differ on {' and '.join(differs)}")
-    return out + recheck(ret)
+    if standing is None:
+        standing = any(r.k == ret.k for r in standing_returns(ret.memo))
+    return out + (recheck(ret) if standing else [])
 
 
 def returns_not_in_order(loop: Loop, cycle: int) -> list[str]:
@@ -400,13 +415,14 @@ def returns_not_in_order(loop: Loop, cycle: int) -> list[str]:
     for memo in _memo.memos_of(loop, cycle):
         if memo.record.error:
             continue
+        both = standing_returns(memo)
+        stands = {r.k for r in both}
         for ret in returns_of(memo):
             if ret.record.error:
                 out.append(f"return {ret.k} of {memo.id}: {ret.record.error}")
                 continue
             said = [s for s in (unreadable_sentence(ret), disagreement_sentence(ret)) if s]
-            out += said or not_as_filed(ret)
-        both = standing_returns(memo)
+            out += said or not_as_filed(ret, ret.k in stands)
         if len(both) > 1:
             out.append(two_standing_sentence(memo, both))
     return out
@@ -433,7 +449,7 @@ def read_manifest(ret: Return) -> dict:
         return json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise LoopError(f"the manifest of return {ret.k} of {ret.memo.id} could not be read "
-                        f"({exc.__class__.__name__})") from exc
+                        f"({_lr.error_kind(exc)})") from exc
 
 
 def interrupted_returns(memo: Memo) -> list[str]:
@@ -522,13 +538,27 @@ def outcome_of(memo: Memo) -> tuple[str, list[str]]:
     return RETURNED, notes
 
 
+def signed_parts_then(memo: Memo) -> dict | None:
+    """What the memo's signature covered when a result came back: the parts
+    (``memo``, ``format``, ``design``) that a return of the memo recorded and
+    whose fingerprint is the one in the memo's signature. A correction filed
+    after the assay format changed records the parts as they were by then,
+    which are no longer the ones signed, so every return is looked at and not
+    only the standing one. None when no return recorded the parts signed."""
+    signed = str(memo.meta.get(_ops.STAMP_KEYS[2]) or "")
+    for ret in returns_of(memo):
+        then = None if ret.record.error else ret.fact("signed_parts")
+        if signed and isinstance(then, dict) and _lr.sha_text(_lr.canonical(then)) == signed:
+            return then
+    return None
+
+
 def changed_since_return(memo: Memo) -> list[str] | None:
     """Which of the parts a memo's signature covers (``memo``, ``format``,
-    ``design``) differ now from what the standing return recorded. None when
-    there is no return to compare with."""
-    ret = live_return(memo)
-    then = ret.fact("signed_parts") if ret else None
-    if not isinstance(then, dict):
+    ``design``) differ now from what was recorded as signed when a result
+    came back. None when no return recorded what the signature covers."""
+    then = signed_parts_then(memo)
+    if then is None:
         return None
     now = _memo.memo_parts(memo)
     return [key for key in ("memo", "format", "design") if now.get(key) != then.get(key)]
@@ -958,8 +988,10 @@ def _file_return(memo: Memo, table: Path | None, *, by: str, originals: list[Pat
         _file_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n",
                    append_dir / MANIFEST, root, "manifest")
     except (_filing.AlreadyFiled, OSError) as exc:
+        why = _lr.error_kind(exc) if isinstance(exc, OSError) \
+            else f"{exc.__class__.__name__}: {exc}"
         raise LoopError(
-            f"the return was interrupted ({exc.__class__.__name__}: {exc}). The folder "
+            f"the return was interrupted ({why}). The folder "
             f"return_{k} has no manifest, so nothing uses it; it is left as it is. Running the "
             "command again takes the next number.") from exc
     manifest_sha = _filing.sha256_of(append_dir / MANIFEST)
@@ -1115,9 +1147,15 @@ def check_returns(loop: Loop, cycle: int) -> list[_lr.Finding]:
         if memo.record.error:
             continue
         returns = returns_of(memo)
-        for ret in returns:
-            out += _check_return(loop, ret)
         both = standing_returns(memo)
+        stands = {r.k for r in both}
+        for ret in returns:
+            out += _check_return(loop, ret, ret.k in stands)
+        for was, now in sorted(replaced_returns(memo).items()):
+            out.append(_lr.note(loop.rel(memo.record.path),
+                                f"return {was} was replaced by return {now}, a correction. It "
+                                "is kept as it was filed and nothing rests on it; its table is "
+                                "not checked again"))
         if len(both) > 1:
             out.append(_lr.problem(loop.rel(both[-1].record.path),
                                    two_standing_sentence(memo, both)))
@@ -1131,7 +1169,7 @@ def check_returns(loop: Loop, cycle: int) -> list[_lr.Finding]:
     return out
 
 
-def _check_return(loop: Loop, ret: Return) -> list[_lr.Finding]:
+def _check_return(loop: Loop, ret: Return, standing: bool | None = None) -> list[_lr.Finding]:
     where = loop.rel(ret.record.path)
     if ret.record.error:
         return [_lr.problem(where, ret.record.error)]
@@ -1170,7 +1208,7 @@ def _check_return(loop: Loop, ret: Return) -> list[_lr.Finding]:
     if wrong:
         out.append(_lr.problem(where, wrong))
     elif state == "ok":
-        out += [_lr.problem(where, p) for p in not_as_filed(ret)]
+        out += [_lr.problem(where, p) for p in not_as_filed(ret, standing)]
     if ret.outcome:
         sign = acceptance_sign(ret)
         if not sign.valid:

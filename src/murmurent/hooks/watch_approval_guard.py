@@ -45,17 +45,31 @@ any folder:
 - ``Write`` of a record whose text, read with the reader murmurent uses for
   records, has a stamp line with a value the record did not have before.
   Whatever spelling that reader accepts is seen (a value on the next line, a
-  quoted key, the one-line form in braces).
+  quoted key, the one-line form in braces). A stamp line is filled by any
+  value but nothing and an empty text; the value is judged by its kind and
+  never turned into text or walked.
 - ``Edit`` of a record that would leave it with such a value. The edit is
   tried on a copy of the record's text and the result is read the same way.
+  An ``Edit`` that makes a new record is judged as a ``Write`` of it.
 - A ``Write`` or ``Edit`` whose result names a stamp line and has a top part
-  that cannot be read, or is larger than 1 MB, since the hook cannot tell
-  what it would do.
+  that cannot be read, nests too deep or is too large, or whose text would
+  pass 1 MB at any step of the edit, or a call with more than 200 edits:
+  the hook cannot tell what it would do. A top part that uses a YAML anchor
+  or alias is refused with its own sentence. All of these are decided
+  before the top part is loaded, so no text can make the hook slow.
 - A ``Bash`` command that names a stamp line (or the end of one, ``_by:``)
   and writes a record: a redirect into it, ``sed -i``, ``tee``, ``cp``, an
-  inline script and the like. The folder the session is in counts, so a
-  command run from inside the loop's folder is seen too. Reading a record
-  is not refused, wherever the output goes.
+  inline script and the like. More widely, a simple command in such a
+  command line that names a record, or a pattern or folder that covers
+  records, is refused unless its program is one of a short list that only
+  read (``grep``, ``cat``, ``head``, ``diff``, a ``sed`` or ``awk`` that
+  does not edit in place, ``git diff|log|show|grep|add|commit`` and the
+  like) and its output does not go into a record. The folder a command is
+  in is followed from the session's own through ``cd`` and ``pushd``; after
+  a ``cd`` that cannot be followed, a write is refused. Reading a record is
+  not refused, wherever the output goes.
+- A record is the same record through a symbolic link and in other letter
+  case (``Loops/x/Loop.md``).
 - A ``Bash`` command that runs ``murmurent loop approve``, ``murmurent loop
   memo accept`` or ``murmurent loop decide``, or that calls the functions
   behind them from an inline script. The words in a commit message, a
@@ -71,9 +85,12 @@ nothing else, and it reads the text of a Bash command, so a command that
 merely mentions a profile beside a redirect is refused too. That false
 refusal is the safe direction. It does not stop a session that sets out to
 sign: a script saved to a file and then run, the program's name held in a
-variable, the words given to a script apart from the code that runs them, or
-a command written so that its words are not there to read, gets past it. Who
-signed is whoever
+variable, the words given to a script apart from the code that runs them, a
+program that is not on the hook's lists handed the command as a string, a
+signed text written to another file and copied onto a record by a second
+command, or a command written so that its words are not there to read, gets
+past it. What stands against that is ``murmurent loop check``, the history
+of each record, and a person reading them. Who signed is whoever
 ``MURMURENT_USER`` or ``~/.murmurent/user`` names on the computer where the
 command ran, and a stamp does not prove that to another computer.
 """
@@ -140,6 +157,8 @@ _APPROVES = re.compile(
 # is read with the reader murmurent itself uses for records, and judged by
 # what that reader finds in it.
 
+import datetime as _datetime  # noqa: E402
+import os as _os  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 
 LOOP_WHY = ("a sign-off in a lab-in-the-loop project is a person's signature: the stamp lines "
@@ -152,6 +171,10 @@ LOOP_UNREADABLE_WHY = ("this record under loops/ names a sign-off line, and the 
                        "(between the two `---` lines) cannot be read, or the text is very "
                        "large. Mend the top part first, with the three sign-off lines left "
                        "out or empty. For the rest: " + LOOP_WHY)
+LOOP_ALIAS_WHY = ("the top part of this record under loops/ (between the two `---` lines) "
+                  "uses a YAML anchor or alias (`&name`, `*name`). A loop's record does not "
+                  "use them: a value written that way can stand for a sign-off line without "
+                  "showing it. Write each value out in full. For the rest: " + LOOP_WHY)
 
 _LOOP_STAMP_KEYS = ("approved_by", "approved", "approved_hash")
 #: A loop's records: these four names, and every ``.md`` in these two folders,
@@ -167,6 +190,21 @@ _LOOP_TEXT_LIMIT = 1_000_000
 #: The top part of a record (its front matter) is far smaller than this. A
 #: larger one is not handed to the YAML reader, which is slow on large texts.
 _LOOP_FRONT_LIMIT = 32_000
+#: How deep the top part of a record may nest (lists in lists, by brackets or
+#: by indentation) before it is handed to the YAML reader, which goes one
+#: step deeper into itself for each level. A record nests two or three deep.
+_LOOP_DEPTH_LIMIT = 20
+#: ... and the same two things counted from the text alone, before anything
+#: reads it: brackets left open, and blanks at the start of a line.
+_LOOP_BRACKET_LIMIT = 100
+_LOOP_INDENT_LIMIT = 200
+#: The most edits one MultiEdit call may make to a record.
+_LOOP_EDIT_LIMIT = 200
+#: How many words of one command may be looked up on the disk (to follow a
+#: link, or to tell a folder from a file).
+_LOOP_DISK_LIMIT = 64
+#: How many folders a command is followed into through ``cd``.
+_LOOP_FOLDER_LIMIT = 12
 _LOOP_EMPTY = ("''", '""', "~", "null")
 #: The functions that sign, named in an inline script. ``accept`` and ``stamp``
 #: are ordinary words, so they count only beside the module they live in.
@@ -181,9 +219,10 @@ _REDIRECT = "\x01"   # a ">" stood here; the next word is where it writes
 _DUPLICATE = "\x02"  # ... and it only joined two streams (2>&1)
 _INERT = "\x03"      # a quoted or escaped character a shell would not act on
 _INERT_TABLE = {ord(c): _INERT for c in ";&|()<>` \t\n#"}
-_PLAIN_COMMAND = re.compile(r"""[^'"\\$`<>()\n#]+""")
+_PLAIN_COMMAND = re.compile(r"""[^'"\\$`<>()\n#}]+""")
+_PLAIN_ANSI = re.compile(r"""[^'\\]+""")
+_HERE_PLAIN = re.compile(r"""[^\s;&|()<>'"\\]+""")
 _PLAIN_QUOTED = re.compile(r"""[^"\\$`]+""")
-_HERE_WORD = re.compile(r"[^\s;&|()<>]+")
 _COMMAND_BREAK = re.compile(r"[;&|\n()`]")
 _COMMAND_SPLIT = re.compile(r"[;&|\n()]+")
 _HAS_SPACE = re.compile(r"\s")
@@ -195,10 +234,13 @@ _GLOB = "*?[{"
 #: A here-document handed to one of these is text for it to keep or pass on,
 #: like a quoted sentence: a file's content, a commit message.
 _HERE_DATA = ("cat", "tee", "git", "gh")
-_SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish")
+_SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "tcsh", "csh", "ash", "mksh")
+#: Names a shell reads its own input under.
+_OWN_INPUT = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
 #: Programs that run a string they are handed as a command.
 _HANDS_OVER = ("eval", "ssh", "tmux", "screen", "expect", "script", "xargs", "su", "parallel",
-               "watch", "sbatch", "srun", "salloc", "at", "batch", "sg", "flock")
+               "watch", "sbatch", "srun", "salloc", "at", "batch", "sg", "flock", "runuser",
+               "nix-shell", "nix", "trap")
 _CONTAINERS = ("docker", "podman", "nerdctl", "kubectl", "singularity", "apptainer")
 #: Other interpreters, and the option that hands each its code as a string.
 _INLINE = {"rscript": ("-e",), "r": ("-e",), "perl": ("-e", "-E"), "ruby": ("-e",),
@@ -216,6 +258,26 @@ _WRITE_WORDS = frozenset((
     "touch", "ed", "ex", "vi", "vim", "write", "write_text", "write_bytes", "writelines",
     "dump", "safe_dump", "rename", "shutil", "fileinput", "inplace", "writefile",
     "writefilesync", "appendfile"))
+#: Words that come before the program of a simple command and are not it.
+_BEFORE_PROGRAM = frozenset((
+    "if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "command", "exec",
+    "builtin", "nohup", "sudo", "doas", "env", "nice", "stdbuf", "timeout", "setsid", "uv"))
+#: Programs that only read what they are given. A simple command that names a
+#: loop's record, in a command line that names a stamp key, must be one of
+#: these (or a ``sed``, ``awk``, ``find``, ``git`` or copy that only reads).
+_READERS = frozenset((
+    "grep", "egrep", "fgrep", "rg", "ag", "ack", "cat", "bat", "head", "tail", "less", "more",
+    "wc", "diff", "cmp", "colordiff", "ls", "stat", "file", "tree", "du", "md5sum", "sha256sum",
+    "sort", "uniq", "cut", "nl", "column", "jq", "echo", "printf", "test", "[", "[[", "true",
+    "false", ":", "cd", "pushd", "popd", "for", "case", "select", "basename", "dirname",
+    "realpath", "readlink", "xxd", "od", "strings", "rm", "mkdir", "murmurent"))
+#: What ``git`` does to a file it is given that does not write new text into
+#: it from this command line.
+_GIT_READS = frozenset((
+    "diff", "log", "show", "grep", "status", "blame", "ls-files", "cat-file", "add", "commit",
+    "mv", "rm", "restore", "checkout", "reset", "push", "fetch"))
+_FIND_ACTS = frozenset(("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf",
+                        "-fls", "-fprint0"))
 _WRITE_MODES = tuple(q + mode + q for q in "'\"" for mode in (
     "w", "a", "x", "wb", "ab", "xb", "wt", "at", "w+", "a+", "r+", "rb+", "r+b", "wb+", "w+b"))
 
@@ -224,13 +286,59 @@ class _Frame:
     """One level of a command being read: the command itself, a ``$( )`` or
     backtick substitution, or a double-quoted string."""
 
-    __slots__ = ("kind", "chunks", "depth", "sums")
+    __slots__ = ("kind", "chunks", "depth", "sums", "test")
 
     def __init__(self, kind: str, sums: bool = False) -> None:
         self.kind = kind
         self.chunks: list[str] = []
         self.depth = 0
         self.sums = sums   # a ``$(( ))``: a ``<<`` inside it shifts a number
+        self.test = False  # inside ``[[ ... ]]``, on this line
+
+
+def _here_word(command: str, j: int) -> tuple[str, int]:
+    """The word that ends a here-document, read from ``j``, and the place
+    after it. A quoted word may hold a space (``<<'E OF'``)."""
+    pieces: list[str] = []
+    n = len(command)
+    while j < n:
+        plain = _HERE_PLAIN.match(command, j)
+        if plain:
+            pieces.append(plain.group())
+            j = plain.end()
+            continue
+        c = command[j]
+        if c in "'\"":
+            close = command.find(c, j + 1)
+            stop = command.find("\n", j + 1)
+            if close == -1 or (stop != -1 and stop < close):
+                break
+            pieces.append(command[j + 1:close])
+            j = close + 1
+        elif c == "\\" and command[j + 1:j + 2] not in ("", "\n"):
+            pieces.append(command[j + 1])
+            j += 2
+        else:
+            break
+    return "".join(pieces), j
+
+
+def _test_opens(frame: _Frame, text: str) -> None:
+    """Note whether a ``[[`` that begins a command is open at the end of
+    ``text``. Inside one, ``|`` and ``(`` do not end a word, so a ``#`` after
+    them is not a comment."""
+    opens, closes = text.rfind("[[ "), text.rfind("]]")
+    if opens == -1 and closes == -1:
+        return
+    if opens > closes:
+        before = text[:opens].rstrip(" \t")
+        if not before and frame.chunks:
+            before = frame.chunks[-1][-24:].rstrip(" \t")
+        last = before[-24:].split()[-1:] if before else []
+        if not before or before[-1] in ";&|(\n" or (last and last[0] in _BEFORE_PROGRAM):
+            frame.test = True
+    else:
+        frame.test = False
 
 
 def _here_start(command: str, i: int, pending: list[tuple[str, bool, bool]]) -> int:
@@ -242,16 +350,15 @@ def _here_start(command: str, i: int, pending: list[tuple[str, bool, bool]]) -> 
         j += 1
     while command[j:j + 1] in (" ", "\t"):
         j += 1
-    word = _HERE_WORD.match(command, j)
-    if not word:
+    end, after = _here_word(command, j)
+    if after == j:
         return j
-    end = word.group().replace("'", "").replace('"', "").replace("\\", "")
     before = _COMMAND_BREAK.split(command[max(0, i - 300):i])[-1].split()
     while before and "=" in before[0] and not before[0].startswith("-"):
         before = before[1:]
     first = before[0].rsplit("/", 1)[-1].lower() if before else ""
     pending.append((end, strip, first in _HERE_DATA))
-    return word.end()
+    return after
 
 
 def _here_text(command: str, i: int, end: str, strip: bool) -> tuple[str, int]:
@@ -323,11 +430,25 @@ def _read_shell(command: str) -> tuple[list[str], list[str], list[str]]:
             continue
         plain = _PLAIN_COMMAND.match(command, i)
         if plain:
-            frame.chunks.append(plain.group())
+            text = plain.group()
+            if "[[" in text or "]]" in text:
+                _test_opens(frame, text)
+            frame.chunks.append(text)
             i = plain.end()
             continue
         c = command[i]
-        if c == "'":
+        if c == "}":
+            if frame.kind == "brace":
+                # The end of a ``${ }``: one word, whatever stands in it.
+                # It is also read as a command: a newer shell runs ``${ cmd; }``.
+                stack.pop()
+                inner = "".join(frame.chunks)
+                run.append(inner)
+                stack[-1].chunks.append(("${" + inner + "}").translate(_INERT_TABLE))
+            else:
+                frame.chunks.append("}")
+            i += 1
+        elif c == "'":
             close = command.find("'", i + 1)
             text = command[i + 1:] if close == -1 else command[i + 1:close]
             if close == -1 or _HAS_SPACE.search(text):
@@ -345,16 +466,45 @@ def _read_shell(command: str) -> tuple[list[str], list[str], list[str]]:
             i += 2
             escaped_to = i
         elif c == "#":
-            if i != escaped_to and (i == 0 or command[i - 1] in _WORD_STARTS):
+            if frame.kind == "brace" or (frame.test and i and command[i - 1] in "|(&<>;"):
+                frame.chunks.append("#")   # inside ``${ }`` or a ``[[ ]]`` pattern
+                i += 1
+            elif i != escaped_to and (i == 0 or command[i - 1] in _WORD_STARTS):
                 stop = command.find("\n", i)   # a comment: to the end of the line
                 i = n if stop == -1 else stop
             else:
                 frame.chunks.append("#")
                 i += 1
         elif c == "$":
-            if command[i + 1:i + 2] == "(":
+            following = command[i + 1:i + 2]
+            if following == "(":
                 stack.append(_Frame("sub", command[i + 2:i + 3] == "("))
                 i += 2
+            elif following == "{":
+                stack.append(_Frame("brace"))
+                i += 2
+            elif following == '"':
+                i += 1   # ``$"..."`` is a double-quoted string
+            elif following == "'":
+                # ``$'...'``: a backslash keeps the next character, an
+                # apostrophe included.
+                pieces: list[str] = []
+                j = i + 2
+                while j < n and command[j] != "'":
+                    run_of = _PLAIN_ANSI.match(command, j)
+                    if run_of:
+                        pieces.append(run_of.group())
+                        j = run_of.end()
+                    else:   # a backslash
+                        pieces.append(command[j + 1:j + 2])
+                        j += 2
+                text = "".join(pieces)
+                if j >= n or _HAS_SPACE.search(text):
+                    said.append(text)
+                    frame.chunks.append(_SENTENCE)
+                else:
+                    frame.chunks.append(text.translate(_INERT_TABLE))
+                i = min(n, j + 1)
             else:
                 frame.chunks.append("$")
                 i += 1
@@ -400,6 +550,7 @@ def _read_shell(command: str) -> tuple[list[str], list[str], list[str]]:
                 i += 1
         else:  # the end of a line
             frame.chunks.append("\n")
+            frame.test = False
             i += 1
             for end, strip, data in pending:
                 text, i = _here_text(command, i, end, strip)
@@ -432,31 +583,38 @@ def _is_assignment(word: str) -> bool:
     return bool(equals) and name.replace("_", "a").isalnum() and not name[:1].isdigit()
 
 
-def _after_options(words: list[str], i: int) -> int:
-    """The place of the next word that is neither an option nor ``NAME=value``."""
-    while i < len(words) and (words[i].startswith("-") or _is_assignment(words[i])):
-        i += 1
-    return i
+def _is_program(word: str) -> bool:
+    """True when a word of a command is murmurent itself: its name, a path
+    that ends in it, or ``-m`` joined to the module. An option or a
+    ``NAME=value`` that ends in the name (``--cov=src/murmurent``) is not."""
+    if word.startswith("-"):
+        return word.lower() in ("-mmurmurent", "-mmurmurent.cli")
+    return _base(word) in ("murmurent", "murmurent.cli") and not _is_assignment(word)
 
 
 def _signs(words: list[str]) -> bool:
     """True when the words of one simple command run a command that signs:
     the program, then ``loop``, then the verb, in that order, with nothing
-    between them but options."""
-    for i, word in enumerate(words):
-        if _base(word) not in ("murmurent", "murmurent.cli"):
+    between them but options and ``NAME=value``. The words are walked once,
+    remembering how far along that order they have come."""
+    seen = 0   # 0 nothing yet, 1 the program, 2 then ``loop``, 3 then ``memo``
+    for word in words:
+        if _is_program(word):
+            seen = 1
+        elif not seen or word.startswith("-") or _is_assignment(word):
             continue
-        j = _after_options(words, i + 1)
-        if j >= len(words) or words[j].lower() != "loop":
-            continue
-        j = _after_options(words, j + 1)
-        verb = words[j].lower() if j < len(words) else ""
-        if verb in ("approve", "decide"):
-            return True
-        if verb == "memo":
-            j = _after_options(words, j + 1)
-            if j < len(words) and words[j].lower() == "accept":
-                return True
+        else:
+            low = word.lower()
+            if seen == 1:
+                seen = 2 if low == "loop" else 0
+            elif seen == 2:
+                if low in ("approve", "decide"):
+                    return True
+                seen = 3 if low == "memo" else 0
+            else:
+                if low == "accept":
+                    return True
+                seen = 0
     return False
 
 
@@ -473,7 +631,7 @@ def _names_signing(text: str) -> bool:
 
 
 def _is_python(base: str) -> bool:
-    for start in ("ipython", "python"):
+    for start in ("ipython", "python", "pypy"):
         if base.startswith(start):
             return all(char.isdigit() or char == "." for char in base[len(start):])
     return False
@@ -502,14 +660,16 @@ def _hands_over(words: list[str]) -> bool:
         base = _base(word)
         if base in _HANDS_OVER or (base == "find" and runs_each):
             return True
+        if base in ("source", ".") and words[i + 1:i + 2] == ["<"]:
+            return True   # ``source <(...)``: what the other command prints is run
         if base not in _TAKE_A_STRING:
             continue
         rest = words[i + 1:i + 40]
         if base in _SHELLS:
-            if any(_flag_has(w, "c") for w in rest):
+            if any(_flag_has(w, "c") or _flag_has(w, "s") for w in rest):
                 return True
-            named = [w for w in rest if not w.startswith("-")]
-            if not named or named[0] in ("<", "<<", "<<<", _SENTENCE):
+            named = [w for w in rest if not w.startswith("-") or w == "-"]
+            if not named or named[0] in ("<", "<<", "<<<", _SENTENCE) or named[0] in _OWN_INPUT:
                 return True
         elif base in ("sudo", "doas"):
             if any(_flag_has(w, "i") or _flag_has(w, "s") or w in ("--login", "--shell")
@@ -570,35 +730,241 @@ def _path_parts(path: str, cwd: str = "") -> list[str]:
 
 
 def _record_parts(parts: list[str]) -> bool:
-    if len(parts) < 3 or "loops" not in parts[:-2]:
+    """True when the parts of a path are a loop's record. Folder and file
+    names are compared without regard to letter case: on a disk that ignores
+    case ``Loops/x/Loop.md`` is the record itself."""
+    if len(parts) < 3:
         return False
-    name = parts[-1].lower()
-    return name in _LOOP_RECORD_NAMES or (
-        name.endswith(".md") and parts[-2] in _LOOP_RECORD_FOLDERS)
+    low = [part.lower() for part in parts]
+    if "loops" not in low[:-2]:
+        return False
+    return low[-1] in _LOOP_RECORD_NAMES or (
+        low[-1].endswith(".md") and low[-2] in _LOOP_RECORD_FOLDERS)
+
+
+def _resolved(path: str, cwd: str = "") -> str:
+    """Where ``path`` leads once every link in it is followed, or "" when
+    that cannot be told. Only asks the disk about the path's own folders."""
+    try:
+        if not path or len(path) > 4096 or "\x00" in path:
+            return ""
+        return _os.path.realpath(_os.path.join(cwd or ".", path))
+    except (OSError, ValueError, RuntimeError):
+        return ""
 
 
 def _is_loop_record(path: str, cwd: str = "") -> bool:
     """True for a loop's record: ``loop.md``, ``design.md``, ``decision.md``
     or ``analysis.md``, or a ``.md`` in ``memos/`` or ``returns/``, below a
-    ``loops/<name>/`` folder."""
-    return _record_parts(_path_parts(path, cwd))
+    ``loops/<name>/`` folder. The path is judged as it is written and as it
+    leads once links are followed, so a link to a record is the record."""
+    if _record_parts(_path_parts(path, cwd)):
+        return True
+    led = _resolved(str(path or ""), cwd)
+    return bool(led) and _record_parts(_path_parts(led))
+
+
+class _Where:
+    """The folders a command line may be in as it runs: the one the session
+    is in, and one more for each ``cd`` or ``pushd`` it makes. A file named
+    without a folder is judged against each of them. ``lost`` is set when a
+    ``cd`` cannot be followed (a variable, a substitution, too many)."""
+
+    __slots__ = ("folders", "lost", "disk", "inside", "rooted")
+
+    def __init__(self, cwd: str) -> None:
+        self.folders: list[list[str]] = []
+        self.lost = False
+        self.disk = _LOOP_DISK_LIMIT
+        self.inside = False
+        self.rooted = cwd.startswith("/")   # else a file's place on the disk is not known
+        self._add(_path_parts(cwd))
+        led = _resolved(cwd) if cwd else ""
+        if led:
+            self._add(_path_parts(led))
+
+    def _add(self, parts: list[str]) -> None:
+        if parts in self.folders:
+            return
+        if len(self.folders) >= _LOOP_FOLDER_LIMIT or len(parts) > 64:
+            self.lost = True
+            return
+        self.folders.append(parts)
+        if "loops" in (part.lower() for part in parts):
+            self.inside = True
+
+    def move(self, words: list[str]) -> None:
+        """Follow a ``cd`` or ``pushd``, given the words after it."""
+        named = [w for w in words if not w.startswith("-") or w == "-"]
+        target = named[0] if named else "~"
+        if target == "-" or len(target) > 4096 or any(c in target for c in ("$", "`", _SENTENCE)):
+            self.lost = True
+            return
+        # From the latest folder, and from the first: a ``cd`` inside
+        # brackets, or a ``popd``, leaves the command where it started.
+        for base in (self.folders[-1], self.folders[0]):
+            parts = _path_parts(target) if target.startswith(("/", "~")) \
+                else _path_parts("/".join(base + [target]))
+            self._add(parts)
+
+    def _on_disk(self, parts: list[str]) -> list[str] | None:
+        """Where the path with these parts leads on the disk, when it is
+        there and leads somewhere else; a bounded number of times a command."""
+        if self.disk <= 0:
+            return None
+        self.disk -= 1
+        try:
+            path = "/" + "/".join(parts)
+            if len(path) > 4096 or "\x00" in path or not _os.path.lexists(path):
+                return None
+            led = _os.path.realpath(path)
+        except (OSError, ValueError, RuntimeError):
+            return None
+        return _path_parts(led) if led != path else None
+
+    def covers(self, word: str) -> bool:
+        """True when ``word``, in a command, names a loop's record, a pattern
+        that could match one, or a folder that holds them."""
+        if "=" in word and self._covers(word.partition("=")[2]):   # --file=PATH, of=PATH
+            return True
+        return not word.startswith("-") and self._covers(word)
+
+    def _covers(self, word: str) -> bool:
+        if not word or len(word) > 4096 or any(
+                c in word for c in ("$", "`", _SENTENCE, _REDIRECT)):
+            return False
+        low = word.lower()
+        last = low.rstrip("/").rsplit("/", 1)[-1]
+        if any(char in low for char in _GLOB):
+            return self.inside or "loops" in low.split("/")
+        bare = "/" not in word and last not in (".", "..")
+        folder_like = low.endswith("/") or last in (".", "..") or "." not in last
+        on_disk = self.disk > 0 and not word.startswith("~") and (
+            self.rooted or word.startswith("/"))
+        if not last.endswith(".md") and not (folder_like and not bare) and not on_disk:
+            return False   # in its text neither a record nor a folder, and no disk to ask
+        for base in self.folders:
+            parts = _path_parts(word) if word.startswith(("/", "~")) \
+                else _path_parts("/".join(base + [word]))
+            if _record_parts(parts):
+                return True
+            under = "loops" in (part.lower() for part in parts)
+            if under and folder_like and not bare:
+                return True
+            if not on_disk:
+                continue
+            led = self._on_disk(parts)
+            if led:   # a link: judged by where it leads
+                if _record_parts(led) or (
+                        "loops" in (part.lower() for part in led) and "." not in led[-1]):
+                    return True
+            elif under and folder_like:
+                try:   # a bare word under loops/: a folder only if the disk says so
+                    if _os.path.isdir("/" + "/".join(parts)):
+                        return True
+                except (OSError, ValueError):
+                    pass
+        return False
+
+
+def _program(words: list[str]) -> tuple[str, int]:
+    """The program of a simple command and where it stands: the first word
+    that is not a shell keyword, a wrapper such as ``sudo`` or ``timeout 5``,
+    an option or a ``NAME=value``."""
+    after_wrapper, previous = False, ""
+    for i, word in enumerate(words[:16]):
+        low = word.lower()
+        if low in _BEFORE_PROGRAM or (low == "run" and previous == "uv"):
+            after_wrapper = True
+        elif _is_assignment(word) or (after_wrapper and (
+                word.startswith("-") or word.replace(".", "").isdigit())):
+            continue
+        else:
+            return _base(word), i
+        previous = low
+    return "", len(words)
+
+
+def _only_reads(base: str, rest: list[str], where: _Where) -> bool:
+    """True when the program of a simple command, with these words after it,
+    only reads the files it is given."""
+    if base in _READERS:
+        return True
+    if base == "sed":
+        return not any(w.startswith("--in-place") or _flag_has(w, "i") for w in rest)
+    if base in ("awk", "gawk", "mawk"):
+        return not any(w in ("-i", "inplace") for w in rest)
+    if base == "find":
+        return _FIND_ACTS.isdisjoint(rest)
+    if base == "git":
+        return _git_verb(rest) in _GIT_READS
+    if base in _COPIERS or base == "scp":
+        named = [w for w in rest if not w.startswith("-") and w != _REDIRECT]
+        return not (named and where.covers(named[-1]))
+    if _is_python(base) or base == "rscript":
+        # A script saved to a file and run: what it does is not in the
+        # command's text, whatever it is handed, and the hook does not read
+        # it (a stated limit). Code given inline is read, and is not this.
+        named = [w for w in rest[:12] if not w.startswith("-")]
+        inline = any(_flag_has(w, "c") or w in ("-e", "-m") or w.startswith("-m")
+                     for w in rest[:12])
+        return not inline and bool(named) and named[0].lower().endswith((".py", ".r"))
+    return False
+
+
+def _git_verb(rest: list[str]) -> str:
+    """What ``git`` is asked to do: the first word after its own options
+    (``-C <folder>``, ``-c <setting>`` and the like)."""
+    skip = False
+    for word in rest[:12]:
+        if skip:
+            skip = False
+        elif word in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            skip = True
+        elif not word.startswith("-"):
+            return word.lower()
+    return ""
+
+
+def _names_and_writes(commands: list[list[str]], said: list[str], handed: list[str],
+                      cwd: str) -> bool:
+    """In a command line that names a stamp key: True when a simple command
+    names a loop's record and is not a program that only reads, or sends its
+    output into a record. The folder each command runs in is followed through
+    ``cd`` and ``pushd`` from the session's own; after a ``cd`` that cannot be
+    followed, anything that looks like a write is refused."""
+    where = _Where(cwd)
+    for words in commands:
+        base, at = _program(words)
+        rest = words[at + 1:]
+        if base in ("cd", "pushd"):
+            where.move(rest)
+            continue
+        if where.lost and _writes_record(words, said, True):
+            return True
+        targets = [rest[i + 1] for i, w in enumerate(rest[:-1]) if w == _REDIRECT]
+        if any(not w.startswith(_DUPLICATE) and where.covers(w) for w in targets):
+            return True
+        if not _only_reads(base, rest, where) and any(where.covers(w) for w in rest):
+            return True
+    return where.lost and any(_text_writes(text) for text in handed)
 
 
 def _names_record(text: str, cwd: str) -> bool:
     """True when a command names a loop's record: a ``loops`` folder, in the
     command or as the folder the session is in, and the name of a record (or
     a pattern that could match one)."""
-    here = _path_parts(cwd)
+    here = [part.lower() for part in _path_parts(cwd)]
     in_loops = "loops" in here
     in_folder = any(part in _LOOP_RECORD_FOLDERS for part in here)
     named = False
     for token in _TOKEN_SPLIT.split(text):
-        if "/" not in token and "." not in token and token != "loops":
+        if "/" not in token and "." not in token and token.lower() != "loops":
             continue   # neither a path nor a file's name
-        parts = token.split("/")
+        parts = token.lower().split("/")
         if "loops" in parts:
             in_loops = True
-        last = parts[-1].lower()
+        last = parts[-1]
         pattern = any(char in last for char in _GLOB)
         if last in _LOOP_RECORD_NAMES:
             named = True
@@ -619,7 +985,7 @@ def _under_loops(word: str, inside: bool) -> bool:
     name with a space) counts as one."""
     if not word or _SENTENCE in word or "$" in word:
         return True
-    if "loops" in word.split("/"):
+    if "loops" in word.lower().split("/"):
         return True
     return inside and not word.startswith(("/", "~"))
 
@@ -664,8 +1030,9 @@ def _writes_record(words: list[str], said: list[str], inside: bool) -> bool:
                     any(">" in text or "system" in text for text in said):
                 return True
         elif base == "git":
-            if rest[:1] in (["apply"], ["am"]) or rest[:2] in (["stash", "pop"],
-                                                               ["stash", "apply"]):
+            verb = _git_verb(rest)
+            if verb in ("apply", "am") or (
+                    verb == "stash" and ("pop" in rest[:12] or "apply" in rest[:12])):
                 return True
     return False
 
@@ -703,22 +1070,95 @@ def _loop_command_signs(command: str, cwd: str = "") -> bool:
                 ("loop_return" in bare and _LOOP_ACCEPT_CODE.search(bare)) or \
                 ("loop_ops" in bare and _LOOP_STAMP_CODE.search(bare)):
             return True
-    if _names_stamp_key(lowered) and _names_record(joined, cwd):
-        inside = "loops" in _path_parts(cwd) or any(
-            len(words) > 1 and words[0] in ("cd", "pushd") and "loops" in words[1].split("/")
-            for words in commands)
+    if not _names_stamp_key(lowered):
+        return False
+    if _names_record(joined, cwd):
+        inside = "loops" in (part.lower() for part in _path_parts(cwd)) or any(
+            len(words) > 1 and words[0] in ("cd", "pushd")
+            and "loops" in words[1].lower().split("/") for words in commands)
         if any(_writes_record(words, said, inside) for words in commands):
             return True
         if any(_text_writes(text) for text in handed):
             return True
-    return False
+    return _names_and_writes(commands, said, handed, cwd)
 
 
-def _loop_stamps(text: str) -> tuple[dict[str, str], str]:
+class _Unlike:
+    """A stamp value that is not text, a number or a date. It is never
+    looked into, and it is equal to nothing, itself included."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        return False
+
+    def __ne__(self, other: object) -> bool:
+        return True
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+def _stamp_mark(value: Any) -> Any:
+    """None for a stamp line that is empty (nothing, or an empty text), else
+    something to compare it by. Decided by the value's kind and length only:
+    the value is never turned into text and never walked, because a small
+    text can stand for an enormous value."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value if value.strip() else None
+    if isinstance(value, (bool, int, float, _datetime.date)):
+        return (type(value).__name__, value)
+    return _Unlike()
+
+
+def _front_shape(front: str) -> str:
+    """Whether the top part of a record may be handed to the YAML reader:
+    ``ok``, ``aliases`` (it uses an anchor or an alias) or ``unreadable``
+    (it is too large, nests too deep, or cannot be cut into YAML's own
+    words). Nothing is built from the text here; it is only cut into words,
+    so the time taken grows with its length and no faster."""
+    if len(front) > _LOOP_FRONT_LIMIT:
+        return "unreadable"
+    opened = 0
+    for char in front:
+        if char in "[{":
+            opened += 1
+            if opened > _LOOP_BRACKET_LIMIT:
+                return "unreadable"
+        elif char in "]}" and opened:
+            opened -= 1
+    for line in front.split("\n"):
+        if len(line) - len(line.lstrip(" \t")) > _LOOP_INDENT_LIMIT:
+            return "unreadable"
+    import yaml
+    from yaml import tokens as kinds
+    deeper = (kinds.BlockMappingStartToken, kinds.BlockSequenceStartToken,
+              kinds.FlowMappingStartToken, kinds.FlowSequenceStartToken)
+    shallower = (kinds.BlockEndToken, kinds.FlowMappingEndToken, kinds.FlowSequenceEndToken)
+    depth = 0
+    for token in yaml.scan(front, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+        if isinstance(token, (kinds.AnchorToken, kinds.AliasToken)):
+            return "aliases"
+        if isinstance(token, deeper):
+            depth += 1
+            if depth > _LOOP_DEPTH_LIMIT:
+                return "unreadable"
+        elif isinstance(token, shallower):
+            depth -= 1
+    return "ok"
+
+
+def _loop_stamps(text: str) -> tuple[dict[str, Any], str]:
     """The filled-in stamp lines of a record's text, as murmurent's own
     reader of records finds them, and how the reading went: ``read``,
     ``none`` (the text has no top part between ``---`` lines, so murmurent
-    reads no stamp from it) or ``unreadable``."""
+    reads no stamp from it), ``aliases`` (the top part uses a YAML anchor or
+    alias, which a record does not) or ``unreadable``.
+
+    The top part is loaded only after ``_front_shape`` has bounded it: by
+    size, by depth and by the absence of aliases. That bounds the load
+    whatever the text says."""
     try:
         from ..core.frontmatter import parse_text, split_frontmatter
         if text.startswith("\ufeff"):
@@ -726,17 +1166,19 @@ def _loop_stamps(text: str) -> tuple[dict[str, str], str]:
         front, _ = split_frontmatter(text)
         if front is None:
             return {}, "none"
-        if len(front) > _LOOP_FRONT_LIMIT:
-            return {}, "unreadable"
+        shape = _front_shape(front)
+        if shape != "ok":
+            return {}, shape
         meta = parse_text(text).meta
-    except Exception:  # noqa: BLE001 - whatever the reader cannot read
+        found: dict[str, Any] = {}
+        if isinstance(meta, dict):
+            for key in _LOOP_STAMP_KEYS:
+                mark = _stamp_mark(meta.get(key))
+                if mark is not None:
+                    found[key] = mark
+        return found, "read"
+    except (Exception, RecursionError, MemoryError):  # noqa: BLE001 - whatever cannot be read
         return {}, "unreadable"
-    found: dict[str, str] = {}
-    for key in _LOOP_STAMP_KEYS:
-        value = meta.get(key) if isinstance(meta, dict) else None
-        if value and str(value).strip():
-            found[key] = str(value)
-    return found, "read"
 
 
 def _value_state(rest: str) -> str:
@@ -808,14 +1250,19 @@ def _loop_record_text(path: str, cwd: str) -> tuple[str | None, bool]:
         return None, False
 
 
-def _loop_text_signs(after: str, had: dict[str, str]) -> str:
+def _loop_text_signs(after: str, had: dict[str, Any]) -> str:
     """``signs`` when a record's text holds a stamp value that ``had`` does
     not, ``unreadable`` when that cannot be told and the text names a stamp
-    key, else ""."""
+    key, ``aliases`` when its top part uses a YAML anchor or alias, else ""."""
     stamps, state = ({}, "unreadable") if len(after) > _LOOP_TEXT_LIMIT else _loop_stamps(after)
+    if state == "aliases":
+        return state
     if state == "unreadable":
         return "unreadable" if "approved" in after.lower() else ""
-    return "signs" if any(value != had.get(key) for key, value in stamps.items()) else ""
+    for key, value in stamps.items():
+        if key not in had or value != had[key]:
+            return "signs"
+    return ""
 
 
 def _loop_write_signs(args: dict[str, Any], path: str, cwd: str) -> str:
@@ -829,26 +1276,41 @@ def _loop_edit_signs(tool: str, args: dict[str, Any], path: str, cwd: str) -> st
     edit is made on a copy of its text, and the stamps murmurent would read
     before and after are compared: any spelling YAML accepts is seen, and so
     is a new text that is only the end of a line (``_by: '@lead'``). Where it
-    cannot be read, each new text is judged alone, line by line."""
+    cannot be read, each new text is judged alone, line by line. Where there
+    is no record and the edit makes one, its text is judged as a Write."""
     listed = args.get("edits")
     edits = [args] if tool == "Edit" else \
         [e for e in listed if isinstance(e, dict)] if isinstance(listed, list) else []
     changes = [(str(e.get("old_string") or ""), str(e.get("new_string") or ""),
                 bool(e.get("replace_all"))) for e in edits]
     new = [text for _, text, _ in changes] + [str(args.get("new_source") or "")]
+    if len(edits) > _LOOP_EDIT_LIMIT:
+        return "unreadable"
     before, large = (None, False) if tool == "NotebookEdit" or not changes \
         else _loop_record_text(path, cwd)
-    if large:
+    if large or any(len(text) > _LOOP_TEXT_LIMIT for text in new):
         return "unreadable" if any("approved" in text.lower() for text in new) else ""
-    if before is not None:
+    had: dict[str, Any] = {}
+    state = "read"
+    if before is None and tool != "NotebookEdit" and changes and not changes[0][0]:
+        # No record there and nothing to replace: the edit makes the file.
+        # Its new text is the whole record, judged as a Write of it, after
+        # any further edits of the same call.
+        before, changes = changes[0][1], changes[1:]
+    elif before is not None:
         had, state = _loop_stamps(before)
+    if before is not None:
         after = before
         for old, text, every in changes:
             if not old or old not in after:
                 break
+            # The size the text would have, worked out before it is made.
+            times = after.count(old) if every else 1
+            if len(after) + times * (len(text) - len(old)) > _LOOP_TEXT_LIMIT:
+                return "unreadable"
             after = after.replace(old, text) if every else after.replace(old, text, 1)
         else:
-            if state != "unreadable":
+            if state in ("read", "none"):
                 return _loop_text_signs(after, had)
     return "signs" if any(_piece_fills(text, True) for text in new) else ""
 
@@ -856,19 +1318,24 @@ def _loop_edit_signs(tool: str, args: dict[str, Any], path: str, cwd: str) -> st
 def _evaluate_loop(tool: str, args: dict[str, Any], cwd: str = "") -> dict[str, Any] | None:
     """A refusal for a tool call that would sign a loop's record, else None."""
     signs = ""
-    if tool == "Write":
-        path = str(args.get("file_path") or "")
-        if _is_loop_record(path, cwd):
-            signs = _loop_write_signs(args, path, cwd)
-    elif tool in ("Edit", "MultiEdit", "NotebookEdit"):
-        path = str(args.get("file_path") or args.get("notebook_path") or "")
-        if _is_loop_record(path, cwd):
-            signs = _loop_edit_signs(tool, args, path, cwd)
-    elif tool == "Bash":
-        signs = "signs" if _loop_command_signs(str(args.get("command") or ""), cwd) else ""
+    try:
+        if tool == "Write":
+            path = str(args.get("file_path") or "")
+            if _is_loop_record(path, cwd):
+                signs = _loop_write_signs(args, path, cwd)
+        elif tool in ("Edit", "MultiEdit", "NotebookEdit"):
+            path = str(args.get("file_path") or args.get("notebook_path") or "")
+            if _is_loop_record(path, cwd):
+                signs = _loop_edit_signs(tool, args, path, cwd)
+        elif tool == "Bash":
+            signs = "signs" if _loop_command_signs(str(args.get("command") or ""), cwd) else ""
+    except (MemoryError, RecursionError):
+        # A call that cannot be judged within the memory there is: refused.
+        signs = "unreadable"
     if not signs:
         return None
-    return {"decision": DENY, "reason": LOOP_UNREADABLE_WHY if signs == "unreadable" else LOOP_WHY}
+    return {"decision": DENY, "reason": {"unreadable": LOOP_UNREADABLE_WHY,
+                                         "aliases": LOOP_ALIAS_WHY}.get(signs, LOOP_WHY)}
 
 
 # ---- end of the lab-in-the-loop block ----------------------------------------------------

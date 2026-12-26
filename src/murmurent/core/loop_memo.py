@@ -585,16 +585,14 @@ def closed_memo_findings(memo: Memo, state: MemoState, where: str) -> list[_lr.F
     try:
         from . import loop_return as _ret
         changed = _ret.changed_since_return(memo)
-        ret = _ret.live_return(memo)
-        then = ret.fact("signed_parts") if ret else None
+        then = _ret.signed_parts_then(memo)
     except ImportError:
         changed = then = None
     # Only a stamp that is itself intact earns the note: it must be the
-    # fingerprint of what the return recorded as signed, by someone who may
+    # fingerprint of what a return recorded as signed, by someone who may
     # sign this memo. A stamp typed over by hand is a problem in any state.
     may = [memo.loop.project.lead] if memo.outside else memo.loop.designated
     intact = isinstance(then, dict) \
-        and str(memo.meta.get(_ops.STAMP_KEYS[2]) or "") == _lr.sha_text(_lr.canonical(then)) \
         and _lr.handle_key(memo.meta.get(_ops.STAMP_KEYS[0])) in {_lr.handle_key(h) for h in may}
     if intact and changed is not None and "memo" not in changed:
         what = " and ".join({"format": "the assay format file",

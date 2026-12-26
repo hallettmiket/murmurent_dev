@@ -1177,3 +1177,65 @@ def test_a_format_changed_after_a_return_was_filed(world):
     copy.write_text(shipped.path.read_text(encoding="utf-8") + "\n# SYNTHETIC: a later remark\n",
                     encoding="utf-8")
     assert ret.recheck(ret.live_return(memo(world, memo_id))) == []
+
+
+def _later_remark(world):
+    """A project copy of the shipped format with one remark added: another
+    file, so another fingerprint, and the same rules."""
+    from murmurent.core import assay_format as af
+    shipped = af.require_format("plate_viability", world.repo, None)
+    copy = world.repo / af.PROJECT_FORMAT_DIR / "plate_viability.yaml"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(shipped.path.read_text(encoding="utf-8") + "\n# SYNTHETIC: a later remark\n",
+                    encoding="utf-8")
+    return copy
+
+
+def test_following_the_advice_after_a_format_changed_lets_the_cycle_go_on(world):
+    """The message says: put the format back, or file the table again as a
+    correction. After the second, the correction is the standing return and
+    the only one checked again; the return it replaced is kept as filed and
+    its table is not read, and the memo's signature, which covered the format
+    as it was, is a note and not a problem."""
+    signed_design(world)
+    memo_id = returned(world, "ok")
+    _later_remark(world)
+    refused = world.run("memo", "accept", memo_id, user="member")
+    assert refused.exit_code != 0 and "--supersedes 1" in refused.output
+    world.ok("return", memo_id, str(table_for(world, memo_id, "ok")),
+             "--original", str(original_file(world)), "--report", str(report_file(world)),
+             "--supersedes", "1", "--reason", "SYNTHETIC: the format file was changed",
+             user="bench")
+    world.ok("memo", "accept", memo_id, user="member")
+    first, second = ret.returns_of(memo(world, memo_id))
+    assert ret.replaced_returns(memo(world, memo_id)) == {1: 2}
+    assert ret.recheck(first) and ret.not_as_filed(first) == []   # asked alone it would differ
+    assert ret.not_as_filed(second) == [] and ret.acceptance_sign(second).valid
+    assert ret.returns_not_in_order(world.loop(), 1) == []
+    code, said = check_exit(world)
+    assert code == 0, said
+    assert "return 1 was replaced by return 2" in said
+    assert "the assay format file changed after this memo's result came back" in said
+    assert "signature is changed" not in said and f"{memo_id}_r1.md" not in said
+    world.ok("analyze", LOOP, user="member")
+
+
+def test_a_return_that_was_replaced_is_still_one_that_was_filed(world):
+    """Its table is not read again, and everything else about it is checked
+    as before: the line the filing command wrote, and each file's fingerprint."""
+    signed_design(world)
+    memo_id = returned(world, "failed")
+    world.ok("return", memo_id, str(table_for(world, memo_id, "ok", name="SYNTHETIC_result_2.csv")),
+             "--original", str(original_file(world, "SYNTHETIC_reader_export_2.txt")),
+             "--report", str(report_file(world)), "--supersedes", "1",
+             "--reason", "SYNTHETIC: the first file was the wrong plate", user="bench")
+    assert check_exit(world)[0] == 0
+    first = ret.returns_of(memo(world, memo_id))[0]
+    # the memo's history line for return 1 goes: nobody filed it
+    kept = [ln for ln in memo(world, memo_id).history
+            if not (isinstance(ln, dict) and ln.get("return") == 1)]
+    assert len(kept) == len(memo(world, memo_id).history) - 1
+    _front(memo_file(world, memo_id), history=kept)
+    again = ret.returns_of(memo(world, memo_id))[0]
+    assert first.k == again.k == 1
+    assert any("has no line in the memo's history" in s for s in ret.not_as_filed(again))
