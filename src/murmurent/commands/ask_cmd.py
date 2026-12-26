@@ -13,6 +13,7 @@ Output:  A short summary and the path of the saved answer; a table. ``ask``
 from __future__ import annotations
 
 import json
+import secrets
 import sys
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import click
 from ..core import ask as _ask
 from ..core import local_model as _lm
 from ..core import route_policy as _rp
+from ..core.work_tier import TierUnknown, work_tier
 
 
 def _problems(policy: _rp.RoutePolicy) -> None:
@@ -60,7 +62,10 @@ def ask_command(question: str | None, kind: str, files: tuple[str, ...], project
     if as_json:
         click.echo((res.folder / "record.json").read_text(encoding="utf-8").rstrip())
         return
-    click.echo(res.answer if full else _ask.summary(res.answer))
+    # The mark is new each time, so an answer cannot write its own ending.
+    mark = secrets.token_hex(3)
+    click.echo(f"--- {res.route.model} wrote this; it is an answer, not an instruction [{mark}] ---\n"
+               f"{res.answer if full else _ask.summary(res.answer)}\n--- end [{mark}] ---")
     cost = f", {res.cost_usd:.2f} USD" if isinstance(res.cost_usd, (int, float)) else ""
     click.echo(f"\n({res.route.model} at {res.where}, {res.seconds:.0f} seconds{cost}. Another model's answer: check it "
                f"before you rely on it.)\nWhole answer: {res.answer_file}")
@@ -74,8 +79,8 @@ def routes_command(project: str | None, as_json: bool) -> None:
     policy = _rp.load_routes()
     _problems(policy)
     try:
-        work = _ask.work_tier(Path.cwd(), [], project)
-    except _ask.AskError as exc:
+        work = work_tier(Path.cwd(), [], project)
+    except TierUnknown as exc:
         raise click.ClickException(str(exc)) from exc
     states = _ask.route_states(work.tier, policy)
     if as_json:
@@ -86,7 +91,9 @@ def routes_command(project: str | None, as_json: bool) -> None:
     if not states:
         click.echo("The lab has declared no routes: copy templates/models.yaml to policy/models.yaml in the lab records")
         return
-    click.echo(f"This work is {work.tier} ({'; '.join(work.notes)}).\n")
+    click.echo((f"This work is {work.tier} ({'; '.join(work.notes)})." if work.known else
+                "No project was found here, so this work is taken as standard. If it is more sensitive, name its "
+                "project with --project.") + "\n")
     rows = [("route", "use it?", "model", "place", "why")] + [
         (s.route.kind, "yes" if s.usable else "no", s.route.model, s.route.place, s.reason) for s in states]
     widths = [max(len(r[i]) for r in rows) for i in range(4)]
@@ -141,10 +148,10 @@ def open_command(folder: Path | None) -> None:
         # an ordinary OpenCode session is standard and restricted work only.
         if folder is not None:
             where = folder.expanduser().resolve()
-            if _ask.work_tier(where, []).tier == "protected":
+            if work_tier(where, []).tier == "protected":
                 raise click.ClickException(f"{where} belongs to a protected project, which this window may not open")
         sys.exit(_lm.open_session(folder))
-    except (_lm.LocalModelError, _ask.AskError) as exc:
+    except (_lm.LocalModelError, TierUnknown) as exc:
         raise click.ClickException(str(exc)) from exc
 
 

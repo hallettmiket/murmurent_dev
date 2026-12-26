@@ -27,8 +27,8 @@ from murmurent.core import launcher as L
 from murmurent.core import local_model as M
 from murmurent.core import repo as R
 from murmurent.core import route_policy as P
+from murmurent.core import work_tier as W
 from murmurent.core.harness_opencode import SUBAGENT_DEPTH, OpenCodeProfile, with_depth
-from murmurent.core.harness_policy import Installed
 
 SERVER = '''#!{py}
 import http.server, json, os, sys, time
@@ -50,7 +50,8 @@ OPENCODE = '''#!{py}
 import json, os, sys, time, pathlib
 seen = {{"argv": sys.argv[1:], "stdin": "" if sys.stdin.isatty() else sys.stdin.read(), "cwd": os.getcwd(),
         "files": sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file()),
-        "config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{{}}")),
+        "config": json.loads(pathlib.Path(os.environ["XDG_CONFIG_HOME"], "opencode", "opencode.json").read_text()),
+        "settings": sorted(p.name for p in pathlib.Path(os.environ["XDG_CONFIG_HOME"], "opencode").iterdir()),
         "env": sorted(os.environ)}}
 pathlib.Path({seen!r}).write_text(json.dumps(seen))
 mode = pathlib.Path({mode!r}).read_text() if pathlib.Path({mode!r}).exists() else ""
@@ -83,7 +84,7 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     for name, text in (("llama-server", SERVER), ("opencode", OPENCODE)):
         (bin_ / name).write_text(text.format(py=sys.executable, seen=str(seen), mode=str(mode)))
         (bin_ / name).chmod(0o755)
-    monkeypatch.setattr(OpenCodeProfile, "installed", lambda self, home: Installed(True, "in place"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.chdir(work)
     (tmp_path / "Inkling-2-Mini-Q4_K_M.gguf").write_text("weights")
     return SimpleNamespace(tmp=tmp_path, home=home, work=work, port=_free_port(), mode=mode, bin=bin_,
@@ -100,15 +101,19 @@ def _policy(**kw) -> P.RoutePolicy:
     return P.RoutePolicy(routes={route["kind"]: P.Route(**route)})
 
 
-def _project(here: SimpleNamespace, name: str, tier: str, monkeypatch) -> Path:
-    from murmurent.core import cert_projects as cp
-
-    old = cp.get
-    monkeypatch.setattr(cp, "get", lambda n, env=None: SimpleNamespace(name=n, sensitivity=tier) if n == name else old(n, env))
+def _project(here: SimpleNamespace, name: str, tier: str, *, repos: tuple[str, ...] = (), extra: str = "") -> Path:
+    """A project's record in the lab's records, and its repository."""
+    listed = "".join(f"  - {{name: {r}, role: code}}\n" for r in (repos or (name,)))
+    (here.tmp / "lab" / "cert_projects" / f"{name}.md").write_text(
+        f"---\nproject: {name}\nstatus: active\nsensitivity: {tier}\nrepos:\n{listed}{extra}---\n")
     repo = here.tmp / "repos" / name
     repo.mkdir(parents=True)
     (repo / ".murmurent.yaml").write_text(f"project: {name}\n")
     return repo
+
+
+def _tier(folder: Path, *files: Path, project: str | None = None) -> str:
+    return W.work_tier(folder, [(f.resolve(), f.read_bytes()) for f in files], project).tier
 
 
 # --- the model on this computer ---------------------------------------------
@@ -211,15 +216,63 @@ def test_open_uses_only_this_computer_and_stops_the_server(here) -> None:
     assert "OPENCODE_CONFIG_PROJECT_DISABLE" in seen["env"] and M.serving(m) is None
 
 
-def test_open_refuses_without_the_guard_and_in_a_protected_project(here, monkeypatch) -> None:
+def test_open_refuses_a_protected_project_and_its_data(here) -> None:
     _model(here)
-    repo = _project(here, "ward", "protected", monkeypatch)
-    r = CliRunner().invoke(cli, ["local-model", "open", str(repo)])
-    assert r.exit_code == 1 and "protected" in r.output
-    monkeypatch.setattr(OpenCodeProfile, "installed", lambda self, home: Installed(False, "no governance plugin"))
-    with pytest.raises(M.LocalModelError, match="no governance plugin"):
-        M.open_session()
+    repo = _project(here, "ward", "protected")
+    data = here.tmp / "data" / "immutable" / "ward"
+    data.mkdir(parents=True)
+    for folder in (repo, data, data.parent):
+        r = CliRunner().invoke(cli, ["local-model", "open", str(folder)])
+        assert r.exit_code == 1 and "protected" in r.output, folder
     assert not here.seen_file.exists()
+
+
+def test_the_window_uses_none_of_the_members_opencode_settings(here, monkeypatch) -> None:
+    _model(here)
+    mine = here.home / ".config" / "opencode"
+    mine.mkdir(parents=True)
+    (mine / "opencode.json").write_text('{"providers": {"this_computer": {"models": {"x": {}}}}}')
+    (here.home / ".config" / "git").mkdir()
+    for var in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"):
+        monkeypatch.setenv(var, "/elsewhere")
+    M.open_session(say=lambda _t: None)
+    seen = here.seen()
+    assert seen["settings"] == ["AGENTS.md", "agents", "opencode.json", "plugins"]
+    assert not {e for e in seen["env"] if e.startswith("OPENCODE_")} - {"OPENCODE_CONFIG_PROJECT_DISABLE"}
+    assert json.loads((mine / "opencode.json").read_text())["providers"]["this_computer"]["models"] == {"x": {}}
+    assert not list((here.home / ".murmurent/local_model").glob("session_*"))
+
+
+def test_a_port_of_another_account_is_never_asked(here, monkeypatch) -> None:
+    m = _model(here)
+    p = subprocess.Popen(m.command())
+    try:
+        while M.serving(m) is None:
+            time.sleep(0.05)
+        assert M.is_mine(m.port) and not M.is_mine(_free_port())
+        monkeypatch.setattr(M, "is_mine", lambda port: False)
+        with pytest.raises(M.LocalModelError, match="another account"), M.in_use(m):
+            pass
+        monkeypatch.setattr(M, "load", lambda: None)
+        from murmurent.core import model_bridge as mb
+        monkeypatch.setattr(mb, "machine_model", lambda: {"url": m.url})
+        assert "another account" in A.target_for(_policy().routes["laptop"]).problem
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_a_second_session_in_another_time_zone_sees_the_first(here, monkeypatch) -> None:
+    born = M._born(os.getpid())
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    assert born and M._born(os.getpid()) == born
+
+
+def test_the_model_server_is_not_given_other_services_keys(here, monkeypatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "x")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    env = M._server_environment()
+    assert "GH_TOKEN" not in env and env["CUDA_VISIBLE_DEVICES"] == "0" and "PATH" in env
 
 
 # --- asking -----------------------------------------------------------------
@@ -247,14 +300,14 @@ def test_ask_refuses_work_more_sensitive_than_the_route_and_names_the_others(her
     _model(here)
     policy = _policy(data=("standard",))
     policy.routes["other"] = P.Route("other", "opencode", "m", "this_computer", ("standard", "restricted"))
-    monkeypatch.chdir(_project(here, "secretish", "restricted", monkeypatch))
+    monkeypatch.chdir(_project(here, "secretish", "restricted"))
     with pytest.raises(A.AskError, match="this is restricted.*Routes that take restricted work: other"):
         A.ask("laptop", "q", policy=policy)
     assert not here.seen_file.exists()
 
 
-def test_a_files_own_project_counts_from_anywhere(here, monkeypatch) -> None:
-    repo = _project(here, "ward", "protected", monkeypatch)
+def test_a_files_own_project_counts_from_anywhere(here) -> None:
+    repo = _project(here, "ward", "protected")
     (repo / "t.txt").write_text("x")
     (here.work / "link.txt").symlink_to(repo / "t.txt")
     note = here.work / "n.md"
@@ -263,29 +316,143 @@ def test_a_files_own_project_counts_from_anywhere(here, monkeypatch) -> None:
     data.parent.mkdir(parents=True)
     data.write_text("1\n")
     for f in (repo / "t.txt", here.work / "link.txt", note, data):
-        assert A.work_tier(here.work, [f.resolve()]).tier == "protected", f
+        assert _tier(here.work, f) == "protected", f
+    for folder in (data.parent, data.parents[1]):
+        assert _tier(folder) == "protected"
     stray = here.tmp / "data" / "append_only" / "unknown" / "r.csv"
     stray.parent.mkdir()
     stray.write_text("1\n")
-    with pytest.raises(A.AskError, match="no project"):
-        A.work_tier(here.work, [stray])
+    with pytest.raises(W.TierUnknown, match="no project"):
+        _tier(here.work, stray)
 
 
-def test_naming_a_project_never_lowers_the_tier(here, monkeypatch) -> None:
-    repo = _project(here, "ward", "protected", monkeypatch)
-    _project(here, "open", "standard", monkeypatch)
-    assert A.work_tier(repo, [], "open").tier == "protected"
-    with pytest.raises(A.AskError, match="no record"):
-        A.work_tier(here.work, [], "nosuch")
+def test_naming_a_project_never_lowers_the_tier(here) -> None:
+    repo = _project(here, "ward", "protected")
+    _project(here, "open", "standard")
+    assert _tier(repo, project="open") == "protected"
+    with pytest.raises(W.TierUnknown, match="no record"):
+        _tier(here.work, project="nosuch")
 
 
-def test_unreadable_records_are_refused_not_taken_as_standard(here, monkeypatch) -> None:
-    from murmurent.core import cert_projects as cp
+def test_the_most_sensitive_of_several_owners_decides(here) -> None:
+    _project(here, "ward", "protected", repos=("shared",))
+    _project(here, "open", "standard", repos=("shared",))
+    shared = here.tmp / "repos" / "shared"
+    (shared / ".git").mkdir(parents=True)       # and it has no marker file
+    assert _tier(shared) == "protected"
 
-    repo = _project(here, "p", "standard", monkeypatch)
-    monkeypatch.setattr(cp, "get", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
-    with pytest.raises(A.AskError, match="could not be read"):
-        A.work_tier(repo, [])
+
+def test_a_folder_a_protected_project_names_as_its_own_counts(here) -> None:
+    _project(here, "ward", "protected", extra="data_folders: [immutable/plainp/cohort]\n")
+    _project(here, "plainp", "standard")
+    f = here.tmp / "data" / "immutable" / "plainp" / "cohort" / "a.csv"
+    f.parent.mkdir(parents=True)
+    f.write_text("1\n")
+    assert _tier(here.work, f) == "protected"
+
+
+def test_what_cannot_be_read_is_refused_and_never_standard(here) -> None:
+    repo = _project(here, "p", "standard")
+    assert _tier(repo) == "standard"
+    marker = repo / ".murmurent.yaml"
+    for text in ("a: [1\n", "sensitivity: protectd\n", "sensitivity: ''\n", "- x\n"):
+        marker.write_text(text)
+        with pytest.raises(W.TierUnknown):
+            _tier(repo)
+    marker.write_text("project: p\n")
+    (here.tmp / "lab" / "cert_projects" / "other.md").write_text("---\nproject: [\n---\n")
+    with pytest.raises(W.TierUnknown, match="could not be read"):
+        _tier(repo)
+
+
+@pytest.mark.parametrize("head", [
+    b"---\ntitle: caf\xe9\nsensitivity: protected\n---\n", b"---\ntitle: a: b: [\nsensitivity: clinical\n---\n",
+    b"\xef\xbb\xbf---\r\nsensitivity: 'Protected'  # note\r\n---\r\n", b"---\nsensitivity: protected\n",
+    b"---\nsensitivity: standard\nsensitivity: protected\n---\n"])
+def test_a_note_that_says_protected_is_believed_however_it_is_written(here, head) -> None:
+    f = here.work / "n.txt"
+    f.write_bytes(head)
+    assert _tier(here.work, f) == "protected"
+    f.write_bytes(b"---\nsensitivity: protectd\n---\n")
+    with pytest.raises(W.TierUnknown):
+        _tier(here.work, f)
+
+
+def test_data_is_known_without_the_data_root_setting(here, monkeypatch) -> None:
+    monkeypatch.delenv("MURMURENT_DATA_ROOT")
+    monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
+    f = here.tmp / "data" / "immutable" / "x" / "a.csv"
+    f.parent.mkdir(parents=True)
+    f.write_text("1\n")
+    with pytest.raises(W.TierUnknown, match="no project"):
+        _tier(here.work, f)
+
+
+def test_protected_work_is_refused_whatever_the_route_says(here, monkeypatch) -> None:
+    _model(here)
+    monkeypatch.chdir(_project(here, "ward", "protected"))
+    with pytest.raises(A.AskError, match="does not take protected"):
+        A.ask("laptop", "q", policy=_policy(data=("standard", "restricted", "protected")))
+    assert not A.route_states("protected", _policy(data=("protected",)))[0].usable
+
+
+def test_a_file_is_read_once_and_a_swap_is_refused(here, monkeypatch) -> None:
+    _model(here)
+    f = here.work / "a.txt"
+    f.write_text("harmless")
+    (here.work / "secret").write_text("the password file")
+    real = A.target_for
+
+    def swap(route):
+        f.unlink()
+        f.symlink_to(here.work / "secret")
+        return real(route)
+
+    monkeypatch.setattr(A, "target_for", swap)
+    sent = {}
+    run = A._run
+    monkeypatch.setattr(A, "_run", lambda cmd, cwd, *a: sent.update(
+        {p.name: p.read_text() for p in (cwd / "files").iterdir()}) or run(cmd, cwd, *a))
+    A.ask("laptop", "q", files=["a.txt"], policy=_policy())
+    assert sent == {"01_a.txt": "harmless"}
+    os.mkfifo(here.work / "pipe")
+    with pytest.raises(A.AskError, match="not a file"):
+        A._read_files(["pipe"], here.work)
+
+
+def test_only_what_is_needed_is_passed_on(here, monkeypatch) -> None:
+    for k in ("GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "MURMURENT_SLACK_TOKEN"):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    c = P.Route("c", "claude_code", "claude-opus-5-6", "anthropic_cloud", ("standard",), "adversary")
+    env = A._environment(c, A.Target(program="claude"), "", here.tmp)
+    assert not {"GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
+                "MURMURENT_SLACK_TOKEN"} & set(env)
+    assert env["ANTHROPIC_API_KEY"] == "k"
+    _model(here)
+    A.ask("laptop", "q", policy=_policy())
+    assert not {"ANTHROPIC_API_KEY", "GH_TOKEN"} & set(here.seen()["env"])
+
+
+def test_being_told_to_stop_leaves_nothing_running(here) -> None:
+    m = _model(here)
+    here.mode.write_text("hang")
+    (here.tmp / "models.yaml").write_text(
+        "routes:\n  laptop: {harness: opencode, model: inkling-2-mini, place: this_computer, data: [standard]}\n")
+    env = {**os.environ, "PYTHONPATH": str(Path(M.__file__).parents[2]),
+           "MURMURENT_MODELS_FILE": str(here.tmp / "models.yaml")}
+    p = subprocess.Popen([sys.executable, "-m", "murmurent.cli", "ask", "--route", "laptop", "q"], env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    end = time.monotonic() + 30
+    while not here.seen_file.exists() and time.monotonic() < end:
+        time.sleep(0.1)
+    assert here.seen_file.exists()
+    p.terminate()
+    p.communicate(timeout=30)
+    assert M.serving(m) is None
+    left = subprocess.run(["pgrep", "-f", str(here.bin / "opencode")], capture_output=True, text=True, check=False)
+    assert left.stdout == ""
+    assert not list((here.home / ".murmurent" / "asks").rglob(".working_*"))
 
 
 @pytest.mark.parametrize("setup,why", [
@@ -331,8 +498,9 @@ def test_a_server_elsewhere_is_not_this_computer(here, monkeypatch) -> None:
 
 def test_claude_is_asked_with_reading_tools_only(here) -> None:
     route = P.Route("c", "claude_code", "claude-opus-5-6", "anthropic_cloud", ("standard",), "adversary")
-    cmd = A._command(route, A.Target(program="claude"))
-    assert cmd[cmd.index("--tools") + 1] == "Read,Grep,Glob" and "--strict-mcp-config" in cmd
+    cmd = A._command(route, A.Target(program="claude"), here.tmp)
+    assert cmd[cmd.index("--tools") + 1] == "Read,Grep,Glob" and "--strict-mcp-config" in cmd and "--restricted" in cmd
+    assert "adversary" in json.loads(Path(cmd[cmd.index("--agents") + 1]).read_text())
     assert cmd[-2:] == ["--agent", "adversary"]
 
 
@@ -345,7 +513,7 @@ def test_routes_says_yes_or_no_with_the_reason(here, monkeypatch) -> None:
     rows = {x["kind"]: x for x in json.loads(r.output)["routes"]}
     assert rows["laptop"]["usable"] is True and rows["c"]["usable"] is False and rows["c"]["reason"]
     text = CliRunner().invoke(cli, ["routes"]).output
-    assert "This work is standard" in text and "laptop" in text
+    assert "No project was found here, so this work is taken as standard" in text and "laptop" in text
 
 
 # --- the icon, and agents calling agents ------------------------------------

@@ -23,10 +23,11 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,8 @@ from . import local_model as _lm
 from . import model_bridge as _mb
 from . import route_policy as _rp
 from . import sensitivity as _sens
+from .local_model import plain
+from .work_tier import Tier, TierUnknown, work_tier
 
 DEFAULT_TIMEOUT = 1800            # a model on a laptop has taken 12 minutes
 MAX_FILES = 50
@@ -43,110 +46,11 @@ MAX_OUTPUT = 50 * 1024 * 1024
 #: Set for the program ``ask`` starts, so that it cannot ask again.
 INSIDE = "MURMURENT_ASK"
 RUNNABLE = ("opencode", "claude_code")
+NO_PROTECTED = "murmurent ask does not take protected work"
 
 
 class AskError(Exception):
     """Why the question was not sent, or has no answer, in words for a person."""
-
-
-# --- how sensitive the work is ----------------------------------------------
-
-
-@dataclass
-class Tier:
-    tier: str = "standard"
-    notes: list[str] = field(default_factory=list)
-
-
-def _project_tier(name: str) -> str | None:
-    """The recorded tier of a project, None when there is no record."""
-    from . import cert_projects as _cp
-
-    try:
-        rec = _cp.get(name)
-    except Exception as exc:  # noqa: BLE001 - not known to be safe
-        raise AskError(f"the record of project {name} could not be read ({exc.__class__.__name__}), so its "
-                       "sensitivity is unknown. Nothing was sent") from exc
-    return None if rec is None else str(rec.sensitivity)
-
-
-def _data_project(path: Path) -> str | None:
-    """The project a file under the data root belongs to; None outside it."""
-    from .lab_vm import data_root
-
-    try:
-        parts = path.relative_to(data_root().resolve()).parts
-    except ValueError:
-        return None
-    return parts[1] if len(parts) > 2 else ""
-
-
-def _declared(path: Path) -> str:
-    """The sensitivity a note gives in its own first lines (an Oracle entry)."""
-    from . import frontmatter as _fm
-
-    if path.suffix.lower() != ".md":
-        return ""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return ""
-    try:
-        return str((_fm.parse_text(text).meta or {}).get("sensitivity") or "")
-    except Exception:  # noqa: BLE001 - first lines that do not parse
-        return "unreadable" if re.search(r"^\s*sensitivity\s*:", text, re.MULTILINE) else ""
-
-
-def work_tier(folder: Path, files: list[Path], project: str | None = None) -> Tier:
-    """The most sensitive tier of everything involved: the folder the person
-    is in, each file's own project, what a note says of itself, and the
-    project named. Naming a project can raise the tier and never lower it.
-    What cannot be read is refused, not taken as standard."""
-    from . import cert_projects as _cp
-    from ..hooks.phi_check import _is_protected_project
-    from .project_unit import marker_sensitivity, most_sensitive
-    from .repo import find_project_repo
-
-    out, tiers, seen = Tier(), [], set()
-
-    def add(value: Any, why: str) -> None:
-        if not _sens.is_valid(value):
-            raise AskError(f"{why} gives a sensitivity murmurent does not know. Nothing was sent")
-        tiers.append(_sens.normalize(value))
-        out.notes.append(f"{why}: {_sens.normalize(value)}")
-
-    if project:
-        value = _project_tier(project)
-        if value is None:
-            raise AskError(f"there is no record of a project called {project}. Nothing was sent")
-        add(value, f"project {project}")
-    for place in [folder, *(f.parent for f in files)]:
-        repo = find_project_repo(place)
-        if repo is None or repo.path in seen:
-            continue
-        seen.add(repo.path)
-        name = _cp.project_name_for_cwd(place) or repo.name
-        value, marked = _project_tier(name), marker_sensitivity(repo.path)
-        if value is not None:
-            add(value, f"project {name}")
-        elif _is_protected_project(str(place)):     # also when the lab's records cannot be reached
-            add("protected", f"project {name} (no record could be read)")
-        if marked:
-            add(marked, f"{name}'s .murmurent.yaml")
-    for f in files:
-        owner = _data_project(f)
-        if owner is not None:
-            value = _project_tier(owner) if owner else None
-            if value is None:
-                raise AskError(f"{f} is in the data folders and belongs to no project murmurent has a record of, so "
-                               "its sensitivity is unknown. Nothing was sent")
-            add(value, f"project {owner}")
-        if said := _declared(f):
-            add(said, f.name)
-    out.tier = most_sensitive(tiers) if tiers else "standard"
-    if not tiers:
-        out.notes.append("no project here; treated as standard")
-    return out
 
 
 # --- where a route goes on this computer ------------------------------------
@@ -164,6 +68,8 @@ class Target:
     context: int = 0
     #: Where the model really runs, as found; kept in the record.
     where: str = ""
+    #: The connector's settings file, for a lab server's model.
+    bridge: str = ""
     #: A model on this computer that has to be started first.
     local: _lm.LocalModel | None = None
 
@@ -178,11 +84,8 @@ def target_for(route: _rp.Route) -> Target:
         return Target(problem=f"the program for {route.harness} is not installed on this computer")
     if route.harness == "claude_code":
         return Target(program=program, where=route.place)
-    from .harness_opencode import PROVIDER, OpenCodeProfile
+    from .harness_opencode import PROVIDER
 
-    ready = OpenCodeProfile().installed(Path.home())
-    if not ready.yes:
-        return Target(problem=f"murmurent is not set up in OpenCode here: {ready.detail}")
     t = Target(program=program)
     if route.place == "this_computer":
         local = _lm.load()
@@ -192,8 +95,16 @@ def target_for(route: _rp.Route) -> Target:
         url = _mb.machine_model().get("url", "")
         from urllib.parse import urlsplit
 
-        if not url or (urlsplit(url).hostname or "") not in ("127.0.0.1", "localhost", "::1"):
+        try:
+            at, port = urlsplit(url).hostname or "", urlsplit(url).port or 80
+        except ValueError:
+            at, port = "", 0
+        if at not in ("127.0.0.1", "localhost"):
             t.problem = f"{route.model} is not set up on this computer; run: murmurent local-model setup"
+            return t
+        if not _lm.is_mine(port):
+            t.problem = (f"no program of this account serves a model on port {port}" if not _mb.port_open(port)
+                         else f"a program of another account is using port {port}, so it is not asked")
             return t
         base = url.rstrip("/")
         t.provider, t.key, t.where = _lm.PROVIDER, "local", "this computer"
@@ -210,12 +121,13 @@ def target_for(route: _rp.Route) -> Target:
                          "opencode --model-socket <the socket's path>")
             return t
         t.provider, t.base_url, t.key = PROVIDER, connector.base_url, connector.token
+        t.bridge = str(_mb.settings_path())
         served = _mb.all_models(connector)
         t.where = next((str(m.get("socket") or connector.socket) for m in served if m["id"] == route.model), "")
     found = next((m for m in served if m["id"] == route.model), None)
     if found is None:
         t.problem = (f"{route.model} is not being served now"
-                     + (f" (the server has {', '.join(m['id'] for m in served)})" if served
+                     + (f" (the server has {plain(', '.join(m['id'] for m in served))})" if served
                         else " (the server does not answer)"))
         return t
     t.context = int(found.get("context") or 0)
@@ -235,6 +147,9 @@ def route_states(tier: str, policy: _rp.RoutePolicy | None = None) -> list[Route
     policy = policy or _rp.load_routes()
     out = []
     for r in policy.routes.values():
+        if _sens.is_protected(tier):
+            out.append(RouteState(r, False, NO_PROTECTED))
+            continue
         if not r.allows(tier):
             out.append(RouteState(r, False, f"the lab allows it for {' and '.join(r.data)} work, and this is {tier}"))
             continue
@@ -263,68 +178,111 @@ class Result:
         return self.folder / "answer.md"
 
 
-def plain(text: str) -> str:
-    """Another model's text with nothing in it that could steer a terminal."""
-    return "".join(c for c in text if c in "\n\t" or (c.isprintable() and c not in "\u2028\u2029"))
-
-
 def summary(answer: str, limit: int = 600) -> str:
     """The start of an answer: its headline, and the rest as far as it fits."""
     text = answer.strip()
     return text if len(text) <= limit else text[:limit].rsplit(None, 1)[0] + " ..."
 
 
-def _checked_files(names: list[str], folder: Path) -> list[Path]:
-    files: list[Path] = []
+def _read_files(names: list[str], folder: Path) -> list[tuple[Path, bytes]]:
+    """Each named file, read once: what is checked is what is sent. A file or
+    folder swapped for another while it was being read is refused."""
+    out: list[tuple[Path, bytes]] = []
     total = 0
     for n in names:
         p = Path(n).expanduser()
         p = (p if p.is_absolute() else folder / p).resolve()
-        if not p.is_file():
-            raise AskError(f"{n} is not a file. Name each file to send; a whole folder is not taken")
-        if p in files:
+        if any(p == q for q, _ in out):
             continue
-        files.append(p)
-        total += p.stat().st_size
-    if len(files) > MAX_FILES or total > MAX_BYTES:
-        raise AskError(f"that is {len(files)} files and {total / 1e6:.1f} MB; the most that can go with a question is "
-                       f"{MAX_FILES} files and {MAX_BYTES / 1e6:.1f} MB")
-    return files
+        try:
+            fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError as exc:
+            raise AskError(f"{n} could not be read ({exc.strerror})") from exc
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
+            raise AskError(f"{n} is not a file. Name each file to send; a whole folder is not taken")
+        with os.fdopen(fd, "rb") as fh:
+            raw = fh.read(MAX_BYTES + 1)
+        try:
+            now = os.lstat(p)
+        except OSError:
+            now = None
+        if now is None or (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino) or p.resolve() != p:
+            raise AskError(f"{n} was changed while it was being read. Nothing was sent")
+        out.append((p, raw))
+        total += len(raw)
+        if len(out) > MAX_FILES or total > MAX_BYTES:
+            raise AskError(f"that is more than can go with a question: {MAX_FILES} files and "
+                           f"{MAX_BYTES / 1024 / 1024:.0f} MB in all")
+    return out
 
 
-def _refuse_secrets(question: str, files: list[Path]) -> None:
+def _refuse_secrets(question: str, files: list[tuple[Path, bytes]]) -> None:
     from .secret_scan import scan_text
 
     hits = scan_text(question, "the question")
-    for f in files:
-        hits += scan_text(f.read_text(encoding="utf-8", errors="replace"), f.name)
+    for f, raw in files:
+        hits += scan_text(raw.decode("utf-8", errors="replace"), f.name)
     if hits:
         where = ", ".join(dict.fromkeys(f"{h.path} line {h.line}" for h in hits))
         raise AskError(f"this looks like it holds a password or key ({where}). Take it out and ask again. "
                        "Nothing was sent")
 
 
-def _environment(route: _rp.Route, target: Target, model_key: str) -> dict[str, str]:
-    from .agent_eval import CALLER_SESSION_ENV
+#: What any program needs of this session's settings, and what Claude Code
+#: needs besides to sign in as this member. Nothing else is passed on: not
+#: the keys of other services, nor a setting that points Claude Code at
+#: another server than the one the route names.
+_PASSED = re.compile(r"PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TZ|TERM|MURMURENT_\w+")
+_PASSED_CLAUDE = re.compile(r"CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|NODE_EXTRA_CA_CERTS|"
+                            r"SSL_CERT_\w+|(?:https?|no)_proxy", re.IGNORECASE)
 
-    env = {k: v for k, v in os.environ.items() if k not in CALLER_SESSION_ENV}
+
+def _environment(route: _rp.Route, target: Target, model_key: str, private: Path) -> dict[str, str]:
+    """The other program's settings, with a private folder in place of the
+    member's own OpenCode settings and records."""
+    claude = route.harness == "claude_code"
+    env = {k: v for k, v in os.environ.items()
+           if (_PASSED.fullmatch(k) and not re.search("TOKEN|SECRET|KEY|PASS", k))
+           or (claude and _PASSED_CLAUDE.fullmatch(k))}
     env[INSIDE] = "1"
-    if route.harness == "opencode":
-        env = {k: v for k, v in env.items() if not k.startswith("OPENCODE_")}
-        env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
-        env["OPENCODE_CONFIG_CONTENT"] = _lm.opencode_settings(
-            target.provider, base_url=target.base_url, key=model_key, model=route.model, context=target.context,
-            where=target.where, read_only=True)
+    if claude:
+        return env
+    settings = _lm.opencode_settings(target.provider, base_url=target.base_url, key=model_key, model=route.model,
+                                     context=target.context, where=target.where, read_only=True)
+    env.update(_lm.private_opencode(private, settings, bridge=target.bridge, tools=False))
+    for var, sub in (("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache")):
+        (private / sub).mkdir()
+        env[var] = str(private / sub)
+    env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
     return env
 
 
-def _command(route: _rp.Route, target: Target) -> list[str]:
+def _agent_for_claude(name: str) -> str:
+    """The agent's file from the commons, as Claude Code takes it on its
+    command line: in restricted mode it reads none of the member's."""
+    from . import frontmatter as _fm
+    from .commons import commons_root
+
+    path = commons_root() / "agents" / f"{name}.md"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name) or not path.is_file():
+        raise AskError(f"the route names an agent murmurent does not have: {name}")
+    doc = _fm.parse_text(path.read_text(encoding="utf-8"))
+    return json.dumps({name: {"description": str(doc.meta.get("description") or name), "prompt": doc.body}})
+
+
+def _command(route: _rp.Route, target: Target, private: Path) -> list[str]:
     """The program and its options. The question goes in by standard input:
     on a shared computer other people can read a command line."""
     if route.harness == "claude_code":
-        cmd = [target.program, "-p", "--model", route.model, "--output-format", "json", "--tools", "Read,Grep,Glob",
-               "--strict-mcp-config", "--permission-mode", "default"]
-        return cmd + (["--agent", route.agent] if route.agent else [])
+        cmd = [target.program, "-p", "--restricted", "--strict-mcp-config", "--tools", "Read,Grep,Glob",
+               "--model", route.model, "--output-format", "json"]
+        if route.agent:
+            agents = private / "agents.json"
+            agents.write_text(_agent_for_claude(route.agent), encoding="utf-8")
+            cmd += ["--agents", str(agents), "--agent", route.agent]
+        return cmd
     cmd = [target.program, "run", "--standalone", "--archived", "--format", "json", "--model",
            f"{target.provider}/{route.model}"]
     return cmd + (["--agent", route.agent] if route.agent else [])
@@ -397,10 +355,15 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     route = policy.routes.get(kind)
     if route is None:
         raise AskError(f"the lab has no route called {kind!r} (it has: {', '.join(policy.kinds()) or 'none'})")
-    named = _checked_files(files or [], folder)
-    work = work_tier(folder, named, project)
+    named = _read_files(files or [], folder)
+    try:
+        work: Tier = work_tier(folder, named, project)
+    except TierUnknown as exc:
+        raise AskError(f"not sent. {exc}") from exc
+    if _sens.is_protected(work.tier):
+        raise AskError(f"not sent. {NO_PROTECTED} ({'; '.join(work.notes)})")
     if not route.allows(work.tier):
-        others = [r.kind for r in policy.routes.values() if r.allows(work.tier)]
+        others = [r.kind for r in policy.routes.values() if r.allows(work.tier) and r.harness in RUNNABLE]
         raise AskError(f"not sent. {kind} goes to {route.model} at {route.place}, which the lab allows for "
                        f"{' and '.join(route.data)} work, and this is {work.tier} ({'; '.join(work.notes)}). "
                        + (f"Routes that take {work.tier} work: {', '.join(others)}" if others
@@ -416,18 +379,22 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     record: dict[str, Any] = {
         "asked": now.isoformat(timespec="seconds"), "route": route.to_dict(), "ran_at": target.where,
         "sensitivity": work.tier, "sensitivity_from": work.notes, "from_folder": str(folder),
-        "files": [str(f) for f in named], "status": "failed"}
+        "files": [str(f) for f, _ in named], "status": "failed"}
     began = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="murmurent_ask_") as tmp:
-        desk = Path(tmp).resolve()
+    # Beside the answer, not in /tmp: Claude Code reads instructions from every
+    # folder above the one it runs in, and anyone can write one in /tmp.
+    with _lm.stopping_cleanly(), tempfile.TemporaryDirectory(prefix=".working_", dir=saved) as tmp:
+        desk, private = Path(tmp).resolve() / "desk", Path(tmp).resolve() / "private"
+        desk.mkdir()
+        private.mkdir(mode=0o700)
         try:
             sent = question
             if named:
                 (desk / "files").mkdir()
                 labels = []
-                for i, f in enumerate(named, 1):
+                for i, (f, raw) in enumerate(named, 1):
                     label = f"files/{i:02d}_{f.name}"
-                    (desk / label).write_bytes(f.read_bytes())
+                    (desk / label).write_bytes(raw)
                     labels.append(label)
                 sent += "\n\nThe files for this question are in the current folder:\n" + "\n".join(
                     f"- {x}" for x in labels)
@@ -439,7 +406,8 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
                 if route.place == "lab_server" and route.harness == "opencode":
                     _mb.ensure()
                 say(f"Asking {route.model} at {target.where}. This can take several minutes.")
-                code, out, err = _run(_command(route, target), desk, _environment(route, target, key), sent, timeout)
+                code, out, err = _run(_command(route, target, private), desk,
+                                      _environment(route, target, key, private), sent, timeout)
             reply = (parse_claude_json if route.harness == "claude_code" else parse_opencode_json)(out)
             answer = plain(str(reply.get("result") or "")).strip()
             if reply.get("is_error") or code != 0 or not answer:

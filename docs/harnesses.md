@@ -493,36 +493,43 @@ question has its own folder in `~/.murmurent/asks/`, readable by you alone,
 with the question, the answer, and a record of the model, the place, the
 project's sensitivity and the time it took.
 
-**What is sent.** The question and copies of the files you name with `--file`,
-and nothing else. The other model starts in an empty folder that holds those
-copies. It may read them. It may not write, run a command or open a web page.
+**What is sent.** The question, copies of the files you name with `--file`,
+and murmurent's own rules and agent instructions. The other model starts in an
+empty folder that holds those copies. It may read them. It may not write, run
+a command or open a web page. Your own OpenCode or Claude Code settings are
+not used, because a setting there could lift those limits or send the question
+to another server.
 
 **What is refused**, before anything is sent:
 
+- protected work, on any route;
 - work more sensitive than the route allows. The folder you are in, each
-  file's own project, what an Oracle entry says of itself, and `--project` all
-  count, and the most sensitive decides. The refusal names the routes that do
-  take that work;
-- a file in the data folders that belongs to no project murmurent has a record
-  of, and any project whose record cannot be read;
+  file's own project, the data folders, what a file's heading says of itself,
+  and `--project` all count, and the most sensitive decides. The refusal names
+  the routes that do take that work;
+- work whose sensitivity cannot be told: a project record, a
+  `.murmurent.yaml` or a heading that cannot be read, or a file in the data
+  folders that belongs to no project murmurent has a record of;
 - text that looks like a password or key;
-- a model that is not found at the place the route names.
+- a model that is not found at the place the route names, or a model server on
+  this computer that runs under another person's account.
 
-murmurent reads the sensitivity from the records. It does not read your
-question for patient details: do not type any.
+**In a folder that belongs to no project, the work is taken as standard**, and
+`murmurent routes` says so. If it is more sensitive, name its project with
+`--project`. murmurent does not read your question for patient details: do not
+type any.
 
-A question by an Antigravity route is not possible yet. The answer comes from
+An Antigravity route cannot be used this way yet. The answer comes from
 another model and may be wrong, so check it before you rely on it.
 
 ## A model on your own computer, in one click
 
 For a computer with a model file on it and
 [llama.cpp](https://github.com/ggml-org/llama.cpp), the free program that runs
-such files (on a Mac: `brew install llama.cpp`). Set murmurent up in OpenCode
-first, then name the model file once:
+such files (on a Mac: `brew install llama.cpp`), and
+[OpenCode](https://opencode.ai). Name the model file once:
 
 ```bash
-murmurent install --harness opencode
 murmurent local-model setup --file ~/models/Inkling-2-Mini-Q4_K_M.gguf
 ```
 
@@ -532,11 +539,14 @@ and that model. The model is started if it is not running, which can take a
 minute or two, and stopped when you leave, unless another window is using it.
 A model server you started yourself is used and left running.
 
-- The window can reach that model and no other, so what you type is not sent
-  to a company's model. The agents can still open web pages and run commands,
-  as in any OpenCode session.
+- OpenCode is set up to use that model and no other, so what you type is not
+  sent to a company's model. The agents can still open web pages and run
+  commands, as in any OpenCode session.
+- The window has murmurent's rules, agents and data guard, and none of your own
+  OpenCode settings.
 - It starts in the folder `murmurent_scratch` in your home folder. For another
-  folder: `murmurent local-model open <folder>`. A protected project is refused.
+  folder: `murmurent local-model open <folder>`. A protected project's folder, or a folder
+  of its data, is refused as the starting folder.
 - The model's name comes from the file (`inkling-2-mini` here) and must be the
   name in the lab's route for `murmurent ask` to use it; `--name` sets another.
 - `murmurent local-model status` says whether it is running, and

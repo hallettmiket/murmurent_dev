@@ -24,6 +24,8 @@ import secrets
 import shutil
 import signal
 import subprocess
+import tempfile
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
@@ -156,7 +158,7 @@ def _born(pid: int) -> str:
     again after its process ends; with the start time it names one process."""
     try:
         r = subprocess.run(["ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True,
-                           timeout=10, check=False, env={**os.environ, "LC_ALL": "C"})
+                           timeout=10, check=False, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
     except (OSError, subprocess.SubprocessError):
         return ""
     stat, _, started = r.stdout.strip().partition(" ")
@@ -195,19 +197,56 @@ def _locked() -> Iterator[dict[str, Any]]:
             fresh.replace(path)
 
 
+def plain(text: str) -> str:
+    """Text from another program with nothing in it that could steer a terminal."""
+    return "".join(c for c in text if c in "\n\t" or (c.isprintable() and c not in "\u2028\u2029"))
+
+
+def is_mine(port: int) -> bool:
+    """Whether the program listening on this computer's ``port`` runs under
+    this account. On a shared computer any account can listen on a port and
+    give any model's name; what it answered would then run as this person."""
+    table = Path("/proc/net/tcp")
+    try:
+        if table.is_file():
+            owners = [row[7] for row in (line.split() for line in table.read_text().splitlines()[1:])
+                      if row[3] == "0A" and row[1].endswith(f":{port:04X}")
+                      and row[1].split(":")[0] in ("0100007F", "00000000")]
+            wide = Path("/proc/net/tcp6")
+            if wide.is_file():
+                owners += [row[7] for row in (line.split() for line in wide.read_text().splitlines()[1:])
+                           if row[3] == "0A" and row[1].endswith(f":{port:04X}")]
+            return bool(owners) and set(owners) == {str(os.getuid())}
+        r = subprocess.run(["lsof", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fu"], capture_output=True,
+                           text=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return False
+    # Without administrator rights lsof lists this account's programs only.
+    owners = {line[1:] for line in r.stdout.splitlines() if line.startswith("u")}
+    return owners == {str(os.getuid())}
+
+
 def serving(model: LocalModel) -> list[str] | None:
     """The names of the models the port serves, or None when it does not answer."""
     try:
-        return [m["id"] for m in _mb.served_models(url=model.url, timeout=5.0)]
+        return [plain(m["id"]) for m in _mb.served_models(url=model.url, timeout=5.0)]
     except _mb.BridgeError:
         return None
 
 
 def _tail(lines: int = 6) -> str:
     try:
-        return "\n".join(log_path().read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
+        return plain("\n".join(log_path().read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]))
     except OSError:
         return ""
+
+
+def _server_environment() -> dict[str, str]:
+    """What the model server needs of this session's settings. The rest, sign-in
+    keys for other services among it, is not the server's business."""
+    keep = re.compile(r"PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TZ|(?:CUDA|NVIDIA|GGML|LLAMA|OMP|DYLD|LD|HIP|"
+                      r"ROCR|VK|METAL)_\w+")
+    return {k: v for k, v in os.environ.items() if keep.fullmatch(k)}
 
 
 def _start(model: LocalModel) -> dict[str, Any]:
@@ -221,7 +260,7 @@ def _start(model: LocalModel) -> dict[str, Any]:
     try:
         # Its own session: Ctrl+C in the window stops OpenCode, not the server.
         proc = subprocess.Popen(model.command(), stdin=subprocess.DEVNULL, stdout=fd, stderr=fd,
-                                start_new_session=True, env={**os.environ, "LLAMA_API_KEY": key})
+                                start_new_session=True, env={**_server_environment(), "LLAMA_API_KEY": key})
     except OSError as exc:
         raise LocalModelError(f"{model.program} could not be started ({exc})") from exc
     finally:
@@ -261,6 +300,9 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
             state.pop("server")
             server = None
         if server is None:
+            if _mb.port_open(model.port) and not is_mine(model.port):
+                raise LocalModelError(f"a program of another account is using port {model.port}, so nothing was sent "
+                                      "to it. Choose another port with: murmurent local-model setup")
             now = serving(model)
             if now is not None and model.alias not in now:
                 raise LocalModelError(f"port {model.port} already serves another model ({', '.join(now) or 'unnamed'}). "
@@ -281,6 +323,9 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
                 raise LocalModelError(f"the model server did not answer within {wait:.0f} seconds. "
                                       f"Its record is {log_path()}")
             time.sleep(0.5)
+        if not is_mine(model.port):      # another account's, faster to the port than ours
+            raise LocalModelError(f"port {model.port} was taken by a program of another account, so nothing was sent "
+                                  "to it. Choose another port with: murmurent local-model setup")
         yield str((server or {}).get("key") or "local")
     finally:
         with _locked() as state:
@@ -310,12 +355,12 @@ def stop() -> str:
 
 
 def opencode_settings(provider: str, *, base_url: str, key: str, model: str, context: int = 0,
-                      where: str = "", read_only: bool = False) -> str:
-    """Settings for one OpenCode session, given in its environment and never
-    written to the member's own files: this model server, and no other."""
+                      where: str = "", read_only: bool = False) -> dict[str, Any]:
+    """OpenCode's settings for one session: this model server, and no other."""
     from .harness_opencode import with_depth
 
     data: dict[str, Any] = {
+        "update": "disable",
         "share": "disabled",
         "model": f"{provider}/{model}",
         "providers": {provider: {
@@ -331,9 +376,73 @@ def opencode_settings(provider: str, *, base_url: str, key: str, model: str, con
         data["permissions"] = [{"action": "*", "resource": "*", "effect": "deny"}] + [
             {"action": a, "resource": "*", "effect": "allow"} for a in ("read", "glob", "grep")] + [
             {"action": "external_directory", "resource": "*", "effect": "deny"}]
-    else:
-        with_depth(data)
-    return json.dumps(data)
+        return data
+    return with_depth(data)
+
+
+def private_opencode(base: Path, settings: dict[str, Any], *, bridge: str = "", tools: bool = True) -> dict[str, str]:
+    """A settings folder for one OpenCode session, made fresh in ``base``:
+    murmurent's rules, agents and data guard, and ``settings``. The member's
+    own OpenCode settings are not read, because they can lift a refusal or
+    send a question to another server. Returns the variables that point
+    OpenCode at it. ``tools`` adds murmurent's own MCP servers."""
+    from . import rule_sets as _rs
+    from .commons import commons_root
+    from .harness_claude_code import MCP_REGISTRATIONS
+    from .harness_opencode import OpenCodeProfile
+    from .work_tier import data_root
+
+    base.mkdir(parents=True, exist_ok=True)
+    base.chmod(0o700)
+    profile = OpenCodeProfile()
+    # ``base`` stands in for a home folder, so nothing of the member's is touched.
+    report = profile.install(base, commons_root(), short_rules=_rs.machine_choice() == _rs.SHORT)
+    paths = profile.install_paths(base)
+    if not (paths.hooks and paths.hooks.is_file() and paths.rules and paths.rules.is_file()):
+        raise LocalModelError("murmurent's rules and data guard could not be written: " + "; ".join(report.skipped))
+    root = data_root()
+    paths.hooks.write_text(profile.plugin_text(bridge=bridge, data_root=str(root) if root else ""), encoding="utf-8")
+    data = dict(settings)
+    if tools:
+        merged = json.loads(profile.mcp_config(MCP_REGISTRATIONS, base)[1] or "{}")
+        data["mcp"] = merged.get("mcp") or {}
+    assert paths.mcp
+    paths.mcp.touch(mode=0o600)
+    paths.mcp.chmod(0o600)
+    paths.mcp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    env = {"XDG_CONFIG_HOME": str(base / ".config"), "OPENCODE_CONFIG_PROJECT_DISABLE": "1"}
+    if root:
+        env["MURMURENT_DATA_ROOT"] = str(root)
+    return env
+
+
+def _share_other_settings(base: Path) -> None:
+    """Links to the member's settings of every program but OpenCode, so that
+    git, for one, still finds its own in a window with a private folder."""
+    mine = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if mine.is_dir():
+        for entry in mine.iterdir():
+            if entry.name != "opencode":
+                with contextlib.suppress(OSError):
+                    (base / ".config" / entry.name).symlink_to(entry)
+
+
+@contextlib.contextmanager
+def stopping_cleanly() -> Iterator[None]:
+    """Closing the window, or being told to stop, ends the ``with`` block as an
+    error does, so what was started is stopped too."""
+    def leave(signum: int, _frame: Any) -> None:
+        raise SystemExit(128 + signum)
+
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    before = {s: signal.signal(s, leave) for s in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for s, h in before.items():
+            signal.signal(s, h)
 
 
 def scratch_folder() -> Path:
@@ -345,7 +454,7 @@ def scratch_folder() -> Path:
 def open_session(folder: Path | None = None, *, say: Any = print) -> int:
     """OpenCode in this terminal, with the model on this computer. Returns
     OpenCode's exit code; the model server is stopped on the way out."""
-    from .harness_opencode import BINARY, OpenCodeProfile
+    from .harness_opencode import BINARY
 
     model = load()
     if model is None:
@@ -354,37 +463,31 @@ def open_session(folder: Path | None = None, *, say: Any = print) -> int:
     program = shutil.which(BINARY)
     if program is None:
         raise LocalModelError("OpenCode is not installed on this computer (https://opencode.ai)")
-    ready = OpenCodeProfile().installed(Path.home())
-    if not ready.yes:
-        # Without the plugin nothing would guard the data folders.
-        raise LocalModelError(f"murmurent is not set up in OpenCode: {ready.detail}")
     where = Path(folder).expanduser().resolve() if folder else scratch_folder()
     if not where.is_dir():
         raise LocalModelError(f"there is no folder at {where}")
 
-    def leave(signum: int, _frame: Any) -> None:
-        raise SystemExit(128 + signum)
-
-    # Closing the window sends SIGHUP: stop the server then too.
-    before = {s: signal.signal(s, leave) for s in (signal.SIGHUP, signal.SIGTERM)}
-    try:
-        with in_use(model, say=say) as key:
-            env = {**os.environ, "OPENCODE_CONFIG_PROJECT_DISABLE": "1", "OPENCODE_CONFIG_CONTENT": opencode_settings(
-                PROVIDER, base_url=model.url, key=key, model=model.alias, context=model.context,
-                where="This computer")}
-            say(f"Opening OpenCode in {where}, with {model.alias}. Nothing you type goes to another model.")
-            proc = subprocess.Popen([program, "--standalone"], cwd=str(where), env=env)
-            try:
-                while True:
-                    try:
-                        return proc.wait()
-                    except KeyboardInterrupt:     # Ctrl+C is OpenCode's to answer
-                        continue
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    with contextlib.suppress(subprocess.TimeoutExpired):
-                        proc.wait(10)
-    finally:
-        for s, h in before.items():
-            signal.signal(s, h)
+    with stopping_cleanly(), tempfile.TemporaryDirectory(prefix="session_", dir=_folder()) as tmp, \
+            in_use(model, say=say) as key:
+        base = Path(tmp)
+        settings = opencode_settings(PROVIDER, base_url=model.url, key=key, model=model.alias, context=model.context,
+                                     where="This computer")
+        ours = private_opencode(base, settings)
+        _share_other_settings(base)
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("OPENCODE_")}, **ours}
+        say(f"Opening OpenCode in {where}, with {model.alias}. What you type goes to no other model.")
+        proc = subprocess.Popen([program, "--standalone"], cwd=str(where), env=env)
+        try:
+            while True:
+                try:
+                    return proc.wait()
+                except KeyboardInterrupt:     # Ctrl+C is OpenCode's to answer
+                    continue
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
