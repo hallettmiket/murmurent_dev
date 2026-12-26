@@ -145,8 +145,16 @@ own settings folder holds a `CLAUDE.md`, rule files of the member's own and
 saved memory. A throwaway case, started exactly as this command starts one,
 asked the agent whether its context held an instruction from each of those. It
 answered no to all of them and yes, with the quotation, to a commons rule it is
-given on purpose. A settings folder moved with `CLAUDE_CONFIG_DIR` was not
-tried, because a session there needs a copy of the member's login.
+given on purpose.
+
+A settings folder moved with `CLAUDE_CONFIG_DIR` was tried on 26 December 2026,
+with Claude Code 2.1.304 and 2.1.355. No login was needed: a stand-in for the
+model on the same computer recorded what each session sent. The folder held a
+made-up word in each of six places: `CLAUDE.md`, a rule file, the project's
+saved memory, an agent file, an output style, and a hook. A graded case sent
+none of the six, with the folder moved or in its usual place, and did send the
+commons rules. The same session without restricted mode sent all six, so the
+trial could have found them.
 
 What still gets through: the sign-in Claude Code uses tells each session the
 email address of the account, and the operating system tells a script your
