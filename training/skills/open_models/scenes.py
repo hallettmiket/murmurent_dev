@@ -1,8 +1,8 @@
 """Open models with Murmurent: Inkling on a laptop, and the lab server's model on biodatsci. Replaces the 27-second
-clip of 18 December 2026. The question to Inkling is a real run of 26 December 2026 on an M3 Pro with 36 GB, reading
-invented notes. The setup scene joins two real runs of that day: the plan as a computer without the two programs is
-shown it, and the download, check and start on that Mac, where they were already installed. Homebrew's own messages
-were not part of either, so the scene is marked as shortened."""
+clip of 18 December 2026. The question to Inkling is a real run of 27 December 2026 on an M3 Pro with 36 GB, reading
+invented notes. The setup scene joins two real runs of 26 December, with the size of the file used since: the plan as a
+computer without the two programs is shown it, and the download, check and start on that Mac, where they were already
+installed. Homebrew's own messages were not part of either, so the scene is marked as shortened."""
 from cold_open import NARRATION, SYMBOL, draw as cold_open
 from lib.draw import AMBER, TEAL
 from lib.movie import Movie, Part
@@ -29,13 +29,13 @@ Starting the model inkling-2-mini on this computer.
 Asking inkling-2-mini at this computer.
 This can take several minutes.
 --- inkling-2-mini wrote this ---
-Found: serum is stored at -80 C in single-use tubes,
-decided 12 Nov after 4 C samples lost a third of the
-signal by day 5 while -80 C samples were unchanged
-at day 14.
+Found: decided on 12 November to store the serum at
+-80 C in single-use tubes.
 ...
+"compared storage. 4 C samples lost a third of the
+signal by day 5; -80 C samples ...
 --- end ---
-(inkling-2-mini at this computer, 358 seconds. Another
+(inkling-2-mini at this computer, 327 seconds. Another
 model's answer: check it before you rely on it.)
 """
 
@@ -55,7 +55,7 @@ MOVIE = Movie(
         Part("compare", chapter="Which one", heading="Two places, two models", columns=["Your laptop", "biodatsci"], image=SYMBOL,
              rows=[("Model", "Inkling", "Qwen, served by Faraday", "Inkling, and"),
                    ("Start it", "Click an icon", "Type opencode", "click an icon"),
-                   ("Speed", "6 to 9 min a question, 11 to 35 a task", "Many tasks 1 to 5 min, some over 20", "slow"),
+                   ("Speed", "5 to 9 min a question, 11 to 35 a task", "Many tasks 1 to 5 min, some over 20", "slow"),
                    ("Data", "Standard and restricted, as your lab allows", "Public data only, for now", "public data only"),
                    ("Never", "Protected data", "Protected data", "protected data")],
              narration=["On your laptop the model is Inkling, and you click an icon. On biodatsci it is Qwen, and you "
@@ -87,7 +87,7 @@ MOVIE = Movie(
         Part("terminal", chapter="Laptop: one question", heading="Or ask it one question", transcript=T_ASK,
              title="Terminal, on a Mac (shortened)", colour=AMBER,
              notes=[("It sees the question and the files you name.", "files you name"),
-                    ("This one took six minutes.", "coffee"),
+                    ("This one took five and a half minutes.", "coffee"),
                     ("Check the answer: it is a small model.", "check")],
              narration=["You can also send Inkling one question from any terminal. It sees the question and the files "
                         "you name.",

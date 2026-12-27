@@ -39,33 +39,33 @@ The download is large. If it stops, type the same command again, and it carries 
 Setup makes this icon. It is in the Applications folder inside your home folder; drag it to the Dock.
 
 11
-00:01:08,598 --> 00:01:15,224
-Click it, and a window opens with Inkling and Murmurent's agents. Close the window, and the model stops.
+00:01:08,598 --> 00:01:16,710
+Click it, and a window opens with Inkling and Murmurent's agents. Close the window, and the model stops and gives the memory back.
 
 12
-00:01:15,224 --> 00:01:22,075
+00:01:16,710 --> 00:01:23,561
 So far our lab has approved one agent for Inkling: the oracle, your research memory.
 
 13
-00:01:22,500 --> 00:01:29,265
+00:01:23,950 --> 00:01:30,715
 You can also send Inkling one question from any terminal. It sees the question and the files you name.
 
 14
-00:01:29,265 --> 00:01:37,510
+00:01:30,715 --> 00:01:38,960
 Then go and get a coffee. When the answer comes, check it: this is a small model, and it makes mistakes.
 
 15
-00:01:37,900 --> 00:01:47,730
+00:01:39,350 --> 00:01:49,180
 The laptop app changes nothing on biodatsci. There you join Faraday, run one install command, and then type open code in your project's folder.
 
 16
-00:01:47,730 --> 00:02:00,247
+00:01:49,180 --> 00:02:01,697
 Bring public data only: published papers, published software, open datasets. Your own unpublished results wait until the university approves the server for more.
 
 17
-00:02:00,650 --> 00:02:09,552
+00:02:02,100 --> 00:02:11,002
 Both ways, what you type is not sent to a company's model. But the program around it can still reach the web, so keep protected data out.
 
 18
-00:02:09,552 --> 00:02:16,914
+00:02:11,002 --> 00:02:18,364
 Update Murmurent first, then follow the guide: which model, where, and how to start it.

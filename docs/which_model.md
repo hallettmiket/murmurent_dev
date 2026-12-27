@@ -10,7 +10,7 @@ setting up one changes nothing about the other.
 | **Model** | Inkling 2 Mini | The one your server offers (Qwen, on ours) |
 | **Set up, once** | `murmurent local-model setup` | `murmurent install --harness opencode --model-socket <path>` |
 | **Start it** | Click **Murmurent Local Model** | Type `opencode` in your project's folder |
-| **Speed** | Slow. A question took 6 to 9 minutes on an M3 Pro; an agent's task, 11 to 35 | Faster. Many tasks took 1 to 5 minutes, some over 20 |
+| **Speed** | Slow. A question took 5 to 9 minutes on an M3 Pro; an agent's task, 11 to 35 | Faster. Many tasks took 1 to 5 minutes, some over 20 |
 | **Data you may use** | Standard and restricted, as your lab allows. Never protected | What the server's own rules allow. **On ours, Public data only for now** |
 | **Needs** | A Mac with an Apple chip, 24 GB of memory or more (tried on 36 only), 17 GB of free disk | An account on the server, and access to its model |
 
