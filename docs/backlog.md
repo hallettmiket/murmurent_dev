@@ -168,6 +168,9 @@ symlinks when Windows refuses them, guards on every `chmod` and `getuid`, a
 socket probe instead of `lsof`, a Windows CI job, and then the Start-menu
 shortcut in `core/launcher.py`. Revisit if WSL proves too much for students.
 
+The local model's icon is already on the Windows side: `core/wsl.py` makes a
+shortcut from inside WSL (issue #494). The dashboard's could use the same.
+
 ---
 
 ## 8. Smoke-test polish: `murmurent install --hooks` warns the user not to share their `~/.murmurent/registrar` sentinel

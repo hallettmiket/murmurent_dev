@@ -80,7 +80,7 @@ def target_for(route: _rp.Route) -> Target:
     route names: a server elsewhere that offers the same name is not it."""
     if route.harness not in RUNNABLE:
         return Target(problem=f"murmurent ask cannot start {route.harness} yet")
-    program = shutil.which("claude" if route.harness == "claude_code" else "opencode")
+    program = shutil.which("claude") if route.harness == "claude_code" else _lm.find_opencode()
     if program is None:
         return Target(problem=f"the program for {route.harness} is not installed on this computer")
     if route.harness == "claude_code":

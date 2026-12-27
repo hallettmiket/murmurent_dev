@@ -40,6 +40,7 @@ MAC_SUPPORT = "Library/Application Support/murmurent"   # under the home folder
 
 MAC = "darwin"
 LINUX = "linux"
+WSL = "wsl"         # Ubuntu inside Windows; the local model's icon is on the Windows side
 
 
 @dataclass
@@ -426,11 +427,19 @@ def where_to_find(result: LauncherResult) -> str:
 LOCAL_NAME = "Murmurent Local Model"
 
 
+def _local_platform() -> str:
+    from . import wsl
+
+    return WSL if wsl.in_wsl() else current_platform()
+
+
 def _local_paths(platform: str) -> dict[str, Path]:
     if platform == MAC:
         return {"icon": Path.home() / "Applications" / f"{LOCAL_NAME}.app",
                 "script": Path.home() / MAC_SUPPORT / "local_model.command"}
     d = _data_home()
+    if platform == WSL:
+        return {"script": d / "murmurent" / "murmurent-local-model.sh"}
     return {"icon": d / "applications" / "murmurent-local-model.desktop",
             "script": d / "murmurent" / "murmurent-local-model.sh",
             "picture": d / "murmurent" / "murmurent-local-model.png"}
@@ -472,14 +481,24 @@ exit "$STATUS"
 def create_local_model(*, platform: str | None = None) -> LauncherResult:
     """Write the icon that opens a terminal window with OpenCode and the model
     on this computer, replacing any earlier one."""
-    plat = platform or current_platform()
-    if plat not in (MAC, LINUX):
+    plat = platform or _local_platform()
+    if plat not in (MAC, LINUX, WSL):
         return LauncherResult(platform=plat, supported=False, note="no icon on this platform yet")
     p = _local_paths(plat)
     p["script"].parent.mkdir(parents=True, exist_ok=True)
     p["script"].write_text(_local_script("#!/bin/zsh -l" if plat == MAC else "#!/usr/bin/env -S bash -l"),
                            encoding="utf-8")
     p["script"].chmod(0o755)
+    if plat == WSL:
+        from . import wsl
+
+        png = local_icon_source()
+        ico = icon_source(png.with_suffix(".ico").name) if png else None
+        try:
+            wsl.create_shortcut(LOCAL_NAME, p["script"], ico, "OpenCode with the model on this computer")
+        except wsl.WslError as exc:
+            return LauncherResult(platform=plat, supported=True, files=list(p.values()), note=str(exc))
+        return LauncherResult(platform=plat, supported=True, present=True, location=p["script"], files=list(p.values()))
     if plat == LINUX:
         p["icon"].parent.mkdir(parents=True, exist_ok=True)
         png = local_icon_source()
@@ -516,11 +535,22 @@ def create_local_model(*, platform: str | None = None) -> LauncherResult:
 
 def remove_local_model(*, platform: str | None = None) -> LauncherResult:
     """Delete exactly what :func:`create_local_model` writes."""
-    plat = platform or current_platform()
-    if plat not in (MAC, LINUX):
+    plat = platform or _local_platform()
+    if plat not in (MAC, LINUX, WSL):
         return LauncherResult(platform=plat, supported=False)
     removed = []
-    for f in _local_paths(plat).values():
+    files = list(_local_paths(plat).values())
+    if plat == WSL:
+        from . import wsl
+
+        try:
+            if wsl.remove_shortcut(LOCAL_NAME):
+                removed.append(Path(f"{LOCAL_NAME}, on the Windows desktop and in the Start menu"))
+        except wsl.WslError as exc:
+            return LauncherResult(platform=plat, supported=True, present=True, note=(
+                f"The icon could not be removed: {exc}. Delete it by hand from the Windows desktop and the Start menu."))
+        files = list(_local_paths(LINUX).values())      # an earlier release's icon among them
+    for f in files:
         if f.is_dir():
             shutil.rmtree(f)
             removed.append(f)
@@ -534,5 +564,8 @@ def where_to_find_local_model(result: LauncherResult) -> str:
     """One plain sentence telling the member where the icon is."""
     if not result.supported:
         return "There is no icon for this platform yet. Open it with: murmurent local-model open"
-    place = "Applications folder" if result.platform == MAC else "applications menu"
-    return f"The icon {LOCAL_NAME} is in your {place}. Or open it with: murmurent local-model open"
+    if not result.present:
+        return f"The icon could not be made: {result.note}. Open the model with: murmurent local-model open"
+    place = {MAC: "in your Applications folder", WSL: "on your Windows desktop and in the Start menu"}.get(
+        result.platform, "in your applications menu")
+    return f"The icon {LOCAL_NAME} is {place}. Or open it with: murmurent local-model open"

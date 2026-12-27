@@ -134,6 +134,8 @@ exclude = ["rules/local", "rules/local/**"]
 "assets/murmurent_app_icon.png" = "murmurent/commons/assets/murmurent_app_icon.png"
 "assets/murmurent_local_model_icon.png" = "murmurent/commons/assets/murmurent_local_model_icon.png"
 "assets/murmurent_inkling_icon.png" = "murmurent/commons/assets/murmurent_inkling_icon.png"
+"assets/murmurent_local_model_icon.ico" = "murmurent/commons/assets/murmurent_local_model_icon.ico"
+"assets/murmurent_inkling_icon.ico" = "murmurent/commons/assets/murmurent_inkling_icon.ico"
 # The dashboard's pages and its logo animation. Without them an installed
 # release's dashboard showed only "static dir not found" (2026.10.1).
 "docs/designer_dashboard" = "murmurent/commons/dashboard"
@@ -157,6 +159,8 @@ include = [
     "assets/murmurent_app_icon.png",
     "assets/murmurent_local_model_icon.png",
     "assets/murmurent_inkling_icon.png",
+    "assets/murmurent_local_model_icon.ico",
+    "assets/murmurent_inkling_icon.ico",
     "assets/murmurent_uniform_wordmark.html",
     "scripts",
     "docs",

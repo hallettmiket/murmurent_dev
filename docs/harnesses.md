@@ -542,7 +542,8 @@ Face sees the address of your computer, as any website does, and nothing else.
 
 For another model, you need its file (ending in `.gguf`),
 [llama.cpp](https://github.com/ggml-org/llama.cpp), the free program that runs
-such files (on a Mac: `brew install llama.cpp`), and
+such files (on a Mac: `brew install llama.cpp`; on a PC, the setup for Inkling
+puts it in `~/.murmurent/programs`), and
 [OpenCode](https://opencode.ai). Name the file:
 
 ```bash
@@ -557,8 +558,8 @@ your own options under `args:` in the `local_model` part of
 `~/.murmurent/machine.yaml`, for example `args: [-ub, "512"]`; they win.
 
 One model is set up at a time. A later `setup` with no file keeps it;
-`--inkling` goes to Inkling instead. Either way you get an icon, **Murmurent Local Model**, in Applications on a Mac and in
-the applications menu on Linux. A click opens a terminal window with OpenCode
+`--inkling` goes to Inkling instead. Either way you get an icon, **Murmurent Local Model**, in Applications on a Mac, on the
+desktop and in the Start menu on Windows, and in the applications menu on Linux. A click opens a terminal window with OpenCode
 and that model. The model is started if it is not running, which can take a
 minute or two, and stopped when you leave, unless another window is using it.
 A model server you started yourself is used and left running.
