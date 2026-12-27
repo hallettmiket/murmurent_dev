@@ -143,7 +143,14 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
     },
     {
         "event": "PreToolUse",
-        "matcher": "Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*",
+        # Every MCP tool, not only Slack's: Claude Code 2.1.354 can hand a
+        # local file to any connector (lookout report #460, item 4). The hook
+        # itself leaves murmurent's own four servers alone.
+        "matcher": "Bash|WebFetch|WebSearch|mcp__.*",
+        # What this hook's matcher was in earlier releases. An install moves
+        # the hook out from under one of these, so that it is not left
+        # running twice, once for each matcher.
+        "former_matchers": ("Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*",),
         "module": "murmurent.hooks.phi_check",
         "env": {"MURMURENT_PHI_HOOK_MODE": "pre"},
         "label": "murmurent-phi-pre",
@@ -627,6 +634,61 @@ def _ensure_named_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
     return changed
 
 
+def _under_former_matcher(settings: dict[str, Any], reg: dict[str, Any]) -> list[tuple[int, list[Any]]]:
+    """Where ``reg``'s hook still sits under a matcher an earlier release
+    gave it: (position of the group, the hooks in it that certainly are
+    ``reg``'s). Empty for a registration whose matcher never changed, and
+    for settings of a shape murmurent does not know."""
+    former = tuple(reg.get("former_matchers") or ())
+    hooks = settings.get("hooks")
+    bucket = hooks.get(reg["event"]) if former and isinstance(hooks, dict) else None
+    if not isinstance(bucket, list):
+        return []
+    body = _reg_body(reg)
+    found: list[tuple[int, list[Any]]] = []
+    for i, group in enumerate(bucket):
+        inner = group.get("hooks") if isinstance(group, dict) else None
+        # ``in`` on a tuple compares with ==, so a matcher that is not a
+        # string (a list, say) is simply not one of them.
+        if not isinstance(inner, list) or group.get("matcher") not in former:
+            continue
+        mine = [h for h in inner if _is_second_copy(h, reg, body)]
+        if mine:
+            found.append((i, mine))
+    return found
+
+
+def hooks_under_a_former_matcher(settings: dict[str, Any]) -> list[str]:
+    """The names of murmurent's hooks that still watch what an earlier
+    release had them watch. ``murmurent install --hooks`` moves each one;
+    the doctor says so until it has."""
+    return [reg["label"] for reg in HOOK_REGISTRATIONS if _under_former_matcher(settings, reg)]
+
+
+def _leave_former_matcher(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
+    """Move ``reg``'s hook out from under a matcher an earlier release gave
+    it. Returns True if anything changed.
+
+    A group that holds nothing but the hook takes the new matcher where it
+    stands, and ``_ensure_hook`` then rewrites it there. From a group a
+    member shares with it, only the hook is taken out: the member's hooks
+    keep the matcher they were written for, and ``_ensure_hook`` writes
+    murmurent's under the new one. Only a hook that certainly is this one
+    is touched (``_is_second_copy``)."""
+    found = _under_former_matcher(settings, reg)
+    if not found:
+        return False
+    bucket = settings["hooks"][reg["event"]]
+    for i, mine in reversed(found):
+        group = bucket[i]
+        others = [h for h in group["hooks"] if not any(h is m for m in mine)]
+        if others:
+            bucket[i] = {**group, "hooks": others}
+        else:
+            bucket[i] = {**group, "matcher": reg["matcher"]}
+    return True
+
+
 def _has_named_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
     """Is a hook carrying ``reg``'s own name already under its hook point."""
     hooks = settings.get("hooks")
@@ -645,6 +707,8 @@ def ensure_hooks(settings: dict[str, Any], version: tuple[int, ...] | None) -> t
     pass on a copy, to say what an install would and would not rewrite."""
     changed = removed = False
     for reg in HOOK_REGISTRATIONS:
+        if _leave_former_matcher(settings, reg):
+            changed = True
         least = reg.get("min_version")
         if least is None:
             if _ensure_hook(settings, reg):
