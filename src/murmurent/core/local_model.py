@@ -335,8 +335,15 @@ def _server_environment(one_card: bool = False) -> dict[str, str]:
     keep = re.compile(r"PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TZ|(?:CUDA|NVIDIA|GGML|LLAMA|OMP|DYLD|LD|HIP|"
                       r"ROCR|VK|METAL)_\w+")
     # One card is enough for Inkling; without this a shared server's are all used.
-    first = {"CUDA_VISIBLE_DEVICES": "0", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"} if one_card else {}
-    return {**first, **{k: v for k, v in os.environ.items() if keep.fullmatch(k)}}
+    # Somebody who has chosen a card, or how cards are counted, is not overruled.
+    theirs = {"CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER"} & set(os.environ)
+    one = {}
+    if one_card and not theirs and sys.platform != "darwin":
+        from .model_install import card
+
+        found = card()
+        one = {"CUDA_VISIBLE_DEVICES": str(found.place if found else 0), "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+    return {**one, **{k: v for k, v in os.environ.items() if keep.fullmatch(k)}}
 
 
 def _start(model: LocalModel) -> dict[str, Any]:

@@ -92,10 +92,11 @@ murmurent ask --route <route> --file notes.md "What did we decide about batch ef
 Release 2026.12.3 sets Inkling up on Macs only. A PC needs a later one.
 
 **It is slower than on a Mac unless the PC has a good NVIDIA graphics card.**
-Before its first answer in a window, the model reads Murmurent's rules, about
-10,000 tokens (a token is about three quarters of a word). With eight processor
-cores and no card we measured about 25 tokens a second, so allow seven minutes
-or more before the first answer.
+Before its first answer, the model reads Murmurent's rules and the agent's
+instructions, about 22,000 tokens (a token is about three quarters of a word).
+With eight processor cores and no card we measured 8 to 26 tokens a second, so
+**allow 15 to 45 minutes for the first answer**. Without a card, this suits a
+question you leave running, not a conversation.
 
 | | Needed |
 |---|---|

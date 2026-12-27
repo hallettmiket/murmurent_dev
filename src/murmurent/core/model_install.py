@@ -177,13 +177,13 @@ def missing_programs(server: str = "", model: KnownModel | None = None) -> list[
     chose, which takes the place of llama.cpp's. Where murmurent can put its
     own copy, one found here that is too old for ``model`` counts as missing."""
     def good(program: str) -> bool:
+        if program == PROGRAM and server and shutil.which(server):
+            return True
         found, made = shutil.which(program), ready_made(program)
         if found and made and Path(found).is_relative_to(programs_folder()):
             return _whole(made)         # an earlier copy of murmurent's own gives way to today's
         if program != PROGRAM:
             return found is not None
-        if server and shutil.which(server):
-            return True
         return found is not None and not (model and made and _too_old(program, model))
 
     return [p for p in PROGRAMS if not good(p)]
@@ -293,11 +293,16 @@ class Card:
     name: str
     memory: int     # MiB
     driver: int
+    place: int = 0      # among this computer's cards, counted from 0
+
+    @property
+    def fits(self) -> bool:
+        return self.memory >= CARD_LEAST and self.driver >= CARD_DRIVER
 
 
 @functools.lru_cache(maxsize=1)
 def card() -> Card | None:
-    """The first NVIDIA card here, which is the one the model server uses."""
+    """The first NVIDIA card here that the model can use, else the first."""
     # WSL keeps Windows' copy of the program here, not always on the path.
     program = shutil.which("nvidia-smi") or shutil.which("/usr/lib/wsl/lib/nvidia-smi")
     if not program:
@@ -307,11 +312,12 @@ def card() -> Card | None:
                               capture_output=True, text=True, timeout=30, check=True).stdout
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    for line in said.splitlines():
+    cards = []
+    for place, line in enumerate(said.splitlines()):
         with contextlib.suppress(ValueError):       # a card in trouble says [N/A]
             size, driver, name = line.split(",", 2)
-            return Card(name.strip(), int(size), int(driver.split(".")[0]))
-    return None
+            cards.append(Card(name.strip(), int(size), int(driver.split(".")[0]), place))
+    return next((c for c in cards if c.fits), cards[0] if cards else None)
 
 
 def _libc() -> tuple[int, ...]:

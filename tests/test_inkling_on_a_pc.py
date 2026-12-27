@@ -225,7 +225,16 @@ def test_what_nvidia_smi_says(here, monkeypatch) -> None:  # noqa: F811
     fake.write_text("#!/bin/sh\nprintf '8188, 551.86, NVIDIA GeForce RTX 4060, Laptop\\n24564, 551.86, RTX 4090\\n'\n")
     fake.chmod(0o755)
     I.card.cache_clear()
-    assert I.card() == I.Card("NVIDIA GeForce RTX 4060, Laptop", 8188, 551)
+    assert I.card() == I.Card("NVIDIA GeForce RTX 4060, Laptop", 8188, 551, 0)
+    fake.write_text("#!/bin/sh\nprintf '[N/A], 551.86, Broken\\n2048, 551.86, GT 1030\\n24564, 551.86, RTX 4090\\n'\n")
+    I.card.cache_clear()
+    assert I.card() == I.Card("RTX 4090", 24564, 551, 2)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.delenv("CUDA_DEVICE_ORDER", raising=False)
+    assert M._server_environment(True)["CUDA_VISIBLE_DEVICES"] == "2"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    assert M._server_environment(True)["CUDA_VISIBLE_DEVICES"] == "1"
+    assert "CUDA_DEVICE_ORDER" not in M._server_environment(True)
     fake.write_text("#!/bin/sh\necho 'NVIDIA-SMI has failed'\n")
     I.card.cache_clear()
     assert I.card() is None

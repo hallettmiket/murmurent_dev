@@ -119,6 +119,7 @@ def remove_shortcut(name: str) -> bool:
     said = powershell("foreach ($place in 'Desktop', 'Programs') {\n"
                       f"  $link = Join-Path ([Environment]::GetFolderPath($place)) {quoted(name + '.lnk')}\n"
                       "  if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link; 'removed' }\n}\n"
-                      "Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'murmurent') -Filter 'murmurent_*_icon.ico' "
-                      "-ErrorAction SilentlyContinue | Remove-Item")
+                      "$folder = Join-Path $env:LOCALAPPDATA 'murmurent'\n"
+                      "if (Test-Path -LiteralPath $folder) {\n"
+                      "  Get-ChildItem -LiteralPath $folder -Filter 'murmurent_*_icon.ico' | Remove-Item\n}")
     return "removed" in said

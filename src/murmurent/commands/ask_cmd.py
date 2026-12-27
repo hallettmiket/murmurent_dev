@@ -252,7 +252,7 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
         steps.append(f"install {' and '.join(_mi.PROGRAMS[p] for p in brewed)} with Homebrew")
     if any(m.program == _lm.PROGRAM for m in made) and (why := _mi.why_no_card()):
         notes.append(f"The model will run on the processor, because {why}. That is slow: the first answer "
-                     "in a window can take ten minutes or more.")
+                     "in a window can take a quarter of an hour or more.")
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
                      f"licence) from huggingface.co into {target.parent}")
