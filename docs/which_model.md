@@ -117,7 +117,7 @@ Ubuntu window, unless it says PowerShell.
     ```
 
     Put these two lines in it and save. If it has a `[wsl2]` line already, add
-    only the second one, under it:
+    only the second one, under it. If it has a `memory=` line, change that one:
 
     ```ini
     [wsl2]
@@ -186,7 +186,7 @@ downloads, and leaves the old file for you to delete.
 | "something other than … came back" | Your network may want you to sign in: open any web page, sign in, then run the setup again |
 | "Windows gives Ubuntu only … GB" | Follow the lines it shows, or step 2 [above](#on-a-pc) |
 | "this system lacks libgomp1" | Type the `sudo apt` line it shows, then run the setup again |
-| "… needs 12611 or later" | The program that runs the model is too old: `brew upgrade llama.cpp`, then run the setup again |
+| "… needs 12611 or later" | The program that runs the model is too old. On a Mac: `brew upgrade llama.cpp`. On a PC, update the one you named with `--server`. Then run the setup again |
 | "Make room, then run this again" | Free some disk space, then run the setup again |
 | Other programs slow down while it is open | Close the window when you are not using it. If you still have the larger file, change over as above |
 | The window closes and says the model stopped | Close other large programs. Look at `~/.murmurent/local_model/server.log` |

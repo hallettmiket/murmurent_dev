@@ -49,6 +49,11 @@ MEMORY_TRIED = 36
 #: What WSL itself must have, in GiB, and the least PC that can spare it.
 WSL_LEAST = 20
 PC_LEAST = 32
+#: How much less a computer may show and still count: Linux keeps some of the
+#: memory for itself, and a PC's graphics chip some more.
+WSL_SHOWS = 1
+PC_SHOWS = 4
+LINUX_SHOWS = 2
 #: Seconds of silence before a download is taken up again; how many attempts in
 #: a row may bring nothing; and the pause between them, longer each time.
 STALL = 60
@@ -124,9 +129,8 @@ def check_computer() -> list[str]:
         raise LocalModelError("this Mac has an Intel chip, and the model needs an Apple one (M1 or later)")
     if system == "Linux" and _wsl.in_wsl():
         return _check_wsl()
-    # Linux reports a little less than is fitted, so 23.5 counts as 24.
     have = round(memory() / GIB)
-    if have and have < MEMORY_LEAST:
+    if have and have < MEMORY_LEAST - (LINUX_SHOWS if system == "Linux" else 0):
         raise LocalModelError(f"this computer has {have} GB of memory, and the model needs at least "
                               f"{MEMORY_LEAST} GB")
     if have and have < MEMORY_TRIED:
@@ -142,10 +146,10 @@ def _check_wsl() -> list[str]:
         raise LocalModelError("this Ubuntu runs on the older WSL 1, which cannot run the model well. In Windows' "
                               "PowerShell, wsl --list shows its name, and wsl --set-version <name> 2 changes it")
     have = round(memory() / GIB)
-    if not have or have >= WSL_LEAST:
+    if not have or have >= WSL_LEAST - WSL_SHOWS:
         return []
     pc = round(_wsl.pc_memory() / GIB)
-    if pc and pc < PC_LEAST:
+    if pc and pc < PC_LEAST - PC_SHOWS:
         raise LocalModelError(f"this PC has {pc} GB of memory, and the model needs one with at least {PC_LEAST} GB")
     whole = f"This PC has {pc} GB of memory, but" if pc else f"The model needs a PC with at least {PC_LEAST} GB of memory, and"
     raise LocalModelError(f"""{whole} Windows gives Ubuntu only {have} GB of it. The model needs {WSL_LEAST}.
@@ -154,7 +158,8 @@ To change that, open PowerShell in Windows and type:
     notepad $env:USERPROFILE\\.wslconfig
 
 Say yes if it asks to create the file. Put these two lines in it, and save. If
-the file has a [wsl2] line already, add only the second line, under it:
+the file has a [wsl2] line already, add only the second line, under it; if it
+has a memory= line, change that one:
 
     [wsl2]
     memory={WSL_LEAST}GB
@@ -172,11 +177,14 @@ def missing_programs(server: str = "", model: KnownModel | None = None) -> list[
     chose, which takes the place of llama.cpp's. Where murmurent can put its
     own copy, one found here that is too old for ``model`` counts as missing."""
     def good(program: str) -> bool:
+        found, made = shutil.which(program), ready_made(program)
+        if found and made and Path(found).is_relative_to(programs_folder()):
+            return _whole(made)         # an earlier copy of murmurent's own gives way to today's
         if program != PROGRAM:
-            return shutil.which(program) is not None
+            return found is not None
         if server and shutil.which(server):
             return True
-        return shutil.which(program) is not None and not (model and ready_made(PROGRAM) and _too_old(program, model))
+        return found is not None and not (model and made and _too_old(program, model))
 
     return [p for p in PROGRAMS if not good(p)]
 
@@ -189,6 +197,11 @@ def build_of(program: str) -> int:
         return 0
     found = re.search(r"\bbuild (\d+)|^version: (\d+) \(", said.stdout + said.stderr, re.MULTILINE)
     return int(found[1] or found[2]) if found else 0
+
+
+def too_old(program: str, model: KnownModel) -> bool:
+    """Whether murmurent can and should use its own copy in place of this."""
+    return bool(ready_made(PROGRAM) and _too_old(program, model))
 
 
 def _too_old(program: str, model: KnownModel) -> int:
@@ -225,13 +238,17 @@ class ReadyMade:
         return sum(a.size for a in self.archives)
 
     @property
+    def licence(self) -> str:
+        return " and ".join(dict.fromkeys(a.licence for a in self.archives))
+
+    @property
     def place(self) -> Path:
         return programs_folder() / self.folder
 
 
-def _archive(title: str, address: str, size: int, sha256: str) -> KnownModel:
+def _archive(title: str, address: str, size: int, sha256: str, licence: str = "MIT") -> KnownModel:
     return KnownModel(title=title, folder="", file=address.rsplit("/", 1)[1], url=f"https://github.com/{address}",
-                      size=size, sha256=sha256, licence="MIT")
+                      size=size, sha256=sha256, licence=licence)
 
 
 #: The build of llama.cpp's release 1.2.0, and the OpenCode murmurent's own
@@ -244,7 +261,7 @@ LLAMA_CARD = ReadyMade(
     (_archive("llama.cpp", _LLAMA + "llama-b13368-bin-ubuntu-cuda-12.8-x64.tar.gz", 242_645_820,
               "ded84158a9ea5af84349398dee449a17ab266584a2aa77ddfd1cf8dd7729cf82"),
      _archive("NVIDIA's libraries for llama.cpp", _LLAMA + "cudart-llama-b13368-bin-ubuntu-cuda-12.8-x64.tar.gz",
-              594_379_620, "c9bd3c9415eecbd5295e160845264d153e6715977be83b3469130d2900f5bc22")), _LLAMA_NEEDS)
+              594_379_620, "c9bd3c9415eecbd5295e160845264d153e6715977be83b3469130d2900f5bc22", "NVIDIA's own")), _LLAMA_NEEDS)
 LLAMA_PLAIN = {
     "x86_64": ReadyMade("llama.cpp", "llama_cpp_b13368", PROGRAM, (
         _archive("llama.cpp", _LLAMA + "llama-b13368-bin-ubuntu-x64.tar.gz", 24_501_903,
@@ -280,7 +297,7 @@ class Card:
 
 @functools.lru_cache(maxsize=1)
 def card() -> Card | None:
-    """The NVIDIA card with the most memory here, if there is one."""
+    """The first NVIDIA card here, which is the one the model server uses."""
     # WSL keeps Windows' copy of the program here, not always on the path.
     program = shutil.which("nvidia-smi") or shutil.which("/usr/lib/wsl/lib/nvidia-smi")
     if not program:
@@ -288,11 +305,13 @@ def card() -> Card | None:
     try:
         said = subprocess.run([program, "--query-gpu=memory.total,driver_version,name", "--format=csv,noheader,nounits"],
                               capture_output=True, text=True, timeout=30, check=True).stdout
-        cards = [Card(n.strip(), int(m), int(d.split(".")[0])) for m, d, n in
-                 (line.split(",", 2) for line in said.splitlines() if line.strip())]
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    return max(cards, key=lambda c: c.memory, default=None)
+    for line in said.splitlines():
+        with contextlib.suppress(ValueError):       # a card in trouble says [N/A]
+            size, driver, name = line.split(",", 2)
+            return Card(name.strip(), int(size), int(driver.split(".")[0]))
+    return None
 
 
 def _libc() -> tuple[int, ...]:
@@ -323,16 +342,23 @@ def ready_made(program: str) -> ReadyMade | None:
     return OPENCODE.get(platform.machine())
 
 
+def _whole(made: ReadyMade) -> bool:
+    return os.access(made.place / made.program, os.X_OK)
+
+
 def _go_first(folder: Path) -> None:
     now = os.environ.get("PATH", "").split(os.pathsep)
     os.environ["PATH"] = os.pathsep.join([str(folder), *(p for p in now if p != str(folder))])
 
 
 def use_own_copies() -> None:
-    """Have this run find the programs an earlier one put here."""
+    """Have this run find the programs an earlier one put here: today's
+    copies first, then any an earlier release or another card left."""
     for program in PROGRAMS:
+        for old in sorted(programs_folder().glob(f"[!.]*/{program}")):
+            _go_first(old.parent)
         made = ready_made(program)
-        if made and os.access(made.place / program, os.X_OK):
+        if made and _whole(made):
             _go_first(made.place)
 
 
@@ -345,44 +371,66 @@ def check_libraries(wanted: list[ReadyMade]) -> None:
         except OSError:
             lacks.append(package)
     if lacks:
+        if not shutil.which("apt"):
+            raise LocalModelError(f"this system lacks {' and '.join(lacks)} (their names on Ubuntu), which llama.cpp "
+                                  "needs. Install them, then run this again")
         raise LocalModelError(f"this system lacks {' and '.join(lacks)}, which llama.cpp needs. Install with the line "
                               f"below, which asks for your password, then run this again:\n\n"
                               f"    sudo apt update && sudo apt install -y {' '.join(lacks)}\n")
 
 
+def check_programs_disk(wanted: list[ReadyMade]) -> None:
+    """Refuse, before the download, a disk without room for the programs."""
+    if wanted:      # packed and unpacked are both there for a moment
+        _check_room(programs_folder(), 3 * sum(m.size for m in wanted), "the programs")
+
+
 def put_here(made: ReadyMade, say: Callable[[str], None]) -> None:
     """Download, check and unpack a program into its own folder, whole or not
     at all, and have this run find it."""
-    if not os.access(made.place / made.program, os.X_OK):
-        folder = programs_folder()
-        for archive in made.archives:
-            say(f"Downloading {archive.title} ({archive.size / GB:.2f} GB).")
-            download(archive, folder / archive.file, say)
-        with tempfile.TemporaryDirectory(prefix=".unpack_", dir=folder) as tmp:
-            new = Path(tmp) / "new"
-            new.mkdir()
-            for i, archive in enumerate(made.archives):
-                out = Path(tmp) / str(i)
-                with tarfile.open(folder / archive.file) as tar:
-                    tar.extractall(out, filter="data")
-                inner = list(out.iterdir())
-                # llama.cpp's archives hold one folder, OpenCode's the program itself.
-                for item in (inner[0].iterdir() if len(inner) == 1 and inner[0].is_dir() else inner):
-                    item.rename(new / item.name)
-            try:
-                tried = subprocess.run([str(new / made.program), "--version"], capture_output=True, text=True,
-                                       timeout=60, check=False)
-                problem = "" if tried.returncode == 0 else (tried.stderr or tried.stdout).strip()[-300:] or "no message"
-            except (OSError, subprocess.SubprocessError) as exc:
-                problem = str(exc)
-            if problem:
-                raise LocalModelError(f"{made.title} does not run on this computer: {problem}")
-            if made.place.exists():
-                shutil.rmtree(made.place)       # a half-made one of murmurent's own
-            new.rename(made.place)
-        for archive in made.archives:
-            (folder / archive.file).unlink(missing_ok=True)
+    folder = programs_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    # Programs run from here, so no other account may add one.
+    folder.chmod(0o700)
+    with _alone(folder):        # from the first file to the last, so that two setups do not mix
+        for left in folder.glob(".unpack_*"):
+            shutil.rmtree(left, ignore_errors=True)
+        if not _whole(made):
+            _unpack(made, folder, say)
     _go_first(made.place)
+
+
+def _unpack(made: ReadyMade, folder: Path, say: Callable[[str], None]) -> None:
+    packed = folder / ".download"
+    for archive in made.archives:
+        say(f"Downloading {archive.title} ({archive.size / GB:.2f} GB).")
+        download(archive, packed / archive.file, say)
+    with tempfile.TemporaryDirectory(prefix=".unpack_", dir=folder) as tmp:
+        new = Path(tmp) / "new"
+        new.mkdir()
+        for i, archive in enumerate(made.archives):
+            out = Path(tmp) / str(i)
+            try:
+                with tarfile.open(packed / archive.file) as tar:
+                    tar.extractall(out, filter="data")
+            except tarfile.TarError as exc:
+                raise LocalModelError(f"{archive.title} could not be unpacked ({exc})") from exc
+            inner = list(out.iterdir()) if out.is_dir() else []
+            # llama.cpp's archives hold one folder, OpenCode's the program itself.
+            for item in (inner[0].iterdir() if len(inner) == 1 and inner[0].is_dir() else inner):
+                item.rename(new / item.name)
+        try:
+            tried = subprocess.run([str(new / made.program), "--version"], capture_output=True, text=True,
+                                   timeout=60, check=False)
+            problem = "" if tried.returncode == 0 else (tried.stderr or tried.stdout).strip()[-300:] or "no message"
+        except (OSError, subprocess.SubprocessError) as exc:
+            problem = str(exc)
+        if problem:
+            raise LocalModelError(f"{made.title} does not run on this computer: {problem}")
+        if made.place.exists():
+            shutil.rmtree(made.place)       # a damaged one of murmurent's own
+        new.rename(made.place)
+    shutil.rmtree(packed, ignore_errors=True)
 
 
 def find_brew() -> str | None:
@@ -437,17 +485,20 @@ def still_to_fetch(target: Path, model: KnownModel) -> int:
 
 def check_disk(target: Path, model: KnownModel) -> None:
     """Refuse, before anything is installed, a place the file cannot go."""
-    there = target.parent
+    _check_room(target.parent, still_to_fetch(target, model), "the model")
+
+
+def _check_room(there: Path, needed: int, what: str) -> None:
     while not there.exists():
         if there.is_symlink():
             raise LocalModelError(f"{there} is a link to {os.readlink(there)}, which is not there. Connect that disk, "
                                   "or remove the link, then run this again")
         there = there.parent
     if not there.is_dir() or not os.access(there, os.W_OK | os.X_OK):
-        raise LocalModelError(f"murmurent may not write in {there}, where the model would go")
-    short = still_to_fetch(target, model) + SPARE - shutil.disk_usage(there).free
+        raise LocalModelError(f"murmurent may not write in {there}, where {what} would go")
+    short = needed + SPARE - shutil.disk_usage(there).free
     if short > 0:
-        raise LocalModelError(f"the disk needs {short / GB:.1f} GB more free space for the model. "
+        raise LocalModelError(f"the disk needs {short / GB:.1f} GB more free space for {what}. "
                               "Make room, then run this again")
 
 

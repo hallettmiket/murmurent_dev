@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import os
 import sys
 import tarfile
 from dataclasses import replace
@@ -80,7 +81,8 @@ def pc(here, web, monkeypatch):  # noqa: F811
 
     def one(made, *names):
         return replace(made, archives=tuple(
-            I.KnownModel(n, "", n, "", len(bodies[n]), hashlib.sha256(bodies[n]).hexdigest(), "MIT") for n in names))
+            replace(a, title=n, file=n, size=len(bodies[n]), sha256=hashlib.sha256(bodies[n]).hexdigest())
+            for a, n in zip(made.archives, names, strict=True)))
 
     monkeypatch.setattr(I, "LLAMA_CARD", one(I.LLAMA_CARD, "llama.tar.gz", "cuda.tar.gz"))
     monkeypatch.setitem(I.LLAMA_PLAIN, "x86_64", one(I.LLAMA_PLAIN["x86_64"], "llama.tar.gz"))
@@ -119,6 +121,7 @@ def test_a_card_gets_its_own_build_with_its_libraries(pc, monkeypatch) -> None:
     res = _run(pc, "--yes")
     assert res.exit_code == 0 and "on the processor" not in res.output, res.output
     place = Path(M.load().program).parent
+    assert "MIT and NVIDIA's own licence" in res.output
     assert place.name == "llama_cpp_b13368_nvidia" and (place / "libcuda_part.so").read_bytes() == b"two"
 
 
@@ -171,6 +174,38 @@ def test_an_archive_cannot_write_outside_its_folder(pc) -> None:
     assert res.exit_code != 0 and not list(pc.home.rglob("escaped"))
 
 
+def test_no_other_account_can_add_a_program(pc) -> None:
+    before = os.umask(0)
+    try:
+        assert _run(pc, "--yes").exit_code == 0
+    finally:
+        os.umask(before)
+    assert (pc.home / ".murmurent" / "programs").stat().st_mode & 0o777 == 0o700
+
+
+def test_a_model_of_ones_own_keeps_its_program_and_its_cards(pc, monkeypatch) -> None:
+    assert _run(pc, "--yes").exit_code == 0
+    mine = pc.tmp / "Mine-Q4_K_M.gguf"
+    mine.write_text("weights")
+    assert _run(pc, "--file", str(mine)).exit_code == 0
+    before = M.load()
+    monkeypatch.setenv("PATH", f"{pc.bin}:/usr/bin:/bin")
+    monkeypatch.setattr(I, "card", lambda: CARD)            # today's copy would be another one
+    res = _run(pc)
+    assert res.exit_code == 0 and M.load() == before, res.output
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    assert "CUDA_VISIBLE_DEVICES" not in M._server_environment(before.is_inkling)
+    assert "-ngl 999" in " ".join(replace(before, program="/usr/bin/llama-server").command())
+
+
+def test_no_room_for_the_programs(pc, web, monkeypatch) -> None:  # noqa: F811
+    web.target.parent.mkdir(parents=True)
+    web.target.write_bytes(web.body)
+    monkeypatch.setattr(I.shutil, "disk_usage", lambda _p: type("D", (), {"free": 10})())
+    res = _run(pc, "--yes")
+    assert res.exit_code == 1 and "for the programs" in res.output and pc.fetched == []
+
+
 def test_every_published_file_is_pinned() -> None:
     for made in (I.LLAMA_CARD, *I.LLAMA_PLAIN.values(), *I.OPENCODE.values()):
         for a in made.archives:
@@ -178,7 +213,7 @@ def test_every_published_file_is_pinned() -> None:
 
 
 def test_the_card_shares_the_model_with_memory_except_on_a_mac(monkeypatch) -> None:
-    model = M.LocalModel(file="m.gguf", alias="m")
+    model = M.LocalModel(file=I.INKLING.file, alias="m")
     monkeypatch.setattr(M.sys, "platform", "linux")
     assert "-ngl" not in model.command()
     monkeypatch.setattr(M.sys, "platform", "darwin")
@@ -190,7 +225,7 @@ def test_what_nvidia_smi_says(here, monkeypatch) -> None:  # noqa: F811
     fake.write_text("#!/bin/sh\nprintf '8188, 551.86, NVIDIA GeForce RTX 4060, Laptop\\n24564, 551.86, RTX 4090\\n'\n")
     fake.chmod(0o755)
     I.card.cache_clear()
-    assert I.card() == I.Card("RTX 4090", 24564, 551)
+    assert I.card() == I.Card("NVIDIA GeForce RTX 4060, Laptop", 8188, 551)
     fake.write_text("#!/bin/sh\necho 'NVIDIA-SMI has failed'\n")
     I.card.cache_clear()
     assert I.card() is None
@@ -218,7 +253,8 @@ def windows(pc, monkeypatch):
     return pc
 
 
-@pytest.mark.parametrize("pc_gib,says", [(32, "wsl --shutdown"), (0, "wsl --shutdown"), (16, "this PC has 16 GB")])
+@pytest.mark.parametrize("pc_gib,says", [(32, "wsl --shutdown"), (30, "wsl --shutdown"), (0, "wsl --shutdown"),
+                                         (16, "this PC has 16 GB")])
 def test_wsl_with_too_little_memory(windows, web, monkeypatch, pc_gib, says) -> None:  # noqa: F811
     monkeypatch.setattr(I, "memory", lambda: int(15.6 * I.GIB))
     (windows.tmp / "answer").write_text(str(pc_gib * I.GIB) if pc_gib else "")
@@ -255,7 +291,7 @@ def test_an_icon_windows_refuses_is_not_called_made(windows) -> None:
     res = REAL_CREATE()
     assert not res.present and "local-model open" in REAL_WHERE(res)
     assert "could not be made" in REAL_WHERE(res)
-    assert "by hand" in L.remove_local_model().note
+    assert "by hand" in L.remove_local_model().note and L._local_paths(L.WSL)["script"].exists()
 
 
 def test_text_for_powershell_is_taken_literally() -> None:

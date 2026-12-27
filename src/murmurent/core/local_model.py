@@ -79,12 +79,19 @@ class LocalModel:
     def url(self) -> str:
         return f"http://127.0.0.1:{self.port}/v1"
 
+    @property
+    def is_inkling(self) -> bool:
+        return Path(self.file).name.lower() in ALIASES
+
     def command(self) -> list[str]:
         own = {a.split("=")[0] for a in self.args}
         # A Mac's graphics chip uses the computer's own memory, so it takes the
         # whole model. A PC's card has its own, often too little: llama.cpp
         # then puts there what fits, which it does when it is not told.
-        everything = ["-ngl", "999"] if sys.platform == "darwin" else []
+        # Other models keep the start they always had, unless murmurent's own
+        # llama.cpp runs them: an older one does not fit a model by itself.
+        ours = Path(self.program).is_relative_to(Path.home() / ".murmurent" / "programs")
+        everything = [] if sys.platform != "darwin" and (self.is_inkling or ours) else ["-ngl", "999"]
         light = [x for name, other, value in LIGHT if not own & {name, other} for x in (name, value)]
         return [self.program, "-m", self.file, "--host", "127.0.0.1", "--port", str(self.port),
                 "--alias", self.alias, "-c", str(self.context), *everything, "--parallel", "1", *light, *self.args]
@@ -322,13 +329,14 @@ def _tail(lines: int = 6) -> str:
         return ""
 
 
-def _server_environment() -> dict[str, str]:
+def _server_environment(one_card: bool = False) -> dict[str, str]:
     """What the model server needs of this session's settings. The rest, sign-in
     keys for other services among it, is not the server's business."""
     keep = re.compile(r"PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TZ|(?:CUDA|NVIDIA|GGML|LLAMA|OMP|DYLD|LD|HIP|"
                       r"ROCR|VK|METAL)_\w+")
-    # One card is enough for one person; without this a shared server's are all used.
-    return {"CUDA_VISIBLE_DEVICES": "0", **{k: v for k, v in os.environ.items() if keep.fullmatch(k)}}
+    # One card is enough for Inkling; without this a shared server's are all used.
+    first = {"CUDA_VISIBLE_DEVICES": "0", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"} if one_card else {}
+    return {**first, **{k: v for k, v in os.environ.items() if keep.fullmatch(k)}}
 
 
 def _start(model: LocalModel) -> dict[str, Any]:
@@ -342,7 +350,7 @@ def _start(model: LocalModel) -> dict[str, Any]:
     try:
         # Its own session: Ctrl+C in the window stops OpenCode, not the server.
         proc = subprocess.Popen(model.command(), stdin=subprocess.DEVNULL, stdout=fd, stderr=fd,
-                                start_new_session=True, env={**_server_environment(), "LLAMA_API_KEY": key})
+                                start_new_session=True, env={**_server_environment(model.is_inkling), "LLAMA_API_KEY": key})
     except OSError as exc:
         raise LocalModelError(f"{model.program} could not be started ({exc})") from exc
     finally:

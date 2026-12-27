@@ -539,22 +539,25 @@ def remove_local_model(*, platform: str | None = None) -> LauncherResult:
     if plat not in (MAC, LINUX, WSL):
         return LauncherResult(platform=plat, supported=False)
     removed = []
-    note = ""
+    files = list(_local_paths(plat).values())
     if plat == WSL:
         from . import wsl
 
         try:
-            wsl.remove_shortcut(LOCAL_NAME)
+            if wsl.remove_shortcut(LOCAL_NAME):
+                removed.append(Path(f"{LOCAL_NAME}, on the Windows desktop and in the Start menu"))
         except wsl.WslError as exc:
-            note = f"the shortcut on the Windows desktop is still there; delete it by hand ({exc})"
-    for f in _local_paths(plat).values():
+            return LauncherResult(platform=plat, supported=True, present=True, note=(
+                f"The icon could not be removed: {exc}. Delete it by hand from the Windows desktop and the Start menu."))
+        files = list(_local_paths(LINUX).values())      # an earlier release's icon among them
+    for f in files:
         if f.is_dir():
             shutil.rmtree(f)
             removed.append(f)
         elif f.is_file():
             f.unlink()
             removed.append(f)
-    return LauncherResult(platform=plat, supported=True, present=False, files=removed, note=note)
+    return LauncherResult(platform=plat, supported=True, present=False, files=removed)
 
 
 def where_to_find_local_model(result: LauncherResult) -> str:

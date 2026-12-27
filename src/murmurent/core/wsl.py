@@ -68,7 +68,10 @@ def pc_memory() -> int:
     """The whole PC's memory in bytes, or 0 when Windows does not say. WSL
     itself sees only the part Windows gives it, half unless told otherwise."""
     try:
-        return int(powershell("(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory", timeout=30))
+        # The modules' own size: the total leaves out what the graphics chip keeps.
+        return int(powershell("$all = (Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum\n"
+                              "if (-not $all) { $all = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory }\n"
+                              "[string]$all", timeout=30))
     except (WslError, ValueError):
         return 0
 
@@ -115,5 +118,7 @@ def remove_shortcut(name: str) -> bool:
     """Delete what :func:`create_shortcut` made. Whether there was any."""
     said = powershell("foreach ($place in 'Desktop', 'Programs') {\n"
                       f"  $link = Join-Path ([Environment]::GetFolderPath($place)) {quoted(name + '.lnk')}\n"
-                      "  if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link; 'removed' }\n}")
+                      "  if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link; 'removed' }\n}\n"
+                      "Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'murmurent') -Filter 'murmurent_*_icon.ico' "
+                      "-ErrorAction SilentlyContinue | Remove-Item")
     return "removed" in said

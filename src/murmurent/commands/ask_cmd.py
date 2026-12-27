@@ -168,7 +168,7 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
         args: list[str] = []
         if before and _same_model(before.file, file):
             alias, port, context = alias or before.alias, port or before.port, context or before.context
-            program, args = program or _still_there(before.program), before.args
+            program, args = program or _earlier_server(before.program, fetched), before.args
         model = _lm.set_up(file, alias=alias, port=port or _lm.DEFAULT_PORT, context=context or _lm.DEFAULT_CONTEXT,
                            program=program, args=args)
         click.echo(f"Set up {model.alias} ({model.file}), on port {model.port}.")
@@ -204,13 +204,17 @@ def _same_model(before: str, now: str) -> bool:
     return old.resolve() == new.resolve() or {old.name, new.name} <= {INKLING.file, *FORMER}
 
 
-def _still_there(program: str) -> str:
-    """The server program of the earlier setup, when the member chose it.
-    One murmurent put here is looked for afresh, so a newer one is used."""
-    from ..core.model_install import programs_folder
+def _earlier_server(program: str, for_inkling: bool) -> str:
+    """The server program of the earlier setup, to be used again. Not when the
+    model is Inkling and murmurent's own copy, looked for afresh, is better:
+    the program was such a copy itself, or is too old for the file."""
+    from ..core import model_install as _mi
 
-    own = Path(program).is_relative_to(programs_folder())
-    return program if shutil.which(program) and not own else ""
+    if not shutil.which(program):
+        return ""
+    if for_inkling and (Path(program).is_relative_to(_mi.programs_folder()) or _mi.too_old(program, _mi.INKLING)):
+        return ""
+    return program
 
 
 def _fetch_inkling(yes: bool, server: str = "") -> str:
@@ -233,14 +237,15 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
     else:
         have = False
         _mi.check_disk(target, known)
-    server = server or (_still_there(before.program) if before and _same_model(before.file, str(target)) else "")
+    server = server or (_earlier_server(before.program, True) if before and _same_model(before.file, str(target)) else "")
     missing = _mi.missing_programs(server, known)
     made = [m for m in map(_mi.ready_made, missing) if m]
     if _lm.PROGRAM not in missing or not any(m.program == _lm.PROGRAM for m in made):
         _mi.check_build(server, known)
     _mi.check_libraries(made)
+    _mi.check_programs_disk(made)
     _lm.check_free(str(target.resolve()))
-    steps = [f"download {m.title} ({m.size / _mi.GB:.2f} GB, {m.archives[0].licence} licence) from github.com into "
+    steps = [f"download {m.title} ({m.size / _mi.GB:.2f} GB, {m.licence} licence) from github.com into "
              f"{m.place}" for m in made]
     brewed = [p for p in missing if p not in {m.program for m in made}]
     if brewed:
