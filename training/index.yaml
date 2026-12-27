@@ -233,6 +233,10 @@ videos:
 
 news:
 - date: 2026-12-27
+  title: Release 2026.12.3, Inkling takes half the memory
+  summary: Inkling on a laptop now holds about 15 GB of memory in place of 28, so video and other programs keep working beside it. If you already have it, close its window and run `murmurent local-model setup --inkling` after updating.
+  link: https://github.com/hallettmiket/murmurent/blob/main/CHANGELOG.md
+- date: 2026-12-27
   title: Release 2026.12.2, Inkling on your laptop with one command
   summary: One command sets up the Inkling model on a laptop, and one guide says which model to use where. Also new are the inspector, an agent that tests code; a shared issue queue; lab in the loop, for bench work done in cycles; and stronger data guards. Run `murmurent install --hooks` after updating.
   link: https://github.com/hallettmiket/murmurent/blob/main/CHANGELOG.md

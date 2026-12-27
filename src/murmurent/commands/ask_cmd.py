@@ -12,6 +12,7 @@ Output:  A short summary and the path of the saved answer; a table. ``ask``
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
@@ -172,11 +173,12 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
             click.echo("Starting the model once, to see that it runs.")
             try:
                 with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
-                    click.echo("It runs.")
-            except _lm.LocalModelError:
+                    click.echo("It runs." if _lm.started(model) else "It answers. The file itself was not tried.")
+            except BaseException:        # Ctrl+C and a closed window too
                 if before and before.file != model.file and Path(before.file).is_file():
                     _lm.save(before)
-                    click.echo(f"It did not start, so the earlier setup is back: {before.file}")
+                    with contextlib.suppress(OSError):      # the window may be gone
+                        click.echo(f"The first start did not finish, so the earlier setup is back: {before.file}")
                 raise
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
@@ -280,6 +282,11 @@ def status_command() -> None:
              f"not running (port {model.port} serves {', '.join(now)})" if now else
              "starting, not ready yet" if _lm.started(model) else "not running")
     click.echo(f"{model.alias}: {state}\n  file: {model.file}\n  port: {model.port}")
+    running = _lm.started(model)
+    if running and running.get("file") != model.file:
+        click.echo("  The one running now was started from an earlier setup"
+                   + (f", with {_lm.plain(str(running['file']))}" if running.get("file") else "")
+                   + ". Close its window to change to this file.")
 
 
 @local_model_group.command("stop")

@@ -366,7 +366,8 @@ def _refuse_if_used(state: dict[str, Any]) -> None:
 def check_free(file: str) -> None:
     """Refuse a change to ``file`` while a session uses a server of another."""
     with _locked() as state:
-        if state.get("server") and state["server"].get("file") != file:
+        server = state.get("server")
+        if server and Path(str(server.get("file") or "")).resolve() != Path(file).resolve():
             _refuse_if_used(state)
 
 

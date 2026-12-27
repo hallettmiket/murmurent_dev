@@ -276,6 +276,23 @@ def test_a_new_file_that_does_not_start_leaves_the_earlier_setup(here, web, form
     assert res.exit_code == 1 and "earlier setup is back" in res.output and M.load().file == former.file
 
 
+def test_an_interrupted_first_start_leaves_the_earlier_setup(here, web, former, monkeypatch) -> None:  # noqa: F811
+    def interrupted(*_a, **_k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(M, "in_use", interrupted)
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 1 and "earlier setup is back" in res.output and M.load() == former
+
+
+def test_status_names_the_file_that_is_running(here, web, former) -> None:  # noqa: F811
+    new = here.tmp / I.INKLING.file
+    new.write_text("weights")
+    with M.in_use(former):
+        assert _run(here, "--file", str(new)).exit_code == 0
+        assert former.file in CliRunner().invoke(cli, ["local-model", "status"]).output
+
+
 def test_a_former_file_that_is_gone_is_not_said_to_stay(here, web, former) -> None:  # noqa: F811
     Path(former.file).unlink()
     res = _run(here, "--inkling", "--yes")
@@ -292,7 +309,7 @@ def test_a_llama_cpp_too_old_for_the_file(here, web, said, ok) -> None:  # noqa:
     assert ok or ("brew upgrade llama.cpp" in res.output and web.ranges == [])
 
 
-@pytest.mark.parametrize("own", ["-ub 512", "--ubatch-size=512", ["--ubatch-size", 512]])
+@pytest.mark.parametrize("own", ["-ub 512", "--ubatch-size 512", ["--ubatch-size", 512]])
 def test_own_options_in_any_form_win_and_survive_a_setup(here, web, former, own) -> None:  # noqa: F811
     path = M._machine_file()
     data = yaml.safe_load(path.read_text())
