@@ -231,6 +231,10 @@ videos:
     - ["1:55", "Remember"]
 
 news:
+- date: 2026-12-27
+  title: Release 2026.12.2, Inkling on your laptop with one command
+  summary: One command sets up the Inkling model on a laptop, and one guide says which model to use where. Also new are the inspector, an agent that tests code; a shared issue queue; lab in the loop, for bench work done in cycles; and stronger data guards. Run `murmurent install --hooks` after updating.
+  link: https://github.com/hallettmiket/murmurent/blob/main/CHANGELOG.md
 - date: 2026-12-08
   title: Release 2026.12.1, a lookout and a literature watch for every repository
   summary: The lookout now works in any repository and the Bookworm watches the literature for a repository's goals; both are on unless turned off, wait until a person approves what they may read, and show their reports on the dashboard.
