@@ -1,0 +1,385 @@
+"""
+Purpose: Guard ``murmurent local-model setup`` with no file: what it refuses,
+         what it asks, and that only the right model file is ever used.
+Author:  Mike Hallett (with Claude Code)
+Date:    2026-12-26
+Input:   A small stand-in model file on a local web server; stand-in programs.
+Output:  pytest assertions
+"""
+
+from __future__ import annotations
+
+import hashlib
+import http.server
+import subprocess
+import sys
+import threading
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from click.testing import CliRunner
+
+from murmurent.cli import cli
+from murmurent.core import launcher as L
+from murmurent.core import local_model as M
+from murmurent.core import model_install as I
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_ask_and_local_model import here  # noqa: F401  (a fixture)
+
+BODY = bytes(range(256)) * 400
+
+
+@pytest.fixture
+def web(here, monkeypatch):  # noqa: F811
+    """A web server that can carry on a download, and a Mac with room."""
+    state = SimpleNamespace(body=BODY, ranges=[], cut=0, mode="", wake=threading.Event())
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def do_GET(self):
+            asked = self.headers.get("Range")
+            state.ranges.append(asked)
+            if state.mode == "page":        # a network's sign-in page, whatever was asked for
+                page = b"<html>sign in to the wifi</html>"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
+            start = int(asked.removeprefix("bytes=").split("-")[0]) if asked else 0
+            body = state.body[start:start + 40_000] if state.mode == "pieces" else state.body[start:]
+            self.send_response(206 if asked else 200)
+            if asked:
+                self.send_header("Content-Range", f"bytes {start}-{len(state.body) - 1}/{len(state.body)}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:state.cut] if state.cut else body)
+            if state.mode == "silent":
+                self.wfile.flush()
+                state.wake.wait(20)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    known = replace(I.INKLING, url=f"http://127.0.0.1:{server.server_port}/m.gguf", size=len(BODY),
+                    sha256=hashlib.sha256(BODY).hexdigest())
+    monkeypatch.setattr(I, "INKLING", known)
+    monkeypatch.setattr(I, "SPARE", 0)
+    monkeypatch.setattr(I, "PAUSE", 0)
+    monkeypatch.setattr(I, "STALL", 1)
+    monkeypatch.setattr(I, "memory", lambda: 64 * I.GIB)
+    monkeypatch.setattr(I.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(I.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(L, "create_local_model", lambda: None)
+    monkeypatch.setattr(L, "where_to_find_local_model", lambda _res: "icon made")
+    state.target = here.home / "models" / "inkling_2_mini" / known.file
+    state.part = Path(str(state.target) + ".part")
+    yield state
+    state.wake.set()
+    server.shutdown()
+    server.server_close()
+
+
+def _run(here, *args, **kw):  # noqa: F811
+    return CliRunner().invoke(cli, ["local-model", "setup", "--port", str(here.port), *args], **kw)
+
+
+def test_one_command_does_everything(here, web) -> None:  # noqa: F811
+    res = _run(here, input="y\n")
+    assert res.exit_code == 0, res.output
+    assert "Go ahead?" in res.output and "huggingface.co" in res.output and "It runs." in res.output
+    assert "icon made" in res.output
+    assert web.target.read_bytes() == BODY and not web.part.exists()
+    assert M.load().file == str(web.target.resolve()) and M.load().alias == "inkling-2-mini"
+    assert not M.serving_now(M.load())      # it was stopped again
+
+
+def test_no_means_nothing_is_changed(here, web) -> None:  # noqa: F811
+    res = _run(here, input="n\n")
+    assert res.exit_code == 1
+    assert not web.target.parent.exists() and M.load() is None and web.ranges == []
+
+
+def test_a_second_run_downloads_nothing(here, web) -> None:  # noqa: F811
+    assert _run(here, "--yes").exit_code == 0
+    web.ranges.clear()
+    res = _run(here)                        # nothing to ask about either
+    assert res.exit_code == 0 and web.ranges == [] and "Go ahead?" not in res.output
+
+
+def test_a_stopped_download_is_carried_on(here, web) -> None:  # noqa: F811
+    web.part.parent.mkdir(parents=True)
+    web.part.write_bytes(BODY[:5000])
+    res = _run(here, "--yes")
+    assert res.exit_code == 0, res.output
+    assert web.ranges == ["bytes=5000-"] and web.target.read_bytes() == BODY
+
+
+def test_a_finished_download_that_was_not_checked_is_checked(here, web) -> None:  # noqa: F811
+    web.part.parent.mkdir(parents=True)
+    web.part.write_bytes(BODY)
+    assert _run(here, "--yes").exit_code == 0
+    assert web.ranges == [] and web.target.read_bytes() == BODY
+
+
+def test_a_changed_file_is_never_used(here, web) -> None:  # noqa: F811
+    web.body = b"x" + BODY[1:]
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "not the one murmurent knows" in res.output
+    assert not web.target.exists() and not web.part.exists() and M.load() is None
+
+
+def test_a_file_already_there_but_wrong_is_left_alone(here, web) -> None:  # noqa: F811
+    web.target.parent.mkdir(parents=True)
+    web.target.write_text("something of yours")
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "not the complete model file" in res.output
+    assert web.target.read_text() == "something of yours" and web.ranges == []
+
+
+def test_a_web_address_that_fails_says_run_it_again(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I, "INKLING", replace(I.INKLING, url="http://127.0.0.1:9/m.gguf"))
+    monkeypatch.setattr(I.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=7))
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "Run the same command again" in res.output and M.load() is None
+
+
+def test_two_downloads_at_once(here, web) -> None:  # noqa: F811
+    web.target.parent.mkdir(parents=True)
+    with I._alone(web.target.parent), pytest.raises(M.LocalModelError, match="another download"):
+        I.download(I.INKLING, web.target, lambda _t: None)
+
+
+@pytest.mark.parametrize("system,chip,gib,why", [
+    ("Windows", "AMD64", 64, "Windows"), ("Darwin", "x86_64", 64, "Intel"), ("Darwin", "arm64", 16, "16 GB of memory")])
+def test_a_computer_that_cannot_run_it(here, web, monkeypatch, system, chip, gib, why) -> None:  # noqa: F811
+    monkeypatch.setattr(I.platform, "system", lambda: system)
+    monkeypatch.setattr(I.platform, "machine", lambda: chip)
+    monkeypatch.setattr(I, "apple_chip", lambda: False)
+    monkeypatch.setattr(I, "memory", lambda: gib * I.GIB)
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and why in res.output and web.ranges == []
+
+
+def test_less_memory_than_was_tried_is_said(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I, "memory", lambda: 24 * I.GIB)
+    res = _run(here, "--yes")
+    assert res.exit_code == 0 and "has 24 GB of memory" in res.output
+
+
+def test_a_full_disk(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I.shutil, "disk_usage", lambda _p: SimpleNamespace(free=10))
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "Make room" in res.output and web.ranges == []
+
+
+def test_missing_programs_are_installed(here, web, monkeypatch) -> None:  # noqa: F811
+    parked = here.tmp / "parked"
+    (here.bin / "opencode").rename(parked)
+    brew = here.bin / "brew"
+    brew.write_text(f'#!/bin/sh\necho "$@" > {here.tmp}/brewed\nmv {parked} {here.bin}/opencode\n')
+    brew.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{here.bin}:/usr/bin:/bin")
+    res = _run(here, input="y\n")
+    assert res.exit_code == 0, res.output
+    assert "install opencode with Homebrew" in res.output
+    assert (here.tmp / "brewed").read_text().strip() == "install opencode"
+    assert M.load().opencode == str(here.bin / "opencode")
+
+
+def test_no_homebrew(here, web, monkeypatch) -> None:  # noqa: F811
+    (here.bin / "opencode").unlink()
+    monkeypatch.setenv("PATH", f"{here.bin}:/usr/bin:/bin")
+    monkeypatch.setattr(I, "find_brew", lambda: None)
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "https://brew.sh" in res.output and web.ranges == []
+
+
+def test_another_model_set_up_here_is_kept(here, web) -> None:  # noqa: F811
+    mine = here.tmp / "Other-Model-Q4_K_M.gguf"
+    mine.write_text("weights")
+    assert _run(here, "--file", str(mine), "--name", "mine").exit_code == 0
+    res = _run(here)
+    assert res.exit_code == 0, res.output
+    assert "--inkling" in res.output and web.ranges == []
+    assert (M.load().file, M.load().alias) == (str(mine.resolve()), "mine")
+    res = _run(here, "--inkling", input="y\n")
+    assert res.exit_code == 0 and "in place of mine" in res.output
+    assert M.load().alias == "inkling-2-mini"
+
+
+def test_a_later_run_keeps_the_port_and_the_name(here, web) -> None:  # noqa: F811
+    assert _run(here, "--yes", "--name", "ink").exit_code == 0
+    res = CliRunner().invoke(cli, ["local-model", "setup"])
+    assert res.exit_code == 0, res.output
+    assert (M.load().port, M.load().alias) == (here.port, "ink")
+
+
+def test_file_and_inkling_together(here, web) -> None:  # noqa: F811
+    assert _run(here, "--inkling", "--file", "x.gguf").exit_code == 2
+
+
+def test_the_download_is_pinned() -> None:
+    assert "/resolve/main/" not in I.INKLING.url and len(I.INKLING.sha256) == 64
+
+
+# --- found by the inspector, 26 December 2026 --------------------------------
+
+
+def test_a_connection_that_goes_silent_loses_nothing(here, web) -> None:  # noqa: F811
+    web.mode, web.cut = "silent", 40_000
+    res = _run(here, "--yes")
+    assert res.exit_code == 0, res.output
+    assert web.ranges == [None, "bytes=40000-", "bytes=80000-"] and web.target.read_bytes() == BODY
+
+
+def test_no_network_after_a_silence_keeps_the_part(here, web, monkeypatch) -> None:  # noqa: F811
+    web.mode, web.cut = "silent", 40_000
+    real = I.subprocess.run
+
+    def then_gone(cmd, **kw):
+        if "--continue-at" in cmd and web.ranges:
+            cmd = [*cmd[:-1], "http://127.0.0.1:9/m.gguf"]
+        return real(cmd, **kw)
+    monkeypatch.setattr(I.subprocess, "run", then_gone)
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "it carries on from here" in res.output
+    assert web.part.read_bytes() == BODY[:40_000]
+
+
+@pytest.mark.parametrize("already", [0, 5000])
+def test_a_sign_in_page_is_not_kept_and_costs_nothing(here, web, already) -> None:  # noqa: F811
+    web.part.parent.mkdir(parents=True)
+    if already:
+        web.part.write_bytes(BODY[:already])
+    web.mode = "page"
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "sign-in page" in res.output
+    assert (web.part.read_bytes() if web.part.exists() else b"") == BODY[:already]
+    web.mode = ""
+    assert _run(here, "--yes").exit_code == 0 and web.target.read_bytes() == BODY
+
+
+def test_curl_left_behind_keeps_the_folder_locked(here, web) -> None:  # noqa: F811
+    """If murmurent alone is killed, its curl still holds the lock it was given."""
+    folder = web.target.parent
+    folder.mkdir(parents=True)
+    with I._alone(folder) as lock:
+        curl = subprocess.Popen(["sleep", "30"], pass_fds=(lock,))
+    try:
+        with pytest.raises(M.LocalModelError, match="another download"), I._alone(folder):
+            pass
+    finally:
+        curl.kill()
+        curl.wait()
+    with I._alone(folder):
+        pass
+
+
+@pytest.mark.parametrize("found,ok", [(BODY, True), (b"something of yours", False)])
+def test_a_file_that_appears_while_it_waits(here, web, monkeypatch, found, ok) -> None:  # noqa: F811
+    def answer(*_a, **_k):
+        web.target.parent.mkdir(parents=True)
+        web.target.write_bytes(found)
+        return True
+    monkeypatch.setattr("click.confirm", answer)
+    res = _run(here)
+    assert (res.exit_code == 0) is ok, res.output
+    assert web.ranges == [] and web.target.read_bytes() == found
+
+
+def test_an_apple_mac_whose_python_is_made_for_intel(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(I, "apple_chip", lambda: True)
+    assert I.check_computer() == []
+
+
+def test_a_little_under_24_gb_counts_as_24(here, web, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(I, "memory", lambda: int(23.6 * I.GIB))
+    assert "24 GB" in I.check_computer()[0]
+
+
+def test_a_place_that_cannot_hold_the_file(here, web) -> None:  # noqa: F811
+    models = here.home / "models"
+    models.symlink_to(here.tmp / "disk_not_connected")
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "Connect that disk" in res.output and web.ranges == []
+    models.unlink()
+    models.mkdir(mode=0o500)
+    res = _run(here, "--yes")
+    models.chmod(0o700)
+    assert res.exit_code == 1 and "may not write" in res.output and web.ranges == []
+
+
+def test_a_rerun_keeps_the_chosen_server_and_its_options(here, web) -> None:  # noqa: F811
+    assert _run(here, "--yes").exit_code == 0
+    mine = here.bin / "my-server"
+    mine.write_bytes((here.bin / "llama-server").read_bytes())
+    mine.chmod(0o755)
+    M.save(replace(M.load(), program=str(mine), args=["--threads", "4"]))
+    assert _run(here).exit_code == 0
+    assert (M.load().program, M.load().args) == (str(mine), ["--threads", "4"])
+
+
+def test_another_model_whose_disk_is_not_connected_is_kept(here, web) -> None:  # noqa: F811
+    mine = here.tmp / "Other-Model-Q4_K_M.gguf"
+    mine.write_text("weights")
+    assert _run(here, "--file", str(mine), "--name", "mine").exit_code == 0
+    mine.unlink()
+    res = _run(here, "--yes")
+    assert res.exit_code == 1 and "--inkling" in res.output and web.ranges == [] and M.load().alias == "mine"
+
+
+@pytest.mark.parametrize("args", [("--name", "my model"), ("--server", "no-such-program")])
+def test_a_setting_that_cannot_work_is_refused_before_the_download(here, web, args) -> None:  # noqa: F811
+    res = _run(here, "--yes", *args)
+    assert res.exit_code == 1 and web.ranges == []
+
+
+def test_another_model_with_the_same_file_name_is_another_model(here, web) -> None:  # noqa: F811
+    files = []
+    for lab in ("qwen", "llama"):
+        (here.tmp / lab).mkdir()
+        files.append(here.tmp / lab / "ggml-model-Q4_K_M.gguf")
+        files[-1].write_text(lab)
+    assert _run(here, "--file", str(files[0]), "--name", "qwen").exit_code == 0
+    M.save(replace(M.load(), args=["--threads", "4"]))
+    assert _run(here, "--file", str(files[1])).exit_code == 0
+    assert (M.load().alias, M.load().args) == ("ggml-model", [])
+
+
+def test_a_model_named_through_a_link_keeps_its_settings(here, web) -> None:  # noqa: F811
+    real, link = here.tmp / "Real-Q4_K_M.gguf", here.tmp / "my.gguf"
+    real.write_text("weights")
+    link.symlink_to(real)
+    assert _run(here, "--file", str(link), "--name", "mine").exit_code == 0
+    assert _run(here, "--file", str(link)).exit_code == 0 and M.load().alias == "mine"
+
+
+def test_the_server_of_another_model_does_not_count_for_inkling(here, web, monkeypatch) -> None:  # noqa: F811
+    other, mine = here.tmp / "Other-Model-Q4_K_M.gguf", here.bin / "my-server"
+    other.write_text("weights")
+    (here.bin / "llama-server").rename(mine)
+    assert _run(here, "--file", str(other), "--server", str(mine)).exit_code == 0
+    monkeypatch.setenv("PATH", f"{here.bin}:/usr/bin:/bin")
+    monkeypatch.setattr(I, "find_brew", lambda: None)
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 1 and "https://brew.sh" in res.output and web.ranges == []
+
+
+def test_a_network_that_hands_the_file_over_in_pieces(here, web) -> None:  # noqa: F811
+    web.part.parent.mkdir(parents=True)
+    web.part.write_bytes(BODY[:5000])
+    web.mode = "pieces"
+    assert _run(here, "--yes").exit_code == 0 and web.target.read_bytes() == BODY
+    assert len(web.ranges) > 1
+
+
+def test_a_dead_link_in_the_models_place_is_refused_first(here, web) -> None:  # noqa: F811
+    web.target.parent.mkdir(parents=True)
+    web.target.symlink_to(here.tmp / "gone.gguf")
+    res = _run(here)
+    assert res.exit_code == 1 and "Go ahead?" not in res.output and web.target.is_symlink()

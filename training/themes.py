@@ -18,8 +18,9 @@ THEMES: list[tuple[str, str, list[str]]] = [
      "What Murmurent is, and how you work with it through Claude Code.",
      ["video:getting_started", "video:claude_code"]),
     ("Everyday work",
-     "Saving your work, telling your project where things stand, your notebook, and where big files live.",
-     ["video:push", "video:update_me", "video:notebook", "video:data_root"]),
+     "Saving your work, telling your project where things stand, your notebook, where big files live, and "
+     "working with an open model on your laptop or the lab server.",
+     ["video:push", "video:update_me", "video:notebook", "video:data_root", "video:open_models"]),
     ("Memory and the literature",
      "What you and your lab have learned, what has been published, and what is new.",
      ["oracle", "lab_oracle", "bookworm", "lookout"]),

@@ -80,6 +80,7 @@ nav:
       - Remote dashboard access: remote_dashboard.md
       - The VSCode workflow: vscode-workflow.md
       - Your personal vault: vault-setup.md
+      - "Which model, where, and how to start it": which_model.md
   - Working day to day:
       - Making a repo Murmurent-ready: ready_vs_projects.md
       - The reference agents: agents.md

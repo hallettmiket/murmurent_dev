@@ -115,6 +115,9 @@ system enforces whatever the agent does.
 
 ## OpenCode with a lab server's model
 
+To set it up and use it, [Which model, where, and how to start
+it](which_model.md) is enough; this section is the detail.
+
 A lab server may run one model for everyone, as Faraday does on ours. Faraday
 offers two ways to use that model, and they are for different work:
 
@@ -124,7 +127,7 @@ offers two ways to use that model, and they are for different work:
 | The harness runs | inside a container with no network | as an ordinary program, with the network |
 | Murmurent's agents, skills and memory | not available | available |
 | What protects the data | Faraday's container, gateway and checks | murmurent's data guard |
-| Data it may hold | what Faraday's own rules allow | standard and restricted, never protected |
+| Data it may hold | what Faraday's own rules allow | never protected; murmurent allows standard and restricted, and Faraday's own rule, stricter, comes first: Public data only as of December 2026 |
 
 In both, the prompts go only to the model on the lab server. The difference is
 what the harness around the model can reach. With the network, a careless
@@ -526,16 +529,28 @@ another model and may be wrong, so check it before you rely on it.
 
 ## A model on your own computer, in one click
 
-For a computer with a model file on it and
-[llama.cpp](https://github.com/ggml-org/llama.cpp), the free program that runs
-such files (on a Mac: `brew install llama.cpp`), and
-[OpenCode](https://opencode.ai). Name the model file once:
+For Inkling 2 Mini, one command does everything, and
+[Which model, where, and how to start it](which_model.md) walks through it:
 
 ```bash
-murmurent local-model setup --file ~/models/Inkling-2-Mini-Q4_K_M.gguf
+murmurent local-model setup
 ```
 
-This makes an icon, **Murmurent Local Model**, in Applications on a Mac and in
+It fetches one fixed version of the file and uses it only if its checksum (a
+fingerprint of the whole file) is the one written in murmurent's code. Hugging
+Face sees the address of your computer, as any website does, and nothing else.
+
+For another model, you need its file (ending in `.gguf`),
+[llama.cpp](https://github.com/ggml-org/llama.cpp), the free program that runs
+such files (on a Mac: `brew install llama.cpp`), and
+[OpenCode](https://opencode.ai). Name the file:
+
+```bash
+murmurent local-model setup --file ~/models/Another-Model-Q4_K_M.gguf
+```
+
+One model is set up at a time. A later `setup` with no file keeps it;
+`--inkling` goes to Inkling instead. Either way you get an icon, **Murmurent Local Model**, in Applications on a Mac and in
 the applications menu on Linux. A click opens a terminal window with OpenCode
 and that model. The model is started if it is not running, which can take a
 minute or two, and stopped when you leave, unless another window is using it.

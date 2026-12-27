@@ -645,7 +645,7 @@ call tools: Claude Code, Antigravity, and others. Guide:
 | `murmurent route [kind] [--project P] [--command PROMPT] [--json]` | Which harness, model and place take a kind of task, from the lab's routing table and the project's sensitivity. Without a kind, every route the lab has declared. `--command` prints the command line that would run, without running it |
 | `murmurent routes [--project P] [--json]` | Which of the lab's routes you can use from here now, and why not: the work's sensitivity, what is installed, and whether the model answers |
 | `murmurent ask --route KIND [--file PATH ...] [--project P] [--timeout MIN] [--full] "<question>"` | Put one question to another model and save the answer in `~/.murmurent/asks/`. Sends the question and the named files only; the other model may read them and do nothing else. See [Asking another model one question](harnesses.md#asking-another-model-one-question) |
-| `murmurent local-model setup --file <model.gguf>` / `open [FOLDER]` / `status` / `stop` | A model on this computer: name its file and make the icon; open OpenCode with it; see whether it runs; stop one a crash left behind |
+| `murmurent local-model setup [--file <model.gguf>] [--inkling] [--yes]` / `open [FOLDER]` / `status` / `stop` | A model on this computer. `setup` alone installs what is needed, downloads Inkling 2 Mini, checks it and makes the icon ([guide](which_model.md)); `--file` uses a model file you have. Then: open OpenCode with it; see whether it runs; stop one a crash left behind |
 | `murmurent sessions [--since YYYY-MM-DD] [--all] [--json]` | One row per session across every harness on this machine, since yesterday unless you say otherwise |
 
 ### The Oracle

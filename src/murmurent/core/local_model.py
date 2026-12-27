@@ -107,17 +107,31 @@ def load() -> LocalModel | None:
         return None
 
 
+def _all_settings(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise LocalModelError(f"{path} could not be read ({exc.__class__.__name__}), so it was not changed") from exc
+    if not isinstance(data, dict):
+        raise LocalModelError(f"{path} is not a list of settings, so it was not changed")
+    return data
+
+
+def check_settings(alias: str, program: str) -> None:
+    """Refuse what ``set_up`` would refuse, before a long download."""
+    _all_settings(_machine_file())
+    if alias and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", alias):
+        raise LocalModelError(f"{alias!r} cannot be a model name: use letters, digits, dots and dashes")
+    if program and not shutil.which(program):
+        raise LocalModelError(f"the program {program} is not installed")
+
+
 def save(model: LocalModel) -> None:
     """Write the settings to ``machine.yaml``; every other setting is kept."""
     path = _machine_file()
-    data: Any = {}
-    if path.is_file():
-        try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except (OSError, yaml.YAMLError) as exc:
-            raise LocalModelError(f"{path} could not be read ({exc.__class__.__name__}), so it was not changed") from exc
-        if not isinstance(data, dict):
-            raise LocalModelError(f"{path} is not a list of settings, so it was not changed")
+    data = _all_settings(path)
     data[MACHINE_KEY] = asdict(model)
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_name(path.name + f".{os.getpid()}.new")
@@ -126,9 +140,10 @@ def save(model: LocalModel) -> None:
 
 
 def set_up(file: str, *, alias: str = "", port: int = DEFAULT_PORT, context: int = DEFAULT_CONTEXT,
-           program: str = "") -> LocalModel:
+           program: str = "", args: list[str] | None = None) -> LocalModel:
     """Check and save the settings for one model file."""
-    path = Path(file).expanduser().resolve()
+    path = Path(file).expanduser()
+    path = path.resolve() if path.resolve().suffix == ".gguf" else path.absolute()   # a cache's link has the name
     if not path.is_file():
         raise LocalModelError(f"there is no file at {path}")
     if path.suffix != ".gguf":
@@ -137,10 +152,10 @@ def set_up(file: str, *, alias: str = "", port: int = DEFAULT_PORT, context: int
     if not found:
         raise LocalModelError(f"the program {program or PROGRAM} is not installed. On a Mac: brew install llama.cpp")
     name = alias or alias_for(path)
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
-        raise LocalModelError(f"{name!r} cannot be a model name: use letters, digits, dots and dashes")
+    check_settings(name, "")
     model = LocalModel(file=str(path), alias=name, port=port, context=context, program=os.path.abspath(found),
-                       opencode=os.path.abspath(shutil.which("opencode") or "") if shutil.which("opencode") else "")
+                       opencode=os.path.abspath(shutil.which("opencode") or "") if shutil.which("opencode") else "",
+                       args=args or [])
     save(model)
     return model
 
@@ -524,7 +539,7 @@ def open_session(folder: Path | None = None, *, say: Any = print) -> int:
     model = load()
     if model is None:
         raise LocalModelError("no model is set up on this computer; run: "
-                              "murmurent local-model setup --file <the .gguf model file>")
+                              "murmurent local-model setup")
     program = shutil.which(BINARY) or (model.opencode if os.access(model.opencode, os.X_OK) else None)
     if program is None:
         raise LocalModelError("OpenCode is not installed on this computer (https://opencode.ai)")

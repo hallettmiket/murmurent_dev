@@ -108,7 +108,7 @@ Each step, in order:
    In the last two cases the install says what it did in a line beginning
    `Note:`, and `murmurent doctor` reports it under `skill commands`. Hooks
    of your own on that registration are never changed. See
-   [`rules/data-storage.md`](../rules/data-storage.md).
+   [`rules/data-storage.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/data-storage.md).
 
    It also writes two kinds of **permission rule**, a line in Claude Code's
    settings that refuses a step or asks you first:
@@ -356,17 +356,21 @@ choice made, into every allowed harness it finds on the machine. `murmurent
 doctor` checks only those. The guide to what each harness gets and what it
 cannot yet: [`antigravity_harness.md`](antigravity_harness.md).
 
+**An open model on your laptop, or on the lab server:** start at
+[Which model, where, and how to start it](which_model.md).
+
 **Using the lab server's own model.** If your lab server runs a model for
-everyone (Faraday does), OpenCode can use it with murmurent's agents, so
-nothing you type goes to a company:
+everyone (Faraday does), OpenCode can use it with murmurent's agents, and
+what you type is not sent to a company's model:
 
 ```bash
 murmurent install --harness opencode --model-socket <path of the model's socket>   # once, on the lab server
 opencode                                                                            # then, in a project folder
 ```
 
-Your administrator knows the socket's path. This is for standard and
-restricted work, never protected data: [`harnesses.md`](harnesses.md#opencode-with-a-lab-servers-model)
+Your administrator knows the socket's path. Murmurent allows this for standard
+and restricted work, never protected data; where the server's own rules are
+stricter, follow those (Faraday takes Public data only for now): [`harnesses.md`](harnesses.md#opencode-with-a-lab-servers-model)
 says why, and what the install sets up.
 
 A small model follows a few rules more reliably than many. If your

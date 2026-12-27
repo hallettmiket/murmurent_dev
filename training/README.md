@@ -17,7 +17,7 @@ to each other sit side by side (the blacksmith, then the inspector).
 2. [Using ElevenLabs from Claude Code](#using-elevenlabs-from-claude-code), from signing up to making audio, including the free student offer
 3. [A thesis an examiner can question](thesis_package/README.md), a 6-minute animated walkthrough of paper packages, thesis packages and the docent, rendered from a script in that folder
 4. [One short movie per agent](#one-short-movie-per-agent), twenty-one movies of about two minutes each: what the agent does, what it will not do, one real run, and how to use it through Claude Code
-5. [Working through Claude Code, and the skills](#working-through-claude-code-and-the-skills), seven movies of two to three minutes: the one every other movie assumes, the two push skills, the status update, a course across sessions, the mayor's tools, the lab notebook, and the data root
+5. [Working through Claude Code, and the skills](#working-through-claude-code-and-the-skills), eight movies of two to three minutes: the one every other movie assumes, the two push skills, the status update, a course across sessions, the mayor's tools, the lab notebook, the data root, and open models on a laptop or the lab server
 
 ## One short movie per agent
 
@@ -114,7 +114,7 @@ counted in the lengths and chapter times below.
 
 ## Working through Claude Code, and the skills
 
-Seven movies (issue #290, and the lab notebook and the data root at Mike's request) in the same style as the agent movies, from
+Eight movies (issue #290, and the lab notebook, the data root and the open models at Mike's request) in the same style as the agent movies, from
 [`training/skills/`](skills/): one scene file each on the shared renderer
 (`training/lib/movie.py`), quotes checked against the skill's own `SKILL.md`,
 every terminal and chat scene a real run (dry runs where a real one would post
@@ -136,6 +136,7 @@ Code movie.
 | [`training/skills/mayor_tools`](skills/mayor_tools/scenes.py) | [The mayor's and PI's tools](https://mikehallett.science/assets/videos/murmurent_mayor_tools.html) | 1:57 | 0:00 Welcome, 0:11 /murmurent-admin, 0:36 /murmurent-onboard, 1:03 What onboard refuses, 1:17 /murmurent-reset, 1:40 How to use it |
 | [`training/skills/notebook`](skills/notebook/scenes.py) | [Your lab notebook](https://mikehallett.science/assets/videos/murmurent_notebook.html) | 2:30 | 0:00 Welcome, 0:13 Morning: the plan, 0:23 The gel photo, 0:49 A voice note, 1:07 The entry, 1:23 Prompts: write, send, keep, 1:44 End of day: ask, 1:59 End of week: the report, 2:14 How to use it |
 | [`training/skills/data_root`](skills/data_root/scenes.py) | [The data root: where big files live](https://mikehallett.science/assets/videos/murmurent_data_root.html) | 2:50 | 0:00 Welcome, 0:09 Three tiers, 0:29 The folders, 0:54 What each folder is for, 1:59 What the hooks refuse, 2:18 Keeping it tidy, 2:32 How to use it |
+| [`training/skills/open_models`](skills/open_models/scenes.py) | [Inkling on your laptop, Qwen on biodatsci](https://mikehallett.science/assets/videos/murmurent_open_models.html) | 2:12 | 0:00 Welcome, 0:10 Which one, 0:31 Laptop: set it up, 0:56 Laptop: use it, 1:17 Laptop: one question, 1:32 biodatsci, 1:55 Remember |
 
 ## Getting started with Murmurent (video, 7 min 10 s)
 
