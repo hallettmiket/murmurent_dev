@@ -17,6 +17,8 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+- **Inkling on a PC (#494).** `murmurent local-model setup` now works on Linux, and so on a Windows PC, where murmurent runs in WSL. It downloads llama.cpp and OpenCode from their makers, checks them, and puts them in `~/.murmurent/programs`; no Homebrew. An NVIDIA card is used when there is a fitting one, and shares the model with the computer's memory when it is too small. When Windows gives WSL too little memory, the setup says how to change that before it downloads anything. The icon goes on the Windows desktop and in the Start menu. Not yet tried on a real Windows PC.
+
 ## [2026.12.3] - 2026-12-27
 
 **In short.** Inkling on a laptop now takes about half the memory it did.

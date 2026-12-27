@@ -28,6 +28,10 @@ from ..core import route_policy as _rp
 from ..core.work_tier import TierUnknown, as_text, work_tier
 
 
+#: Seconds. An NVIDIA card's first start prepares the program for that card.
+FIRST_START = 900.0
+
+
 def _problems(policy: _rp.RoutePolicy) -> None:
     for problem in policy.problems:
         click.echo(f"problem: {problem}", err=True)
@@ -139,8 +143,9 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
     what it will do and asks first. If it stops, run it again: it carries on.
     """
     from ..core import launcher as _launcher
-    from ..core.model_install import FORMER, GB, INKLING
+    from ..core.model_install import FORMER, GB, INKLING, use_own_copies
 
+    use_own_copies()
     if file and inkling:
         raise click.UsageError("give --file or --inkling, not both")
     before = _lm.load()
@@ -172,7 +177,7 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
         if fetched:
             click.echo("Starting the model once, to see that it runs.")
             try:
-                with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
+                with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo, wait=FIRST_START):
                     click.echo("It runs." if _lm.started(model) else "It answers. The file itself was not tried.")
             except BaseException:        # Ctrl+C and a closed window too
                 if before and before.file != model.file and Path(before.file).is_file():
@@ -200,7 +205,12 @@ def _same_model(before: str, now: str) -> bool:
 
 
 def _still_there(program: str) -> str:
-    return program if shutil.which(program) else ""
+    """The server program of the earlier setup, when the member chose it.
+    One murmurent put here is looked for afresh, so a newer one is used."""
+    from ..core.model_install import programs_folder
+
+    own = Path(program).is_relative_to(programs_folder())
+    return program if shutil.which(program) and not own else ""
 
 
 def _fetch_inkling(yes: bool, server: str = "") -> str:
@@ -224,10 +234,20 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
         have = False
         _mi.check_disk(target, known)
     server = server or (_still_there(before.program) if before and _same_model(before.file, str(target)) else "")
-    missing = _mi.missing_programs(server)
-    _mi.check_build(server, known)
+    missing = _mi.missing_programs(server, known)
+    made = [m for m in map(_mi.ready_made, missing) if m]
+    if _lm.PROGRAM not in missing or not any(m.program == _lm.PROGRAM for m in made):
+        _mi.check_build(server, known)
+    _mi.check_libraries(made)
     _lm.check_free(str(target.resolve()))
-    steps = [f"install {' and '.join(_mi.PROGRAMS[p] for p in missing)} with Homebrew"] if missing else []
+    steps = [f"download {m.title} ({m.size / _mi.GB:.2f} GB, {m.archives[0].licence} licence) from github.com into "
+             f"{m.place}" for m in made]
+    brewed = [p for p in missing if p not in {m.program for m in made}]
+    if brewed:
+        steps.append(f"install {' and '.join(_mi.PROGRAMS[p] for p in brewed)} with Homebrew")
+    if any(m.program == _lm.PROGRAM for m in made) and (why := _mi.why_no_card()):
+        notes.append(f"The model will run on the processor, because {why}. That is slow: the first answer "
+                     "in a window can take ten minutes or more.")
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
                      f"licence) from huggingface.co into {target.parent}")
@@ -243,7 +263,7 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
         if not yes and not click.confirm("Go ahead?", default=True):
             raise click.Abort()
     if missing:
-        _mi.install_programs(missing, server)
+        _mi.install_programs(missing, server, click.echo)
     if not have:
         _mi.download(known, target, click.echo)
     return str(target)

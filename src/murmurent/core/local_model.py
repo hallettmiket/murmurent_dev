@@ -25,6 +25,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -80,9 +81,13 @@ class LocalModel:
 
     def command(self) -> list[str]:
         own = {a.split("=")[0] for a in self.args}
+        # A Mac's graphics chip uses the computer's own memory, so it takes the
+        # whole model. A PC's card has its own, often too little: llama.cpp
+        # then puts there what fits, which it does when it is not told.
+        everything = ["-ngl", "999"] if sys.platform == "darwin" else []
         light = [x for name, other, value in LIGHT if not own & {name, other} for x in (name, value)]
         return [self.program, "-m", self.file, "--host", "127.0.0.1", "--port", str(self.port),
-                "--alias", self.alias, "-c", str(self.context), "-ngl", "999", "--parallel", "1", *light, *self.args]
+                "--alias", self.alias, "-c", str(self.context), *everything, "--parallel", "1", *light, *self.args]
 
 
 def alias_for(file: str | Path) -> str:
@@ -129,6 +134,15 @@ def load() -> LocalModel | None:
         return None
 
 
+def find_opencode() -> str | None:
+    """OpenCode: the one a terminal finds, else the one setup found or put
+    here. A window opened by an icon may not have a terminal's folders."""
+    from .harness_opencode import BINARY
+
+    model = load()
+    return shutil.which(BINARY) or (model.opencode if model and os.access(model.opencode, os.X_OK) else None)
+
+
 def _all_settings(path: Path) -> dict:
     if not path.is_file():
         return {}
@@ -172,7 +186,9 @@ def set_up(file: str, *, alias: str = "", port: int = DEFAULT_PORT, context: int
         raise LocalModelError(f"{path.name} does not end in .gguf, the kind of model file {PROGRAM} reads")
     found = shutil.which(program or PROGRAM)
     if not found:
-        raise LocalModelError(f"the program {program or PROGRAM} is not installed. On a Mac: brew install llama.cpp")
+        raise LocalModelError(f"the program {program or PROGRAM} is not installed. " + (
+            "On a Mac: brew install llama.cpp" if sys.platform == "darwin" else
+            "Download it from https://github.com/ggml-org/llama.cpp/releases and name it with --server"))
     name = alias or alias_for(path)
     check_settings(name, "")
     model = LocalModel(file=str(path), alias=name, port=port, context=context, program=os.path.abspath(found),
@@ -311,7 +327,8 @@ def _server_environment() -> dict[str, str]:
     keys for other services among it, is not the server's business."""
     keep = re.compile(r"PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_\w+|TZ|(?:CUDA|NVIDIA|GGML|LLAMA|OMP|DYLD|LD|HIP|"
                       r"ROCR|VK|METAL)_\w+")
-    return {k: v for k, v in os.environ.items() if keep.fullmatch(k)}
+    # One card is enough for one person; without this a shared server's are all used.
+    return {"CUDA_VISIBLE_DEVICES": "0", **{k: v for k, v in os.environ.items() if keep.fullmatch(k)}}
 
 
 def _start(model: LocalModel) -> dict[str, Any]:
@@ -579,13 +596,11 @@ def scratch_folder() -> Path:
 def open_session(folder: Path | None = None, *, say: Any = print) -> int:
     """OpenCode in this terminal, with the model on this computer. Returns
     OpenCode's exit code; the model server is stopped on the way out."""
-    from .harness_opencode import BINARY
-
     model = load()
     if model is None:
         raise LocalModelError("no model is set up on this computer; run: "
                               "murmurent local-model setup")
-    program = shutil.which(BINARY) or (model.opencode if os.access(model.opencode, os.X_OK) else None)
+    program = find_opencode()
     if program is None:
         raise LocalModelError("OpenCode is not installed on this computer (https://opencode.ai)")
     where = Path(folder).expanduser().resolve() if folder else scratch_folder()

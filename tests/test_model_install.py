@@ -386,7 +386,8 @@ def test_curl_left_behind_keeps_the_folder_locked(here, web) -> None:  # noqa: F
         pass
 
 
-@pytest.mark.parametrize("found,ok", [(BODY, True), (b"something of yours", False)])
+# Named, because pytest puts the values in the test's name, which Linux passes to every program it starts.
+@pytest.mark.parametrize("found,ok", [(BODY, True), (b"something of yours", False)], ids=["the_model", "another_file"])
 def test_a_file_that_appears_while_it_waits(here, web, monkeypatch, found, ok) -> None:  # noqa: F811
     def answer(*_a, **_k):
         web.target.parent.mkdir(parents=True)

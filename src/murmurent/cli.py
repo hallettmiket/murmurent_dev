@@ -220,6 +220,8 @@ def launcher_command(remove: bool, local_model: bool, user: str) -> None:
         if remove:
             gone = _launcher.remove_local_model()
             click.echo(f"Removed the icon ({gone.files[0]})." if gone.files else "There was no such icon to remove.")
+            if gone.note:
+                click.echo(gone.note)
         else:
             click.echo(_launcher.where_to_find_local_model(_launcher.create_local_model()))
         return

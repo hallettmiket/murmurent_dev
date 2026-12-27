@@ -12,7 +12,7 @@ setting up one changes nothing about the other.
 | **Start it** | Click **Murmurent Local Model** | Type `opencode` in your project's folder |
 | **Speed** | Slow. A question took 5 to 9 minutes on an M3 Pro; an agent's task, 11 to 35 | Faster. Many tasks took 1 to 5 minutes, some over 20 |
 | **Data you may use** | Standard and restricted, as your lab allows. Never protected | What the server's own rules allow. **On ours, Public data only for now** |
-| **Needs** | A Mac with an Apple chip, 24 GB of memory or more (tried on 36 only), 17 GB of free disk | An account on the server, and access to its model |
+| **Needs** | A Mac with an Apple chip and 24 GB of memory or more (tried on 36 only), or a [PC](#on-a-pc) with 32 GB or more; 17 GB of free disk, 20 on a PC | An account on the server, and access to its model |
 
 **Which should you choose?** Claude, unless you have a reason not to: it is
 faster and makes fewer mistakes. Choose the server for Public data when you
@@ -36,7 +36,8 @@ protected data** with either.
 You need Murmurent ([Install & setup](setup.md)). If you already have it,
 [upgrade it](setup.md#upgrading-murmurent) first; the file and memory figures
 here are for release 2026.12.3 or later. On a Mac you also need [Homebrew](https://brew.sh), a free
-program that installs other programs. Then type one command:
+program that installs other programs. On a PC, read [On a PC](#on-a-pc) first.
+Then type one command:
 
 ```bash
 murmurent local-model setup
@@ -45,8 +46,8 @@ murmurent local-model setup
 It tells you what it will do and asks before it starts. It then:
 
 1. checks that the computer has enough memory and disk;
-2. installs the two programs the model needs: llama.cpp, which runs it, and
-   OpenCode, the window you type in;
+2. installs the two programs the model needs, if they are not there: llama.cpp,
+   which runs it, and OpenCode, the window you type in;
 3. downloads Inkling 2 Mini (11.4 GB) from Hugging Face, a public site for
    models, and checks that the file is complete and unchanged;
 4. starts the model once, to see that it runs;
@@ -60,7 +61,8 @@ from where it was.
 
 Click **Murmurent Local Model**. On a Mac it is in the Applications folder
 inside your home folder (`open ~/Applications` shows it; drag it to the Dock to
-keep it there). On Linux it is in the applications menu.
+keep it there). On a Windows PC it is on the desktop and in the Start menu. On
+Linux it is in the applications menu.
 
 A terminal window opens with OpenCode, Murmurent's rules and agents, and the
 data guard. Type your question there. Close the window when you are done, and
@@ -84,6 +86,69 @@ should read:
 murmurent routes                      # the routes you can use from here, and their names
 murmurent ask --route <route> --file notes.md "What did we decide about batch effects?"
 ```
+
+### On a PC
+
+Release 2026.12.3 sets Inkling up on Macs only. A PC needs a later one.
+
+**It is slower than on a Mac unless the PC has a good NVIDIA graphics card.**
+Before its first answer in a window, the model reads Murmurent's rules, about
+10,000 tokens (a token is about three quarters of a word). With eight processor
+cores and no card we measured about 25 tokens a second, so allow seven minutes
+or more before the first answer.
+
+| | Needed |
+|---|---|
+| Memory | 32 GB on a Windows PC. On a Linux PC, 24 GB may do |
+| Free disk | About 20 GB |
+| Graphics card | Not required. An NVIDIA card with 6 GB of its own memory or more is used, and shares the model with the computer's memory when it is too small for all of it. Cards of other makers are not used |
+
+**Windows.** Murmurent runs in WSL, an Ubuntu inside Windows
+([Install & setup](setup.md) says how to add it). Type every command in the
+Ubuntu window, unless it says PowerShell.
+
+1. **For an NVIDIA card**, install its newest driver in Windows, from
+   [nvidia.com](https://www.nvidia.com/drivers/). Install none inside Ubuntu.
+2. **Give Ubuntu enough memory.** Windows gives it half of the PC's, and the
+   model needs 20 GB. In PowerShell, open the settings file:
+
+    ```powershell
+    notepad $env:USERPROFILE\.wslconfig
+    ```
+
+    Put these two lines in it and save. If it has a `[wsl2]` line already, add
+    only the second one, under it:
+
+    ```ini
+    [wsl2]
+    memory=20GB
+    ```
+
+    Then, still in PowerShell, restart Ubuntu. This closes every Ubuntu window,
+    so save your work there first:
+
+    ```powershell
+    wsl --shutdown
+    ```
+
+3. Open Ubuntu again and run `murmurent local-model setup`.
+
+If you skip step 2, the setup stops before it downloads anything and shows you
+the same lines.
+
+**Linux.** Run `murmurent local-model setup`. An NVIDIA card needs Ubuntu 24.04
+or later, or another Linux as recent, and driver 530 or later.
+
+On a PC the setup does not use Homebrew. It downloads llama.cpp and OpenCode
+from their makers' pages on GitHub, checks each file, and puts them in
+`~/.murmurent/programs`. It needs no administrator password, except when one
+small system library is missing: then it stops and shows the line to type.
+
+**What has been tried** (27 December 2026): the whole setup and a real question
+on a Linux server held to eight processor cores, and the model on a large
+NVIDIA card. **Not tried: a real Windows PC, its icon, and a card too small for
+the whole model.** If something goes wrong there, tell us on
+[issue 494](https://github.com/hallettmiket/murmurent_dev/issues/494).
 
 ### What to use it for
 
@@ -118,7 +183,9 @@ downloads, and leaves the old file for you to delete.
 |---|---|
 | "Homebrew … was not found" | Install it from [brew.sh](https://brew.sh), open a new terminal, run the setup again |
 | "the download stopped before the end" | Run the setup again; it carries on |
-| "something other than the model came back" | Your network may want you to sign in: open any web page, sign in, then run the setup again |
+| "something other than … came back" | Your network may want you to sign in: open any web page, sign in, then run the setup again |
+| "Windows gives Ubuntu only … GB" | Follow the lines it shows, or step 2 [above](#on-a-pc) |
+| "this system lacks libgomp1" | Type the `sudo apt` line it shows, then run the setup again |
 | "… needs 12611 or later" | The program that runs the model is too old: `brew upgrade llama.cpp`, then run the setup again |
 | "Make room, then run this again" | Free some disk space, then run the setup again |
 | Other programs slow down while it is open | Close the window when you are not using it. If you still have the larger file, change over as above |
@@ -127,7 +194,8 @@ downloads, and leaves the old file for you to delete.
 | Unsure whether it is running | `murmurent local-model status`; `murmurent local-model stop` stops one a crash left behind |
 
 To remove it, delete the folder `~/models/inkling_2_mini` and the icon
-(`murmurent launcher --local-model --remove`).
+(`murmurent launcher --local-model --remove`). On a PC, delete
+`~/.murmurent/programs` too.
 
 ## The lab server's model
 
