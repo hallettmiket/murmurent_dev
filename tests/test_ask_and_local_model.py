@@ -9,6 +9,7 @@ Output:  pytest assertions
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
@@ -799,3 +800,33 @@ def test_an_agent_that_was_called_may_call_one_more(here) -> None:
     assert with_depth({"experimental": "x"}) == {"experimental": "x"}
     _, text, _ = OpenCodeProfile().mcp_config({}, here.home)
     assert json.loads(text)["experimental"]["subagent_depth"] == 2
+
+
+@pytest.mark.parametrize("system, no_card, given, waits", [
+    ("linux", "no NVIDIA graphics card was found", None, A.NO_CARD_TIMEOUT),
+    ("linux", "", None, A.DEFAULT_TIMEOUT),
+    ("darwin", "no NVIDIA graphics card was found", None, A.DEFAULT_TIMEOUT),
+    ("linux", "no NVIDIA graphics card was found", 60, 60),
+])
+def test_a_pc_without_a_card_gets_more_time(here, monkeypatch, system, no_card, given, waits) -> None:
+    from murmurent.core import model_install
+
+    monkeypatch.setattr(model_install, "why_no_card", lambda: no_card)
+    monkeypatch.setattr(A.sys, "platform", system)
+    monkeypatch.setattr(A, "target_for", lambda _r: A.Target(where="this computer", 
+                                                             local=M.LocalModel(file="m", alias="m")))
+    monkeypatch.setattr(A._lm, "in_use", lambda *_a, **_k: contextlib.nullcontext("key"))
+    seen: list[float] = []
+
+    def run(_cmd, _cwd, _env, _question, timeout):
+        seen.append(timeout)
+        raise A.AskError("stop here")
+
+    monkeypatch.setattr(A, "_run", run)
+    monkeypatch.setattr(A, "_command", lambda *_a: [])
+    monkeypatch.setattr(A, "_environment", lambda *_a: {})
+    said: list[str] = []
+    with pytest.raises(A.AskError, match="stop here"):
+        A.ask("laptop", "q", policy=_policy(), timeout=given, say=said.append)
+    assert seen == [waits]
+    assert ("more than an hour" in " ".join(said)) == (system == "linux" and bool(no_card))

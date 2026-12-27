@@ -94,9 +94,10 @@ Release 2026.12.3 sets Inkling up on Macs only. A PC needs a later one.
 **It is slower than on a Mac unless the PC has a good NVIDIA graphics card.**
 Before its first answer, the model reads Murmurent's rules and the agent's
 instructions, about 22,000 tokens (a token is about three quarters of a word).
-With eight processor cores and no card we measured 8 to 26 tokens a second, so
-**allow 15 to 45 minutes for the first answer**. Without a card, this suits a
-question you leave running, not a conversation.
+With eight processor cores and no card, on a busy server, reading them took 42
+minutes, and there was no answer after an hour. **We suggest a PC with an NVIDIA
+card for now.** Without one, use `murmurent ask` and leave the question running:
+it waits two hours there, and 30 minutes elsewhere (`--timeout` changes that).
 
 | | Needed |
 |---|---|

@@ -25,6 +25,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ from .local_model import plain
 from .work_tier import Tier, TierUnknown, as_text, work_tier
 
 DEFAULT_TIMEOUT = 1800            # a model on a laptop has taken 12 minutes
+NO_CARD_TIMEOUT = 7200            # on a PC's processor, over an hour
 LONGEST = 5 * 3600                # past the longest --timeout
 MAX_FILES = 50
 MAX_BYTES = 2 * 1024 * 1024
@@ -380,10 +382,19 @@ def _new_folder(kind: str, now: datetime) -> Path:
     raise AskError(f"could not make a folder for the answer in {_asks_folder()}")
 
 
+def on_processor(target: Target) -> bool:
+    """Whether the model runs on this PC without a graphics card."""
+    from .model_install import why_no_card
+
+    return target.local is not None and sys.platform != "darwin" and bool(why_no_card())
+
+
 def ask(kind: str, question: str, *, files: list[str] | None = None, project: str | None = None,
-        folder: Path | None = None, timeout: float = DEFAULT_TIMEOUT, policy: _rp.RoutePolicy | None = None,
+        folder: Path | None = None, timeout: float | None = None, policy: _rp.RoutePolicy | None = None,
         say: Any = lambda _text: None) -> Result:
     """Send ``question`` by the route ``kind`` and return the saved answer.
+    With no ``timeout`` it waits 30 minutes, or two hours for a model that
+    runs on this PC without a graphics card.
     Raises :class:`AskError` with the reason when it is not sent or fails."""
     from .agent_eval import parse_claude_json, parse_opencode_json
 
@@ -416,6 +427,9 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
     target = target_for(route)
     if target.problem:
         raise AskError(f"not sent. {target.problem}")
+
+    slow = on_processor(target)
+    timeout = timeout or (NO_CARD_TIMEOUT if slow else DEFAULT_TIMEOUT)
 
     _clear_left_over()
     now = datetime.now()
@@ -450,7 +464,8 @@ def ask(kind: str, question: str, *, files: list[str] | None = None, project: st
             with use as key:
                 if route.place == "lab_server" and route.harness == "opencode":
                     _mb.ensure()
-                say(f"Asking {route.model} at {target.where}. This can take several minutes.")
+                say(f"Asking {route.model} at {target.where}. This can take "
+                    + ("more than an hour, because there is no graphics card it can use." if slow else "several minutes."))
                 code, out, err = _run(_command(route, target, private), desk,
                                       _environment(route, target, key, private), sent, timeout)
             try:
