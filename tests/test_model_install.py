@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from murmurent.cli import cli
@@ -142,7 +143,7 @@ def test_a_file_already_there_but_wrong_is_left_alone(here, web) -> None:  # noq
 
 def test_a_web_address_that_fails_says_run_it_again(here, web, monkeypatch) -> None:  # noqa: F811
     monkeypatch.setattr(I, "INKLING", replace(I.INKLING, url="http://127.0.0.1:9/m.gguf"))
-    monkeypatch.setattr(I.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=7))
+    monkeypatch.setattr(I.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=7, stdout="", stderr=""))
     res = _run(here, "--yes")
     assert res.exit_code == 1 and "Run the same command again" in res.output and M.load() is None
 
@@ -216,6 +217,112 @@ def test_a_later_run_keeps_the_port_and_the_name(here, web) -> None:  # noqa: F8
     res = CliRunner().invoke(cli, ["local-model", "setup"])
     assert res.exit_code == 0, res.output
     assert (M.load().port, M.load().alias) == (here.port, "ink")
+
+
+def test_the_former_file_is_kept_until_asked_and_then_replaced(here, web) -> None:  # noqa: F811
+    old = here.tmp / I.FORMER[0]
+    old.write_text("weights")
+    assert _run(here, "--file", str(old), "--name", "ink").exit_code == 0
+    res = _run(here)
+    assert res.exit_code == 0 and "lighter" in res.output and "--inkling" in res.output and web.ranges == []
+    assert M.load().file == str(old.resolve())
+    res = CliRunner().invoke(cli, ["local-model", "setup", "--inkling"], input="y\n")
+    assert res.exit_code == 0, res.output
+    assert (M.load().file, M.load().port, M.load().alias) == (str(web.target.resolve()), here.port, "ink")
+    assert old.exists() and str(old) in res.output
+
+
+def test_both_inkling_files_give_the_name_the_labs_route_uses() -> None:
+    assert {M.alias_for(f) for f in (I.INKLING.file, *I.FORMER)} == {"inkling-2-mini"}
+
+
+def test_the_model_is_started_light_and_a_members_own_options_win() -> None:
+    cmd = M.LocalModel(file="m.gguf", alias="m", args=["-ub", "512"]).command()
+    assert cmd.count("-ub") == 1 and cmd[cmd.index("--cache-ram") + 1] == "1024"
+    assert "-ub 128" in " ".join(M.LocalModel(file="m.gguf", alias="m").command())
+    assert cmd[-2:] == ["-ub", "512"]
+
+
+OLD = "Inkling-2-Mini-Q4_K_M.gguf"
+
+
+@pytest.fixture
+def former(here, web):  # noqa: F811
+    old = here.tmp / OLD
+    old.write_text("weights")
+    return M.set_up(str(old), port=here.port)
+
+
+def test_a_change_of_file_waits_until_the_old_window_is_closed(here, web, former) -> None:  # noqa: F811
+    with M.in_use(former):
+        res = _run(here, "--inkling", "--yes")
+        assert res.exit_code == 1 and "Close its window" in res.output and web.ranges == []
+        assert M.load() == former
+        with pytest.raises(M.LocalModelError, match="Close its window"), M.in_use(replace(former, file="/new.gguf")):
+            pass
+
+
+def test_a_server_a_crash_left_is_replaced_by_one_with_the_new_file(here, web, former) -> None:  # noqa: F811
+    with M._locked() as state:
+        left = state["server"] = M._start(former)
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 0 and "Starting the model inkling-2-mini" in res.output
+    assert not M._alive(left)
+
+
+def test_a_new_file_that_does_not_start_leaves_the_earlier_setup(here, web, former) -> None:  # noqa: F811
+    M.save(replace(former, args=["--die"]))
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 1 and "earlier setup is back" in res.output and M.load().file == former.file
+
+
+def test_an_interrupted_first_start_leaves_the_earlier_setup(here, web, former, monkeypatch) -> None:  # noqa: F811
+    def interrupted(*_a, **_k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(M, "in_use", interrupted)
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 1 and "earlier setup is back" in res.output and M.load() == former
+
+
+def test_status_names_the_file_that_is_running(here, web, former) -> None:  # noqa: F811
+    new = here.tmp / I.INKLING.file
+    new.write_text("weights")
+    with M.in_use(former):
+        assert _run(here, "--file", str(new)).exit_code == 0
+        assert former.file in CliRunner().invoke(cli, ["local-model", "status"]).output
+
+
+def test_a_former_file_that_is_gone_is_not_said_to_stay(here, web, former) -> None:  # noqa: F811
+    Path(former.file).unlink()
+    res = _run(here, "--inkling", "--yes")
+    assert res.exit_code == 0 and "stays at" not in res.output
+
+
+@pytest.mark.parametrize(("said", "ok"), [("version: 1.0.0 (build 12610, commit a)", False), ("version: 9000 (abc)", False),
+                                          ("version: 1.1.1 (build 12611, commit a)", True), ("who knows", True)])
+def test_a_llama_cpp_too_old_for_the_file(here, web, said, ok) -> None:  # noqa: F811
+    program = here.bin / "llama-server"
+    program.write_text(program.read_text().replace("a = sys.argv\n", f"a = sys.argv\nif '--version' in a: print({said!r}); sys.exit()\n"))
+    res = _run(here, "--yes")
+    assert (res.exit_code == 0) == ok
+    assert ok or ("brew upgrade llama.cpp" in res.output and web.ranges == [])
+
+
+@pytest.mark.parametrize("own", ["-ub 512", "--ubatch-size 512", ["--ubatch-size", 512]])
+def test_own_options_in_any_form_win_and_survive_a_setup(here, web, former, own) -> None:  # noqa: F811
+    path = M._machine_file()
+    data = yaml.safe_load(path.read_text())
+    data["local_model"]["args"] = own
+    path.write_text(yaml.safe_dump(data))
+    for _ in range(2):
+        cmd = " ".join(M.load().command())
+        assert "512" in cmd and "-ub 128" not in cmd and "--cache-ram 1024" in cmd
+        assert _run(here).exit_code == 0
+
+
+def test_another_model_with_that_ending_keeps_its_name() -> None:
+    assert M.alias_for("Foo-GSQ-RCO-Q4_K_M.gguf") == "foo-gsq-rco"
 
 
 def test_file_and_inkling_together(here, web) -> None:  # noqa: F811

@@ -1,63 +1,71 @@
 1
-00:00:00,400 --> 00:00:10,784
-Murmurent usually runs on Claude. It can also run on an open model, on a computer of ours. There are two places to do that, and they are separate.
+00:00:00,100 --> 00:00:02,825
+Limit reached. More money, please!
 
 2
-00:00:11,200 --> 00:00:19,405
-On your laptop the model is Inkling, and you click an icon. On biodatsci it is Qwen, and you type open code.
+00:00:02,825 --> 00:00:04,682
+Inkling is free.
 
 3
-00:00:19,405 --> 00:00:27,332
-The laptop is slow: minutes for one question. The server is faster, but for now it takes public data only.
+00:00:05,100 --> 00:00:15,484
+Murmurent usually runs on Claude. It can also run on an open model, on a computer of ours. There are two places to do that, and they are separate.
 
 4
-00:00:27,332 --> 00:00:31,350
-Never use protected data with either one.
+00:00:15,900 --> 00:00:24,105
+On your laptop the model is Inkling, and you click an icon. On biodatsci it is Qwen, and you type open code.
 
 5
-00:00:31,750 --> 00:00:39,769
-For the laptop you need a Mac with an Apple chip and plenty of memory. Then type one command: murmurent local model setup.
+00:00:24,105 --> 00:00:32,032
+The laptop is slow: minutes for one question. The server is faster, but for now it takes public data only.
 
 6
-00:00:39,769 --> 00:00:49,739
-It says what it will do, and asks. It installs two programs, downloads Inkling, checks the file, and starts it once to see that it runs.
+00:00:32,032 --> 00:00:36,050
+Never use protected data with either one.
 
 7
-00:00:49,739 --> 00:00:56,498
-The download is large. If it stops, type the same command again, and it carries on.
+00:00:36,449 --> 00:00:44,469
+For the laptop you need a Mac with an Apple chip and plenty of memory. Then type one command: murmurent local model setup.
 
 8
-00:00:56,899 --> 00:01:03,898
-Setup makes this icon. It is in the Applications folder inside your home folder; drag it to the Dock.
+00:00:44,469 --> 00:00:54,439
+It says what it will do, and asks. It installs two programs, downloads Inkling, checks the file, and starts it once to see that it runs.
 
 9
-00:01:03,898 --> 00:01:10,524
-Click it, and a window opens with Inkling and Murmurent's agents. Close the window, and the model stops.
+00:00:54,439 --> 00:01:01,198
+The download is large. If it stops, type the same command again, and it carries on.
 
 10
-00:01:10,524 --> 00:01:17,375
-So far our lab has approved one agent for Inkling: the oracle, your research memory.
+00:01:01,599 --> 00:01:08,598
+Setup makes this icon. It is in the Applications folder inside your home folder; drag it to the Dock.
 
 11
-00:01:17,800 --> 00:01:24,565
-You can also send Inkling one question from any terminal. It sees the question and the files you name.
+00:01:08,598 --> 00:01:16,710
+Click it, and a window opens with Inkling and Murmurent's agents. Close the window, and the model stops and gives the memory back.
 
 12
-00:01:24,565 --> 00:01:32,810
-Then go and get a coffee. When the answer comes, check it: this is a small model, and it makes mistakes.
+00:01:16,710 --> 00:01:23,561
+So far our lab has approved one agent for Inkling: the oracle, your research memory.
 
 13
-00:01:33,200 --> 00:01:43,030
-The laptop app changes nothing on biodatsci. There you join Faraday, run one install command, and then type open code in your project's folder.
+00:01:23,950 --> 00:01:30,715
+You can also send Inkling one question from any terminal. It sees the question and the files you name.
 
 14
-00:01:43,030 --> 00:01:55,547
-Bring public data only: published papers, published software, open datasets. Your own unpublished results wait until the university approves the server for more.
+00:01:30,715 --> 00:01:38,960
+Then go and get a coffee. When the answer comes, check it: this is a small model, and it makes mistakes.
 
 15
-00:01:55,950 --> 00:02:04,852
-Both ways, what you type is not sent to a company's model. But the program around it can still reach the web, so keep protected data out.
+00:01:39,350 --> 00:01:49,180
+The laptop app changes nothing on biodatsci. There you join Faraday, run one install command, and then type open code in your project's folder.
 
 16
-00:02:04,852 --> 00:02:12,214
+00:01:49,180 --> 00:02:01,697
+Bring public data only: published papers, published software, open datasets. Your own unpublished results wait until the university approves the server for more.
+
+17
+00:02:02,100 --> 00:02:11,002
+Both ways, what you type is not sent to a company's model. But the program around it can still reach the web, so keep protected data out.
+
+18
+00:02:11,002 --> 00:02:18,364
 Update Murmurent first, then follow the guide: which model, where, and how to start it.

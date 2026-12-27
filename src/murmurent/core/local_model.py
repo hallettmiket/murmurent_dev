@@ -21,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
@@ -41,6 +42,14 @@ MACHINE_KEY = "local_model"
 PROGRAM = "llama-server"
 DEFAULT_PORT = 8181
 DEFAULT_CONTEXT = 49152
+#: Keeps the model from crowding out the member's other programs. ``-ub``: the
+#: model reads a prompt in pieces of 128 tokens, not 512, which on a Mac took
+#: 6 GB off the memory it held, for reading about a fifth slower.
+#: ``--cache-ram``: at most 1 GB (in MiB) of earlier conversation is kept, not
+#: 8. Each is left out when the member's own ``args`` set it, by either name.
+LIGHT = (("-ub", "--ubatch-size", "128"), ("--cache-ram", "-cram", "1024"))
+#: Files whose ending ``alias_for`` would not know to cut.
+ALIASES = {"inkling-2-mini-gsq-rco-iq3_s.gguf": "inkling-2-mini"}
 #: The name OpenCode sees for this model's server.
 PROVIDER = "this_computer"
 START_WAIT = 300.0        # seconds: a large model file is read from disk first
@@ -70,13 +79,17 @@ class LocalModel:
         return f"http://127.0.0.1:{self.port}/v1"
 
     def command(self) -> list[str]:
+        own = {a.split("=")[0] for a in self.args}
+        light = [x for name, other, value in LIGHT if not own & {name, other} for x in (name, value)]
         return [self.program, "-m", self.file, "--host", "127.0.0.1", "--port", str(self.port),
-                "--alias", self.alias, "-c", str(self.context), "-ngl", "999", "--parallel", "1", *self.args]
+                "--alias", self.alias, "-c", str(self.context), "-ngl", "999", "--parallel", "1", *light, *self.args]
 
 
 def alias_for(file: str | Path) -> str:
     """A short name for a model file: ``Inkling-2-Mini-Q4_K_M.gguf`` is
     ``inkling-2-mini`` (the ending says only how it was compressed)."""
+    if known := ALIASES.get(Path(file).name.lower()):
+        return known
     stem = Path(file).name.removesuffix(".gguf")
     stem = re.sub(r"[-_.](?:UD-)?(?:I?Q\d\w*|F16|BF16|F32)$", "", stem, flags=re.IGNORECASE)
     return re.sub(r"[^a-z0-9.]+", "-", stem.lower()).strip("-")
@@ -91,6 +104,16 @@ def _machine_file() -> Path:
     return _repo.MACHINE_SETTINGS_FILE
 
 
+def _options(raw: Any) -> list[str]:
+    """The member's own server options: a list, or one line as typed."""
+    if isinstance(raw, str):
+        try:
+            return shlex.split(raw)
+        except ValueError:          # a quote that never closes
+            return raw.split()
+    return [str(a) for a in raw] if isinstance(raw, list) else []
+
+
 def load() -> LocalModel | None:
     """The model set up on this computer, or None."""
     try:
@@ -98,11 +121,10 @@ def load() -> LocalModel | None:
         raw = data.get(MACHINE_KEY)
         if not isinstance(raw, dict) or not raw.get("file") or not raw.get("alias"):
             return None
-        args = raw.get("args")
         return LocalModel(file=str(raw["file"]), alias=str(raw["alias"]), port=int(raw.get("port") or DEFAULT_PORT),
                           context=int(raw.get("context") or DEFAULT_CONTEXT),
                           program=str(raw.get("program") or PROGRAM), opencode=str(raw.get("opencode") or ""),
-                          args=[str(a) for a in args] if isinstance(args, list) else [])
+                          args=_options(raw.get("args")))
     except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
         return None
 
@@ -308,7 +330,8 @@ def _start(model: LocalModel) -> dict[str, Any]:
         raise LocalModelError(f"{model.program} could not be started ({exc})") from exc
     finally:
         os.close(fd)
-    return {"pid": proc.pid, "born": _born(proc.pid), "key": key, "alias": model.alias, "port": model.port}
+    return {"pid": proc.pid, "born": _born(proc.pid), "key": key, "alias": model.alias, "port": model.port,
+            "file": model.file}
 
 
 def _stop(server: dict[str, Any]) -> None:
@@ -327,6 +350,27 @@ def _stop(server: dict[str, Any]) -> None:
             time.sleep(0.1)
 
 
+def _serves(server: dict[str, Any], model: LocalModel) -> bool:
+    """Whether this server is the one the settings describe. Two files of one
+    model share a name, so the file counts too; a server started before
+    release 2026.12.3 has none on record, and is taken for another."""
+    return all(server.get(k) == getattr(model, k) for k in ("alias", "port", "file"))
+
+
+def _refuse_if_used(state: dict[str, Any]) -> None:
+    if state["users"]:
+        raise LocalModelError(f"another session is using the model {state['server'].get('alias')}, started from an "
+                              "earlier setup. Close its window, then run this again")
+
+
+def check_free(file: str) -> None:
+    """Refuse a change to ``file`` while a session uses a server of another."""
+    with _locked() as state:
+        server = state.get("server")
+        if server and Path(str(server.get("file") or "")).resolve() != Path(file).resolve():
+            _refuse_if_used(state)
+
+
 @contextlib.contextmanager
 def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = START_WAIT) -> Iterator[str]:
     """The model server, running for as long as the ``with`` block lasts.
@@ -336,9 +380,8 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
     me = {"pid": os.getpid(), "born": _born(os.getpid()), "n": secrets.token_hex(4)}
     with _locked() as state:
         server = state.get("server")
-        if server and (server.get("alias"), server.get("port")) != (model.alias, model.port):
-            if state["users"]:
-                raise LocalModelError(f"another session is using the model {server.get('alias')}; close it first")
+        if server and not _serves(server, model):
+            _refuse_if_used(state)
             _stop(server)
             state.pop("server")
             server = None
@@ -356,6 +399,8 @@ def in_use(model: LocalModel, *, say: Any = lambda _text: None, wait: float = ST
                                           "port with: murmurent local-model setup")
                 say(f"Starting the model {model.alias} on this computer. This can take a minute or two.")
                 server = state["server"] = _start(model)
+            else:
+                say(f"Using the model server already running on port {model.port}, which murmurent did not start.")
         state["users"].append(me)
     try:
         end = time.monotonic() + wait

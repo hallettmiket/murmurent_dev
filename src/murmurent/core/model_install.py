@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -33,7 +34,7 @@ GB = 1000 ** 3
 GIB = 1024 ** 3
 #: Left free on the disk after the download.
 SPARE = 5 * GB
-#: In GB as computers are sold. The model fills about 17.5 GB and its working memory comes on top. It has
+#: In GB as computers are sold. The model and its working memory hold about 15 GB. It has
 #: been run on 36 GB only. Below the first figure it cannot fit; below the
 #: second nobody has tried it.
 MEMORY_LEAST = 24
@@ -56,18 +57,24 @@ class KnownModel:
     size: int
     sha256: str
     licence: str
+    #: The oldest llama.cpp that can read the file, by its build number.
+    build: int = 0
 
 
 INKLING = KnownModel(
     title="Inkling 2 Mini",
     folder="inkling_2_mini",
-    file="Inkling-2-Mini-Q4_K_M.gguf",
-    url="https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF/resolve/"
-        "23c938b028945d4b0fa9f71fb603b5cd1a683e71/Inkling-2-Mini-Q4_K_M.gguf",
-    size=17_478_094_048,
-    sha256="dac3702abcb5684cbcb1fbd148d94b2d531283be974630ac61964d194db483de",
+    file="Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    url="https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF/resolve/"
+        "8b0c21abbd86a247864dfe7053506a0cd05441bb/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf",
+    size=11_425_259_648,
+    sha256="8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb",
     licence="Apache 2.0",
+    build=12611,
 )
+#: The files release 2026.12.2 and the lab's guide of 18 December gave people:
+#: the same model, less compressed (17.5 GB). Still good to use.
+FORMER = ("Inkling-2-Mini-Q4_K_M.gguf",)
 
 
 def models_folder(model: KnownModel) -> Path:
@@ -123,6 +130,23 @@ def missing_programs(server: str = "") -> list[str]:
     chose, which takes the place of llama.cpp's."""
     have_server = bool(server and shutil.which(server))
     return [p for p in PROGRAMS if shutil.which(p) is None and not (p == PROGRAM and have_server)]
+
+
+def check_build(server: str, model: KnownModel) -> None:
+    """Refuse, before the download, a llama.cpp too old for the file. One that
+    does not say its build is let through: the first start will tell."""
+    program = shutil.which(server or PROGRAM)
+    if not program:
+        return
+    try:
+        said = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return
+    found = re.search(r"\bbuild (\d+)|^version: (\d+) \(", said.stdout + said.stderr, re.MULTILINE)
+    build = int(found[1] or found[2]) if found else 0
+    if 0 < build < model.build:
+        raise LocalModelError(f"{program} is build {build} of llama.cpp, and {model.title} needs {model.build} or "
+                              "later. Update it (with Homebrew: brew upgrade llama.cpp), then run this again")
 
 
 def find_brew() -> str | None:

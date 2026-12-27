@@ -212,9 +212,9 @@ videos:
 - key: open_models
   title: "Inkling on your laptop, Qwen on biodatsci"
   tagline: "Two ways to use Murmurent with an open model"
-  date: 2026-12-26
-  version: 2026.12.2
-  seconds: 132
+  date: 2026-12-27
+  version: 2026.12.3
+  seconds: 138
   summary: "Two ways to run Murmurent on an open model: Inkling on your own laptop, set up with one command and opened with an icon, and Qwen on the lab server biodatsci. Which to choose, how to set up each, and what data each may hold."
   page: https://mikehallett.science/assets/videos/murmurent_open_models.html
   file: https://mikehallett.science/assets/videos/murmurent_open_models_720p.mp4
@@ -222,15 +222,20 @@ videos:
   make: python3 training/skills/open_models/make.py
   sources:
   chapters:
-    - ["0:00", "Welcome"]
-    - ["0:10", "Which one"]
-    - ["0:31", "Laptop: set it up"]
-    - ["0:56", "Laptop: use it"]
-    - ["1:17", "Laptop: one question"]
-    - ["1:32", "biodatsci"]
-    - ["1:55", "Remember"]
+    - ["0:00", "Burning money"]
+    - ["0:04", "Welcome"]
+    - ["0:15", "Which one"]
+    - ["0:36", "Laptop: set it up"]
+    - ["1:01", "Laptop: use it"]
+    - ["1:23", "Laptop: one question"]
+    - ["1:38", "biodatsci"]
+    - ["2:01", "Remember"]
 
 news:
+- date: 2026-12-27
+  title: Release 2026.12.3, Inkling takes half the memory
+  summary: Inkling on a laptop now holds about 15 GB of memory in place of 28, so video and other programs keep working beside it. If you already have it, close its window and run `murmurent local-model setup --inkling` after updating.
+  link: https://github.com/hallettmiket/murmurent/blob/main/CHANGELOG.md
 - date: 2026-12-27
   title: Release 2026.12.2, Inkling on your laptop with one command
   summary: One command sets up the Inkling model on a laptop, and one guide says which model to use where. Also new are the inspector, an agent that tests code; a shared issue queue; lab in the loop, for bench work done in cycles; and stronger data guards. Run `murmurent install --hooks` after updating.

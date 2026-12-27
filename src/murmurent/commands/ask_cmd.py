@@ -12,6 +12,7 @@ Output:  A short summary and the path of the saved answer; a table. ``ask``
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
@@ -134,11 +135,11 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
 
     With no options this does everything for Inkling 2 Mini: it checks the
     computer, installs the two programs the model needs, downloads the model
-    (17.5 GB), starts it once to see that it runs, and makes the icon. It says
+    (11.4 GB), starts it once to see that it runs, and makes the icon. It says
     what it will do and asks first. If it stops, run it again: it carries on.
     """
     from ..core import launcher as _launcher
-    from ..core.model_install import INKLING
+    from ..core.model_install import FORMER, GB, INKLING
 
     if file and inkling:
         raise click.UsageError("give --file or --inkling, not both")
@@ -150,7 +151,11 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
                 raise _lm.LocalModelError(f"{before.alias} is set up here, but its file is not at {before.file}. Connect "
                                           f"its disk, name its new place with --file, or use {INKLING.title} instead "
                                           "with --inkling")
-            click.echo(f"Keeping {before.alias}, the model set up here. For {INKLING.title} instead, add --inkling.")
+            if Path(before.file).name in FORMER:
+                click.echo(f"Keeping {before.alias}. A lighter file of the same model is out, which needs about 6 GB "
+                           f"less memory: to download it ({INKLING.size / GB:.1f} GB), add --inkling.")
+            else:
+                click.echo(f"Keeping {before.alias}, the model set up here. For {INKLING.title} instead, add --inkling.")
             file, fetched = before.file, False
         if fetched:
             _lm.check_settings(alias, program)
@@ -166,8 +171,15 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
             click.echo("OpenCode was not found. Install it (https://opencode.ai), then run this again.")
         if fetched:
             click.echo("Starting the model once, to see that it runs.")
-            with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
-                click.echo("It runs.")
+            try:
+                with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
+                    click.echo("It runs." if _lm.started(model) else "It answers. The file itself was not tried.")
+            except BaseException:        # Ctrl+C and a closed window too
+                if before and before.file != model.file and Path(before.file).is_file():
+                    _lm.save(before)
+                    with contextlib.suppress(OSError):      # the window may be gone
+                        click.echo(f"The first start did not finish, so the earlier setup is back: {before.file}")
+                raise
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
     except OSError as exc:
@@ -181,10 +193,10 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
 def _same_model(before: str, now: str) -> bool:
     """One file, however it is named; or Inkling, perhaps in a new place. Other
     models can share a file name (ggml-model-Q4_K_M.gguf) and differ."""
-    from ..core.model_install import INKLING
+    from ..core.model_install import FORMER, INKLING
 
     old, new = Path(before).expanduser(), Path(now).expanduser()
-    return old.resolve() == new.resolve() or old.name == new.name == INKLING.file
+    return old.resolve() == new.resolve() or {old.name, new.name} <= {INKLING.file, *FORMER}
 
 
 def _still_there(program: str) -> str:
@@ -213,11 +225,16 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
         _mi.check_disk(target, known)
     server = server or (_still_there(before.program) if before and _same_model(before.file, str(target)) else "")
     missing = _mi.missing_programs(server)
+    _mi.check_build(server, known)
+    _lm.check_free(str(target.resolve()))
     steps = [f"install {' and '.join(_mi.PROGRAMS[p] for p in missing)} with Homebrew"] if missing else []
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
                      f"licence) from huggingface.co into {target.parent}")
-    if before and Path(before.file).name != known.file:
+    if before and Path(before.file).name in _mi.FORMER:
+        steps.append(f"use {target.name} in place of {Path(before.file).name}"
+                     + (f", which stays at {before.file}; delete it if you like" if Path(before.file).is_file() else ""))
+    elif before and Path(before.file).name != known.file:
         steps.append(f"use {known.title} in place of {before.alias}, the model set up here now")
     for note in notes:
         click.echo(note)
@@ -265,6 +282,11 @@ def status_command() -> None:
              f"not running (port {model.port} serves {', '.join(now)})" if now else
              "starting, not ready yet" if _lm.started(model) else "not running")
     click.echo(f"{model.alias}: {state}\n  file: {model.file}\n  port: {model.port}")
+    running = _lm.started(model)
+    if running and running.get("file") != model.file:
+        click.echo("  The one running now was started from an earlier setup"
+                   + (f", with {_lm.plain(str(running['file']))}" if running.get("file") else "")
+                   + ". Close its window to change to this file.")
 
 
 @local_model_group.command("stop")
