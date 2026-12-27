@@ -43,11 +43,12 @@ def _problems(policy: _rp.RoutePolicy) -> None:
 @click.option("--file", "files", multiple=True, metavar="PATH",
               help="A file to send with the question. Repeat it for more files.")
 @click.option("--project", default=None, help="Also count this project's sensitivity. It can only add a refusal.")
-@click.option("--timeout", "minutes", type=click.IntRange(1, 240), default=_ask.DEFAULT_TIMEOUT // 60,
-              show_default=True, help="Stop after this many minutes.")
+@click.option("--timeout", "minutes", type=click.IntRange(1, 240), default=None,
+              help="Stop after this many minutes. Without it: 30, or 120 for a model on this PC with no graphics "
+                   "card it can use.")
 @click.option("--full", is_flag=True, help="Print the whole answer, not its start.")
 @click.option("--json", "as_json", is_flag=True, help="Print the record as JSON.")
-def ask_command(question: str | None, kind: str, files: tuple[str, ...], project: str | None, minutes: int,
+def ask_command(question: str | None, kind: str, files: tuple[str, ...], project: str | None, minutes: int | None,
                 full: bool, as_json: bool) -> None:
     """Put QUESTION to another model, and save its answer in a file.
 
@@ -64,7 +65,7 @@ def ask_command(question: str | None, kind: str, files: tuple[str, ...], project
     policy = _rp.load_routes()
     _problems(policy)
     try:
-        res = _ask.ask(kind, question or "", files=list(files), project=project, timeout=minutes * 60, policy=policy,
+        res = _ask.ask(kind, question or "", files=list(files), project=project, timeout=minutes * 60 if minutes else None, policy=policy,
                        say=lambda text: click.echo(text, err=True))
     except _ask.AskError as exc:
         raise click.ClickException(str(exc)) from exc
@@ -252,7 +253,7 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
         steps.append(f"install {' and '.join(_mi.PROGRAMS[p] for p in brewed)} with Homebrew")
     if any(m.program == _lm.PROGRAM for m in made) and (why := _mi.why_no_card()):
         notes.append(f"The model will run on the processor, because {why}. That is slow: the first answer "
-                     "in a window can take a quarter of an hour or more.")
+                     "in a window can take an hour or more.")
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
                      f"licence) from huggingface.co into {target.parent}")
