@@ -17,6 +17,20 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-27
+
+**In short.** Inkling runs on a laptop with one command, `murmurent local-model
+setup`; Murmurent can use OpenCode and Antigravity beside Claude Code; there is
+a new agent that tests code (the inspector), a shared issue queue, and records
+for bench work done in cycles (lab in the loop); and the data guards catch more
+ways of deleting a protected file. Choreographies are gone: projects replace
+them.
+
+**After updating**, run `murmurent install --hooks` once on each computer, for
+the data guards and the permission rules. If you use OpenCode or Antigravity,
+also run `murmurent install --harness opencode` or `--harness antigravity`
+again.
+
 - `murmurent agent eval --harness antigravity --model <name>` scores Google's
   Antigravity on the graded cases, on Linux, each case in the sealed box with
   one opening to the Google addresses it needs. A pass that lasts an hour at
