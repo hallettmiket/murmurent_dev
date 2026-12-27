@@ -3,7 +3,8 @@ clip of 18 December 2026. The question to Inkling is a real run of 26 December 2
 invented notes. The setup scene joins two real runs of that day: the plan as a computer without the two programs is
 shown it, and the download, check and start on that Mac, where they were already installed. Homebrew's own messages
 were not part of either, so the scene is marked as shortened."""
-from lib.draw import AMBER, RED, TEAL
+from cold_open import NARRATION, SYMBOL, draw as cold_open
+from lib.draw import AMBER, TEAL
 from lib.movie import Movie, Part
 
 T_SETUP = """
@@ -43,13 +44,15 @@ MOVIE = Movie(
     title="Inkling on your laptop, Qwen on biodatsci",
     tagline="Two ways to use Murmurent with an open model",
     glyph="🐙",
+    image=SYMBOL,
     colour=TEAL,
     version="2026.12.2",
     summary="Two ways to run Murmurent on an open model: Inkling on your own laptop, set up with one command and opened with an icon, and Qwen on the lab server biodatsci. Which to choose, how to set up each, and what data each may hold.",
     parts=[
+        Part("custom", NARRATION, chapter="Six minutes later", draw=cold_open, lead=0.1, tail=0.2),
         Part("title", ["Murmurent usually runs on Claude. It can also run on an open model, on a computer of ours. "
                        "There are two places to do that, and they are separate."]),
-        Part("compare", chapter="Which one", heading="Two places, two models", columns=["Your laptop", "biodatsci"],
+        Part("compare", chapter="Which one", heading="Two places, two models", columns=["Your laptop", "biodatsci"], image=SYMBOL,
              rows=[("Model", "Inkling", "Qwen, served by Faraday", "Inkling, and"),
                    ("Start it", "Click an icon", "Type opencode", "click an icon"),
                    ("Speed", "6 to 9 min a question, 11 to 35 a task", "Many tasks 1 to 5 min, some over 20", "slow"),

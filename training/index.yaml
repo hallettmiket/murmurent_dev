@@ -212,9 +212,9 @@ videos:
 - key: open_models
   title: "Inkling on your laptop, Qwen on biodatsci"
   tagline: "Two ways to use Murmurent with an open model"
-  date: 2026-12-26
+  date: 2026-12-27
   version: 2026.12.2
-  seconds: 132
+  seconds: 136
   summary: "Two ways to run Murmurent on an open model: Inkling on your own laptop, set up with one command and opened with an icon, and Qwen on the lab server biodatsci. Which to choose, how to set up each, and what data each may hold."
   page: https://mikehallett.science/assets/videos/murmurent_open_models.html
   file: https://mikehallett.science/assets/videos/murmurent_open_models_720p.mp4
@@ -222,13 +222,14 @@ videos:
   make: python3 training/skills/open_models/make.py
   sources:
   chapters:
-    - ["0:00", "Welcome"]
-    - ["0:10", "Which one"]
-    - ["0:31", "Laptop: set it up"]
-    - ["0:56", "Laptop: use it"]
-    - ["1:17", "Laptop: one question"]
-    - ["1:32", "biodatsci"]
-    - ["1:55", "Remember"]
+    - ["0:00", "Six minutes later"]
+    - ["0:04", "Welcome"]
+    - ["0:14", "Which one"]
+    - ["0:35", "Laptop: set it up"]
+    - ["1:00", "Laptop: use it"]
+    - ["1:21", "Laptop: one question"]
+    - ["1:36", "biodatsci"]
+    - ["1:59", "Remember"]
 
 news:
 - date: 2026-12-27

@@ -47,7 +47,7 @@ class Quote:
 
 @dataclass
 class Part:
-    """One scene. kind: title | cards | terminal | chat | bullets | howto | compare | app."""
+    """One scene. kind: title | cards | terminal | chat | bullets | howto | compare | app | custom."""
     kind: str
     narration: list[str]
     chapter: str | None = None
@@ -78,7 +78,9 @@ class Part:
     sidebar: list[str] = field(default_factory=list)      # obsidian: other files in the folder
     columns: list[str] = field(default_factory=list)      # compare: the headings of the two columns
     rows: list[tuple[str, str, str, str]] = field(default_factory=list)   # compare: (row name, left, right, cue)
-    image: str = ""                                       # app: a repo-relative picture, shown as an icon
+    image: str = ""                                       # app: a repo-relative picture, shown as an icon; compare: beside the first column
+    draw: object = None                                   # custom: draw(img, t, sc), a cold open for instance
+    lead: float = LEAD
 
 
 @dataclass
@@ -91,6 +93,7 @@ class Movie:
     summary: str              # one line for the index and the page
     parts: list[Part]
     version: str = ""         # the release it needs, when that is not out yet; default: the current one
+    image: str = ""           # a repo-relative picture for the title, in place of the glyph
     index: bool = True        # False for a clip that is appended to another video, not listed
 
 
@@ -105,6 +108,20 @@ class _Shim:
 # --------------------------------------------------------------------------- #
 
 
+def _picture(img, path: str, cx: int, cy: int, size: int):
+    """A picture from the repository on a white tile, as an app icon looks."""
+    from PIL import Image
+
+    if size < 8:
+        return
+    big = Image.new("L", (size * 2, size * 2), 0)
+    ImageDraw.Draw(big).rounded_rectangle([0, 0, size * 2 - 1, size * 2 - 1], radius=int(size * 0.44), fill=255)
+    tile = Image.new("RGBA", (size, size), (255, 255, 255, 255))
+    pic = Image.open(ROOT / path).convert("RGBA").resize((size, size), Image.LANCZOS)
+    tile.alpha_composite(pic)
+    img.paste(tile, (cx - size // 2, cy - size // 2), big.resize((size, size), Image.LANCZOS))
+
+
 def s_title(img, t, sc, m: Movie, version: str):
     def head(d):
         y = 150
@@ -117,7 +134,9 @@ def s_title(img, t, sc, m: Movie, version: str):
         d.text((72, y + 44), f"Murmurent {version}", font=F_SMALL, fill=MUTED)
     appear(img, t, 0.3, head, 0.9, 24)
     p = P(t, 0.6, 0.7)
-    if p > 0:
+    if p > 0 and m.image:
+        _picture(img, m.image, 1000, 330, int(300 * eback(p)))
+    elif p > 0:
         badge(img, m.glyph, m.colour, 1000, 330, 260, eback(p), min(1.0, p * 3))
 
 
@@ -351,6 +370,8 @@ def s_compare(img, t, sc, part: Part):
             rrect(d, (x, top, x + w, 600), PANEL, col, 14, 3)
             d.text((x + 20, top + 12), title, font=F_LABEL, fill=col)
         appear(img, t, sc.lead, head, 0.5, 10)
+    if part.image:
+        _picture(img, part.image, xs[0] + w - 34, top + 30, int(44 * eback(P(t, sc.lead + 0.2, 0.5))))
     y = top + 56
     dy = int((600 - y - 8) / max(len(part.rows), 1))
     for i, (name, left, right, cue) in enumerate(part.rows):
@@ -494,6 +515,9 @@ def build_scenes(m: Movie, folder: Path, version: str) -> list[Scene]:
             draw = s_compare if part.kind == "compare" else s_app
             scenes.append(Scene(name, part.narration, lambda img, t, s, part=part, draw=draw: draw(img, t, s, part),
                                 part.chapter, tail=part.tail))
+        elif part.kind == "custom":
+            scenes.append(Scene(name, part.narration, lambda img, t, s, part=part: part.draw(img, t, s),
+                                part.chapter, lead=part.lead, tail=part.tail))
         elif part.kind == "howto":
             scenes.append(Scene(name, part.narration, lambda img, t, s, part=part: s_howto(img, t, s, part, m, version),
                                 part.chapter or "How to use it", tail=2.5))

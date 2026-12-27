@@ -136,7 +136,7 @@ Code movie.
 | [`training/skills/mayor_tools`](skills/mayor_tools/scenes.py) | [The mayor's and PI's tools](https://mikehallett.science/assets/videos/murmurent_mayor_tools.html) | 1:57 | 0:00 Welcome, 0:11 /murmurent-admin, 0:36 /murmurent-onboard, 1:03 What onboard refuses, 1:17 /murmurent-reset, 1:40 How to use it |
 | [`training/skills/notebook`](skills/notebook/scenes.py) | [Your lab notebook](https://mikehallett.science/assets/videos/murmurent_notebook.html) | 2:30 | 0:00 Welcome, 0:13 Morning: the plan, 0:23 The gel photo, 0:49 A voice note, 1:07 The entry, 1:23 Prompts: write, send, keep, 1:44 End of day: ask, 1:59 End of week: the report, 2:14 How to use it |
 | [`training/skills/data_root`](skills/data_root/scenes.py) | [The data root: where big files live](https://mikehallett.science/assets/videos/murmurent_data_root.html) | 2:50 | 0:00 Welcome, 0:09 Three tiers, 0:29 The folders, 0:54 What each folder is for, 1:59 What the hooks refuse, 2:18 Keeping it tidy, 2:32 How to use it |
-| [`training/skills/open_models`](skills/open_models/scenes.py) | [Inkling on your laptop, Qwen on biodatsci](https://mikehallett.science/assets/videos/murmurent_open_models.html) | 2:12 | 0:00 Welcome, 0:10 Which one, 0:31 Laptop: set it up, 0:56 Laptop: use it, 1:17 Laptop: one question, 1:32 biodatsci, 1:55 Remember |
+| [`training/skills/open_models`](skills/open_models/scenes.py) | [Inkling on your laptop, Qwen on biodatsci](https://mikehallett.science/assets/videos/murmurent_open_models.html) | 2:16 | 0:00 Six minutes later, 0:04 Welcome, 0:14 Which one, 0:35 Laptop: set it up, 1:00 Laptop: use it, 1:21 Laptop: one question, 1:36 biodatsci, 1:59 Remember |
 
 ## Getting started with Murmurent (video, 7 min 10 s)
 
