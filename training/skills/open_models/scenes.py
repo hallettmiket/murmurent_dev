@@ -49,7 +49,7 @@ MOVIE = Movie(
     version="2026.12.2",
     summary="Two ways to run Murmurent on an open model: Inkling on your own laptop, set up with one command and opened with an icon, and Qwen on the lab server biodatsci. Which to choose, how to set up each, and what data each may hold.",
     parts=[
-        Part("custom", NARRATION, chapter="Six minutes later", draw=cold_open, lead=0.1, tail=0.2),
+        Part("custom", NARRATION, chapter="Burning money", draw=cold_open, lead=0.1, tail=0.2),
         Part("title", ["Murmurent usually runs on Claude. It can also run on an open model, on a computer of ours. "
                        "There are two places to do that, and they are separate."]),
         Part("compare", chapter="Which one", heading="Two places, two models", columns=["Your laptop", "biodatsci"], image=SYMBOL,
