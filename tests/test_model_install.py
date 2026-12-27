@@ -218,6 +218,29 @@ def test_a_later_run_keeps_the_port_and_the_name(here, web) -> None:  # noqa: F8
     assert (M.load().port, M.load().alias) == (here.port, "ink")
 
 
+def test_the_former_file_is_kept_until_asked_and_then_replaced(here, web) -> None:  # noqa: F811
+    old = here.tmp / I.FORMER[0]
+    old.write_text("weights")
+    assert _run(here, "--file", str(old), "--name", "ink").exit_code == 0
+    res = _run(here)
+    assert res.exit_code == 0 and "lighter" in res.output and "--inkling" in res.output and web.ranges == []
+    assert M.load().file == str(old.resolve())
+    res = CliRunner().invoke(cli, ["local-model", "setup", "--inkling"], input="y\n")
+    assert res.exit_code == 0, res.output
+    assert (M.load().file, M.load().port, M.load().alias) == (str(web.target.resolve()), here.port, "ink")
+    assert old.exists() and str(old) in res.output
+
+
+def test_both_inkling_files_give_the_name_the_labs_route_uses() -> None:
+    assert {M.alias_for(f) for f in (I.INKLING.file, *I.FORMER)} == {"inkling-2-mini"}
+
+
+def test_the_model_is_started_light_and_a_members_own_options_win() -> None:
+    cmd = M.LocalModel(file="m.gguf", alias="m", args=["-ub", "512"]).command()
+    assert cmd[cmd.index("-ub") + 1] == "128" and cmd[cmd.index("--cache-ram") + 1] == "1024"
+    assert cmd[-2:] == ["-ub", "512"]
+
+
 def test_file_and_inkling_together(here, web) -> None:  # noqa: F811
     assert _run(here, "--inkling", "--file", "x.gguf").exit_code == 2
 

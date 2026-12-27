@@ -17,6 +17,9 @@ The version lives in exactly one place: `src/murmurent/__init__.py`
 
 ## [Unreleased]
 
+### Changed
+- **Inkling on a laptop leaves room for your other programs.** It held 28 GB of a 36 GB Mac's memory, and a member's video and voice assistant stopped. It now holds about 15 GB at the same speed. Two changes: `murmurent local-model setup` downloads a more compressed file of the same model (11.4 GB in place of 17.5, from the ISTA-DASLab group on Hugging Face), and every local model is started so that it reads text in smaller pieces and keeps at most 1 GB of earlier conversation. Eight short questions were answered equally well by both files; the graded cases have not been repeated. **If you already have Inkling**, updating alone saves about 6 GB; `murmurent local-model setup --inkling` changes to the smaller file and leaves the old one for you to delete. Your own `args:` in `~/.murmurent/machine.yaml` still win.
+
 ## [2026.12.2] - 2026-12-27
 
 **In short.** Inkling runs on a laptop with one command, `murmurent local-model

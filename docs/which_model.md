@@ -12,7 +12,7 @@ setting up one changes nothing about the other.
 | **Start it** | Click **Murmurent Local Model** | Type `opencode` in your project's folder |
 | **Speed** | Slow. A question took 6 to 9 minutes on an M3 Pro; an agent's task, 11 to 35 | Faster. Many tasks took 1 to 5 minutes, some over 20 |
 | **Data you may use** | Standard and restricted, as your lab allows. Never protected | What the server's own rules allow. **On ours, Public data only for now** |
-| **Needs** | A Mac with an Apple chip, 24 GB of memory or more (tried on 36), 23 GB of free disk | An account on the server, and access to its model |
+| **Needs** | A Mac with an Apple chip, 24 GB of memory or more (tried on 36 only), 17 GB of free disk | An account on the server, and access to its model |
 
 **Which should you choose?** Claude, unless you have a reason not to: it is
 faster and makes fewer mistakes. Choose the server for Public data when you
@@ -34,8 +34,8 @@ protected data** with either.
 ### Set it up once
 
 You need Murmurent ([Install & setup](setup.md)). If you already have it,
-[upgrade it](setup.md#upgrading-murmurent) first; this needs a release later
-than 2026.12.1. On a Mac you also need [Homebrew](https://brew.sh), a free
+[upgrade it](setup.md#upgrading-murmurent) first; the file and memory figures
+here are for release 2026.12.3 or later. On a Mac you also need [Homebrew](https://brew.sh), a free
 program that installs other programs. Then type one command:
 
 ```bash
@@ -47,7 +47,7 @@ It tells you what it will do and asks before it starts. It then:
 1. checks that the computer has enough memory and disk;
 2. installs the two programs the model needs: llama.cpp, which runs it, and
    OpenCode, the window you type in;
-3. downloads Inkling 2 Mini (17.5 GB) from Hugging Face, a public site for
+3. downloads Inkling 2 Mini (11.4 GB) from Hugging Face, a public site for
    models, and checks that the file is complete and unchanged;
 4. starts the model once, to see that it runs;
 5. makes the icon.
@@ -65,6 +65,11 @@ keep it there). On Linux it is in the applications menu.
 A terminal window opens with OpenCode, Murmurent's rules and agents, and the
 data guard. Type your question there. Close the window when you are done, and
 the model stops and gives the memory back.
+
+**It takes a good part of your computer while it is open**: about 15 GB of
+memory, and nearly all of the graphics chip while it answers. On a Mac with
+36 GB, video and a voice assistant kept working beside it. If yours stutters,
+or before an important call, close the window.
 
 To start in a project's folder instead:
 
@@ -89,6 +94,22 @@ can be called, so keeping to that table is up to you.
 In our graded test cases (December 2026) the oracle, your research memory,
 passed. The security guard and the scribe raised false alarms, and the
 blacksmith reported numbers its code never computed. Check what it tells you.
+Those cases were run on a larger file of the same model (see below) and have
+not been repeated on this one.
+
+### If you set it up before release 2026.12.3
+
+You have a larger file of the same model (17.5 GB). It still works, and after
+the upgrade it needs about 21 GB of memory where it took 28. The file used now
+needs about 15. On eight short questions the two did equally well, at the same
+speed; its makers report that it keeps 99% of the original's average score on
+their own tests. To change over:
+
+```bash
+murmurent local-model setup --inkling
+```
+
+It asks before it downloads, and leaves the old file for you to delete.
 
 ### If something goes wrong
 
@@ -98,6 +119,7 @@ blacksmith reported numbers its code never computed. Check what it tells you.
 | "the download stopped before the end" | Run the setup again; it carries on |
 | "something other than the model came back" | Your network may want you to sign in: open any web page, sign in, then run the setup again |
 | "Make room, then run this again" | Free some disk space, then run the setup again |
+| Other programs slow down while it is open | Close the window when you are not using it. If you still have the larger file, change over as above |
 | The window closes and says the model stopped | Close other large programs. Look at `~/.murmurent/local_model/server.log` |
 | "port 8181 …" | Another program uses that address: `murmurent local-model setup --port 8282` |
 | Unsure whether it is running | `murmurent local-model status`; `murmurent local-model stop` stops one a crash left behind |

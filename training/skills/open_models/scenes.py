@@ -11,7 +11,7 @@ T_SETUP = """
 $ murmurent local-model setup
 This will:
   - install llama.cpp and opencode with Homebrew
-  - download Inkling 2 Mini (17.5 GB, Apache 2.0 licence)
+  - download Inkling 2 Mini (11.4 GB, Apache 2.0 licence)
     from huggingface.co into ~/models/inkling_2_mini
 Go ahead? [Y/n]: y
 ################################################ 100.0%
@@ -46,7 +46,7 @@ MOVIE = Movie(
     glyph="🐙",
     image=SYMBOL,
     colour=TEAL,
-    version="2026.12.2",
+    version="2026.12.3",
     summary="Two ways to run Murmurent on an open model: Inkling on your own laptop, set up with one command and opened with an icon, and Qwen on the lab server biodatsci. Which to choose, how to set up each, and what data each may hold.",
     parts=[
         Part("custom", NARRATION, chapter="Burning money", draw=cold_open, lead=0.1, tail=0.2),
@@ -65,7 +65,7 @@ MOVIE = Movie(
                         "Never use protected data with either one."]),
         Part("terminal", chapter="Laptop: set it up", heading="Your laptop: one command, once", transcript=T_SETUP,
              title="Terminal, on a Mac (shortened)", colour=TEAL,
-             notes=[("A Mac with an Apple chip and 24 GB of memory or more. Tried on 36.", "apple chip"),
+             notes=[("A Mac with an Apple chip and 24 GB of memory or more. Tried on 36 only.", "apple chip"),
                     ("It says what it will do, and asks first.", "asks"),
                     ("Stopped halfway? Type the same command again.", "same command")],
              narration=["For the laptop you need a Mac with an Apple chip and plenty of memory. Then type one command: "
@@ -77,12 +77,12 @@ MOVIE = Movie(
              image="assets/murmurent_inkling_icon.png", title="Murmurent Local Model", colour=TEAL,
              notes=[("Find it: open ~/Applications, then drag it to the Dock.", "applications folder"),
                     ("A window opens with Inkling and Murmurent's agents. Type there.", "window opens"),
-                    ("Close the window, and the model stops.", "close"),
+                    ("It holds about 15 GB of memory. Close the window to get it back.", "close"),
                     ("Our lab has approved the oracle only, so far.", "oracle")],
              narration=["Setup makes this icon. It is in the Applications folder inside your home folder; drag it to "
                         "the Dock.",
                         "Click it, and a window opens with Inkling and Murmurent's agents. Close the window, and the "
-                        "model stops.",
+                        "model stops and gives the memory back.",
                         "So far our lab has approved one agent for Inkling: the oracle, your research memory."]),
         Part("terminal", chapter="Laptop: one question", heading="Or ask it one question", transcript=T_ASK,
              title="Terminal, on a Mac (shortened)", colour=AMBER,
@@ -105,7 +105,7 @@ MOVIE = Movie(
         Part("bullets", chapter="Remember", heading="To remember", colour=TEAL, mark="tick",
              notes=[("What you type is not sent to a company's model.", "company's model"),
                     ("The program around the model can still reach the web. So: never protected data.", "reach the web"),
-                    ("Update Murmurent first: this needs version 2026.12.2.", "update"),
+                    ("Update Murmurent first: this needs version 2026.12.3.", "update"),
                     ("Every step is in the guide: Which model, where, and how to start it.", "guide")],
              narration=["Both ways, what you type is not sent to a company's model. But the program around it can still "
                         "reach the web, so keep protected data out.",

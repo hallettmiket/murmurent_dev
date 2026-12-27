@@ -134,11 +134,11 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
 
     With no options this does everything for Inkling 2 Mini: it checks the
     computer, installs the two programs the model needs, downloads the model
-    (17.5 GB), starts it once to see that it runs, and makes the icon. It says
+    (11.4 GB), starts it once to see that it runs, and makes the icon. It says
     what it will do and asks first. If it stops, run it again: it carries on.
     """
     from ..core import launcher as _launcher
-    from ..core.model_install import INKLING
+    from ..core.model_install import FORMER, GB, INKLING
 
     if file and inkling:
         raise click.UsageError("give --file or --inkling, not both")
@@ -150,7 +150,11 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
                 raise _lm.LocalModelError(f"{before.alias} is set up here, but its file is not at {before.file}. Connect "
                                           f"its disk, name its new place with --file, or use {INKLING.title} instead "
                                           "with --inkling")
-            click.echo(f"Keeping {before.alias}, the model set up here. For {INKLING.title} instead, add --inkling.")
+            if Path(before.file).name in FORMER:
+                click.echo(f"Keeping {before.alias}. A lighter file of the same model is out, which needs about 6 GB "
+                           f"less memory: to download it ({INKLING.size / GB:.1f} GB), add --inkling.")
+            else:
+                click.echo(f"Keeping {before.alias}, the model set up here. For {INKLING.title} instead, add --inkling.")
             file, fetched = before.file, False
         if fetched:
             _lm.check_settings(alias, program)
@@ -181,10 +185,10 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
 def _same_model(before: str, now: str) -> bool:
     """One file, however it is named; or Inkling, perhaps in a new place. Other
     models can share a file name (ggml-model-Q4_K_M.gguf) and differ."""
-    from ..core.model_install import INKLING
+    from ..core.model_install import FORMER, INKLING
 
     old, new = Path(before).expanduser(), Path(now).expanduser()
-    return old.resolve() == new.resolve() or old.name == new.name == INKLING.file
+    return old.resolve() == new.resolve() or {old.name, new.name} <= {INKLING.file, *FORMER}
 
 
 def _still_there(program: str) -> str:
@@ -217,7 +221,9 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
                      f"licence) from huggingface.co into {target.parent}")
-    if before and Path(before.file).name != known.file:
+    if before and Path(before.file).name in _mi.FORMER:
+        steps.append(f"use it in place of {before.file}, which is left where it is; delete it if you like")
+    elif before and Path(before.file).name != known.file:
         steps.append(f"use {known.title} in place of {before.alias}, the model set up here now")
     for note in notes:
         click.echo(note)

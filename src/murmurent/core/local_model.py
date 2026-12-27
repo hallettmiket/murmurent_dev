@@ -41,6 +41,12 @@ MACHINE_KEY = "local_model"
 PROGRAM = "llama-server"
 DEFAULT_PORT = 8181
 DEFAULT_CONTEXT = 49152
+#: Keeps the model from crowding out the member's other programs. ``-ub``: the
+#: model reads a prompt in pieces of 128 tokens, not 512, which on a Mac took
+#: 6 GB off the memory it held, for reading about a fifth slower.
+#: ``--cache-ram``: at most 1 GB (in MiB) of earlier conversation is kept, not
+#: 8. A member's own ``args`` come after these, and win.
+LIGHT = ("-ub", "128", "--cache-ram", "1024")
 #: The name OpenCode sees for this model's server.
 PROVIDER = "this_computer"
 START_WAIT = 300.0        # seconds: a large model file is read from disk first
@@ -71,14 +77,14 @@ class LocalModel:
 
     def command(self) -> list[str]:
         return [self.program, "-m", self.file, "--host", "127.0.0.1", "--port", str(self.port),
-                "--alias", self.alias, "-c", str(self.context), "-ngl", "999", "--parallel", "1", *self.args]
+                "--alias", self.alias, "-c", str(self.context), "-ngl", "999", "--parallel", "1", *LIGHT, *self.args]
 
 
 def alias_for(file: str | Path) -> str:
     """A short name for a model file: ``Inkling-2-Mini-Q4_K_M.gguf`` is
     ``inkling-2-mini`` (the ending says only how it was compressed)."""
     stem = Path(file).name.removesuffix(".gguf")
-    stem = re.sub(r"[-_.](?:UD-)?(?:I?Q\d\w*|F16|BF16|F32)$", "", stem, flags=re.IGNORECASE)
+    stem = re.sub(r"[-_.](?:UD-|GSQ-RCO-)?(?:I?Q\d\w*|F16|BF16|F32)$", "", stem, flags=re.IGNORECASE)
     return re.sub(r"[^a-z0-9.]+", "-", stem.lower()).strip("-")
 
 
