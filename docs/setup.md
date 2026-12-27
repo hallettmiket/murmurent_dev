@@ -152,6 +152,44 @@ Each step, in order:
    cannot read the Slack token, and has to be run outside it. Treat the
    rules as protection against an agent's mistake, as with the data guards.
 
+   **A settings file murmurent cannot use.** Three cases, each for a
+   settings file that is valid JSON and not shaped as Claude Code writes it.
+
+   - **A part the install has to add to is the wrong kind of value.** The
+     install adds to the file's top table, to `hooks`, to the list under each
+     hook point it uses (`PreToolUse`, say), to `env` and to `mcpServers`. If
+     one of them is a list where a table belongs, a piece of text or `null`,
+     the install stops with a sentence that names the part.
+   - **An entry under `PreToolUse` or `PermissionRequest` that Claude Code
+     cannot read.** For one such entry Claude Code ignores the whole settings
+     file: every hook in it, the data guards included, and every permission
+     rule. It says so when it starts ("These settings did not load"), which is
+     easy to miss. So the install stops here too, and names the hook point.
+     The entries that do this: a group that is not a table, or that has no
+     list called `hooks`; a `matcher` that is not text (`null` counts); a hook
+     that is not a table, has no `type`, or is of type `command` with a
+     `command` that is not text. This was seen on Claude Code 2.1.358 on 27
+     December 2026, by starting it in a home folder of its own; its pages do
+     not describe it.
+   - **An odd entry under any other hook point.** Claude Code passes over the
+     entry and reads the rest of the file. The install leaves the entry as it
+     is, installs everything else, and names the hook point in a line
+     beginning `Note:`.
+
+   The install also stops, in the same way, when there is something at the
+   settings path that is not a file (a folder, a link that leads nowhere),
+   when the file or its folder may not be written by your account, when the
+   file is nested too deeply to read and write back, and when it holds a
+   number too large to write back as JSON (`1e999`).
+
+   Where the install stops it changes nothing: no backup is made and no file
+   is written. Correct the part by hand and run the install again. Murmurent
+   does not repair it, because replacing it would throw away whatever you or
+   another tool put there. `murmurent doctor` fails its `hooks` line for the
+   first two cases, and for the second it also marks the `permission rules`
+   and `skill commands` lines, since nothing in the file is in force. It
+   warns for the third once the guards themselves are in order.
+
 ### Verify the installation
 
 ```bash

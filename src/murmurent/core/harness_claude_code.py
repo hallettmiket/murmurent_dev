@@ -20,6 +20,7 @@ Output:  The two files with murmurent's entries merged in; whether anything chan
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -470,7 +471,15 @@ def _matches_existing(entry: dict[str, Any], reg: dict[str, Any]) -> bool:
     if (entry.get("matcher") or None) != (reg.get("matcher") or None):
         return False
     body = _reg_body(reg)
-    return any(_hook_matches(h, reg, body) for h in entry.get("hooks") or [])
+    return any(_hook_matches(h, reg, body) for h in _inner_hooks(entry))
+
+
+def _inner_hooks(entry: Any) -> list[Any]:
+    """The hooks of one group, where the group is shaped as Claude Code writes
+    it: a table whose ``hooks`` is a list. Any other shape holds no hook the
+    install could tell apart, so it is read as empty and left where it is."""
+    inner = entry.get("hooks") if isinstance(entry, dict) else None
+    return inner if isinstance(inner, list) else []
 
 
 def _new_entry(reg: dict[str, Any]) -> dict[str, Any]:
@@ -520,7 +529,7 @@ def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
         """The hooks in ``entry`` that certainly are this registration's."""
         if not _matches_existing(entry, reg):
             return []
-        return [h for h in entry.get("hooks") or [] if _is_second_copy(h, reg, body)]
+        return [h for h in _inner_hooks(entry) if _is_second_copy(h, reg, body)]
 
     # The entry to rewrite: one that certainly is this hook where there is
     # one, else the first that looks like it (a command that names the label,
@@ -539,9 +548,9 @@ def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
             # Only this hook is rewritten. A hook of the member's own that
             # shares the group stays where it is, in the same order.
             if not mine:
-                mine = [h for h in entry.get("hooks") or [] if _hook_matches(h, reg, body)]
+                mine = [h for h in _inner_hooks(entry) if _hook_matches(h, reg, body)]
             inner: list[Any] = []
-            for h in entry.get("hooks") or []:
+            for h in _inner_hooks(entry):
                 if not any(h is m for m in mine):
                     inner.append(h)
                 elif not any(x is new_entry["hooks"][0] for x in inner):
@@ -560,7 +569,7 @@ def _ensure_hook(settings: dict[str, Any], reg: dict[str, Any]) -> bool:
         # Only a hook that certainly is a copy goes: any other hook sharing
         # its group stays, and so does one that only mentions the label.
         changed = True
-        others = [h for h in entry["hooks"] if not any(h is m for m in mine)]
+        others = [h for h in _inner_hooks(entry) if not any(h is m for m in mine)]
         if others:
             kept.append({**entry, "hooks": others})
     if changed:
@@ -806,8 +815,16 @@ def _ensure_mcp_claude_json(target: Path | None = None) -> bool:
     if target.is_file():
         try:
             data = json.loads(target.read_text(encoding="utf-8") or "{}")
+        except RecursionError:
+            raise McpFileUnreadable(target, "it is nested too deeply to read") from None
         except (OSError, ValueError) as exc:
             raise McpFileUnreadable(target, str(exc)) from exc
+        try:
+            json.dumps(data, indent=2, allow_nan=False)     # as it is written below
+        except RecursionError:
+            raise McpFileUnreadable(target, "it is nested too deeply to write back") from None
+        except ValueError:
+            raise McpFileUnreadable(target, "it holds a number too large to write back as JSON") from None
     if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
         raise McpFileUnreadable(target, "it is not shaped as Claude Code writes it")
     servers = data.setdefault("mcpServers", {})
@@ -1065,7 +1082,10 @@ def _variable_in_settings_file() -> str:
     sets it, or ``""``. Claude Code obeys that entry, so it is read here when
     Claude Code itself cannot be asked. Reads any content without raising."""
     try:
-        settings = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        file = Path.home() / ".claude" / "settings.json"
+        if not file.is_file():          # nothing there, or a named pipe, which would be waited on for ever
+            return ""
+        settings = json.loads(file.read_text(encoding="utf-8"))
         value = settings["env"][CONFIG_DIR_VARIABLE]
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return ""
@@ -1264,6 +1284,8 @@ def installed_in(folder: Path) -> bool:
     """Does ``folder`` hold murmurent's hooks and its rules? Reads any
     content without raising."""
     try:
+        if not (folder / "settings.json").is_file():        # a named pipe would be waited on for ever
+            return False
         text = (folder / "settings.json").read_text(encoding="utf-8", errors="replace")
         return f'"{INSTALLED_MARKER}"' in text and (folder / "rules").is_dir()
     except (OSError, ValueError):
@@ -1357,7 +1379,180 @@ def missing_permission_rules(settings: dict[str, Any]) -> list[str]:
 
 
 class SettingsUnreadable(Exception):
-    """An existing settings file that is not JSON; the caller says what to do."""
+    """An existing settings file the install cannot write into: it is not
+    JSON, or it is JSON of a shape Claude Code does not write. Nothing was
+    changed; the message says what to correct."""
+
+
+def unwritable_shape(settings: Any) -> tuple[str, str] | None:
+    """The first part of a parsed settings file that an install has to write
+    into and cannot, as (what it is called, the shape Claude Code writes), or
+    None when there is none.
+
+    The install adds to the file's top table, to ``hooks`` and the list under
+    each hook point it uses, and to ``env`` and ``mcpServers``. Where one of
+    those is some other kind of value (a list where a table belongs, a piece
+    of text, ``null``), there is nothing murmurent can add to, and replacing
+    it would throw away whatever a person or another tool put there. So the
+    install stops before it changes anything and says which part to correct.
+
+    The skill hook point is not looked at here: an entry there that is not a
+    list is left alone and the rest is installed (:func:`skill_hooks_readable`).
+    ``permissions`` likewise (:func:`permissions_readable`)."""
+    if not isinstance(settings, dict):
+        return "the file as a whole", "one table, in braces"
+    hooks = settings.get("hooks", {})
+    if not isinstance(hooks, dict):
+        return '"hooks"', "a table with one entry for each hook point"
+    for reg in HOOK_REGISTRATIONS:
+        if reg.get("min_version") is None and not isinstance(hooks.get(reg["event"], []), list):
+            return f'"{reg["event"]}" under "hooks"', "a list of groups"
+    for key in ("env", "mcpServers"):
+        if not isinstance(settings.get(key, {}), dict):
+            return f'"{key}"', "a table"
+    return None
+
+
+def write_back_problem(settings: Any) -> str:
+    """Why a parsed settings file cannot be written back as it would be at
+    the end of an install, or an empty string. Two things stop it: nesting
+    too deep for Python to write (indented, as the install writes it, which
+    gives out sooner than reading does), and a number such as ``1e999``,
+    which is read as infinity and would be written as a word that is not
+    JSON, so that no other program could read the file."""
+    try:
+        copy.deepcopy(settings)         # the install works on a copy first, and copying gives out soonest
+        json.dumps(settings, indent=2, allow_nan=False)
+    except RecursionError:
+        return "is nested too deeply for murmurent to read and write back"
+    except ValueError:
+        return "holds a number too large to write back as JSON"
+    return ""
+
+
+def unwritable_shape_message(settings: Any, path: Path) -> str:
+    """The sentence for :func:`unwritable_shape`, or an empty string."""
+    odd = unwritable_shape(settings)
+    if odd is None:
+        return ""
+    what, wanted = odd
+    where = f"{path}" if what == "the file as a whole" else f"{what} in {path}"
+    return f"{where} is not shaped as Claude Code writes it ({wanted})"
+
+
+#: The hook points where one entry Claude Code cannot read makes it ignore the
+#: WHOLE settings file: every hook in it, the guards included, and every
+#: permission rule. Seen on Claude Code 2.1.358 on 27 December 2026, by
+#: starting it in a home folder of its own with one odd entry beside a hook
+#: that leaves a mark: under these two the mark was never left; under every
+#: other hook point tried (PostToolUse, PostToolUseFailure, Notification,
+#: UserPromptSubmit, Stop, SubagentStart, SubagentStop, PreCompact,
+#: SessionEnd and the two skill hook points) only the odd entry was passed
+#: over. Its pages do not say which hook points behave this way.
+WHOLE_FILE_POINTS = ("PreToolUse", "PermissionRequest")
+
+#: The version of Claude Code that was seen to behave so.
+LAST_SEEN = (2, 1, 358)
+
+#: What an entry under one of those hook points has to look like, in words.
+STRICT_SHAPE = ("each group a table with a list called \"hooks\" and, if it has one, a \"matcher\" that is "
+                "text; each hook a table with a \"type\" that is text and, for the type \"command\", a "
+                "\"command\" that is text")
+
+
+def _strict_fault(groups: Any) -> bool:
+    """Does the value under one of :data:`WHOLE_FILE_POINTS` hold an entry
+    that Claude Code was seen to ignore the whole file for? Each of these
+    did: a group that is no table, has no ``hooks``, or whose ``hooks`` is no
+    list; a ``matcher`` that is there and is not text (``null`` too); a hook
+    that is no table, has no ``type``, or is of type ``command`` with a
+    ``command`` that is not text. An empty list of groups, an empty list of
+    hooks and a key Claude Code does not know did not. A ``type`` murmurent
+    does not know is not judged: the list of types grows with Claude Code."""
+    if not isinstance(groups, list):
+        return True
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            return True
+        if "matcher" in group and not isinstance(group["matcher"], str):
+            return True
+        for hook in group["hooks"]:
+            if not isinstance(hook, dict) or not isinstance(hook.get("type"), str):
+                return True
+            if hook["type"] == "command" and not isinstance(hook.get("command"), str):
+                return True
+    return False
+
+
+def whole_file_faults(settings: Any) -> list[str]:
+    """The hook points of :data:`WHOLE_FILE_POINTS` that hold an entry for
+    which Claude Code ignores the whole settings file. Empty when the file is
+    not a table or has no ``hooks`` table; :func:`unwritable_shape` speaks for
+    those."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    if not isinstance(hooks, dict):
+        return []
+    return [point for point in WHOLE_FILE_POINTS if point in hooks and _strict_fault(hooks[point])]
+
+
+def whole_file_message(points: list[str], path: Path) -> str:
+    """The sentence for :func:`whole_file_faults`."""
+    names = " and ".join(f'"{point}"' for point in points)
+    return (f"an entry under {names} in the \"hooks\" of {path} is not shaped as Claude Code writes it "
+            f"({STRICT_SHAPE}). Claude Code ignores the whole file for such an entry, so no hook and no "
+            "permission rule in it is in force")
+
+
+def each_hook(settings: Any):
+    """Every (hook point, hook) in a parsed settings file that is shaped as
+    Claude Code writes it: ``hooks`` a table, a hook point a list, a group a
+    table whose ``hooks`` is a list, a hook a table. Anything else is passed
+    over without a word; :func:`odd_hook_entries` names it."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    for event, groups in (hooks.items() if isinstance(hooks, dict) else ()):
+        for group in groups if isinstance(groups, list) else ():
+            for hook in _inner_hooks(group):
+                if isinstance(hook, dict):
+                    yield event, hook
+
+
+def odd_hook_entries(settings: Any) -> list[str]:
+    """The hook points that hold something not shaped as Claude Code writes
+    it: the hook point is no list, a group in it is no table, a group's
+    ``hooks`` is there and is no list, or a hook is no table. The install
+    leaves each such entry exactly as it is and says so. Under the hook
+    points of :data:`WHOLE_FILE_POINTS` such an entry stops the install
+    (:func:`whole_file_faults`); under the others Claude Code was seen to pass
+    over the entry and read the rest of the file."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    if not isinstance(hooks, dict):
+        return []
+    odd: list[str] = []
+    for event, groups in hooks.items():
+        if not isinstance(groups, list):
+            bad = True
+        else:
+            bad = any(
+                not isinstance(group, dict)
+                or ("hooks" in group and not isinstance(group["hooks"], list))
+                or any(not isinstance(hook, dict) for hook in _inner_hooks(group))
+                for group in groups)
+        if bad:
+            odd.append(str(event))
+    return odd
+
+
+def _link_to_a_file_to_be(path: Path) -> bool:
+    """Is ``path`` a link to a file that does not exist yet, in a folder that
+    does? A member who keeps their settings in another folder may link to
+    the file before it is first written, and the install writes through the
+    link. A link to itself, or into a folder that is not there, is not one."""
+    if not path.is_symlink() or path.exists():
+        return False
+    try:
+        return path.resolve(strict=False).parent.is_dir()
+    except (OSError, RuntimeError):         # a link that leads back to itself
+        return False
 
 
 def install(settings_path: Path | None = None, *, backup: bool = True,
@@ -1383,18 +1578,74 @@ def install(settings_path: Path | None = None, *, backup: bool = True,
         if moved:
             notes.append(moved)
     target = settings_path
-    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:              # the folder's place is taken by a file, or cannot be made
+        raise SettingsUnreadable(f"no settings were changed: the folder for {target} could not be made "
+                                 f"({exc}).") from exc
     settings: dict[str, Any] = {}
+    if (target.exists() or target.is_symlink()) and not target.is_file() and not _link_to_a_file_to_be(target):
+        # A folder of that name, or a link that leads nowhere: there is
+        # something at the path, and it is not a file murmurent could rewrite.
+        raise SettingsUnreadable(f"no settings were changed: {target} is there and is not a file (a folder, "
+                                 "or a link that leads nowhere). Move it aside, then run this again.")
+    too_deep = (f"no settings were changed: {target} is nested too deeply for murmurent to read and write "
+                "back. Correct it by hand, then run this again.")
     if target.is_file():
         try:
             settings = json.loads(target.read_text(encoding="utf-8") or "{}")
-        except json.JSONDecodeError as exc:
+        except RecursionError:
+            raise SettingsUnreadable(too_deep) from None
+        except (OSError, ValueError) as exc:        # cannot be opened, not text, or not JSON
             raise SettingsUnreadable(f"could not parse existing {target}: {exc}; back it up and retry.")
+        # What cannot be written back is refused here, before any change.
+        problem = write_back_problem(settings)
+        if problem:
+            raise SettingsUnreadable(f"no settings were changed: {target} {problem}. "
+                                     "Correct it by hand, then run this again.")
+    # Can the file be written at all? Asked now, so that a refusal comes
+    # before the backup and before the file of MCP servers is touched.
+    if target.is_file() and not os.access(target, os.W_OK):
+        raise SettingsUnreadable(f"no settings were changed: {target} may not be written by this account "
+                                 "(its permissions). Change them, then run this again.")
+    # A new file is made in the folder the path really leads to (a link is
+    # written through); the backup is made beside the path itself.
+    folders = [target.parent] if backup and target.is_file() else []
+    if not target.is_file():
+        folders.append(Path(os.path.realpath(target)).parent)
+    for folder_needed in folders:
+        if not os.access(folder_needed, os.W_OK):
+            raise SettingsUnreadable(f"no settings were changed: the folder {folder_needed} may not be written "
+                                     "by this account (its permissions). Change them, then run this again.")
+    odd = unwritable_shape_message(settings, target)
+    if odd:
+        raise SettingsUnreadable(f"no settings were changed: {odd}. Correct it by hand, then run this again.")
+    version = claude_code_version()
+    # Would Claude Code read the file once this install had written it? The
+    # install's own pass runs on a copy first, because it mends an entry of
+    # murmurent's own (an old one with ``"matcher": null``, say) and leaves
+    # every other entry as it is.
+    try:
+        trial = copy.deepcopy(settings)
+    except RecursionError:
+        raise SettingsUnreadable(too_deep) from None
+    ensure_hooks(trial, version)
+    ignored = whole_file_faults(trial)
+    if ignored:
+        raise SettingsUnreadable(f"no settings were changed: {whole_file_message(ignored, target)}. "
+                                 "Correct it by hand, then run this again.")
+    odd_points = odd_hook_entries(settings)
+    if odd_points:
+        points = ", ".join(f'"{point}"' for point in odd_points)
+        notes.append(f"An entry under {points} in the \"hooks\" of {target} is not shaped as Claude Code "
+                     "writes it (each hook point holds a list of groups, each group a table whose "
+                     "\"hooks\" is a list of tables). Murmurent left it as it is. Claude Code "
+                     f"{'.'.join(map(str, LAST_SEEN))} passes over such an entry there and reads the rest of "
+                     "the file; correct it by hand all the same.")
 
     if backup and target.is_file():
         shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
 
-    version = claude_code_version()
     changed, removed = ensure_hooks(settings, version)
     said = _skill_guards_note(version, removed, settings)
     if said:
@@ -1501,22 +1752,22 @@ class ClaudeCodeProfile(Profile):
         assert paths.settings is not None and paths.mcp is not None
         missing: list[str] = []
         try:
+            if not paths.settings.is_file():      # nothing there, or a named pipe
+                raise FileNotFoundError(paths.settings)
             settings = json.loads(paths.settings.read_text(encoding="utf-8") or "{}")
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, RecursionError):
             settings = {}
-        names = {
-            h.get("name")
-            for bucket in (settings.get("hooks") or {}).values()
-            for entry in bucket
-            for h in (entry.get("hooks") or [])
-        }
+        names = {h.get("name") for _event, h in each_hook(settings) if isinstance(h.get("name"), str)}
         if INSTALLED_MARKER not in names:
             missing.append(f"hooks not in {paths.settings}")
         try:
+            if not paths.mcp.is_file():      # nothing there, or a named pipe
+                raise FileNotFoundError(paths.mcp)
             data = json.loads(paths.mcp.read_text(encoding="utf-8") or "{}")
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, RecursionError):
             data = {}
-        if not set(MCP_REGISTRATIONS) <= set(data.get("mcpServers") or {}):
+        servers = data.get("mcpServers") if isinstance(data, dict) else None
+        if not set(MCP_REGISTRATIONS) <= set(servers if isinstance(servers, dict) else {}):
             missing.append(f"MCP servers not in {paths.mcp}")
         if not (paths.agents and paths.agents.is_dir()):
             missing.append(f"no {paths.agents}")
