@@ -100,16 +100,17 @@ not been repeated on this one.
 ### If you set it up before release 2026.12.3
 
 You have a larger file of the same model (17.5 GB). It still works, and after
-the upgrade it needs about 21 GB of memory where it took 28. The file used now
-needs about 15. On eight short questions the two did equally well, at the same
-speed; its makers report that it keeps 99% of the original's average score on
+the upgrade it needs about 22 GB of memory where it took 28. The file used now
+needs about 15. On eight short questions the two did equally well, at about
+the same speed; its makers report that it keeps 99% of the original's average score on
 their own tests. To change over:
 
 ```bash
 murmurent local-model setup --inkling
 ```
 
-It asks before it downloads, and leaves the old file for you to delete.
+Close the Murmurent Local Model window first. The command asks before it
+downloads, and leaves the old file for you to delete.
 
 ### If something goes wrong
 
@@ -118,6 +119,7 @@ It asks before it downloads, and leaves the old file for you to delete.
 | "Homebrew … was not found" | Install it from [brew.sh](https://brew.sh), open a new terminal, run the setup again |
 | "the download stopped before the end" | Run the setup again; it carries on |
 | "something other than the model came back" | Your network may want you to sign in: open any web page, sign in, then run the setup again |
+| "… needs 12611 or later" | The program that runs the model is too old: `brew upgrade llama.cpp`, then run the setup again |
 | "Make room, then run this again" | Free some disk space, then run the setup again |
 | Other programs slow down while it is open | Close the window when you are not using it. If you still have the larger file, change over as above |
 | The window closes and says the model stopped | Close other large programs. Look at `~/.murmurent/local_model/server.log` |

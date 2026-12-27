@@ -170,8 +170,14 @@ def setup_command(file: str, alias: str, port: int | None, context: int | None, 
             click.echo("OpenCode was not found. Install it (https://opencode.ai), then run this again.")
         if fetched:
             click.echo("Starting the model once, to see that it runs.")
-            with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
-                click.echo("It runs.")
+            try:
+                with _lm.stopping_cleanly(ctrl_c=True), _lm.in_use(model, say=click.echo):
+                    click.echo("It runs.")
+            except _lm.LocalModelError:
+                if before and before.file != model.file and Path(before.file).is_file():
+                    _lm.save(before)
+                    click.echo(f"It did not start, so the earlier setup is back: {before.file}")
+                raise
     except _lm.LocalModelError as exc:
         raise click.ClickException(str(exc)) from exc
     except OSError as exc:
@@ -217,12 +223,15 @@ def _fetch_inkling(yes: bool, server: str = "") -> str:
         _mi.check_disk(target, known)
     server = server or (_still_there(before.program) if before and _same_model(before.file, str(target)) else "")
     missing = _mi.missing_programs(server)
+    _mi.check_build(server, known)
+    _lm.check_free(str(target.resolve()))
     steps = [f"install {' and '.join(_mi.PROGRAMS[p] for p in missing)} with Homebrew"] if missing else []
     if not have:
         steps.append(f"download {known.title} ({_mi.still_to_fetch(target, known) / _mi.GB:.1f} GB, {known.licence} "
                      f"licence) from huggingface.co into {target.parent}")
     if before and Path(before.file).name in _mi.FORMER:
-        steps.append(f"use it in place of {before.file}, which is left where it is; delete it if you like")
+        steps.append(f"use {target.name} in place of {Path(before.file).name}"
+                     + (f", which stays at {before.file}; delete it if you like" if Path(before.file).is_file() else ""))
     elif before and Path(before.file).name != known.file:
         steps.append(f"use {known.title} in place of {before.alias}, the model set up here now")
     for note in notes:

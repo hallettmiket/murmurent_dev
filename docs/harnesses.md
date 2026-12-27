@@ -554,7 +554,7 @@ model reads text in smaller pieces (`-ub 128`), which on a Mac took 6 GB off
 the memory it held and made reading about a fifth slower, and it keeps at most
 1 GB of earlier conversation (`--cache-ram 1024`). To choose otherwise, put
 your own options under `args:` in the `local_model` part of
-`~/.murmurent/machine.yaml`; they win.
+`~/.murmurent/machine.yaml`, for example `args: [-ub, "512"]`; they win.
 
 One model is set up at a time. A later `setup` with no file keeps it;
 `--inkling` goes to Inkling instead. Either way you get an icon, **Murmurent Local Model**, in Applications on a Mac and in
