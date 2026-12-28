@@ -46,8 +46,30 @@ REMOTE_POINTER = ".murmurent-remote-pointer"
 
 
 def _is_git_repo(path: Path) -> bool:
-    """A local copy: a git repository, or a remote project's placeholder."""
-    return path.is_dir() and ((path / ".git").exists() or (path / REMOTE_POINTER).exists())
+    """A local copy: a git repository, or a remote project's placeholder.
+
+    False for a folder this account may not look into, so that one closed
+    folder does not hide every project whose repositories are being looked up.
+    """
+    try:
+        return path.is_dir() and ((path / ".git").exists() or (path / REMOTE_POINTER).exists())
+    except OSError:
+        return False
+
+
+def _recorded_there(path: Path) -> bool:
+    """Whether a recorded folder is still there; a closed one counts as there."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return True
+
+
+def _repos_in(folder: Path) -> list[Path]:
+    try:
+        return [c for c in sorted(folder.iterdir()) if _is_git_repo(c)]
+    except OSError:
+        return []
 
 
 def _read_record() -> dict[str, str]:
@@ -146,7 +168,7 @@ def find(name: str, *, hint: str = "", remote_url: str = "") -> Path | None:
     cloned under another folder name still be found.
     """
     recorded = _read_record().get(str(name))
-    if recorded and Path(recorded).is_dir():     # this machine's own record: trust it while the folder exists
+    if recorded and _recorded_there(Path(recorded)):     # this machine's own record: trust it while the folder exists
         return Path(recorded)
     if hint and is_mine(hint) and _is_git_repo(Path(hint).expanduser()):
         return Path(hint).expanduser()
@@ -160,8 +182,7 @@ def find(name: str, *, hint: str = "", remote_url: str = "") -> Path | None:
         except OSError:
             pool = []
         for top in pool:
-            for cand in ([top] if _is_git_repo(top) else
-                         [c for c in sorted(top.iterdir()) if _is_git_repo(c)] if top.is_dir() else []):
+            for cand in ([top] if _is_git_repo(top) else _repos_in(top)):
                 if _same_remote(_origin(cand), remote_url):
                     return cand
     return None

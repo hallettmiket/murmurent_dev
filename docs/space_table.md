@@ -285,6 +285,12 @@ account may not open, and files it may not look at, are in no total, so every
 figure is low by an unknown amount. The report, the Slack message and the Space
 page list them by owner, and each row gives the fix for the owner to run:
 `chmod -R g+rX <folder>`, which lets the lab group read it.
+A closed folder inside the data root does not stop the scan, and rows already
+in the table for files inside it stay as they were. When a whole top folder such as
+`append_only/` is closed, the report names it. When a project's repository is
+closed, its activity is given as unknown and mothballing is not suggested,
+because its latest commits cannot be seen. A path in `src/ready_to_delete.md` that
+points into one is left out of the table until the folder is opened.
 
 ## Seeing the lab report on your laptop
 

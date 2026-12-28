@@ -12,6 +12,7 @@ Output: pass or fail.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -152,6 +153,113 @@ def test_what_cannot_be_read_is_reported_by_owner_with_the_fix(lab):
     assert rows[str(peek_only)]["n_files"] == 2
     assert any(line.startswith("Not readable: 3 items") for line in sl.describe(report))
     assert "3 items could not be read" in sl.slack_summary(report)
+
+
+@pytest.fixture
+def lab_repo(lab, monkeypatch):
+    """The lab, with a real repository for brca that has a commit made now."""
+    from tests.test_space_scan import commit, git_repo
+    repos = lab["tmp"] / "repos"
+    monkeypatch.setenv("MURMURENT_REPOS_ROOT", str(repos))
+    repo = git_repo(repos / "brca")
+    (repo / "README.md").write_text("x")
+    commit(repo, "README.md")
+    cp.upsert("brca", lab="mh", lead="@tester", member="tester",
+              repos=[cp.RepoRef(name="brca", role="code", host="local", path=str(repo))])
+    return repo
+
+
+@contextlib.contextmanager
+def closed(path):
+    path.chmod(0o000)
+    try:
+        yield
+    finally:
+        path.chmod(0o755)
+
+
+needs_permissions = pytest.mark.skipif(os.geteuid() == 0,
+                                       reason="permissions do not bind the root account")
+
+
+@needs_permissions
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_closed_repository_hides_no_project(lab, lab_repo, recorded):
+    from murmurent.core import repo_paths as rp
+    cp.upsert("old_study", lab="mh", lead="@tester", member="tester",
+              repos=[cp.RepoRef(name="old_study", role="code", host="local",
+                                remote_url="git@example.invalid:x/old_study.git")])
+    if not recorded:
+        rp._record_file().unlink()
+    with closed(lab_repo):
+        report = sl.scan_lab()
+    assert {p["name"] for p in report["projects"]} == {"brca", "old_study"}
+
+
+@needs_permissions
+def test_a_recorded_repository_in_a_closed_home_hides_no_project(lab, lab_repo):
+    with closed(lab_repo.parent):
+        report = sl.scan_lab()
+    assert "brca" in {p["name"] for p in report["projects"]}
+
+
+@needs_permissions
+@pytest.mark.parametrize("which", [".", ".git", ".git/objects"])
+def test_a_project_is_not_called_dormant_when_its_commits_cannot_be_read(lab, lab_repo, which):
+    reads = lab["data"] / "append_only" / "brca" / "01_align" / "reads.fastq"
+    then = time.time() - 3 * 365 * DAY
+    os.utime(reads, (then, then))
+    with closed(lab_repo / which):
+        report = sl.scan_lab()
+        assert pu.activity(cp.get("brca")) == pu.UNKNOWN
+    brca = next(p for p in report["projects"] if p["name"] == "brca")
+    assert brca["activity"] == pu.UNKNOWN
+    assert not st.rows(st.connect(), "brca", category=st.DORMANT)
+
+
+@needs_permissions
+@pytest.mark.parametrize("tier", ["modifiable", "append_only", "immutable", "tools"])
+def test_a_closed_top_folder_is_reported_once_and_survives_a_rebuild(lab, tier):
+    lab["write"](f"{tier}/brca/x/a.txt", 100)
+    folder = lab["data"] / tier
+    with closed(folder):
+        report = sl.scan_lab()
+    for r in (report, sl.rebuild_report()):
+        assert [p["path"] for p in r["unreadable"]["list"]].count(str(folder)) == 1
+        assert any(str(folder) in line and "owner" in line for line in sl.describe(r))
+
+
+@needs_permissions
+def test_a_closed_repository_inside_a_project_folder_is_not_dormant(lab, lab_repo):
+    from murmurent.core import repo_paths as rp
+    outer = lab_repo.parent / "outer"
+    lab_repo.rename(outer)
+    lab_repo.mkdir()
+    nested = outer.rename(lab_repo / "brca")
+    rp._record_file().unlink()
+    reads = lab["data"] / "append_only" / "brca" / "01_align" / "reads.fastq"
+    then = time.time() - 3 * 365 * DAY
+    os.utime(reads, (then, then))
+    with closed(nested):
+        report = sl.scan_lab()
+    assert next(p for p in report["projects"] if p["name"] == "brca")["activity"] == pu.UNKNOWN
+
+
+@needs_permissions
+@pytest.mark.parametrize("which", ["append_only/brca", "append_only/brca/01_align"])
+def test_rows_inside_a_closed_folder_are_kept(lab, lab_repo, which):
+    (lab_repo / "src").mkdir()
+    (lab_repo / "src" / "ready_to_delete.md").write_text("- `01_align/reads.fastq`\n")
+    sl.scan_lab()
+
+    def rows():
+        return [tuple(r) for r in st.connect().execute(
+            "SELECT id, first_seen, decision, gone FROM items WHERE path LIKE '%reads.fastq'")]
+    before = rows()
+    assert before
+    with closed(lab["data"] / which):
+        sl.scan_lab()
+    assert rows() == before
 
 
 def test_folder_rows_do_not_count_twice_or_crowd_out_what_to_act_on(lab):
