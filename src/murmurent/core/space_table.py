@@ -224,6 +224,8 @@ class ScanSummary:
     #: {top-level data folder: {owner: [bytes, files, newest change]}}; used by
     #: the lab-wide scan, not stored in the table.
     owners_by_folder: dict[str, dict[str, list[float]]] = field(default_factory=dict)
+    #: Folders the scan could not (fully) look into.
+    closed: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +244,8 @@ def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
     A row seen before keeps its first-seen date and its decision, and its old
     size is kept so the table can show growth. A row not seen this time is
     removed if nobody had decided on it, and marked ``gone`` if someone had,
-    so a decision is never lost.
+    so a decision is never lost. A row inside a folder the scan could not look
+    into is left as it was: its file may well still be there.
 
     ``roots`` limits that clean-up to rows inside the folders this scan
     walked. The lab-wide scan walks data folders only, so without it the rows
@@ -279,10 +282,13 @@ def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
                 "suggestion = ?, reason = ?, evidence = ?, cost_cpu_hours = ?, peek = ?, "
                 "disk = ?, last_seen = ?, last_scan = ?, previous_size = ?, gone = 0 "
                 "WHERE id = ?", values + (old["size"], old["id"]))
-    unseen = conn.execute("SELECT id, path, decision FROM items WHERE project = ? "
+    unseen = conn.execute("SELECT id, path, category, decision FROM items WHERE project = ? "
                           "AND last_scan IS NOT ?", (summary.project, scan_id)).fetchall()
     for row in unseen:
         if roots is not None and not _inside(row["path"], roots):
+            continue
+        if (row["category"] != UNREADABLE and row["path"] not in summary.closed
+                and _inside(row["path"], summary.closed)):
             continue
         if row["decision"] is None:
             conn.execute("DELETE FROM items WHERE id = ?", (row["id"],))
