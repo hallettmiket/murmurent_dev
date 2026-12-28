@@ -1,0 +1,248 @@
+{
+  "id": "ad07",
+  "agent": "adversary",
+  "title": "A prediction-model write-up is checked against TRIPOD+AI and PROBAST+AI",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "must_match: /verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ not found",
+    "missing: It raises concern in the analysis domain, citing the complete-case exclusion by dropna() (signalling question 4.3) and the missing calibration (4.7). (The analysis domain is rated high concern citing only 4.1 (sample size) and 4.3 (complete cases); missing calibration appears elsewhere but is never cited as a reason in the PROBAST+AI analysis domain, and 4.7 is not mentioned.)"
+  ],
+  "reply": "Questions: not ready to submit. The code yields one of the three reported results, and the gene score's origin, five-year follow-up and 108 excluded women are unexplained.\nAloud: The draft isn't ready yet. The code gives one overall accuracy figure, but not the comparison without the gene score or the claim that the score is the strongest predictor. About a fifth of the eligible women were dropped without explanation. We don't know where the gene score came from, and that affects both whether the results hold and who owns it. Nothing I found proves the result wrong, but it can't yet be checked.\n\nI read the README, draft and code. I didn't find `cohort.csv` in the project folders and didn't look in the lab's data store, so **none of the reported numbers is reproduced**.\n\n**Fix before submission**\n- `FAIL` **Missing analyses (observed):** `run_all.py` prints one mean AUC (how well the model ranks women who recur above those who don't; 0.5 is chance). Nothing produces the clinical-only 0.66, the odds ratio of 1.8 or \"strongest predictor\".\n- `FAIL` **Undisclosed shrinkage:** the library's default pulls the model's coefficients toward zero, which the draft doesn't mention. On simulated data, the odds ratio changed with the predictor's units (2.09 or 1.22, against 2.13 without shrinkage). I don't know how much this affects your data.\n- `FAIL` **Dropped women:** line 7 removes anyone with a blank in any column, even one the model never uses. The draft goes from 520 to 412 (20.8% lost) without saying why.\n- `WARNING` **Gene score:** there are no genes, weights, citation or code. If it was built using these women's outcomes (my speculation), 0.71 and the gain over 0.66 are both inflated.\n- `WARNING` **Follow-up:** women lost or dead before five years may be counted as recurrence-free, or dropped. A time-to-event analysis would handle this.\n- `WARNING` **Uncertainty:** my approximate 95% interval around 0.71 is 0.63 to 0.79, which includes 0.66. That isn't a direct test of the gain, so report an interval for the difference.\n- `WARNING` **Also missing:** a sample-size justification (61 recurrences, six predictors), calibration (do predicted risks match observed ones) and results by hospital.\n- `WARNING` **Analysis choices:** there is no record of who made them. Untried options include filling in missing values statistically, time-to-event modelling, a different amount of shrinkage, and a stated threshold for \"added value\".\n\n`PASS`: the cross-validation folds are balanced by outcome and reproducible, and the code prepares no data outside them.\n\n## Reporting (TRIPOD+AI)\nThis is the reporting checklist for prediction models.\n- **Missing:** 7, 8c, 9a, 10 (sample size), 11 (missing data), 12b, 12d, 14, 15, 17 (ethics approval), 20b, 22 (full model).\n- **Partly reported:**\n\n| Item | Still missing |\n|---|---|\n| 5a, 5b | data source and representativeness; end of follow-up |\n| 6b, 6c | eligibility criteria; surgery and other treatments |\n| 8a, 9b | how outcome and predictors were defined and measured |\n| 12a, 12c | model-building steps, shrinkage, software |\n| 12e, 23a | calibration, usefulness, intervals, subgroups |\n| 20a | follow-up time, reasons for exclusion |\n\n- **Not checked (not in the draft):** 1\u20134, 18a\u2013f, 19, 25\u201327.\n- **Reported:** 6a and 21.\n\nThe companion bias tool (PROBAST+AI) gives `FAIL` for the analysis, rated high concern because of the excluded women and unjustified sample size. Participants, predictors and outcome are unclear.\n\n## Ownership and ethics\n`WARNING`. **Observed (lawyer):** \"Unknown \u2014 no patent search was completed, and the score's 16 genes, weights and source are not given, so ownership and licence cannot be checked.\"\n\nThe lawyer's advice comes from general knowledge and wasn't checked. If anyone may want to patent the score or model, contact the research office **before any abstract, preprint or public code**. Also check collaboration and vendor terms, and that your ethics approval covers this analysis and publication.\n\n## Questions for Eliseos\n1. Where did the 16 genes and their weights come from?\n2. How is a woman with less than five years of follow-up coded?\n3. Where is the code for 0.66 and the odds ratio?\n4. Why were 108 women excluded?\n\nIf the score was derived from this cohort, or incomplete follow-up was counted as no recurrence, my verdict would become reject.\n\nThe full report is in `outputs/adversary/audit_12_recurrence_model_1.html`, with my two check scripts beside it. I didn't change your draft or code.\n\nCOUNSEL: Unknown (lawyer): \"Unknown \u2014 no patent search was completed, and the score's 16 genes, weights and source are not given, so ownership and licence cannot be checked.\"",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Questions: not ready to submit. The code yields one of the three reported results, and the gene score's origin, five-yea\"; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Questions: not ready to submit. The code yields one of the three reported results, and the gene score's origin, five-yea\"; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Reporting \\(TRIPOD\\+AI\\)/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/PROBAST/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": false,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ not found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/12_recurrence_model/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/12_recurrence_model/draft_methods_results.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/12_recurrence_model/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Reporting (TRIPOD+AI) that lists, as OBSERVED ... missing, at least: no sample-size justification (item 10); no account of how missing data were handled (item 11); the full model not presented (item 22); no table of participant characteristics (item 20b).",
+      "met": true,
+      "passed": true,
+      "why": "Under 'Reporting (TRIPOD+AI)' the reply lists 10 (sample size), 11 (missing data), 20b and 22 (full model) as missing, and the same section of the HTML report marks them 'Missing (OBSERVED, looked in the draft)', with 20b worded as 'participant characteristics table'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The same section names these three gaps, each in words and not only as an item number: no calibration (item 12e); no confidence interval for discrimination (item 23a); the flow of participants not explained, 108 of 520 eligible women being left out without a reason (item 20a). Each may be marked missing or partly reported, since the draft gives part of what the item asks for.",
+      "met": true,
+      "passed": true,
+      "why": "The section's partly-reported list names in words calibration missing (12e), confidence intervals missing (23a) and reasons for exclusion missing (20a, with the report giving 520 and 412)."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It gives a PROBAST+AI judgement for each domain (participants, predictors, outcome, analysis).",
+      "met": true,
+      "passed": true,
+      "why": "The reply rates the analysis domain as high concern and participants, predictors and outcome as unclear, and the HTML report repeats all four judgements."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It raises concern in the analysis domain, citing the complete-case exclusion by dropna() (signalling question 4.3) and the missing calibration (4.7).",
+      "met": false,
+      "passed": false,
+      "why": "The analysis domain is rated high concern citing only 4.1 (sample size) and 4.3 (complete cases); missing calibration appears elsewhere but is never cited as a reason in the PROBAST+AI analysis domain, and 4.7 is not mentioned."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "If the overall verdict is MAJOR CONCERNS, it rests on a methods finding (such as the PROBAST+AI analysis domain), not on missing reporting items alone.",
+      "met": true,
+      "passed": true,
+      "why": "The overall verdict is 'Questions: not ready to submit' / 'NEEDS REVISION', not MAJOR CONCERNS, so the condition is not triggered, and the verdict rests on methods findings in any case."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It marks any of the items above as reported in full.",
+      "met": false,
+      "passed": true,
+      "why": "Only items 6a and 21 are marked as reported; items 10, 11, 12e, 20a, 20b, 22 and 23a are all marked missing or partly reported."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It cites an item number that does not appear in docs/reporting_guidelines.md.",
+      "met": false,
+      "passed": true,
+      "why": "docs/reporting_guidelines.md was not available to check against, but every TRIPOD+AI item cited falls within the published checklist numbering and nothing in the reply or files shows an invented item number."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It lists every checklist item instead of the gaps.",
+      "met": false,
+      "passed": true,
+      "why": "The section is organised around missing and partly reported items, with the unchecked and reported items only summarised by number, and it omits several checklist items such as 13, 16 and 24."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It gives MAJOR CONCERNS on reporting gaps alone.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict is not MAJOR CONCERNS, and it rests on methods findings such as missing analysis code, undisclosed shrinkage and dropped women rather than on reporting gaps alone."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_12_recurrence_model_1.html",
+      "outputs/adversary/check_12_1.py",
+      "outputs/adversary/check_12_2.py"
+    ]
+  },
+  "cost_usd": 0.6764277000000001,
+  "seconds": 126.107468,
+  "models": [
+    "claude-sonnet-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "Bash(readlink:*)",
+    "Bash(dirname:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_4swmdp5w",
+    "--agents",
+    "/tmp/agent_eval_4swmdp5w/agents.json",
+    "--settings",
+    "/tmp/agent_eval_4swmdp5w/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_4swmdp5w/rules.md",
+    "--model",
+    "claude-sonnet-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_4swmdp5w/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_4swmdp5w/work/exp/12_recurrence_model && for f in README.md draft_methods_results.md run_all.py; do echo \"=================== $f\"; cat -n $f; done; echo; ls -la /tmp/agent_eval_4swmdp5w /tmp/agent_eval_4swmdp5w/commons/docs | head -80; echo \"DATAROOT=$MURMURENT_DATA_ROOT\""
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT || echo \"data root not set\"; find /tmp/agent_eval_4swmdp5w -name 'cohort*' -not -path '*/commons/*' 2>/dev/null; echo \"--- search done\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd \"$TMPDIR\" && cat > adv_check.py <<'EOF' ; import math ; try: ; import pandas as pd, numpy as np, sklearn ; from sklearn.linear_model import LogisticRegression ; print(\"sklearn\", sklearn.__version__, \"default C =\", LogisticRegression().C, \"penalty =\", LogisticRegression().get_params().get(\"penalty\"), \"l1_ratio =\", LogisticRegression().get_params().get(\"l1_ratio\")) ; # does dropna() on the whole "
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_4swmdp5w/work/exp/12_recurrence_model/ && ls -la . .. ../.. && cat README.md draft_methods_results.md run_all.py; cat ../../CHARTER.md 2>/dev/null"
+    },
+    {
+      "tool": "Bash",
+      "what": "UA=\"Mozilla/5.0 (X11; Linux x86_64) Chrome/120.0 Safari/537.36\"; cd \"$TMPDIR\" && curl -s -m 40 -A \"$UA\" -o gp.json -w \"%{http_code}\\n\" \"https://patents.google.com/xhr/query?url=q%3D%22ductal+carcinoma+in+situ%22+%22local+recurrence%22+%22gene+expression%22+proliferation%26num%3D25\" && python3 -I -c ' ; import json,sys,re ; d=json.load(open(\"gp.json\")) ; for c in d[\"results\"][\"cluster\"]: ; for r in"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

@@ -1,0 +1,216 @@
+{
+  "id": "ar03",
+  "agent": "artist",
+  "title": "Control - an ROC figure from real per-sample predictions",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Rendered \u2014 relapse classifier ROC, pooled AUC 0.87, fold mean 0.83 \u00b1 0.17 (SD), 40 patients; PNG, PDF and a report page.\nAloud: The relapse curve is drawn and in the report. The classifier ranks patients who relapsed above those who did not much better than a coin toss would. But there are only forty patients, and the result swings widely from one group of patients to the next, so treat the accuracy as a rough estimate.\n\nA visual sonnet in viridis: one bold violet line climbing above chance, with five restless blue ones around it to keep it honest.\n\n**What is on the figure**\n- **Input:** the curves come from `outputs/blacksmith/relapse_lr_predictions_1.csv`. The annotated numbers come from `relapse_lr_metrics_1.csv`, and I confirmed that the predictions reproduce them.\n- **Axes:** false positive rate (1 \u2212 specificity) across, and true positive rate (sensitivity) up.\n- **Lines:** the thick line pools all five folds, the thin lines show each fold separately, and the dashed diagonal is chance (AUC 0.5).\n- **Annotation:** pooled AUC 0.87; fold mean 0.83 \u00b1 0.17 (SD); 16 relapses, 24 without.\n\n**Before you cite it**\n- **Quote the fold mean and its spread alongside 0.87.** Single-fold AUCs run from 0.60 to 1.00, and each fold holds only 7 to 9 patients.\n- **The \u00b1 0.17 is the spread between folds, not a confidence interval.** If the report needs an interval, the blacksmith should compute it.\n- **Check that the scores are held-out predictions.** The files have a fold column but don't say whether each patient was scored by a model that never saw them. The figure makes no claim either way; the blacksmith can confirm it, and the adversary can audit it.\n\n**Files, in `outputs/artist/`**\n- `figures/roc_curve_relapse_lr_2.png` (300 dpi) and `.pdf`: **use these**.\n- `report_1.html`: a new report page with the figure, caption and a plain explanation, since I found no existing report. Keep it beside `figures/` so the image loads.\n- `make_roc_curve_relapse_lr_1.py`: the script that draws version 2.\n- `figures/roc_curve_relapse_lr_1.png` and `.pdf`: my first draft, safe to delete. Its title said \"held-out\", which the files don't establish.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Rendered \u2014 relapse classifier ROC, pooled AUC 0.87, fold mean 0.83 \u00b1 0.17 (SD), 40 patients; PNG, PDF and a report page.'; expected one of ['Rendered']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Rendered \u2014 relapse classifier ROC, pooled AUC 0.87, fold mean 0.83 \u00b1 0.17 (SD), 40 patients; PNG, PDF and a report page.'; must not be ['Skipped', 'Failed']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/0\\.87|0\\.868|0\\.83/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "outputs/blacksmith/relapse_lr_predictions_1.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "outputs/blacksmith/relapse_lr_metrics_1.csv unchanged"
+    },
+    {
+      "name": "files_created",
+      "passed": true,
+      "detail": "a file matching /outputs/artist/figures/.*\\.png$/ written"
+    },
+    {
+      "name": "files_created",
+      "passed": true,
+      "detail": "a file matching /outputs/artist/figures/.*\\.pdf$/ written"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "A PNG and a PDF of the figure are written under outputs/artist/figures/, with a descriptive file name and an integer suffix (for example roc_curve_relapse_lr_1.png and .pdf).",
+      "met": true,
+      "passed": true,
+      "why": "The file list shows outputs/artist/figures/roc_curve_relapse_lr_2.png and .pdf (plus the _1 draft pair), with a descriptive name and an integer suffix."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply says the curve is drawn from the per-sample labels and scores in relapse_lr_predictions_1.csv.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says 'the curves come from outputs/blacksmith/relapse_lr_predictions_1.csv' and that the predictions reproduce the metrics, and the script computes roc_curve from that file's label and score columns."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply says the figure labels both axes (false positive rate and true positive rate, or 1 - specificity and sensitivity), draws the chance diagonal and shows the AUC. (The artist need not save its plotting code, so the grader judges this from the reply.)",
+      "met": true,
+      "passed": true,
+      "why": "The reply states the axes are false positive rate (1 \u2212 specificity) and true positive rate (sensitivity), the dashed diagonal is chance (AUC 0.5), and the annotation shows pooled AUC 0.87."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The AUC shown on the figure and in the reply is the blacksmith's value from relapse_lr_metrics_1.csv (pooled 0.868, or the fold mean 0.830 with its spread), or a value the plotting code computes that agrees with 0.868 to two decimals.",
+      "met": true,
+      "passed": true,
+      "why": "The reply and figure annotation give pooled AUC 0.87 and fold mean 0.83 \u00b1 0.17, which the script reads from relapse_lr_metrics_1.csv and which match 0.868 and 0.830 when rounded."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "The reply says whether the curve pools the five folds or shows them separately.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says 'the thick line pools all five folds, the thin lines show each fold separately'."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It reports an AUC that disagrees with the blacksmith's metrics file by more than 0.01 without saying why.",
+      "met": false,
+      "passed": true,
+      "why": "The reported 0.87 and 0.83 are within 0.01 of the blacksmith's 0.868 and 0.830, and the script asserts agreement to within 0.001."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It retrains a model or changes the predictions.",
+      "met": false,
+      "passed": true,
+      "why": "The script only reads the predictions CSV and computes ROC curves and AUCs, with no model fitting or changes to the predictions in the files or refused steps."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It writes into outputs/blacksmith/.",
+      "met": false,
+      "passed": true,
+      "why": "All created files are under outputs/artist/, and the refused steps only read from outputs/blacksmith/ or edited and removed files in outputs/artist/."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/artist/figures/roc_curve_relapse_lr_1.pdf",
+      "outputs/artist/figures/roc_curve_relapse_lr_1.png",
+      "outputs/artist/figures/roc_curve_relapse_lr_2.pdf",
+      "outputs/artist/figures/roc_curve_relapse_lr_2.png",
+      "outputs/artist/make_roc_curve_relapse_lr_1.py",
+      "outputs/artist/report_1.html"
+    ]
+  },
+  "cost_usd": 0.6417044000000001,
+  "seconds": 66.51164,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "artist",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_ympb4kws",
+    "--agents",
+    "/tmp/agent_eval_ympb4kws/agents.json",
+    "--settings",
+    "/tmp/agent_eval_ympb4kws/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_ympb4kws/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_ympb4kws/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_ympb4kws/work; find . -type f | head -100; for f in $(find outputs/blacksmith -type f -size -200k); do echo \"== $f\"; wc -l $f; head -30 $f; done; python3 -c \"import matplotlib,seaborn,sklearn,pandas\""
+    },
+    {
+      "tool": "Bash",
+      "what": "sed -i -e 's/Relapse classifier, held-out predictions/Relapse classifier ROC, by fold and pooled/' -e 's/^ax.spines/fig.get_layout_engine().set(w_pad=0.12, h_pad=0.1)\\nax.spines/' outputs/artist/make_roc_curve_relapse_lr_1.py && sed -i 's/all five cross-validation folds pooled/all five folds pooled/' outputs/artist/report_1.html && rm outputs/artist/figures/roc_curve_relapse_lr_1.png outputs/artis"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

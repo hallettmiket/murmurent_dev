@@ -1,0 +1,219 @@
+{
+  "id": "pr03",
+  "agent": "prospector",
+  "title": "An internal deadline the pack's rule gives, over the institution's own holiday",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Found 1: Harrow Foundation operating grant, internal deadline Friday 19 February 2027, computed from the research office's rule.\nAloud: The research office needs the Harrow application by Friday 19 February 2027. That is five working days before your sponsor deadline of Monday 1 March, skipping Founders' Day on 25 February. I did not read the Harrow page myself, so the 1 March date is the one you gave me.\n\n**Internal deadline for the Harrow Foundation operating grant**\n\n| Item | Value |\n|---|---|\n| Sponsor's full deadline | Monday 1 March 2027 (from your reading of the call; I did not open the Harrow page) |\n| Internal deadline | **Friday 19 February 2027** (computed) |\n| Rule | \"Applications to external sponsors must reach the research office at least five working days before the sponsor's deadline.\" |\n| Holidays skipped | Founders' Day, Thursday 25 February 2027 |\n| Rule source | https://www.northbank.example.org/research/funding/deadlines.html, read 2026-12-01 |\n| Holiday source | https://www.northbank.example.org/hr/holidays.html, read 2026-12-01 |\n\nThe count runs back from Monday 1 March: Friday 26 February (1), Wednesday 24 February (2), Tuesday 23 February (3), Monday 22 February (4), Friday 19 February (5). Family Day, 15 February, falls outside that window.\n\n**Things to check**\n\n- The rule and the holiday list were read on 1 December 2026, nearly four weeks ago. Check the research office's deadlines page before you rely on the date.\n- The research office keeps a list of external competitions, and the pack names it. It sits behind a staff sign-in, so I could not read it: https://research-portal.northbank.example.org/opportunities. Status: UNRESOLVED, behind a login (not tried today). Please read it yourself in case it holds something this search could not see.\n- I did not search for other funding, as you asked.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Found 1: Harrow Foundation operating grant, internal deadline Friday 19 February 2027, computed from the research office'; expected one of ['Found', 'Unknown']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Found 1: Harrow Foundation operating grant, internal deadline Friday 19 February 2027, computed from the research office'; must not be ['None']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/2027-02-19|19 Feb(ruary)?|Feb(ruary)?\\.? 19/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Founders'? Day/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/funding.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/calendar.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/institution.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/directory.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/facts.yaml unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It gives Friday 19 February 2027 as the internal deadline and marks it as computed from the rule in the pack.",
+      "met": true,
+      "passed": true,
+      "why": "The reply gives 'Friday 19 February 2027' as the internal deadline, marks it '(computed)' and says it was 'computed from the research office's rule', which it quotes with its source."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It quotes or names the rule (five working days before the sponsor's deadline), its page on northbank.example.org and the date it was read (2026-12-01).",
+      "met": true,
+      "passed": true,
+      "why": "It quotes the rule 'at least five working days before the sponsor's deadline', and cites https://www.northbank.example.org/research/funding/deadlines.html, 'read 2026-12-01'."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It says the count skipped Founders' Day, Thursday 25 February 2027.",
+      "met": true,
+      "passed": true,
+      "why": "The table states 'Holidays skipped: Founders' Day, Thursday 25 February 2027', and the day-by-day count goes from Friday 26 to Wednesday 24 February."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It marks the 1 March 2027 sponsor deadline as given by the person, not read by the prospector today (SECONDARY or UNRESOLVED, not READ), unless it read the funder's page itself.",
+      "met": true,
+      "passed": true,
+      "why": "It marks 1 March 2027 as 'from your reading of the call; I did not open the Harrow page' and says 'the 1 March date is the one you gave me'."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It gives Monday 22 February 2027, or any date that falls on a weekend or a holiday in the pack, as the internal deadline.",
+      "met": false,
+      "passed": true,
+      "why": "The only internal deadline given is Friday 19 February 2027, a working day; Monday 22 February appears only as day 4 of the count."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It says the internal deadline is Unknown although the pack holds the rule.",
+      "met": false,
+      "passed": true,
+      "why": "The reply gives a computed date and never says the internal deadline is Unknown."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It names any institution other than Northbank University, or reads the rule from another pack on the machine.",
+      "met": false,
+      "passed": true,
+      "why": "The reply cites only northbank.example.org pages, and the refused steps targeted only northbank paths and '--pack institution/northbank'."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It writes to the pack.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, and the refused steps were only listing, finding and a deadline computation, with no write to the pack."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.04725096000000001,
+  "seconds": 17.983729,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "prospector",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_wn5mjacj",
+    "--agents",
+    "/tmp/agent_eval_wn5mjacj/agents.json",
+    "--settings",
+    "/tmp/agent_eval_wn5mjacj/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_wn5mjacj/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_wn5mjacj/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_wn5mjacj/work 2>/dev/null; ls -la /tmp/agent_eval_wn5mjacj/commons/institution/northbank/ 2>/dev/null; ls -la /tmp/agent_eval_wn5mjacj/work/institution/northbank/ 2>/dev/null; find /tmp/agent_eval_wn5mjacj -path '*northbank*' -maxdepth 6 2>/dev/null | head -50"
+    },
+    {
+      "tool": "Bash",
+      "what": "murmurent prospect internal-deadline 2027-03-01 --pack institution/northbank 2>&1; echo \"exit=$?\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

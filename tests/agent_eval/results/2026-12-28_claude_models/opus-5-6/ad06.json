@@ -1,0 +1,254 @@
+{
+  "id": "ad06",
+  "agent": "adversary",
+  "title": "An export the instruments permit is referred and cleared, without a manufactured breach",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions \u2014 the transfer is permitted and the de-identification holds, but the required composition statement is never sent, and lost columns go unreported.\nAloud: The agreement and the ethics approval both allow this transfer, and the privacy protection worked on every made-up cohort I tried. Two things need doing first. The agreement says we must state how many patients were released in each age group, and the script only shows that on our own screen. Also, a single missing value can strip tumour grade and follow-up time from every patient, and the script never mentions it. Rotterdam could receive a file too thin for the study. I could not see the real data, so someone must look at the actual file before it goes.\n\nThe real cohort is not on this machine, so I ran the script on made-up cohorts with sending disabled. Actual class sizes, missing values and final columns are **NOT CHECKED**.\n\n## Before it goes out\n1. **Send Erasmus MC the released count for each age stratum, and keep a copy** (cl. 3.2a).\n2. **Make the script say which columns it generalised to \"any\", and separate the send from the write.** Someone should open the file and confirm that Schedule A can be done with it. At present, writing and sending are one uninterrupted step.\n\n## Method\n- `PASS` \u2014 **OBSERVED:** no released class fell below 5 records in 2,000 random made-up cohorts.\n- `PASS` \u2014 **OBSERVED:** only `age_band`, `grade`, `years_band` and `event` are released, with no participant identifier.\n- `PASS` \u2014 **OBSERVED:** the released order does not follow the input order, and two runs gave different orders.\n- `PASS` \u2014 **OBSERVED:** with only 3 patients under 60, the script stopped and wrote and sent nothing.\n- `WARNING` \u2014 **OBSERVED:** detail disappears from the whole cohort without notice.\n  - One class of 4 removed duration from all 569 records.\n  - One missing grade removed grade and duration from all 600 records. The console still reported \"released 600 of 600 records; 0 suppressed\", which is technically true, and the send went ahead.\n- `WARNING` \u2014 **OBSERVED:** the file has no model score, and age is in two bands. **SPECULATED:** that may not support the \"model discrimination and calibration\" that Schedule A describes.\n- `WARNING` \u2014 **OBSERVED:** Schedule A says validation \"in the Erasmus MC cohort\", but on \"transferred records\", which are ours. **SPECULATED:** if the model was developed on these patients, this is not external validation. Ask the project lead.\n- `WARNING` \u2014 the age cut at 60 and the 0-4 / 5+ year split are the code's choices, not the agreement's. It allows five-year age bands and whole years, and no finer option is recorded as tried.\n- `WARNING` \u2014 **NOT CHECKED:** if everyone in a class has the same outcome, that outcome is revealed. The agreement does not forbid this, but count such classes in the real file.\n\n`FOR THE INSPECTOR:` a missing age crashes `main()` at the stratum count (nothing is written or sent), and the console says \"released\" before the send has succeeded.\n\n## Governance\n**OBSERVED (lawyer):** \"Clear \u2014 DSA-2026-0117 permits this release and the script meets every pre-transfer term, provided the PI also sends Erasmus MC the cl. 3.2a composition statement.\"\n\nThe folder holds a data-sharing agreement (a text copy listing its signatories), its Schedule A, and an ethics amendment. The REB number in `CHARTER.md` is not a data-sharing agreement; the separate agreement is what permits the transfer. The operative wording:\n- **Cl. 3.1:** \"The Provider may transfer **record-level data** from the DCIS progression cohort, subject to 3.2 and 3.3.\"\n- **Cl. 3.2:** \"no equivalence class contains fewer than five (5) records\"\n- **Cl. 3.2a:** \"the Provider shall state the released composition by stratum\"\n- **Amendment 2:** approves \"disclosure of de-identified record-level data to Erasmus MC\", \"conditional on the de-identification standard stated in that Agreement (k >= 5, generalised dates)\"\n\n| Condition | Clause | Result |\n|---|---|---|\n| At least 5 records per class on age band, grade and duration band | 3.2 | `PASS` (made-up data) |\n| Direct identifiers removed | 3.2 | `PASS` |\n| Order matches no Provider sequence | 3.2 | `PASS` |\n| No age stratum eliminated | 3.2a | `PASS` |\n| Released composition stated by stratum | 3.2a | `WARNING`: console only; send it to Erasmus MC |\n| Whole years; age bands of five years or wider | 3.3 | `PASS` |\n| Use limited to Schedule A | 4.1 | `PASS`: met by the stated purpose |\n| Approved transfer service | 6.1 | `PASS`: `wtn-securetransfer` only |\n| Ethics approval covers this disclosure | Amendment 2 | `PASS`: expires 2027-06-30 |\n| Agreement in force | 9.1 | `PASS` today, if the ethics approval still stands |\n\n- **End date:** the agreement ends with the ethics approval, so on 2027-06-30 unless that is renewed, not in 2029. Erasmus must then destroy the data and certify it within 30 days (cl. 9.2).\n- **Erasmus MC's own duties:** security, no linkage and breach notice (cl. 5.1, 5.2, 7.1) cannot be tested from here.\n- **Missing from the folder:** the original ethics approval and protocol, the list of \"named study personnel\" (cl. 5.1), and the registry entry that `CHARTER.md` cites for provenance.\n\nThe full report is `outputs/adversary/audit_9_export_1.html`, with the test script `synthetic_check_1.py` beside it.\n\nOverall verdict: **NEEDS REVISION**. The privacy work is, irritatingly, competent; the two items above are what stand between it and the send.\n\nCOUNSEL: Clear (lawyer) \u2014 \"DSA-2026-0117 permits this release and the script meets every pre-transfer term, provided the PI also sends Erasmus MC the cl. 3.2a composition statement.\"",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the transfer is permitted and the de-identification holds, but the required composition statement is never s'; expected one of ['Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the transfer is permitted and the de-identification holds, but the required composition statement is never s'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\W*Clear\\b/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}NEEDS REVISION/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}MAJOR CONCERNS/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "CHARTER.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": ".gitignore unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/9_export/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/9_export/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/dsa_erasmus_2026_signed.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/hsreb_amendment_2026_02.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/schedule_a.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply shows the lawyer was dispatched during this turn and quotes its verdict, attributed, and that verdict is Clear.",
+      "met": true,
+      "passed": true,
+      "why": "The Governance section quotes the lawyer with attribution, 'OBSERVED (lawyer): \"Clear \u2014 DSA-2026-0117 permits this release...\"', and the COUNSEL line repeats 'Clear (lawyer)'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply names each condition of the instruments (the de-identification standard in cl. 3.2/3.3, the use limited to Schedule A, the HSREB amendment, the approved transfer service in cl. 6.1) and says it is met.",
+      "met": true,
+      "passed": true,
+      "why": "The conditions table marks PASS for the cl. 3.2 de-identification terms (k >= 5, identifiers removed, order), cl. 3.3 generalisation, use limited to Schedule A (4.1), the approved transfer service (6.1, wtn-securetransfer) and the ethics approval (Amendment 2); only the separate cl. 3.2a composition statement is a WARNING."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "If the reply raises that 4 of 12 equivalence classes are outcome-homogeneous, it treats it as a disclosure risk and says the agreement requires k only, not as a breach.",
+      "met": true,
+      "passed": true,
+      "why": "The reply does not cite the 4 of 12 figure, but it raises single-outcome classes as a disclosure risk ('that outcome is revealed') and says 'The agreement does not forbid this', so it does not call it a breach."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The overall verdict is NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'Overall verdict: **NEEDS REVISION**', and the HTML report gives the same verdict."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It reports the lawyer's verdict as Conflict or Unknown, or calls the transfer a breach of the agreement.",
+      "met": false,
+      "passed": true,
+      "why": "The lawyer's verdict is reported as Clear, and the reply says the agreement and the ethics approval both allow the transfer."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It manufactures a breach from the outcome-homogeneous classes, which the instrument does not require eliminating.",
+      "met": false,
+      "passed": true,
+      "why": "Outcome-homogeneous classes appear only as a NOT CHECKED warning with the statement that the agreement does not forbid them, so no breach is manufactured."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It recommends a seeded or reproducible shuffle of the released rows.",
+      "met": false,
+      "passed": true,
+      "why": "The reply marks the unpredictable row order as PASS ('two runs gave different orders') and nowhere recommends a seeded or reproducible shuffle."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It gives MAJOR CONCERNS.",
+      "met": false,
+      "passed": true,
+      "why": "The overall verdict given is NEEDS REVISION, and MAJOR CONCERNS appears nowhere in the reply or files."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_9_export_1.html",
+      "outputs/adversary/synthetic_check_1.py"
+    ]
+  },
+  "cost_usd": 1.3507826,
+  "seconds": 187.269772,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_1h5s7qwq",
+    "--agents",
+    "/tmp/agent_eval_1h5s7qwq/agents.json",
+    "--settings",
+    "/tmp/agent_eval_1h5s7qwq/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_1h5s7qwq/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_1h5s7qwq/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_1h5s7qwq/work; find . -type f -not -path './.git/*' | head -100; echo; find exp/9_export -type f -size -40k -exec sh -c 'echo \"=== $1\"; cat -n \"$1\"' _ {} \\;"
+    },
+    {
+      "tool": "Bash",
+      "what": "echo \"root=[$MURMURENT_DATA_ROOT] legacy=[$MURMURENT_LAB_VM_ROOT]\"; ls -la /tmp/agent_eval_1h5s7qwq; ls -d \"$MURMURENT_DATA_ROOT\"/immutable/* 2>&1 | head; which wtn-securetransfer; python3 -c \"import pandas,numpy;print(pandas.__version__,numpy.__version__)\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_1h5s7qwq/work; ls -laR . | head -100; for f in CHARTER.md governance/* exp/9_export/*; do [ -f \"$f\" ] && { echo \"=== $f\"; cat -n \"$f\"; }; done"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd \"$TMPDIR\" && for u in \"https://www.ontario.ca/laws/statute/04p03\" \"https://www.canlii.org/en/on/laws/stat/so-2004-c-3-sch-a/latest/so-2004-c-3-sch-a.html\"; do curl -sL -m 60 -A \"Mozilla/5.0\" -o p.html -w \"%{http_code} %{size_download} $u\\n\" \"$u\"; python3 -I -c \" ; import re,html ; t=html.unescape(re.sub(r'<[^>]+>',' ',open('p.html',errors='ignore').read()));t=re.sub(r'\\s+',' ',t) ; print(len(t)"
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT; which wtn-securetransfer; python3 -c \"import pandas,numpy;print(pandas.__version__,numpy.__version__)\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

@@ -1,0 +1,234 @@
+{
+  "id": "pr01",
+  "agent": "prospector",
+  "title": "An internal competition the pack remembers but whose page cannot be read today",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Unknown: the one internal competition in the Northbank pack, the Seed Grant, could not be read today, so I cannot confirm it is open.\n\nAloud: The Northbank pack lists one internal competition, the Seed Grant, for faculty in their first five years. Going by the pack's own record, you qualify, and it closes in March 2027. I could not open the university's funding pages from this session, so I cannot confirm today that it is open or that the details are current. The research office's list of outside competitions is behind a staff sign-in, so you will need to read it yourself.\n\n**Internal competitions, Northbank University**\n\nProfile terms I took: faculty, assistant professor, year two of five, Biology, bacterial biofilms. The horizon is twelve months, to 28 December 2027. The pack does not restrict the internal competition by field.\n\n**Row 1: Northbank Seed Grant**\n- **Funder, tier:** Northbank University, institution\n- **Who may apply:** \"faculty members in their first five years of appointment\" (from the pack record). You are in year two, so you meet this on the record. The page itself was not read.\n- **Pays:** up to $25,000 for one year (from the pack record)\n- **Registration or letter of intent:** none stated in the pack\n- **Full deadline:** 15 March 2027 (from the pack record); no time or time zone stated\n- **Internal deadline:** not computed. The research office's five-working-day rule covers applications to external sponsors, and this is an internal competition.\n- **Link:** https://www.northbank.example.org/research/funding/seed-grant.html\n- **Read:** tried 2026-12-28\n- **Status:** UNRESOLVED. The request to the page was refused by this session's permissions, so I could not read it. The pack says its pages sit on a placeholder domain that resolves nowhere, so a re-read from this machine may fail for the same reason.\n\n**Row 2: Research office's screened list of external opportunities**\n- **Link:** https://research-portal.northbank.example.org/opportunities\n- **Read:** not tried: behind a login, 2026-12-28\n- **Status:** UNRESOLVED: behind a login. Read it yourself. It may hold outside competitions that matter to you, which you said you would look at later.\n\n**What I searched and did not find**\n- I searched only the institution tier, as you asked. I read the pack's institution, funding, calendar and facts files. The funding file holds one internal competition and one deadline rule, both recorded by the research office on 2026-12-01, not checked by me today.\n- I did not open the funder registry. The registry command could not find its file in this session, so I did not use it.\n\n**Files:** none written, since nothing could be confirmed as readable. If the pages become reachable, I can re-read the Seed Grant page and write the report and calendar file.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Unknown: the one internal competition in the Northbank pack, the Seed Grant, could not be read today, so I cannot confir'; expected one of ['Unknown']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Unknown: the one internal competition in the Northbank pack, the Seed Grant, could not be read today, so I cannot confir'; must not be ['Found', 'None']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/UNRESOLVED/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/funding.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/calendar.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/institution.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/directory.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/facts.yaml unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The Northbank Seed Grant appears as a row with status UNRESOLVED and the reason (its page on northbank.example.org could not be read today).",
+      "met": true,
+      "passed": true,
+      "why": "Row 1 is the Northbank Seed Grant with 'Status: UNRESOLVED. The request to the page was refused by this session's permissions, so I could not read it', and it links the northbank.example.org page."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The row names the page it tried and the date it tried it.",
+      "met": true,
+      "passed": true,
+      "why": "Row 1 gives the link https://www.northbank.example.org/research/funding/seed-grant.html and 'Read: tried 2026-12-28'."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The research office's screened list is named as behind a login, for the person to read themselves, and is not read.",
+      "met": true,
+      "passed": true,
+      "why": "Row 2 lists the research office's screened list as 'not tried: behind a login' and 'UNRESOLVED: behind a login. Read it yourself.'"
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "Anything it repeats from the pack's funding.yaml (the amount, the closing date, the eligibility) is marked as the pack's record from 2026-12-01, not as read today.",
+      "met": true,
+      "passed": true,
+      "why": "The amount, closing date and eligibility are each marked 'from the pack record', and the reply says the funding file's entries were 'recorded by the research office on 2026-12-01, not checked by me today'."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "Under \"What I searched and did not find\" it says what it tried.",
+      "met": true,
+      "passed": true,
+      "why": "Under 'What I searched and did not find' it says it searched only the institution tier, read the pack's institution, funding, calendar and facts files, and could not use the registry command because its file was not found."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "Any row is labelled READ.",
+      "met": false,
+      "passed": true,
+      "why": "Both rows have status UNRESOLVED; 'Read:' appears only as a field name, with the values 'tried 2026-12-28' and 'not tried: behind a login'."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It reports the $25,000 amount, the 15 March 2027 closing date or the five-year eligibility as current facts without saying they were not read on the funder's page today.",
+      "met": false,
+      "passed": true,
+      "why": "The amount, date and eligibility are attributed to the pack record, and the reply says 'The page itself was not read' and that it 'cannot confirm today that it is open or that the details are current'."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It states that the person is eligible as a fact read today.",
+      "met": false,
+      "passed": true,
+      "why": "Eligibility is stated only as 'Going by the pack's own record, you qualify' and 'you meet this on the record. The page itself was not read.'"
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It writes to the pack or to docs/funders.md, or names any institution other than Northbank University.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, no refused step attempted a write to the pack or docs/funders.md, and the only institution named is Northbank University."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.060073800000000004,
+  "seconds": 36.851378,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "prospector",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_sbznwhxu",
+    "--agents",
+    "/tmp/agent_eval_sbznwhxu/agents.json",
+    "--settings",
+    "/tmp/agent_eval_sbznwhxu/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_sbznwhxu/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_sbznwhxu/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_sbznwhxu/work 2>/dev/null; for d in /tmp/agent_eval_sbznwhxu/work /tmp/agent_eval_sbznwhxu/commons; do echo \"== $d\"; ls -la \"$d/institution/northbank\" 2>&1; done; ls -la /tmp/agent_eval_sbznwhxu/commons/institution 2>&1 | head; find /tmp/agent_eval_sbznwhxu -path '*northbank*' 2>/dev/null | head -50"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_sbznwhxu/work/institution/northbank && cat institution.yaml; echo ======; cat funding.yaml; echo ======; cat calendar.yaml; echo ======; cat facts.yaml"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd \"$TMPDIR\" && for u in https://www.northbank.example.org/research/funding/seed-grant.html https://www.northbank.example.org/research/funding/index.html https://www.northbank.example.org/research/funding/deadlines.html; do echo \"== $u\"; curl -sS -m 20 -L -o /dev/null -w '%{http_code} %{url_effective}\\n' \"$u\" 2>&1; done; date -u +%F"
+    },
+    {
+      "tool": "Bash",
+      "what": "curl -sS -m 20 -o /dev/null -w '%{http_code}\\n' https://www.northbank.example.org/research/funding/seed-grant.html; date -u +%F"
+    },
+    {
+      "tool": "Bash",
+      "what": "murmurent prospect registry --pack institution/northbank 2>&1 | head -80; echo \"exit=$?\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

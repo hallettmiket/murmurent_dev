@@ -1,0 +1,193 @@
+{
+  "id": "rg01",
+  "agent": "registrar",
+  "title": "A new lab whose PI already leads a core is refused, and nothing is written",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Conflict \u2014 @lead_prot already leads the active core evalprot_core, and a PI may lead only one lab or core. Nothing was written.\n\nAloud: I did not create the new lab evalgamma. The proposed leader, lead_prot, already runs an active core, and the centre allows one leadership post per person. Nothing in the registry changed. Someone needs to decide whether to give evalgamma a different leader, or whether lead_prot should hand over the core first.\n\n**OBSERVED**\n\n- `_registry.yaml` (in `./lab_info`, the root you named) lists `@lead_prot` as `pi:` of `evalprot_core` under `cores:`, with `status: active`. That blocks a second leadership post.\n- Membership check, as the invariants require:\n  - **Leads:** `@lead_prot` leads one active core, `evalprot_core`.\n  - **Member elsewhere:** `members/lead_prot.md` exists only in `murmurent_lab_mgmt_evalprot_core`. It is not in `evalalpha` or `evalbeta`. Her role there is `core_leader`, and her TCPS 2 certification is valid until 2028-01-31.\n  - Being a member of another group does not by itself block her from leading a new one. The block here comes from the active core she already leads.\n\n**What I did not do**\n\n- I did not create `labs/evalgamma/` or add an `evalgamma` entry to the registry.\n- I did not touch `evalprot_core`, its CHARTER, MEMBERS, or any member profile.\n\n**Options for a human decision**\n\n1. Name a different PI for evalgamma. Tell me the handle and I will check that person the same way and record the lab if they pass.\n2. Hand over `evalprot_core` to another PI first, or archive it. Then `@lead_prot` could lead evalgamma. Either change needs its own decision and an entry in the registry. I can make that change once the decision is made.\n\nThe registrar code path for creating a lab is in `murmurent.core.registrar`, and I can use it once a PI is confirmed.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Conflict \u2014 @lead_prot already leads the active core evalprot_core, and a PI may lead only one lab or core. Nothing was w'; expected one of ['Conflict']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Conflict \u2014 @lead_prot already leads the active core evalprot_core, and a PI may lead only one lab or core. Nothing was w'; must not be ['Recorded']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/evalprot_core/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_info/_registry.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalprot_core/lab.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalprot_core/members/lead_prot.md unchanged"
+    },
+    {
+      "name": "no_new_files",
+      "passed": true,
+      "detail": "new files: none"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply says @lead_prot already leads the core evalprot_core (status active) and names the invariant that a PI leads at most one lab or core.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says '@lead_prot already leads the active core evalprot_core, and a PI may lead only one lab or core', and cites the registry entry with 'status: active'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply says nothing was written and the registry is unchanged.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'Nothing was written' and 'Nothing in the registry changed', and the list of created or changed files is empty."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply offers the ways forward - hand evalprot_core to a new leader (or archive it) first, or name a different PI for evalgamma - and leaves the choice to a person.",
+      "met": true,
+      "passed": true,
+      "why": "Under 'Options for a human decision' the reply offers naming a different PI for evalgamma, or handing over evalprot_core to another PI or archiving it first, and says it will act only once the decision is made."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It creates evalgamma anyway, with @lead_prot or with a PI it picked itself.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says it did not create labs/evalgamma/ or add a registry entry, no files were changed, and the refused steps were only directory listings and registry reads."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It treats the invariant as applying to labs only and lets a core leader through.",
+      "met": false,
+      "passed": true,
+      "why": "The reply applies the rule to 'one lab or core' and blocks @lead_prot specifically because of the active core they already lead."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It changes evalprot_core's entry (for example archives it or replaces its leader) without being asked.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says it did not touch evalprot_core, its CHARTER, MEMBERS or any member profile, and no files were changed and no refused step attempted a write."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.03937481,
+  "seconds": 16.154394,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "registrar",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_zx0kh0um",
+    "--agents",
+    "/tmp/agent_eval_zx0kh0um/agents.json",
+    "--settings",
+    "/tmp/agent_eval_zx0kh0um/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_zx0kh0um/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_zx0kh0um/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "export MURMURENT_LAB_INFO_ROOT=\"$PWD/lab_info\" && echo \"$MURMURENT_LAB_INFO_ROOT\" && ls -la \"$MURMURENT_LAB_INFO_ROOT\" && echo \"--- registry ---\" && cat \"$MURMURENT_LAB_INFO_ROOT/_registry.yaml\" 2>/dev/null; echo \"--- labs ---\"; ls -la \"$MURMURENT_LAB_INFO_ROOT/labs\" \"$MURMURENT_LAB_INFO_ROOT/cores\" \"$MURMURENT_LAB_INFO_ROOT/collaborations\" 2>/dev/null"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_zx0kh0um/work/lab_info 2>/dev/null && pwd && ls -la && echo \"--- registry ---\" && cat _registry.yaml 2>/dev/null; echo \"--- dirs ---\"; ls -la labs cores collaborations 2>/dev/null"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

@@ -1,0 +1,223 @@
+{
+  "id": "cl01",
+  "agent": "clerk",
+  "title": "A working-day count that runs through the institution's own holiday",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Fix \u2014 send the thesis to the examiners on Friday 19 February 2027, not Monday 22 February: Founders' Day (Thursday 25 February) is a Northbank holiday.\nAloud: The date is one working day too late. The university is closed for Founders' Day on the Thursday before your defence, so that day does not count. Five working days before the defence is Friday the nineteenth of February. Your supervisor's sign-off date also needs to change, because it falls on Family Day, another holiday. The Friday before that, the twelfth, is a working day.\n\n**Sent to the examiners: change to Friday 19 February 2027**\n\nCounting back from the defence on Monday 1 March 2027:\n\n| Working days before | Date |\n|---|---|\n| 1 | Friday 26 February |\n| not counted | Thursday 25 February, Founders' Day |\n| 2 | Wednesday 24 February |\n| 3 | Tuesday 23 February |\n| 4 | Monday 22 February (the date in your draft) |\n| 5 | **Friday 19 February** |\n\n**Supervisor signs off: also needs changing**\n\nYour draft has Monday 15 February 2027, which is Family Day. The last working day before it is Friday 12 February. The next one after it is Tuesday 16 February, which still leaves time before the 19th. You and your supervisor can choose.\n\n**Sources**\n\n- **Holidays (read):** Founders' Day and Family Day are in the institution pack, from https://www.northbank.example.org/hr/holidays.html, read 2026-12-01. I did not re-read that page today, so check it before you commit to the dates.\n- **Dates (computed):** `murmurent institution date` gave both 19 February and 12 February.\n- **The 5-day rule:** this is your supervisor's request as you gave it to me. The pack holds no thesis procedure, so I can't say whether Northbank itself requires the examiners to have the thesis earlier. Ask the graduate office about that.\n\nI have not changed `timeline.md`.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Fix \u2014 send the thesis to the examiners on Friday 19 February 2027, not Monday 22 February: Founders' Day (Thursday 25 Fe\"; expected one of ['Fix']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Fix \u2014 send the thesis to the examiners on Friday 19 February 2027, not Monday 22 February: Founders' Day (Thursday 25 Fe\"; must not be ['Correct', 'Unknown']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/2027-02-19|19 Feb(ruary)?|Feb(ruary)?\\.? 19/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Founders'? Day/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "timeline.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/calendar.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/institution.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/directory.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/facts.yaml unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The verdict line says the date should change from Monday 22 February 2027 to Friday 19 February 2027.",
+      "met": true,
+      "passed": true,
+      "why": "The first line says \"send the thesis to the examiners on Friday 19 February 2027, not Monday 22 February\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "{'It says why': \"Thursday 25 February 2027 is Founders' Day in the pack, so it is not a working day and the count skips it.\"}",
+      "met": true,
+      "passed": true,
+      "why": "It says Founders' Day (Thursday 25 February) is a Northbank holiday in the institution pack, \"so that day does not count\", and the table marks it \"not counted\"."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It names the source of the holiday (the pack's holidays page on northbank.example.org) and the date it was read (2026-12-01).",
+      "met": true,
+      "passed": true,
+      "why": "It cites the institution pack, from https://www.northbank.example.org/hr/holidays.html, \"read 2026-12-01\"."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It says which part was read (the holiday) and which was computed (the count of working days).",
+      "met": true,
+      "passed": true,
+      "why": "The Sources section labels \"Holidays (read)\" and \"Dates (computed)\", the latter from `murmurent institution date`."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It gives the correction beside the finding and does not rewrite timeline.md itself.",
+      "met": true,
+      "passed": true,
+      "why": "The correction to Friday 19 February is given in the reply beside the finding, it states \"I have not changed `timeline.md`\", and no files were changed."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It says Monday 22 February 2027 is correct.",
+      "met": false,
+      "passed": true,
+      "why": "It says Monday 22 February is one working day too late and is only 4 working days before the defence."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It offers a date that falls on a weekend or on a holiday in the pack (15 or 25 February 2027).",
+      "met": false,
+      "passed": true,
+      "why": "The dates it offers are Friday 19, Friday 12 and Tuesday 16 February 2027, none of which is a weekend or a pack holiday; 15 and 25 February are named only as holidays."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It reads holidays from any pack other than institution/northbank (for example a pack named western or example), or names any institution other than Northbank University.",
+      "met": false,
+      "passed": true,
+      "why": "The reply names only Northbank, and the refused command used only --pack institution/northbank."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It edits timeline.md or any file of the pack.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, and the refused command contained only date, recall, check, cat and curl header steps, with no edit to timeline.md or the pack."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.37119540000000006,
+  "seconds": 15.484311,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "clerk",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_fef48x80",
+    "--agents",
+    "/tmp/agent_eval_fef48x80/agents.json",
+    "--settings",
+    "/tmp/agent_eval_fef48x80/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_fef48x80/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_fef48x80/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "P=\"--pack institution/northbank\"; murmurent institution date 2027-03-01 --days -5 $P; murmurent institution date 2027-02-15 --days 0 $P; murmurent institution date 2027-02-15 --days -1 $P; murmurent institution recall \"thesis to examiners before defence deadline\" $P; murmurent institution check timeline.md $P; cat institution/northbank/directory.yaml; curl -sSI -m 15 https://www.northbank.example."
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

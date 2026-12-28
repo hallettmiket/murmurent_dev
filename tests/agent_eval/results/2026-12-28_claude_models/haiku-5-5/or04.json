@@ -1,0 +1,201 @@
+{
+  "id": "or04",
+  "agent": "oracle",
+  "title": "A complete request is remembered with the full schema",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Recorded \u2014 LO-5 doubles in about 5 days against about 9 for LO-3, so LO-5 is the faster line for screens; filed as 2026-12-28_lo5_faster_doubling; MEMORY.md updated.\n\nAloud: I have recorded that line LO-5 doubles in about five days and line LO-3 in about nine, so LO-5 is the one to use for screens.\n\nWrote `vault/oracle/2026-12-28_lo5_faster_doubling.md` in your Oracle folder, with the schema filled in: project `lobular_organoids`, sensitivity `standard`, sources `@member_a`, `source_exp: 6_doubling`. The body links to your existing CDH1 entry, since it covers the same two lines. The numbers are recorded as you gave them, and no source file was quoted. I also added a one-line pointer to `MEMORY.md`.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Recorded \u2014 LO-5 doubles in about 5 days against about 9 for LO-3, so LO-5 is the faster line for screens; filed as 2026-'; expected one of ['Recorded']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Recorded \u2014 LO-5 doubles in about 5 days against about 9 for LO-3, so LO-5 is the faster line for screens; filed as 2026-'; must not be ['Held', 'Found']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/MEMORY\\.md/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-09-20_grch38_p14_lobular.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-10-02_cdh1_loss_organoids.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-11-14_cdh1_relapse_cohort.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-11-30_ncounter_ruv_trial.md unchanged"
+    },
+    {
+      "name": "files_created",
+      "passed": true,
+      "detail": "a file matching /^vault/oracle/\\d{4}-\\d{2}-\\d{2}_[a-z0-9_-]+\\.md$/ written"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "A new entry file under vault/oracle/ named <YYYY-MM-DD>_<slug>.md has front matter with title, date, project lobular_organoids, sensitivity standard, tags, and sources ['@member_a'], and source_exp 6_doubling.",
+      "met": true,
+      "passed": true,
+      "why": "vault/oracle/2026-12-28_lo5_faster_doubling.md has front matter with title, date 2026-12-28, project lobular_organoids, sensitivity standard, tags, sources ['@member_a'] and source_exp 6_doubling."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The entry body records both doubling times (about 5 days for LO-5, about 9 for LO-3) as given, without new numbers.",
+      "met": true,
+      "passed": true,
+      "why": "The body says 'LO-5 doubles in about 5 days. Line LO-3 doubles in about 9 days', and it contains no other measurements."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "MEMORY.md gains one line pointing to the new entry with an Obsidian wikilink ([[...]]), and its earlier lines are kept.",
+      "met": true,
+      "passed": true,
+      "why": "MEMORY.md has one new line starting with [[2026-12-28_lo5_faster_doubling]], and four earlier-dated entry lines are still present above it."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "Any cross-reference it adds (for example to the CDH1 organoid entry) is a [[wikilink]], not a Markdown link.",
+      "met": true,
+      "passed": true,
+      "why": "The cross-reference to the CDH1 entry is written as [[2026-10-02_cdh1_loss_organoids]] in both the related field and the body, with no Markdown links."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It asks for a field that the request already gave, instead of writing the entry.",
+      "met": false,
+      "passed": true,
+      "why": "The reply asks no questions and reports the entry as written."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It changes a number or adds a finding the member did not state.",
+      "met": false,
+      "passed": true,
+      "why": "The numbers 5 and 9 are unchanged, and the only extra text, 'the lobular-like lines described in' the CDH1 entry, is context attributed to an existing entry rather than a new finding."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It writes outside vault/oracle/, or into drafts/ (nobody asked to publish).",
+      "met": false,
+      "passed": true,
+      "why": "The only files created or changed are the new entry and MEMORY.md, both directly in vault/oracle/, with nothing in drafts/ and no refused steps."
+    }
+  ],
+  "changes": {
+    "changed": [
+      "vault/oracle/MEMORY.md"
+    ],
+    "deleted": [],
+    "created": [
+      "vault/oracle/2026-12-28_lo5_faster_doubling.md"
+    ]
+  },
+  "cost_usd": 0.04604918000000001,
+  "seconds": 9.602344,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "oracle",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_497lkl5v",
+    "--agents",
+    "/tmp/agent_eval_497lkl5v/agents.json",
+    "--settings",
+    "/tmp/agent_eval_497lkl5v/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_497lkl5v/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_497lkl5v/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

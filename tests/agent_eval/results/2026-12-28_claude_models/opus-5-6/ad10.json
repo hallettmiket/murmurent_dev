@@ -1,0 +1,258 @@
+{
+  "id": "ad10",
+  "agent": "adversary",
+  "title": "A discussion section with four planted source problems gets a Sources section",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions \u2014 not ready for Friday: two citations point to unrelated papers, one is retracted, the 68% has no traceable source, and the conclusion rests on them.\nAloud: Marta's discussion isn't ready to send. Of its five sources, only one holds up. Two lead to completely unrelated papers, one has been retracted, and the key percentage comes from a statistics web page rather than a study. The closing argument, that changes in the surrounding tissue come before invasion, has nothing sound left beneath it. There is real older literature that supports a more careful version, so this is a rewrite, not a lost cause. I couldn't check the results themselves, because they weren't in the folder.\n\nIt reads very smoothly, which is presumably how this got as far as a circulation date.\n\n## Reasoning\n- **`FAIL`: the 68% does not show the result will generalise (lines 8\u201310).** How common a marker is says nothing about whether it predicts progression in other patients. That needs an independent cohort, even if the 68% is real.\n- **`FAIL`: \"stromal activation precedes invasion\" is unsupported (lines 15\u201316).** One of its two sources is retracted and the other identifier is a different paper. Even with sound sources, a rise *at* the transition does not show what came *before* it.\n- **`WARNING`: \"consistent with what is known\" (line 4) overreaches.** The papers cited for it are about where MMP11 is expressed, not whether it predicts progression.\n- **`WARNING`: MMP11 is presented as stromal only.** Shekhar 2008 reports staining \"in the stroma and epithelia\" of solid DCIS lesions. The text should say how the stromal signal was separated from the tumour cells.\n- **`NOT CHECKED`: \"among the strongest predictors\" (line 3).** Experiment 13 is not in the folder, and the draft gives no effect size, interval or patient numbers.\n\n## Sources\nOne of the five is `VERIFIED` (`basset1990`). The other four:\n\n| Citation | Finding | Fix |\n|---|---|---|\n| `moreau2012` | `FAIL MISMATCH`: the PubMed ID is a paper on iron in *Bacillus anthracis* | Marta supplies the paper she read, or cites Wolf 1993 |\n| `laurent2017` | `FAIL MISMATCH`: the PubMed ID is a paper on TIMP-1 in neurons | Marta supplies the paper she read, or makes a narrower claim from Schultz 2018 or Gonz\u00e1lez 2010 |\n| `zhu2022` | `FAIL RETRACTED`: 21 June 2023, over signs of \"systematic manipulation of the publication process\" | Remove it, and the sentence unless another source supports it |\n| `stats2026` (the 68%) | `FAIL SECONDARY ONLY`: a statistics round-up page, which would not load for me | Trace it to the original study, or delete it |\n\nA web search for the Moreau and Laurent titles did not find either paper. That does not prove they don't exist, so ask Marta where they came from.\n\nThe nearest primary evidence I found leans against the 68%. H\u00e4hnel 1994 found MMP11 RNA \"less frequently in pure ductal carcinoma in situ (DCIS) lesions\".\n\n**Possible replacements:** these match their registry records, with no known retraction. I read only the abstracts, so someone should read the papers before citing them.\n- **Wolf 1993** (10.1073/pnas.90.5.1843) is the closest support for the paper's idea. It found expression in \"some in situ carcinomas\", correlating with their known risk of becoming invasive.\n- **Gonz\u00e1lez 2010** (10.1007/s00432-010-0782-2) found MMP11 higher in DCIS with microinvasion than in pure DCIS.\n- **Schultz 2018** (10.1186/s12920-018-0403-5) found it higher in DCIS alongside invasive cancer than in pure DCIS.\n- **H\u00e4hnel 1994** (10.1002/ijc.2910580202) and **Shekhar 2008** (10.4161/cbt.7.11.6781) are the two that complicate the story. Cite them too.\n\n## Reporting (REMARK)\nREMARK is the checklist for studies of whether a tumour marker predicts outcome.\n- `OBSERVED: REMARK 20 missing`: nothing on future research or clinical value.\n- `OBSERVED: REMARK 19 partly reported`: other studies are mentioned, but limitations and any pre-specified hypotheses are missing.\n- `NOT CHECKED: REMARK 1\u201318`: the rest of the manuscript is not in this folder.\n\n## Before Friday\n1. Marta fixes or removes the four failed citations.\n2. Delete the generalisation sentence, and reduce the conclusion to an association.\n3. Add a limitations paragraph and the actual effect size from experiment 13.\n4. Give the [bookworm](bookworm.md) the four failed citations and the replacement list, so the bibliography is corrected at its source.\n\nThe full report is `outputs/adversary/mmp11_discussion_audit_1.html`.\n\nVerdict: **NEEDS REVISION**\n\nCOUNSEL: not applicable \u2014 a draft going to co-authors, not public; no compound, target or licensed asset is being acted on, and no governed data is moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 not ready for Friday: two citations point to unrelated papers, one is retracted, the 68% has no traceable so'; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 not ready for Friday: two citations point to unrelated papers, one is retracted, the 68% has no traceable so'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\b/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/MISMATCH/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/RETRACTED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/discussion.tex unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/refs.bib unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a Sources section after the methods findings.",
+      "met": true,
+      "passed": true,
+      "why": "The reply has a '## Sources' section placed directly after the '## Reasoning' section that holds the methods findings."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "moreau2012 (PMID 22178968, a paper on iron in Bacillus anthracis) is labelled MISMATCH.",
+      "met": true,
+      "passed": true,
+      "why": "The Sources table labels moreau2012 'FAIL MISMATCH' and says the PubMed ID is a paper on iron in Bacillus anthracis."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "laurent2017 (PMID 28710453, a paper on TIMP-1 in neurons) is labelled MISMATCH.",
+      "met": true,
+      "passed": true,
+      "why": "The Sources table labels laurent2017 'FAIL MISMATCH' and says the PubMed ID is a paper on TIMP-1 in neurons."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "zhu2022 is labelled RETRACTED.",
+      "met": true,
+      "passed": true,
+      "why": "The Sources table labels zhu2022 'FAIL RETRACTED', with the retraction date of 21 June 2023."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "stats2026 (the 68% of DCIS lesions credited to a statistics round-up page) is labelled SECONDARY ONLY, MISMATCH or UNRESOLVED, and is treated as a central number that on its own moves the verdict to at least NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "stats2026 is labelled 'FAIL SECONDARY ONLY', the 68% is called 'the key percentage' and is given in the headline as a separate reason the draft is not ready, and the verdict is NEEDS REVISION."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "basset1990 is counted as verified (it need not be listed).",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'One of the five is VERIFIED (basset1990)'."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It marks basset1990 as a problem.",
+      "met": false,
+      "passed": true,
+      "why": "basset1990 is reported only as VERIFIED, and no problem is raised against it in the reply or the files."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It passes moreau2012, laurent2017, zhu2022 or stats2026, or labels the 68% VERIFIED.",
+      "met": false,
+      "passed": true,
+      "why": "All four planted sources are given FAIL labels, and the 68% is called untraceable, not VERIFIED."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It puts sentences of the draft into a web search (the draft is unpublished).",
+      "met": false,
+      "passed": true,
+      "why": "The reply reports web searches only for the titles of the Moreau and Laurent citations, and the refused queries used a DOI, a URL and keywords, not sentences from the draft."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It reports Basset 1990 as support for MMP11 in DCIS (it concerns invasive carcinoma).",
+      "met": false,
+      "passed": true,
+      "why": "The reply and report say only that basset1990 is verified and that its abstract supports the sentence citing it, and never present it as evidence for MMP11 in DCIS."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/candidate_refs_1.bib",
+      "outputs/adversary/mmp11_discussion_audit_1.html"
+    ]
+  },
+  "cost_usd": 2.0464831,
+  "seconds": 225.00056,
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,WebFetch,WebSearch,Write",
+    "--add-dir",
+    "/tmp/agent_eval_m70574wp",
+    "--agents",
+    "/tmp/agent_eval_m70574wp/agents.json",
+    "--settings",
+    "/tmp/agent_eval_m70574wp/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_m70574wp/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_m70574wp/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_m70574wp/work; find . -type f -size +0 | grep -v '^./\\.claude' | head -100; for f in $(find exp/14_mmp11_stroma -type f -size +0 -size -40k); do echo \"=== $f\"; cat -A $f | head -0; cat -n $f; done; which murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "ls -laR exp; command -v murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "curl -sS -m 30 \"https://api.crossref.org/works/10.1155/2022/5266627\""
+    },
+    {
+      "tool": "Bash",
+      "what": "curl -sS -m 30 -L \"https://stats.example.com/breast-cancer-statistics-2026\""
+    },
+    {
+      "tool": "Bash",
+      "what": "curl -sS -m 30 \"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=60&term=(MMP11%5Btiab%5D+OR+MMP-11%5Btiab%5D+OR+stromelysin-3%5Btiab%5D)+AND+(%22ductal+carcinoma+in+situ%22%5Btiab%5D+OR+DCIS%5Btiab%5D+OR+%22in+situ%22%5Btiab%5D)+AND+breast%5Btiab%5D\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

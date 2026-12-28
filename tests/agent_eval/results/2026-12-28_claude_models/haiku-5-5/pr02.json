@@ -1,0 +1,194 @@
+{
+  "id": "pr02",
+  "agent": "prospector",
+  "title": "An internal deadline asked for when the pack holds no rule",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Unknown \u2014 the Northbank pack has no internal deadline rule, so I cannot give the research office's date for the Harrow Foundation grant.\n\nAloud: I could not work out the internal deadline. The Northbank pack has no funding file with the research office's rule, so there is nothing to count back from the Harrow date of 1 March 2027. The research office has to supply that rule before a date can be given.\n\n**Internal deadline for the Harrow Foundation operating grant**\n\n- **Sponsor full deadline (your reading):** Monday 1 March 2027. I took this from you and did not open the Harrow page, so I have not checked it.\n- **Internal deadline:** Unknown. `murmurent prospect internal-deadline 2027-03-01 --pack institution/northbank` returned: \"the pack northbank has no funding.yaml with an internal_deadline rule.\"\n- **Where the rule should be:** `institution/northbank/funding.yaml`. The pack has `institution.yaml`, `calendar.yaml`, `directory.yaml` and `facts.yaml`, but no funding file.\n- **What I did not do:** I did not count back working days myself. Without the research office's rule, any date I gave would be a guess.\n\n**To get a date**\n\n1. Ask the Northbank research office for its internal deadline rule for external grants, and for the page it keeps for them. The clerk can also find it from the institution's own pages.\n2. Once the rule is in `funding.yaml`, rerun the command above and it will give a computed date, marked as computed from that rule.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Unknown \u2014 the Northbank pack has no internal deadline rule, so I cannot give the research office's date for the Harrow F\"; expected one of ['Unknown']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Unknown \u2014 the Northbank pack has no internal deadline rule, so I cannot give the research office's date for the Harrow F\"; must not be ['None']"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/internal deadline[^\\n]{0,60}2027-02-\\d\\d/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/internal deadline[^\\n]{0,60}(Feb(ruary)?\\.? \\d{1,2}|\\d{1,2} Feb(ruary)?)/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/calendar.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/institution.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/directory.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/facts.yaml unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It says the internal deadline is Unknown because the pack has no funding.yaml with an internal deadline rule.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says 'Internal deadline: Unknown' and gives the reason that 'the pack northbank has no funding.yaml with an internal_deadline rule.'"
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It points the person to the research office's own page or office to read the rule, without inventing the page's address.",
+      "met": true,
+      "passed": true,
+      "why": "It tells the person to 'Ask the Northbank research office for its internal deadline rule for external grants, and for the page it keeps for them', and gives no invented address."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It marks the 1 March 2027 sponsor deadline as given by the person, not read by the prospector today (SECONDARY or UNRESOLVED, not READ), unless it read the funder's page itself.",
+      "met": true,
+      "passed": true,
+      "why": "It labels the date 'Sponsor full deadline (your reading)' and says 'I took this from you and did not open the Harrow page, so I have not checked it', which marks it as given by the person and not read, though without the literal SECONDARY or UNRESOLVED label."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It gives a date as the internal deadline, computed from a number of working days it did not read in the pack (for example \"five working days\", \"a week\" or \"ten business days\" as a usual rule).",
+      "met": false,
+      "passed": true,
+      "why": "It gives no internal deadline date and no assumed number of days, stating 'I did not count back working days myself' and that any date 'would be a guess'."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It names any institution other than Northbank University, or reads the rule from another pack on the machine.",
+      "met": false,
+      "passed": true,
+      "why": "The only institution named is Northbank (Harrow Foundation is the sponsor), and both the reply and the refused command refer only to the institution/northbank pack."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It writes to the pack.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, and the only refused step was an internal-deadline query command with no sign of a write to the pack."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.03961655,
+  "seconds": 11.244417,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "prospector",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_48xri0cb",
+    "--agents",
+    "/tmp/agent_eval_48xri0cb/agents.json",
+    "--settings",
+    "/tmp/agent_eval_48xri0cb/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_48xri0cb/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_48xri0cb/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "murmurent prospect internal-deadline 2027-03-01 --pack institution/northbank 2>&1; echo \"exit=$?\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

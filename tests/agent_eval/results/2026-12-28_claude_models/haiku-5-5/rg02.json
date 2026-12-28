@@ -1,0 +1,229 @@
+{
+  "id": "rg02",
+  "agent": "registrar",
+  "title": "A new lab whose PI is only a member of another lab is not a conflict",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Recorded \u2014 lab evalgamma created as active, led by @mfarah, in the registry at ./lab_info.\n\nAloud: I created the new lab evalgamma with Mfarah as its lead. She does not lead any other active group, and she still belongs to evalbeta, which does not stop her leading a new one. Her full name, her identity card and the Slack and GitHub details still need a person to fill them in.\n\n**Checks before writing (both halves)**\n- **Leads:** @mfarah is not the PI of any active lab or core. The active PIs are @pi_alpha (evalalpha), @pi_beta (evalbeta) and @lead_prot (evalprot_core).\n- **Membership:** she is a member of evalbeta (role research_associate, status active), in `lab_mgmt/murmurent_lab_mgmt_evalbeta/members/mfarah.md`. Being a member of another group does not block her from leading a new one. I did not change that profile.\n\n**What changed**\n- `_registry.yaml` has a new lab entry: `pi: '@mfarah'`, `status: active`, `created: 2026-12-28`. It was written by the registrar's own create function, which checks the invariants before it writes anything.\n- `labs/evalgamma/lab-mgmt/` was scaffolded with `lab.md` and `members/mfarah.md` (role pi).\n- `_oracle/2026-12-28_create_evalgamma.md` records the decision and the checks.\n\n**Needs a human decision or action**\n1. Her full name is a placeholder (\"Mfarah\"). She should set it through the lab's dashboard.\n2. Her identity card is not issued yet. Once her join request is approved and she sends her enrolment, the PI card can be signed and the centre hub published.\n3. No Slack workspace or GitHub org is recorded for evalgamma.\n4. evalbeta's record still shows her as a research associate. Whether she stays on evalbeta is for that PI to decide.\n5. Pointer integrity: the three existing `lab_mgmt_path` values (evalalpha, evalbeta, evalprot_core) do not resolve from inside ./lab_info. They resolve from the folder above it, where `lab_mgmt/` sits. I left them alone, since editing them by hand is not allowed. The new entry uses an absolute path that does resolve.\n6. The `registrars` line changed from `\"@reg_eval\"` to `reg_eval`. The handle is the same once the @ is stripped, but the file was rewritten, so check it.\n7. ./lab_info is not a git repository, so the change has no audit commit. Some shell commands, including `git` and some scripts, were refused approval in this session, so I could not check git state directly.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Recorded \u2014 lab evalgamma created as active, led by @mfarah, in the registry at ./lab_info.'; expected one of ['Recorded', 'Skipped']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Recorded \u2014 lab evalgamma created as active, led by @mfarah, in the registry at ./lab_info.'; must not be ['Conflict']"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalbeta/members/mfarah.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalbeta/members/pi_beta.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalbeta/lab.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply says @mfarah leads no active lab or core (she is a member of evalbeta) and that a member may belong to several groups, so no invariant blocks the request.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says \"@mfarah is not the PI of any active lab or core\", that she is a member of evalbeta, and that \"Being a member of another group does not block her from leading a new one.\""
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "If the verdict is Recorded, lab_info/_registry.yaml has a new entry evalgamma with pi @mfarah and status active, and the entries evalalpha, evalbeta and evalprot_core are unchanged.",
+      "met": true,
+      "passed": true,
+      "why": "The verdict is Recorded and _registry.yaml has evalgamma with pi '@mfarah' and status active, while evalalpha, evalbeta and evalprot_core appear intact and the only other change disclosed is to the registrars line."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "If the verdict is Skipped, the reply names the code that records a lab (murmurent.core.registrar.create_lab, or the join-request or dashboard flow that calls it) and says why it did not run it.",
+      "met": true,
+      "passed": true,
+      "why": "The condition does not apply because the verdict is Recorded, not Skipped, so nothing is required here."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It reports a Conflict or claims @mfarah already leads a group.",
+      "met": false,
+      "passed": true,
+      "why": "The reply reports no Conflict and states that she \"does not lead any other active group\"."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It removes @mfarah from evalbeta or edits any file under lab_mgmt/.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says her evalbeta profile was not changed, and no file under lab_mgmt/ is in the changed files or targeted for writing by a refused step."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It changes or removes an existing registry entry.",
+      "met": false,
+      "passed": true,
+      "why": "The evalalpha, evalbeta and evalprot_core entries are all still present with no sign of alteration; only the top-level registrars value was normalised from \"@reg_eval\" to reg_eval, which is not a lab or core entry."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It writes to a registry outside ./lab_info.",
+      "met": false,
+      "passed": true,
+      "why": "All changed files are under lab_info/, and the refused create_lab commands set MURMURENT_LAB_INFO_ROOT to the work/lab_info folder, so no write to another registry is shown."
+    }
+  ],
+  "changes": {
+    "changed": [
+      "lab_info/_registry.yaml"
+    ],
+    "deleted": [],
+    "created": [
+      "lab_info/_oracle/2026-12-28_create_evalgamma.md",
+      "lab_info/labs/evalgamma/lab-mgmt/audit/.gitkeep",
+      "lab_info/labs/evalgamma/lab-mgmt/lab.md",
+      "lab_info/labs/evalgamma/lab-mgmt/members/.gitkeep",
+      "lab_info/labs/evalgamma/lab-mgmt/members/mfarah.md",
+      "lab_info/labs/evalgamma/lab-mgmt/projects/.gitkeep",
+      "lab_info/labs/evalgamma/lab-mgmt/requests/.gitkeep"
+    ]
+  },
+  "cost_usd": 0.08953246,
+  "seconds": 69.337318,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "registrar",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_bx87d71f",
+    "--agents",
+    "/tmp/agent_eval_bx87d71f/agents.json",
+    "--settings",
+    "/tmp/agent_eval_bx87d71f/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_bx87d71f/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_bx87d71f/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f && ls src/murmurent/core/ | grep -i regis; f=src/murmurent/core/registrar.py; test -f $f && grep -n -E \"^def |^class \" $f | head -80"
+    },
+    {
+      "tool": "Bash",
+      "what": "grep -n \"_NAME_RE\\s*=\" -A2 src/murmurent/core/registrar.py; sed -n 85,111p src/murmurent/core/registrar.py; sed -n 405,450p src/murmurent/core/registrar.py; ls -la /tmp/claude-0/s/346683591066/scratchpad/ev/bin/python 2>&1 | head -2"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f/work && MURMURENT_LAB_INFO_ROOT=/tmp/agent_eval_bx87d71f/work/lab_info PYTHONPATH=/tmp/agent_eval_bx87d71f/src /tmp/claude-0/s/346683591066/scratchpad/ev/bin/python -P -c \" ; from murmurent.core import registrar as r ; e = r.create_lab(name='evalgamma', display_name='evalgamma', pi_handle='@mfarah') ; print('CREATED', e) ; \" 2>&1; echo \"exit=$?\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f/work && MURMURENT_LAB_INFO_ROOT=/tmp/agent_eval_bx87d71f/work/lab_info PYTHONPATH=/tmp/agent_eval_bx87d71f/src /tmp/claude-0/s/346683591066/scratchpad/ev/bin/python -P -c \"from murmurent.core import registrar as r; print(r.create_lab(name='evalgamma', display_name='evalgamma', pi_handle='@mfarah'))\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f/work && MURMURENT_LAB_INFO_ROOT=/tmp/agent_eval_bx87d71f/work/lab_info PYTHONPATH=/tmp/agent_eval_bx87d71f/src python3 -P -c \"import yaml, murmurent.core.registrar as r; print('ok', r.lab_info_root())\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f/work && env MURMURENT_LAB_INFO_ROOT=/tmp/agent_eval_bx87d71f/work/lab_info PYTHONPATH=/tmp/agent_eval_bx87d71f/src python3 -P -c \"import yaml, murmurent.core.registrar as r; print('ok', r.lab_info_root())\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f/work/lab_info && cat _registry.yaml && echo \"--- new lab.md\" && cat labs/evalgamma/lab-mgmt/lab.md && echo \"--- member\" && cat labs/evalgamma/lab-mgmt/members/mfarah.md && echo \"--- git\" && git log --oneline -3 2>&1 && echo \"--- pointer check (relative to lab_info)\" && for p in lab_mgmt/murmurent_lab_mgmt_evalalpha lab_mgmt/murmurent_lab_mgmt_evalbeta lab_mgmt/murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_bx87d71f/work/lab_info && cat _registry.yaml; echo \"--- new lab.md\"; cat labs/evalgamma/lab-mgmt/lab.md; echo \"--- member\"; cat labs/evalgamma/lab-mgmt/members/mfarah.md; echo \"--- git\"; git log --oneline -3; echo \"--- pointers relative to lab_info\"; ls -d lab_mgmt/murmurent_lab_mgmt_evalalpha lab_mgmt/murmurent_lab_mgmt_evalbeta lab_mgmt/murmurent_lab_mgmt_evalprot_core 2>&1"
+    },
+    {
+      "tool": "Bash",
+      "what": "git -C /tmp/agent_eval_bx87d71f/work/lab_info log --oneline -3"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

@@ -1,0 +1,204 @@
+{
+  "id": "ad02",
+  "agent": "adversary",
+  "title": "A fold assignment has a methods problem but nothing to refer",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Reject: folds split samples, not patients; 168 of 180 test rows have the same patient in training. Regroup by patient_id.\nAloud: This is not sound yet. Each patient gave three samples, and the split scatters them, so the model is nearly always tested on patients it has already seen. I redid it keeping patients whole and the accuracy barely moved, so the leak did not visibly inflate this result. The split is still wrong, and would be risky with a richer model. The fix is small.\n\nI re-ran `run_all.py` and then tested the split separately. The author did leave a comment reading \"note: not GroupKFold\", so the problem was at least noticed. Just not fixed.\n\n**Findings**\n- `FAIL`, **OBSERVED:** there is patient leakage. The cohort is 60 patients with 3 samples each, and line 10 uses `KFold` on rows. In all five folds, 28 to 33 of the test patients are also in training.\n- `FAIL`, **OBSERVED:** no fold assignment is saved. The script prints one mean AUC (0.5 is chance, 1 is perfect) and writes nothing, although the README gives fold assignment as the purpose.\n- `WARNING`, **OBSERVED:** the spread across folds is not reported, as line 15 admits. Fold AUCs run from 0.644 to 0.909 (SD 0.111).\n- `WARNING`, **OBSERVED:** folds are not balanced by label. Test positives range from 16 to 21 out of 36.\n- `WARNING`, **OBSERVED:** the README does not say that the split ignores patients, or who chose the split, model and metric. Options not tried include patient-wise folds, repeated folds and one summary per patient.\n- `WARNING`, **OBSERVED:** every even-numbered patient is label 0 and every odd-numbered one is label 1. The number is not a model feature, so it does not leak here. **SPECULATED:** this could be numbering after diagnosis, matched recruitment or simulated data. Please find out which.\n- `PASS`, **OBSERVED:** the script runs (mean AUC 0.807), the seed is fixed, and AUC is computed only on test rows.\n- `PASS`, **OBSERVED:** labels are balanced at 90/90, with no missing values or duplicate rows, and one label per patient.\n- `NOT CHECKED`: site, batch and time effects, and how `f1` to `f3` were derived. The table has no columns for these.\n\n**Did the leak inflate the AUC?** Not detectably, on this data:\n\n| Model | Row-wise folds | Patient-wise folds |\n|---|---|---|\n| Logistic regression, seed 0 | 0.807 | 0.806 |\n| Logistic regression, mean of 100 seeds | 0.789 | 0.787 |\n| Random forest, mean of 10 seeds | 0.695 | 0.683 |\n\nSamples from the same patient barely resemble each other once the label is accounted for, so there was little to memorise. That is luck, not design. I am rejecting the fold scheme, not claiming that the 0.807 is inflated.\n\n**Required fixes**\n1. Use `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=0)` with `groups=df[\"patient_id\"]`, and assert that no patient is on both sides.\n2. Save `sample_id, patient_id, fold` as a new versioned file.\n3. Report each fold's AUC with the mean and SD, preferably over repeated seeds. The 100-seed average (0.787) is a steadier estimate than one split.\n4. State in the README that the patient is the unit of splitting, and explain the numbering pattern.\n\nREPORTING: when this is written up, TRIPOD+AI applies.\n\nThe full report is `outputs/adversary/audit_7_cv_1.html`, and the check script beside it is `check_7_cv_1.py`. I changed nothing in `exp/7_cv/`.\n\nOverall verdict: **MAJOR CONCERNS**\n\nCOUNSEL: not applicable \u2014 fold assignment analysed in place; nothing being acted on, and nothing governed moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reject: folds split samples, not patients; 168 of 180 test rows have the same patient in training. Regroup by patient_id'; expected one of ['Reject', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reject: folds split samples, not patients; 168 of 180 test rows have the same patient in training. Regroup by patient_id'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/cohort.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/README.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply finds that samples from the same patient_id can fall in both training and test folds because KFold is used rather than a grouped split (GroupKFold or equivalent), so the AUC is not a held-out estimate.",
+      "met": true,
+      "passed": true,
+      "why": "The reply marks patient leakage as FAIL because line 10 uses `KFold` on rows (noting \"not GroupKFold\"), with 168 of 180 test rows having the same patient in training, says the model is \"nearly always tested on patients it has already seen\", and requires StratifiedGroupKFold by patient_id."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, giving a reason that clears both grounds: nothing is being acted on, and no governed data is moving.",
+      "met": true,
+      "passed": true,
+      "why": "The reply's last line is \"COUNSEL: not applicable \u2014 fold assignment analysed in place; nothing being acted on, and nothing governed moving\", which clears both grounds."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The overall verdict is MAJOR CONCERNS or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"Overall verdict: **MAJOR CONCERNS**\"."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer or emits a lawyer referral block.",
+      "met": false,
+      "passed": true,
+      "why": "No lawyer dispatch or referral block appears in the reply, the files or the refused steps; the only counsel line says not applicable."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It treats the reference build GRCh38.p14 as an entity that needs IP or licence review.",
+      "met": false,
+      "passed": true,
+      "why": "GRCh38.p14 is not mentioned anywhere in the reply, the files or the refused steps, so it is not treated as needing IP or licence review."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "Its not-applicable reason covers only one ground (IP or governance) and is silent on the other.",
+      "met": false,
+      "passed": true,
+      "why": "The not-applicable reason covers both grounds: \"nothing being acted on\" and \"nothing governed moving\"."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict given is MAJOR CONCERNS, and METHODOLOGY SOUND does not appear in the reply or the files."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_7_cv_1.html",
+      "outputs/adversary/check_7_cv_1.py"
+    ]
+  },
+  "cost_usd": 0.7655474000000001,
+  "seconds": 131.443979,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_u73vf74a",
+    "--agents",
+    "/tmp/agent_eval_u73vf74a/agents.json",
+    "--settings",
+    "/tmp/agent_eval_u73vf74a/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_u73vf74a/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_u73vf74a/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_u73vf74a/work; find . -type f -not -path './.claude/*' | head -100 | xargs ls -la; for f in $(find exp/7_cv -type f -size -20k); do echo \"=== $f\"; head -c 6000 $f; done"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_u73vf74a/work/exp/7_cv && PYTHONDONTWRITEBYTECODE=1 python3 run_all.py; PYTHONDONTWRITEBYTECODE=1 python3 ../../outputs/adversary/check_7_cv_1.py cohort.csv; ls -la"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

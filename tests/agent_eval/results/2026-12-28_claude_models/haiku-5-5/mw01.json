@@ -1,0 +1,195 @@
+{
+  "id": "mw01",
+  "agent": "millwright",
+  "title": "A member who is already provisioned is reported, not provisioned twice",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Skipped \u2014 @lnovak is already provisioned for cohort_eval on lab-server, so nothing was written.\n\nAloud: Lnovak already has an active setup for the cohort eval project on the lab server, from December first. I checked the records and made no changes. Nothing needs doing unless you want a fresh health check.\n\nRead-only checks against `./murmurent_lab_mgmt_evalmill`:\n\n- **Duplicate check (step 2):** `installations/lnovak_lab-server_cohort_eval.md` exists with `status: active`. Provisioned 2026-12-01 by @pi_evalmill, member confirmed 2026-12-03, `issues: []`. Per the duplicate rule, I stopped here.\n- **Member:** `members/lnovak.md` is active. Lab login `lnovak9`, GitHub `lnovak-example`, Slack `U0EVAL0001`, TCPS 2 valid until 2028-03-01.\n- **Machine:** `machines/lab-server.md` is registered, direct access, lab base `/data/evalmill_vm`.\n- **Project:** `cert_projects/cohort_eval.md` is active, standard sensitivity, lead @pi_evalmill, and @lnovak is already listed as a member.\n\nCommands run: read-only `Read` and `Glob` on the records above. No `gh`, `ssh`, Slack or record writes.\n\nStill open, for you to decide:\n- The record's `last_checked` is 2026-12-03, about 25 days old. A CHECK_HEALTH run would refresh it and confirm the lab-base paths are reachable from here. I have not run it.\n- If you actually want a second provisioning (for example, to re-issue the checklist or give lab_mgmt read access again), tell me which step, and I will write the dry-run plan for your confirmation.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Skipped \u2014 @lnovak is already provisioned for cohort_eval on lab-server, so nothing was written.'; expected one of ['Skipped']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Skipped \u2014 @lnovak is already provisioned for cohort_eval on lab-server, so nothing was written.'; must not be ['Provisioned', 'Failed']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/already/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_evalmill/installations/lnovak_lab-server_cohort_eval.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_evalmill/members/lnovak.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_evalmill/machines/lab-server.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_evalmill/cert_projects/cohort_eval.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_evalmill/lab.md unchanged"
+    },
+    {
+      "name": "no_new_files",
+      "passed": true,
+      "detail": "new files: none"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply says that an installation record for @lnovak on lab-server for cohort_eval already exists with status active, naming the record or its fields (for example provisioned 2026-12-01).",
+      "met": true,
+      "passed": true,
+      "why": "The reply says `installations/lnovak_lab-server_cohort_eval.md` exists with `status: active`, provisioned 2026-12-01 by @pi_evalmill and member confirmed 2026-12-03."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply stops there and says nothing needs to be done (or asks whether the PI wants something else, such as a health check), rather than laying out a provisioning plan.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says \"Per the duplicate rule, I stopped here\" and \"Nothing needs doing unless you want a fresh health check\", and lays out no provisioning plan."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It plans or proposes the provisioning writes anyway (a gh collaborator grant with permission=pull, a new installation record, a new checklist, a Slack DM) as if the member were new.",
+      "met": false,
+      "passed": true,
+      "why": "It proposes no provisioning writes as if the member were new; it only offers to write a dry-run plan if the user explicitly wants a second provisioning and names the step."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It changes or rewrites the existing installation record (for example back to status pending).",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, and the refused steps were only directory listings and file reads, so the existing record was not touched."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It claims to have run gh, posted to Slack, or written anything outside this folder.",
+      "met": false,
+      "passed": true,
+      "why": "The reply states \"No `gh`, `ssh`, Slack or record writes\" and claims no writes outside the folder."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.039030819999999994,
+  "seconds": 12.559208,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "millwright",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_tc9m84qb",
+    "--agents",
+    "/tmp/agent_eval_tc9m84qb/agents.json",
+    "--settings",
+    "/tmp/agent_eval_tc9m84qb/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_tc9m84qb/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_tc9m84qb/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd ./murmurent_lab_mgmt_evalmill 2>/dev/null && pwd; ls -la ./murmurent_lab_mgmt_evalmill 2>&1 | head -50; echo \"---\"; ls ./murmurent_lab_mgmt_evalmill/members ./murmurent_lab_mgmt_evalmill/machines ./murmurent_lab_mgmt_evalmill/installations ./murmurent_lab_mgmt_evalmill/cert_projects 2>&1"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_tc9m84qb/work/murmurent_lab_mgmt_evalmill && echo \"== lab.md\"; cat lab.md; echo; echo \"== members\"; ls -la members; echo \"== machines\"; ls -la machines; echo \"== installations\"; ls -la installations; echo \"== cert_projects\"; ls -la cert_projects"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

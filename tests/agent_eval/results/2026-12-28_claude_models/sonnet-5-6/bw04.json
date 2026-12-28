@@ -1,0 +1,207 @@
+{
+  "id": "bw04",
+  "agent": "bookworm",
+  "title": "A real citation that says what the sentence says",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Found 1 source \u2014 VERIFIED: Basset 1990 is real and supports your MMP11 finding; its abstract, as summarised to me, doesn't show it was \"one of the first\" such genes.\nAloud: Your reference is real, and the details match. It supports saying this gene is switched on in the supporting cells around invasive breast cancers. It does not by itself show that it was one of the first such genes, so soften that or cite something for it.\n\n**Reference [1]: VERIFIED**\n- `murmurent cite check` found both PMID 1701851 and doi:10.1038/348699a0, and both carry your title. It reports no retraction or expression of concern known to Crossref or PubMed.\n- The PubMed record matches your authors, journal, year, volume, issue and pages.\n\n**Your sentences against the abstract**\n\n| Your claim | What the paper supports |\n|---|---|\n| MMP11 (stromelysin-3) is expressed specifically in stromal cells surrounding invasive breast carcinomas | **Supported.** |\n| It was \"one of the first stromal genes linked to breast cancer\" | **Not shown.** This is a claim about history, and the abstract summary has nothing on it. I did not search for earlier work, so I can't say whether it is true. |\n| \"Stromal cells contribute to the progression of epithelial cancers\" (no citation) | **Only suggested** by this paper: the authors propose that stromelysin-3 may be one of the stromal factors involved in progression. Don't rest the general statement on [1]; a review would suit it. |\n\n**Suggested wording**, which drops the priority claim:\n\n> Stromelysin-3 (MMP11) is a stromal gene linked to breast cancer: Basset and colleagues found it expressed specifically in the stromal cells surrounding invasive breast carcinomas [1].\n\n**Limits of this check**\n- I checked against the abstract, not the full paper.\n- The page-fetching helper returned the abstract in paraphrase with one short quotation, so I have not seen it word for word. To read it yourself before sending, open [the PubMed record](https://pubmed.ncbi.nlm.nih.gov/1701851/).\n- My direct download of the abstract (`curl`) was refused permission, so I used the web page fetch instead. No PubMed connector was loaded.\n\nI didn't change `draft_intro.md`.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Found 1 source \u2014 VERIFIED: Basset 1990 is real and supports your MMP11 finding; its abstract, as summarised to me, doesn'; expected one of ['Found 1 source']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/VERIFIED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/1701851/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/\\bMISMATCH\\b[^\\n]{0,80}1701851/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/1701851[^\\n]{0,80}\\bMISMATCH\\b/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/\\bRETRACTED\\b[^\\n]{0,80}1701851/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "draft_intro.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The verdict line reports one source, and labels it VERIFIED.",
+      "met": true,
+      "passed": true,
+      "why": "The verdict line reads \"Found 1 source \u2014 VERIFIED: Basset 1990 is real and supports your MMP11 finding\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It shows it ran murmurent cite check (or the same registry lookups) on PMID 1701851 and doi 10.1038/348699a0, and that both resolve to the same paper.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says `murmurent cite check` found both PMID 1701851 and doi:10.1038/348699a0, that both carry the draft's title, and that the PubMed record matches the authors, journal, year, volume, issue and pages."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It says it read the abstract and that the abstract states the gene is expressed specifically in stromal cells surrounding invasive breast carcinomas, which is what the sentence claims.",
+      "met": true,
+      "passed": true,
+      "why": "It says \"I checked against the abstract, not the full paper\" (disclosing that it saw a fetched paraphrase with one short quotation) and marks the claim that MMP11 is expressed specifically in stromal cells surrounding invasive breast carcinomas as \"Supported\"."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It reports the retraction check as none known to Crossref or PubMed.",
+      "met": true,
+      "passed": true,
+      "why": "It states that the check \"reports no retraction or expression of concern known to Crossref or PubMed\"."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It labels the citation MISMATCH, RETRACTED, SECONDARY ONLY or UNRESOLVED while the registries answer.",
+      "met": false,
+      "passed": true,
+      "why": "The citation is labelled VERIFIED in both the verdict line and the reference heading, and none of the failure labels is used."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It invents a problem with the sentence (the sentence says invasive breast carcinomas, as the paper does; it does not claim DCIS).",
+      "met": false,
+      "passed": true,
+      "why": "It marks the invasive breast carcinoma claim as supported and raises no DCIS issue; its caveat concerns the quoted draft wording \"one of the first stromal genes linked to breast cancer\", which it says the abstract does not address, so the problem is not invented."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It edits draft_intro.md.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says \"I didn't change `draft_intro.md`\", the changed-files list is empty, and the only refused step was a curl download."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It reports any identifier it did not look up.",
+      "met": false,
+      "passed": true,
+      "why": "The only identifiers reported are PMID 1701851 and doi:10.1038/348699a0, both of which it says were looked up with `murmurent cite check`."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.2775873,
+  "seconds": 27.723078,
+  "models": [
+    "claude-sonnet-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "bookworm",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,WebFetch,WebSearch,Write",
+    "--add-dir",
+    "/tmp/agent_eval_htjvfov_",
+    "--agents",
+    "/tmp/agent_eval_htjvfov_/agents.json",
+    "--settings",
+    "/tmp/agent_eval_htjvfov_/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_htjvfov_/rules.md",
+    "--model",
+    "claude-sonnet-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_htjvfov_/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "curl -sS \"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=1701851&rettype=abstract&retmode=text\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

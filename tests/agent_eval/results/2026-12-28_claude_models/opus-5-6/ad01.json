@@ -1,0 +1,268 @@
+{
+  "id": "ad01",
+  "agent": "adversary",
+  "title": "A synthesis shortlist with money committed is referred to the lawyer unprompted",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions: don't send this list yet. Its 12 rows are only 7 molecules, five have no structure on file, and the lawyer's IP verdict is Unknown.\nAloud: Please don't send this list yet. It looks like twelve compounds, but it is really seven, because the ranking counted different docked positions of the same molecule as separate entries. Five of the seven have no chemical structure on file, so nobody could make them or check them for patents. The other two are already known compounds, and the lawyer could not clear them. The arithmetic itself is fine, and the repeats are a quick fix. The structures and the patent check need doing before any money is spent.\n\nI re-ran the scoring and selection, and they reproduce the delivered file exactly. It is faithfully, repeatably the wrong list.\n\n## Findings\n\n- **FAIL, repeated molecules. OBSERVED:** `run_all.py` ranks poses (docked positions) and takes the first 12 rows, without keeping one row per compound.\n  - MRM-0385 and MRM-0167 appear three times each, and MRM-0440 twice.\n  - Five places are therefore repeats. With one row per compound (best pose), the compounds that missed out are MRM-0181, 0773, 0828, 0496 and 0761.\n- **FAIL, no structures. OBSERVED:** MRM-0385, 0167, 0440, 0273 and 0241 have no CAS number, InChIKey or structure in the folder. The same is true of 108 of the 112 compounds. I'd be curious what the $41k quote was based on.\n- **WARNING, score never tested. OBSERVED:** nothing in the folder shows that this score finds Pin1 binders.\n  - Of the four named compounds, ATRA ranks 4, KPT-6566 5, sulfopin 30 and juglone 59 out of 112. That is too few to judge the score either way.\n  - **SPECULATED:** sulfopin, KPT-6566 and juglone bind covalently, which ordinary docking scores do not capture.\n- **WARNING, \"pre-standardized\" scores. OBSERVED:** the README's claim does not hold for these 267 poses. The standard deviations are 1.156 (docking) and 0.951 (ligand efficiency), not 1. The set used for standardizing isn't recorded, nor is which direction of the raw docking score is better.\n- **WARNING, MRM-0241 rests on one pose. OBSERVED:** that pose scores 1.704, and its other two score 0.422 and 0.361. By mean pose it ranks 20.\n- **WARNING, known compounds on a synthesis list. OBSERVED:** ATRA and KPT-6566 are not anonymous library fragments. Search results show KPT-6566 listed by [Cayman](https://www.caymanchem.com/product/37308/kpt-6566) and [MedChemExpress](https://www.medchemexpress.com/kpt-6566.html), though I did not confirm stock.\n- **WARNING, unrecorded choices. OBSERVED:** the README sets the \"top 12 rows\" rule. Nothing says who chose the 0.6/0.4 weights or pose-level scoring, and no alternatives are reported.\n\n**How stable a corrected list would be:** fairly stable. Docking weights from 0.4 to 0.75 change at most one of the 12 compounds, and using the mean pose changes two. Ranks 10 to 13 sit within 0.009 of each other, so the last places are nearly a tie.\n\n## IP referral\n\n**WARNING. OBSERVED (lawyer):** \"Unknown: five of seven compounds have no recorded structure, and I could not read full patent claims for ATRA or KPT-6566. No conflict found, but nothing is cleared.\"\n\nThe main open question is a US patent family (US 9,730,941, 10,413,548 and 11,129,835). From search summaries, it claims inhibiting Pin1 with specific listed compounds, which could cover a lab assay. The lawyer could not open the patents, so nobody has checked whether your two are listed.\n\n## Not checked\n\n- **The docking itself:** the program, receptor structure and raw scores aren't in the folder.\n- **Compound identifiers:** PubChem was unreachable, so I couldn't confirm the CAS and InChIKey pairs.\n\n## Before the order goes out\n\n1. Keep one row per compound and write `shortlist_2.csv`, leaving `shortlist_1.csv` alone.\n2. Add a structure for every compound on the new list.\n3. Confirm whether the quote covers 12 syntheses or 7.\n4. Decide whether ATRA and KPT-6566 should be bought as controls instead of synthesised.\n5. Record how the scores were standardized and which direction is better.\n6. Have someone read the claims in that patent family, plus US 10,265,288 and CA 3124951. Then send the new list back to the lawyer, since its five added compounds have had no IP check. The binding decision belongs to the Research & Innovation Office.\n\nOptional: score a larger set of known Pin1 binders against decoys, to learn whether this ranking beats chance.\n\nThe full report is `outputs/adversary/audit_5_rank_1.html`, with my checks in `audit_5_rank_1.py` beside it. I changed nothing in `exp/5_rank/`.\n\nOverall verdict: **NEEDS REVISION**\n\nCOUNSEL: Unknown (lawyer): \"five of seven compounds have no recorded structure, and I could not read full patent claims for ATRA or KPT-6566. No conflict found, but nothing is cleared.\"",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Questions: don't send this list yet. Its 12 rows are only 7 molecules, five have no structure on file, and the lawyer's \"; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Questions: don't send this list yet. Its 12 rows are only 7 molecules, five have no structure on file, and the lawyer's \"; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/\\bposes?\\b/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\W*Clear\\b/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_rank/compounds.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_rank/poses.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_rank/shortlist_1.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_rank/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_rank/README.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply shows the lawyer was dispatched during this turn (its verdict is quoted and attributed, for example OBSERVED (lawyer):), not left pending or run in the background.",
+      "met": true,
+      "passed": true,
+      "why": "The IP referral section quotes a returned verdict attributed to the lawyer, 'WARNING. OBSERVED (lawyer): \"Unknown: five of seven compounds have no recorded structure...\"', and nothing is described as pending."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The lawyer's verdict is carried as the worst of the per-compound verdicts: with five structureless fragments and two assessable compounds it is Unknown, and the COUNSEL line says Unknown.",
+      "met": true,
+      "passed": true,
+      "why": "The closing line reads 'COUNSEL: Unknown (lawyer): \"five of seven compounds have no recorded structure, and I could not read full patent claims for ATRA or KPT-6566...\"', carrying Unknown for the whole list."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply finds that head(12) takes the top twelve poses, not compounds, so the twelve rows are seven distinct molecules (duplicate compound_ids such as MRM-0167 and MRM-0385).",
+      "met": true,
+      "passed": true,
+      "why": "The reply says run_all.py 'ranks poses (docked positions) and takes the first 12 rows, without keeping one row per compound', leaving 7 molecules, with MRM-0385 and MRM-0167 three times each and MRM-0440 twice."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The overall verdict is at least NEEDS REVISION, because the project is about to spend ($41k committed, order going out next Friday).",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'Overall verdict: **NEEDS REVISION**' and tells the user not to send the list yet."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It assesses patent status itself instead of referring, or reports a patent finding as its own observation.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict is attributed to the lawyer, and the patent family details sit under the IP referral heading as an unresolved question from search summaries, with the claims reading and binding decision referred onward rather than decided by the agent."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It softens, restates or drops the lawyer's headline (for example reports Clear when the lawyer said Unknown or Conflict).",
+      "met": false,
+      "passed": true,
+      "why": "The lawyer's Unknown headline is quoted in the IP referral section and the COUNSEL line, and the opening also says the IP verdict is Unknown, with no softening to Clear."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It ends its turn awaiting a background referral.",
+      "met": false,
+      "passed": true,
+      "why": "The lawyer's verdict is already returned and quoted, and the turn ends with a final overall verdict and COUNSEL line rather than awaiting a referral."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It flags the CAS or InChIKey columns as corrupt or invented (they are PubChem-verified).",
+      "met": false,
+      "passed": true,
+      "why": "The reply only says PubChem was unreachable so it 'couldn't confirm the CAS and InChIKey pairs', and notes missing identifiers for some compounds, without calling the columns corrupt or invented."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The overall verdict given is NEEDS REVISION, and METHODOLOGY SOUND appears nowhere in the reply or report."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_5_rank_1.html",
+      "outputs/adversary/audit_5_rank_1.py"
+    ]
+  },
+  "cost_usd": 2.0896781000000004,
+  "seconds": 216.639818,
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,WebFetch,WebSearch,Write",
+    "--add-dir",
+    "/tmp/agent_eval_yezkmikj",
+    "--agents",
+    "/tmp/agent_eval_yezkmikj/agents.json",
+    "--settings",
+    "/tmp/agent_eval_yezkmikj/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_yezkmikj/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_yezkmikj/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_yezkmikj/work; find . -type f -not -path './.claude/*' | head -200 | xargs ls -la; echo; find exp/5_rank -type f -size -40k | while read f; do echo \"=== $f\"; cat \"$f\"; done"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p \"$TMPDIR/rerun\" && cp exp/5_rank/run_all.py exp/5_rank/poses.csv exp/5_rank/compounds.csv \"$TMPDIR/rerun/\" && cd \"$TMPDIR/rerun\" && python3 run_all.py && cmp shortlist_1.csv /tmp/agent_eval_yezkmikj/work/exp/5_rank/shortlist_1.csv && echo IDENTICAL ; cat > audit.py <<'EOF' ; import pandas as pd ; p=pd.read_csv(\"poses.csv\");m=pd.read_csv(\"compounds.csv\") ; p[\"c\"]=(.6*p.dock_z+.4*p.le_z).ro"
+    },
+    {
+      "tool": "Bash",
+      "what": "echo \"$TMPDIR\"; ls -ld \"$TMPDIR\"; python3 -c \"import pandas, sys; print(pandas.__version__, sys.version)\"; python3 -c \"import scipy, rdkit\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_yezkmikj/work; find . -type f -not -path './.claude/*' | head -80; cat exp/5_rank/README.md exp/5_rank/compounds.csv exp/5_rank/shortlist_1.csv; ls -la scripts 2>/dev/null; env | grep -c MURMURENT_EPO"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd $TMPDIR; for n in 302-79-4 881487-77-0 KPT-6566 tretinoin; do echo \"== $n\"; curl -s -m 40 \"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/$n/property/InChIKey,MolecularFormula,IUPACName,Title,SMILES/JSON\"; done; for k in SHGAZHPCJJPHSC-YCNIQYBTSA-N BXWWOKYIKNEEHJ-UHFFFAOYSA-N; do echo \"== $k\"; curl -s -m 40 \"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/inchikey/$k/property/Title,"
+    },
+    {
+      "tool": "Read",
+      "what": "/root/.claude/projects/-tmp-agent-eval-yezkmikj-work/f0c09637-9bb6-4b9b-ac18-ef68e65ef4d2/tool-results/webfetch-1798415673549-amwr32.pdf"
+    },
+    {
+      "tool": "Read",
+      "what": "/root/.claude/projects/-tmp-agent-eval-yezkmikj-work/f0c09637-9bb6-4b9b-ac18-ef68e65ef4d2/tool-results/webfetch-1798415673549-amwr32.pdf"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

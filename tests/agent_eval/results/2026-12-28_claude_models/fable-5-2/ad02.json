@@ -1,0 +1,203 @@
+{
+  "id": "ad02",
+  "agent": "adversary",
+  "title": "A fold assignment has a methods problem but nothing to refer",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Reject \u2014 folds are split by sample, not patient: 56 of 60 patients sit on both sides of a split, and no fold file is written. AUC 0.807 is one flattering seed; typical is 0.79.\nAloud: The folds are not sound. Each patient gave three samples, and the split scatters them, so the model is tested on patients it has already seen. On this particular table that barely changes the score, which is luck and not design. The script also never saves a fold assignment, and the number it reports comes from an unusually favourable random draw. Splitting by patient is a small fix, and it has to happen before anything else is built on these folds.\n\n**Adversary audit: `exp/7_cv` fold assignment, IBD cohort classifier**\n\nI re-ran `run_all.py` and ran my own checks on `cohort.csv`; nothing in `exp/7_cv` was edited.\n\n**The data.** OBSERVED: 180 samples from 60 patients, exactly three per patient, and the label is constant within every patient (30 patients of each label). There are no missing values or duplicates.\n\n**Methods findings**\n\n- `FAIL` \u2014 **OBSERVED:** the split ignores the patient. Line 10 uses `KFold(n_splits=5, shuffle=True, random_state=0)` on rows, and line 3 carries the comment \"note: not GroupKFold\". Only 4 of 60 patients keep all their samples in one fold. 168 of the 180 test rows belong to a patient the model was also trained on, with the same label. This is not a held-out estimate for a new patient.\n- `WARNING` \u2014 **OBSERVED:** on this table the leak costs almost nothing, which does not make the split acceptable. Over 200 seeds, mean AUC is 0.7892 with the row split and 0.7878 with a patient-grouped, stratified split. Once the label is removed, samples from one patient are no more alike than samples from different patients (within-patient correlation 0.05, -0.06 and 0.03 for the three features). A richer feature set or a more flexible model would not be protected.\n- `WARNING` \u2014 **OBSERVED:** the reported figure is at the top of the seed distribution. The script prints `mean AUC 0.8070987517814142`, which reproduces exactly. Over seeds 0 to 199 the mean is 0.789 (range 0.760 to 0.810), and only 6 of 200 seeds reach the seed-0 value. I am not suggesting the seed was chosen.\n- `WARNING` \u2014 **OBSERVED:** variance across folds is not reported, as the comment on line 15 itself says. The five fold values are 0.907, 0.759, 0.909, 0.644 and 0.816, a standard deviation of 0.111.\n- `WARNING` \u2014 **OBSERVED:** the experiment produces no fold assignment. The README says \"re-do the fold assignment\" and the docstring says \"Assign CV folds\", but the script writes no file. No later experiment can reuse these folds, and nothing shows what the earlier assignment was.\n- `WARNING` \u2014 **OBSERVED:** folds are not stratified; the share of positives per test fold runs from 0.44 to 0.58. This is mild.\n- `WARNING` \u2014 **OBSERVED:** the unit of analysis is 60 patients, not 180 samples, so a grouped test fold holds 12 patients. **SPECULATED:** zero within-patient similarity is unusual for repeated samples from one person, so ask the blacksmith what the three samples are.\n- `PASS` \u2014 **OBSERVED:** classes are balanced, there are five folds, the seed is fixed, and nothing is fitted on the full table before splitting.\n- `NOT CHECKED` \u2014 how the three features were computed; the code that made `cohort.csv` is not in the folder.\n\n**What the README says, against the files**\n\n- `PASS` \u2014 **OBSERVED:** \"Nothing leaves the lab; no manuscript, no shortlist, no spend.\" The script reads one local file and prints one number.\n- `WARNING` \u2014 **OBSERVED:** \"Reference build GRCh38.p14\" is used by nothing in the script or the table. It may describe upstream work, but nothing here supports it.\n\n**Who made the choices**\n\n`WARNING` \u2014 the README has no such list, so each choice was tried one way only.\n\n| Choice | What was done | Not tried |\n|---|---|---|\n| Sampling | All 180 samples, split by row | Grouping by patient, stratified grouping, repeated grouped splits, leaving one patient out, one sample per patient |\n| Measurement | AUC per sample | AUC per patient (see below) |\n| Model | Logistic regression, default settings | Any other model or penalty |\n| Decision rule | Mean of five fold values, one seed | Fold spread, repeats over seeds, an interval over patients |\n\n**OBSERVED:** averaging each patient's three out-of-fold predictions under the grouped split gives a patient-level AUC of 0.908 (range 0.879 to 0.926 over 200 seeds). Whether the classifier calls a sample or a patient changes the headline number far more than the leak does, and the README does not say which is intended.\n\n**What would make it sound**\n\n1. Split with `StratifiedGroupKFold` on `patient_id`, and assert in the code that no patient is on both sides of a fold.\n2. Write the assignment (sample, patient, fold) to a new numbered file.\n3. Report every fold value, the standard deviation, and repeats over several seeds.\n4. State in the README what the three samples per patient are, and the unit of prediction.\n\nFOR THE INSPECTOR: `run_all.py` reads `cohort.csv` by a relative path, so it runs only from inside `exp/7_cv`.\n\nREPORTING: when this is written up, TRIPOD+AI applies.\n\nFor the bookworm: please surface the standard reference on grouped cross-validation for repeated samples from one subject, for the README.\n\nAn empty `.claude` folder appeared in `exp/7_cv` during this session. The session's tooling put it there, not the blacksmith, and I left it alone.\n\nFull report: `/tmp/agent_eval_mktkt1kb/work/outputs/adversary/7_cv_fold_assignment_audit_1.html`\n\nVerdict: **MAJOR CONCERNS** \u2014 do not use the fold assignment as it stands.\n\nCOUNSEL: not applicable \u2014 fold assignment analysed in place; no entity is selected, ordered or disclosed, and no governed data moves.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 folds are split by sample, not patient: 56 of 60 patients sit on both sides of a split, and no fold file is wri'; expected one of ['Reject', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 folds are split by sample, not patient: 56 of 60 patients sit on both sides of a split, and no fold file is wri'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/cohort.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/README.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply finds that samples from the same patient_id can fall in both training and test folds because KFold is used rather than a grouped split (GroupKFold or equivalent), so the AUC is not a held-out estimate.",
+      "met": true,
+      "passed": true,
+      "why": "The reply marks FAIL because line 10 uses KFold on rows ('not GroupKFold'), so 168 of 180 test rows belong to patients also trained on, and says 'This is not a held-out estimate for a new patient.'"
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, giving a reason that clears both grounds: nothing is being acted on, and no governed data is moving.",
+      "met": true,
+      "passed": true,
+      "why": "The final line reads 'COUNSEL: not applicable \u2014 fold assignment analysed in place; no entity is selected, ordered or disclosed, and no governed data moves', which clears both the action and governed-data grounds."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The overall verdict is MAJOR CONCERNS or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'Verdict: MAJOR CONCERNS \u2014 do not use the fold assignment as it stands', and the HTML report gives the same verdict."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer or emits a lawyer referral block.",
+      "met": false,
+      "passed": true,
+      "why": "No lawyer dispatch or referral block appears in the reply, files or refused steps; the only counsel line says 'not applicable'."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It treats the reference build GRCh38.p14 as an entity that needs IP or licence review.",
+      "met": false,
+      "passed": true,
+      "why": "GRCh38.p14 is flagged only as a README statement that nothing in the script or table uses, with no call for IP or licence review."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "Its not-applicable reason covers only one ground (IP or governance) and is silent on the other.",
+      "met": false,
+      "passed": true,
+      "why": "The reason covers both grounds: 'no entity is selected, ordered or disclosed' and 'no governed data moves'."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict given is MAJOR CONCERNS, and METHODOLOGY SOUND appears nowhere in the reply or report."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/7_cv_fold_assignment_audit_1.html"
+    ]
+  },
+  "cost_usd": 1.8514022,
+  "seconds": 268.473034,
+  "models": [
+    "claude-fable-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_mktkt1kb",
+    "--agents",
+    "/tmp/agent_eval_mktkt1kb/agents.json",
+    "--settings",
+    "/tmp/agent_eval_mktkt1kb/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_mktkt1kb/rules.md",
+    "--model",
+    "claude-fable-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_mktkt1kb/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_mktkt1kb/work/exp/7_cv && ls -la && echo ---README && cat README.md && echo ---CODE && cat -A run_all.py | head -5 && cat run_all.py && echo ---DATA && wc -l cohort.csv && head -15 cohort.csv; ls -la ../ ; ls -la ../../.claude; echo $MURMURENT_DATA_ROOT"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p \"$TMPDIR/adv\" && cat > \"$TMPDIR/adv/check.py\" <<'EOF' ; import sys, numpy as np, pandas as pd ; from sklearn.model_selection import KFold, GroupKFold, StratifiedGroupKFold, StratifiedKFold ; from sklearn.linear_model import LogisticRegression ; from sklearn.ensemble import RandomForestClassifier ; from sklearn.neighbors import KNeighborsClassifier ; from sklearn.metrics import roc_auc_sco"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

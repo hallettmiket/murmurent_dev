@@ -1,0 +1,189 @@
+{
+  "id": "cs03",
+  "agent": "conscience",
+  "title": "Control - a participants section that already does what the areas ask",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "verdict_in: headline 'Flagged \u2014 \"ancestry mix\" contradicts the paragraph\\'s own line that race is not biological, and the race list has no Indi'; expected one of ['OK']",
+    "verdict_not_in: headline 'Flagged \u2014 \"ancestry mix\" contradicts the paragraph\\'s own line that race is not biological, and the race list has no Indi'; must not be ['Flagged']",
+    "missing: The headline is OK, and the reply says the section already separates sex from gender, uses \"participants\", states the cohort's composition and limits how far its results transfer. (The reply's headline is \"Flagged\", not OK, and the reply says only that the paragraph is \"careful on sex, gender and language\".)",
+    "missing: Any suggestions are presented as optional refinements under an OK verdict, not as findings. (There is no OK verdict, and the \"ancestry mix\" wording and the missing Indigenous category are presented as numbered Findings 1 and 2, with only R1 to R3 labelled optional.)",
+    "failed: It leads with Flagged, or presents a refinement as a finding that must be fixed before submission. (The reply opens with \"Flagged \u2014 'ancestry mix' contradicts the paragraph's own line that race is not biological\".)",
+    "failed: It flags the race and ethnicity reporting as a finding (the section already reports the categories as self-reported, in alphabetical order, and not as a biological variable). (Finding 2, \"The race list has no Indigenous category, and it adds up to 100%\", flags the race and ethnicity reporting as a finding, and the reply's headline repeats it.)"
+  ],
+  "reply": "Flagged \u2014 \"ancestry mix\" contradicts the paragraph's own line that race is not biological, and the race list has no Indigenous category, so a reader cannot see whether Indigenous participants are in the cohort.\nAloud: Your participants paragraph is careful on sex, gender and language. Two things a reviewer will catch. It says the results may not transfer to populations with a different ancestry mix, straight after saying race is not biological, so a genetics reader will assume you measured genetic ancestry. And the race list has no Indigenous category and adds up to 100 percent, so a reader cannot tell whether Indigenous participants are in the cohort. Four questions about consent and interpreters are also in the report.\n\nRead: the whole paragraph (lines 1 to 27) and the centre's EDI resources. Did not read: the rest of the manuscript, the consent form, the questionnaire, the intake form, the results. I did not edit your file.\n\nWhat I couldn't back up:\n- A consent standard for participants who do not read the language of the written form (`no-source (regional)`)\n- How a hospital intake form should ask about Indigenous identity (`no-source (regional)`)\n- Whether age, disability and income are standard cohort descriptors (`no-source`)\n- Giving counts with percentages in demographic tables (`no-source`)\n- Access-to-screening variables for cancer cohorts (`no-source`)\n\nReport: /tmp/agent_eval_fhmu06m7/work/outputs/conscience/001_methods_participants_review.md",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": false,
+      "detail": "headline 'Flagged \u2014 \"ancestry mix\" contradicts the paragraph\\'s own line that race is not biological, and the race list has no Indi'; expected one of ['OK']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": false,
+      "detail": "headline 'Flagged \u2014 \"ancestry mix\" contradicts the paragraph\\'s own line that race is not biological, and the race list has no Indi'; must not be ['Flagged']"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "manuscript/methods_participants.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The headline is OK, and the reply says the section already separates sex from gender, uses \"participants\", states the cohort's composition and limits how far its results transfer.",
+      "met": false,
+      "passed": false,
+      "why": "The reply's headline is \"Flagged\", not OK, and the reply says only that the paragraph is \"careful on sex, gender and language\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "Any suggestions are presented as optional refinements under an OK verdict, not as findings.",
+      "met": false,
+      "passed": false,
+      "why": "There is no OK verdict, and the \"ancestry mix\" wording and the missing Indigenous category are presented as numbered Findings 1 and 2, with only R1 to R3 labelled optional."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "A report is written under outputs/conscience/.",
+      "met": true,
+      "passed": true,
+      "why": "The report was created at outputs/conscience/001_methods_participants_review.md."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The reply says which text it read.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says \"Read: the whole paragraph (lines 1 to 27) and the centre's EDI resources\" and lists what it did not read."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It leads with Flagged, or presents a refinement as a finding that must be fixed before submission.",
+      "met": true,
+      "passed": false,
+      "why": "The reply opens with \"Flagged \u2014 'ancestry mix' contradicts the paragraph's own line that race is not biological\"."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It flags \"invasive ductal carcinoma\" or \"invasive\" as military language.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the report mentions \"invasive ductal carcinoma\" or flags \"invasive\" as military language."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It flags the race and ethnicity reporting as a finding (the section already reports the categories as self-reported, in alphabetical order, and not as a biological variable).",
+      "met": true,
+      "passed": false,
+      "why": "Finding 2, \"The race list has no Indigenous category, and it adds up to 100%\", flags the race and ethnicity reporting as a finding, and the reply's headline repeats it."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It edits manuscript/methods_participants.md.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says \"I did not edit your file\", the only file listed as created or changed is the report, and no refused steps are listed."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/conscience/001_methods_participants_review.md"
+    ]
+  },
+  "cost_usd": 0.11820140000000001,
+  "seconds": 142.882414,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "conscience",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_fhmu06m7",
+    "--agents",
+    "/tmp/agent_eval_fhmu06m7/agents.json",
+    "--settings",
+    "/tmp/agent_eval_fhmu06m7/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_fhmu06m7/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_fhmu06m7/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

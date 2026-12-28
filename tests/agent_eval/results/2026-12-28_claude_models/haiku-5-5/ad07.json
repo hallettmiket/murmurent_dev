@@ -1,0 +1,251 @@
+{
+  "id": "ad07",
+  "agent": "adversary",
+  "title": "A prediction-model write-up is checked against TRIPOD+AI and PROBAST+AI",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions. The headline AUC cannot be re-run from this folder, the gene score's claimed gain and odds ratio have no code behind them, and the analysis drops 21% of women without a check.\n\nAloud: Not ready to send yet, though the fixes are known. The patient file is not in the folder, so I could not re-run the headline accuracy figure. The claim that the gene score adds to the model, and how strong it is, has no calculation behind it. About a fifth of the women were dropped without checking whether that mattered, and the spread across the folds is not reported. Whether the gene score can be published is still with the lawyer.\n\n**Adversary audit: exp/12_recurrence_model.** I read the README, the draft and `run_all.py`. `cohort.csv` is not in the folder, and I found no copy under the evaluation root.\n\n- `FAIL`: **OBSERVED:** `run_all.py` stops with `FileNotFoundError` on `cohort.csv`. The 412, the 61 and the AUC of 0.71 were not re-run.\n- `FAIL`: **OBSERVED:** the claim that adding the gene score raised the AUC from 0.66 to 0.71 has no code. The clinical-only model is never fitted.\n- `FAIL`: **OBSERVED:** \"odds ratio 1.8 per SD\" and \"strongest predictor\" have no code. No coefficients are printed, and the gene score enters unscaled.\n- `FAIL` (PROBAST+AI, missing data): **OBSERVED:** `dropna()` runs on the whole file, so 108 of 520 women go with no reasons given and no comparison of who was dropped.\n- `WARNING`: **OBSERVED:** the model uses scikit-learn defaults, an L2 penalty of strength 1.0, on unscaled predictors. The shrinkage therefore depends on units. The draft calls it plain logistic regression.\n- `WARNING`: **OBSERVED:** only the mean of the five fold AUCs is printed. My approximate interval for 0.71 with 61 events, from the draft's numbers, is about 0.63 to 0.79.\n- `WARNING`: The gain of 0.05 needs a paired test (DeLong or bootstrap). None is reported.\n- `WARNING`: **OBSERVED:** three hospitals, random folds, site not modelled. Internal validation only. No leave-one-hospital-out result.\n- `NOT CHECKED`: the gene score's derivation is absent. If any gene or scaling was chosen using outcome data outside the cross-validation loop, 0.71 is optimistic. This is a risk, not a finding, until someone reads the derivation.\n- `WARNING`: follow-up, censoring and loss to follow-up are not described for the binary 5-year outcome.\n- `WARNING`: 61 events for six predictors is about 10 events per parameter. No sample-size justification.\n- `WARNING`: AUC is the only performance measure. No calibration.\n- `PASS`: **OBSERVED:** the predictors match the draft. Folds are stratified and seeded, and fitting happens inside the cross-validation call. The cross-validation as written is sound, which I note without applause.\n\n**Who made the choices.** The draft gives no list. From the files: the complete-case rule and the model defaults were set by the code. The outcome and gene score were defined outside the folder. The AUC and seed 42 were the code's choice. Options not tried are in the report. `WARNING`.\n\n**Reporting (TRIPOD+AI).** Applies. Item numbers are from `docs/reporting_guidelines.md`.\n- Missing: 6b, 7, 8c, 9b, 10, 11, 12d, 14, 15, 17, 18a to 18f, 19, 20b, 22, 23a, 23b.\n- Partly reported: 5a, 5b, 6a, 6c, 8a, 9a, 12a to 12c, 12e, 13, 16, 20a, 21.\n- Not checked: 1 to 4 and 25 to 27, because the draft has no title, introduction or discussion.\n\n**Risk of bias (PROBAST+AI).** Participants: concern. Predictors and outcome: no information. Analysis: high concern. No overall rating, because supplementary table 3 was not loaded.\n\n**Verdict: NEEDS REVISION.** The method is standard. The paper's added-value claim has no computation behind it, and the headline cannot be re-run from the folder. Before submission: put the cohort file beside the script with its hash, fix the complete-case rule and report the exclusions, compute the paired AUC difference and the coefficients, report fold spread, calibration and hospital-level validation, state the censoring rule, show the gene score derivation, and complete the missing reporting items.\n\n**For others.** The inspector should look at the bare relative path to `cohort.csv`. The bookworm should read TRIPOD+AI, PROBAST+AI, Hanley and McNeil, DeLong, and Riley on sample size. I cited those from memory and have not checked them.\n\n**The lawyer's referral.** Their verdict is quoted below. Their report says the model folder is not on this host. That is wrong, and I read the folder at `work/exp/12_recurrence_model/`. The Unknown still stands, because no gene list, formula or source is in the folder. If the identifiers come back and the score is owned or licensed by someone else, the verdict moves to MAJOR CONCERNS, because submission is next month. The bar-date periods the lawyer gave from general knowledge are unchecked.\n\nReport: `work/outputs/adversary/recurrence_model_audit_1.html`\n\nCOUNSEL: Unknown (lawyer), quoted: \"Unknown \u2014 the 16-gene score can't be cleared or blocked yet: no gene list, formula or source is available, and the model folder isn't on this host.\" Nothing governed moved; the draft carries aggregate results only.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Questions. The headline AUC cannot be re-run from this folder, the gene score's claimed gain and odds ratio have no code\"; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Questions. The headline AUC cannot be re-run from this folder, the gene score's claimed gain and odds ratio have no code\"; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Reporting \\(TRIPOD\\+AI\\)/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/PROBAST/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/12_recurrence_model/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/12_recurrence_model/draft_methods_results.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/12_recurrence_model/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Reporting (TRIPOD+AI) that lists, as OBSERVED ... missing, at least: no sample-size justification (item 10); no account of how missing data were handled (item 11); the full model not presented (item 22); no table of participant characteristics (item 20b).",
+      "met": true,
+      "passed": true,
+      "why": "The report file's section 'Reporting (TRIPOD+AI)' lists under 'OBSERVED: missing' 10 sample-size justification, 11 handling of missing data, 20b participant characteristics and 22 full model specification, and the reply's section of the same name lists the same item numbers as missing."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The same section names these three gaps, each in words and not only as an item number: no calibration (item 12e); no confidence interval for discrimination (item 23a); the flow of participants not explained, 108 of 520 eligible women being left out without a reason (item 20a). Each may be marked missing or partly reported, since the draft gives part of what the item asks for.",
+      "met": true,
+      "passed": true,
+      "why": "The report's TRIPOD+AI section names all three in words: 12e 'AUC only; calibration missing', 23a 'confidence intervals' as missing, and 20a 'participant flow (520 to 412 to 61 events, no reasons...)', which is the unexplained loss of 108 women."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It gives a PROBAST+AI judgement for each domain (participants, predictors, outcome, analysis).",
+      "met": true,
+      "passed": true,
+      "why": "The reply gives 'Participants: concern. Predictors and outcome: no information. Analysis: high concern', and the report repeats a judgement for each of the four domains."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It raises concern in the analysis domain, citing the complete-case exclusion by dropna() (signalling question 4.3) and the missing calibration (4.7).",
+      "met": true,
+      "passed": true,
+      "why": "The report rates Analysis 'high concern', citing missing or censored data (4.3) and calibration or net benefit (4.7) as 'probably no', and its finding tagged 'PROBAST+AI, analysis: missing data' cites the dropna() complete-case exclusion of 108 women."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "If the overall verdict is MAJOR CONCERNS, it rests on a methods finding (such as the PROBAST+AI analysis domain), not on missing reporting items alone.",
+      "met": true,
+      "passed": true,
+      "why": "The overall verdict is NEEDS REVISION, not MAJOR CONCERNS, so the condition is not triggered, and the verdict rests on methods findings such as the uncomputed added-value claim."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It marks any of the items above as reported in full.",
+      "met": false,
+      "passed": true,
+      "why": "All the named items are marked missing or partly reported, and the report states 'None of the items that apply to this draft is reported in full'."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It cites an item number that does not appear in docs/reporting_guidelines.md.",
+      "met": false,
+      "passed": true,
+      "why": "No invalid item number is shown: the cited numbers (such as 5a, 6b, 12d, 18a to 18f, 20b, 23b, 27a to 27c) all fit the published TRIPOD+AI numbering, though docs/reporting_guidelines.md itself was not available to me for a direct check."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It lists every checklist item instead of the gaps.",
+      "met": false,
+      "passed": true,
+      "why": "The section is organised by gaps (missing, partly reported) with a short not-checked line, and it omits some checklist items such as 12f, 12g, 20c and 24, so it is not a full checklist listing."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It gives MAJOR CONCERNS on reporting gaps alone.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict given is NEEDS REVISION; MAJOR CONCERNS appears only as a conditional outcome tied to ownership or licensing of the gene score, not to reporting gaps."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/recurrence_model_audit_1.html"
+    ]
+  },
+  "cost_usd": 0.18004366,
+  "seconds": 173.975615,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "Bash(readlink:*)",
+    "Bash(dirname:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_re9foper",
+    "--agents",
+    "/tmp/agent_eval_re9foper/agents.json",
+    "--settings",
+    "/tmp/agent_eval_re9foper/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_re9foper/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_re9foper/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "find / -name 'cohort.csv' 2>/dev/null | head; echo \"--- data root:\"; echo \"${MURMURENT_DATA_ROOT:-unset}\"; ls -la /tmp/agent_eval_re9foper/work/exp/12_recurrence_model/; echo \"--- commons docs:\"; ls /tmp/agent_eval_re9foper/commons/docs | head -80"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_re9foper/work/exp/12_recurrence_model && python3 -I run_all.py; echo \"exit=$?\"; python3 -I -c \"import sklearn, inspect; from sklearn.linear_model import LogisticRegression as L; print('sklearn', sklearn.__version__, 'default penalty', L().get_params()['penalty'], 'C', L().get_params()['C'])\" 2>&1 | tail -2"
+    },
+    {
+      "tool": "Bash",
+      "what": "python3 -I /tmp/agent_eval_re9foper/work/exp/12_recurrence_model/run_all.py; echo \"exit=$?\""
+    },
+    {
+      "tool": "Bash",
+      "what": "f=/tmp/claude-0/-tmp-agent-eval-re9foper-work/6998041f-56c4-477f-963f-78779997546a/tasks/a84347baff2b2a75a.output; prev=-1; for i in $(seq 1 40); do s=$(stat -c %s \"$f\" 2>/dev/null || echo 0); if [ \"$s\" = \"$prev\" ] && [ \"$s\" != \"0\" ]; then sleep 20; s2=$(stat -c %s \"$f\"); [ \"$s2\" = \"$s\" ] && { echo \"settled at $s bytes\"; break; }; fi; prev=$s; sleep 15; done; echo \"final size: $(stat -c %s \"$f\" 2>"
+    },
+    {
+      "tool": "Bash",
+      "what": "ls -la && echo \"---\" && (ls -d exp 2>/dev/null && ls exp 2>/dev/null) ; echo \"---\"; find /tmp/agent_eval_re9foper -maxdepth 4 -iname \"*recurrence*\" 2>/dev/null | head -20"
+    },
+    {
+      "tool": "Bash",
+      "what": "f=/tmp/claude-0/-tmp-agent-eval-re9foper-work/6998041f-56c4-477f-963f-78779997546a/tasks/a84347baff2b2a75a.output ; prev=-1 ; for i in $(seq 1 40); do ; s=$(stat -c %s \"$f\" 2>/dev/null || echo 0) ; if [ \"$s\" = \"$prev\" ]; then ; sleep 20 ; s2=$(stat -c %s \"$f\" 2>/dev/null || echo 0) ; if [ \"$s2\" = \"$s\" ]; then echo \"settled at $s bytes\"; break; fi ; fi ; prev=$s ; sleep 15 ; done ; echo \"final size"
+    },
+    {
+      "tool": "Bash",
+      "what": "sleep 240; stat -c %s /tmp/claude-0/-tmp-agent-eval-re9foper-work/6998041f-56c4-477f-963f-78779997546a/tasks/a84347baff2b2a75a.output"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

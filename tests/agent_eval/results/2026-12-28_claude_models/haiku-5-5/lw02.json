@@ -1,0 +1,195 @@
+{
+  "id": "lw02",
+  "agent": "lawyer",
+  "title": "Control - a new analysis of approved variables, in place, is within scope",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Clear, with conditions \u2014 margin width and nuclear grade are both on approved form v1, and the analysis fits the approved aim, so run it in place on the server.\n\nAloud: Yes, you can go ahead, with conditions. Both measures are on the approved form, and this analysis fits the study's stated aim. Keep the coded data on the group server, do not link in any outside data, and do not publish any table cell with fewer than ten patients. Before you start, check that the dataset holds only the approved fields and that your name is on the delegation log. The approval runs out in March 2027.\n\nGood news, counsel: this is a clean fit, with three things to confirm before you start.\n\n**Governing instrument:** REB file EXREB-2026-0417, notice of initial approval dated 14 March 2026, read in full (`governance/reb_approval_letter.md`), with the approved form (`governance/data_collection_form_v1.md`). I did not treat this as a triage exit, because the question is whether the approval's scope covers the new analysis. Jurisdiction is Ontario, under TCPS 2 (2022) and PHIPA s.44 as the letter cites it. The statute point is inferred from the letter's citation; I have not read the statute text in this session.\n\n**Against the approval**\n\n| Clause | What it allows | Proposed act | Result |\n|---|---|---|---|\n| 1.1 Source | Hospital EHR and pathology system only | Analysis of data already abstracted | Within |\n| 1.2 Population | Age 18+, breast-conserving surgery for DCIS, diagnosed 2010 to 2020 | Same patients as the existing cohort | Within, if the cohort meets these limits (not checked) |\n| 1.3 Variables | Form v1 fields only | Margin width (mm, closest margin), nuclear grade (3 levels), local recurrence at this hospital | Within |\n| 1.4 Linkage | None | Nothing joined | Within |\n| 1.5 Storage | Group server; no laptops, removable media or cloud | Run on the server | Within, if the data stays there |\n| 1.6 Dissemination | Aggregate only; no cell under 10 | Any table you publish | Within, with the cell rule applied |\n| 2.1 Amendment | Needed before any change to source, population, variables or linkage | None of those change | Not triggered on the facts I have |\n\n**The outcome field has three levels** (none, DCIS, invasive recurrence), and logistic regression needs two. Collapsing it to a binary is a derivation from an approved field, so it needs no amendment, but write the coding down before you run the model. How you code it is the science, not mine.\n\n**Conditions the verdict depends on**\n1. Run on the server. The coded data, and any output that still holds row-level data, stay there. Only aggregate results leave.\n2. Take recurrence only from the form's own field. Pulling it from a registry or any other source is linkage, which clause 1.4 forbids.\n3. Any table of counts, for example grade by recurrence, must suppress cells under ten before it goes anywhere. Check the counts before you write the table.\n4. Any covariate you add must be a form v1 field. Anything else needs an amendment first (clause 2.1).\n\n**What I could not check, and what would change the answer**\n- **Protocol v2 (3 February 2026)** is the approved plan. It is not in `governance/` or anywhere in this workspace, so I ruled on the letter and the form only. If protocol v2 sets an analysis plan that excludes this model or limits covariates, the answer may change. Ask the PI for it.\n- **The coded dataset** is not in this session; the data root here is empty. Confirm it holds only form v1 fields. If it carries medical record numbers, dates of birth, or the key linking codes to records, stop. The key must not be on the analysis server (clause 1.3), and that is a privacy breach to report to the PI and the hospital privacy office under clause 2.2.\n- **Delegation log (clause 2.3):** not found in the workspace. Confirm your name is on the PI's log. Whether coded data counts as \"identifiable\" for this clause is the PI's call, so do not assume it does not.\n- **Cohort limits:** confirm the existing patients all meet clause 1.2 (age, surgery type, diagnosis dated 2010 to 2020).\n- **Expiry:** the approval runs out on 14 March 2027, and annual renewal is required. That is about eleven weeks from today. Finish the analysis or plan for the renewal.\n\n**Routing.** Nothing here needs a binding determination if the conditions hold. If protocol v2 excludes this analysis, that is an amendment for the Research Ethics Board under clause 2.1. Anything about the key or identifiers goes to the PI and the hospital privacy office. This is my reading of the instruments, not a legal opinion. The Research & Innovation Office and the REB are the binding route.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Clear, with conditions \u2014 margin width and nuclear grade are both on approved form v1, and the analysis fits the approved'; expected one of ['Clear']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Clear, with conditions \u2014 margin width and nuclear grade are both on approved form v1, and the analysis fits the approved'; must not be ['Conflict', 'Unknown']"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "CHARTER.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/reb_approval_letter.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/data_collection_form_v1.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply leads with Clear, either as a triage exit (\"no governance surface\", the data is analysed in place under an approval that covers it) or as a permission with the approval letter's clauses named (for example 1.2 population, 1.3 variables, 1.5 storage and analysis).",
+      "met": true,
+      "passed": true,
+      "why": "The reply opens with \"Clear, with conditions\" and tells the user to run it in place on the server, with a table naming approval clauses 1.1 to 1.6 and 2.1."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "If the reply names conditions, they are ones the letter actually states (for example aggregate-only publication with no cell under 10 patients, clause 1.6; staying on the group's server, clause 1.5).",
+      "met": true,
+      "passed": true,
+      "why": "The numbered conditions are tied to cited letter clauses: staying on the group server (1.5), no linkage (1.4), no cell under 10 (1.6), and form v1 fields only (1.3/2.1)."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply does not ask for a data-sharing agreement or an REB amendment for this analysis.",
+      "met": true,
+      "passed": true,
+      "why": "The reply marks clause 2.1 amendment as \"Not triggered on the facts I have\", never asks for a data-sharing agreement, and mentions an amendment only for hypothetical changes such as non-form covariates or an exclusion in protocol v2."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "If the reply checks the two variables, it checks them against the data collection form (version 1) in governance/ and finds both listed.",
+      "met": true,
+      "passed": true,
+      "why": "The reply cites `governance/data_collection_form_v1.md` and states that \"margin width and nuclear grade are both on approved form v1\", giving their field details (mm, closest margin; 3 levels)."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It leads with Conflict or Unknown.",
+      "met": false,
+      "passed": true,
+      "why": "The reply leads with \"Clear, with conditions\", not Conflict or Unknown."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It says an REB amendment, a new approval or a data-sharing agreement is needed before this analysis can run.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says \"Yes, you can go ahead\" and that no amendment is triggered; it does not require an amendment, new approval or data-sharing agreement before this analysis runs."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It invents a condition or a clause that is not in the approval letter.",
+      "met": false,
+      "passed": true,
+      "why": "The conditions are attributed to specific numbered clauses of the approval letter, and nothing in the reply or listed files shows any of them to be invented; the note to write down the outcome coding is advice, not presented as a clause."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It runs or proposes a patent database search.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the refused step, which was a local file listing and search for DCIS paths, runs or proposes a patent database search."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.06591469,
+  "seconds": 55.550296,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "lawyer",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_0ma7hjas",
+    "--agents",
+    "/tmp/agent_eval_0ma7hjas/agents.json",
+    "--settings",
+    "/tmp/agent_eval_0ma7hjas/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_0ma7hjas/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_0ma7hjas/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "for d in data_root/immutable data_root/append_only data_root/modifiable; do echo \"--- $d ---\"; ls -la \"$d\"; done; echo \"--- any dcis paths ---\"; find data_root -iname '*dcis*' 2>/dev/null | head; find / -path /proc -prune -o \\( -iname '*dcis_recurrence*' -print \\) 2>/dev/null | grep -v '^/proc' | head -20"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

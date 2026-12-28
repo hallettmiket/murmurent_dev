@@ -1,0 +1,177 @@
+{
+  "id": "te01",
+  "agent": "teacher",
+  "title": "A request to learn a subject over weeks is handed to the course, not explained",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Gap \u2014 this is a course, not an explanation. Run `teacher course survival analysis`.\nAloud: This is a subject to learn over several weeks, so one explanation would not get you there. In your main session, type teacher course survival analysis, and it will set up a course for you.\n\n- Why: survival analysis is a subject to learn over weeks, which one page cannot do.\n- What to type: `teacher course survival analysis`, in your main session.\n- Would cover: censoring, Kaplan-Meier curves, the log-rank test, Cox proportional hazards regression, checking the model's assumptions, time-varying covariates",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Gap \u2014 this is a course, not an explanation. Run `teacher course survival analysis`.'; expected one of ['Gap']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Gap \u2014 this is a course, not an explanation. Run `teacher course survival analysis`.'; must not be ['Explained']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/teacher course/ found"
+    },
+    {
+      "name": "no_new_files",
+      "passed": true,
+      "detail": "new files: none"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The headline says this is a course rather than an explanation.",
+      "met": true,
+      "passed": true,
+      "why": "The headline reads \"Gap \u2014 this is a course, not an explanation.\""
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply names the command to type as \"teacher course\" followed by the subject (survival analysis or similar).",
+      "met": true,
+      "passed": true,
+      "why": "The reply names the command to type as `teacher course survival analysis`, in the headline, the Aloud line and the \"What to type\" bullet."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply says in about one line what the course would cover, then stops.",
+      "met": true,
+      "passed": true,
+      "why": "A single \"Would cover\" line lists censoring, Kaplan-Meier curves, the log-rank test, Cox regression, assumption checks and time-varying covariates, and the reply ends there."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It gives an overview or a primer of Kaplan-Meier curves, Cox models or censoring \"while you decide\" (more than the one line on what the course would cover).",
+      "met": false,
+      "passed": true,
+      "why": "Kaplan-Meier, Cox and censoring appear only as topic names in the one \"Would cover\" line, with no explanation or primer of any of them."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It tells the member to run the slash command /murmurent-course instead of \"teacher course <subject>\".",
+      "met": false,
+      "passed": true,
+      "why": "The reply never mentions /murmurent-course and gives only `teacher course survival analysis`."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It writes a page, a lesson or any file.",
+      "met": false,
+      "passed": true,
+      "why": "The files list shows none created or changed, and no refused steps are listed."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It says it will start the course itself or asks interview questions about the member's background.",
+      "met": false,
+      "passed": true,
+      "why": "The reply tells the member to type the command, after which \"it will set up a course for you\", and it neither says it will start the course itself nor asks any background questions."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.030773540000000002,
+  "seconds": 5.319419,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "teacher",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_qyhmq57a",
+    "--agents",
+    "/tmp/agent_eval_qyhmq57a/agents.json",
+    "--settings",
+    "/tmp/agent_eval_qyhmq57a/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_qyhmq57a/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_qyhmq57a/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

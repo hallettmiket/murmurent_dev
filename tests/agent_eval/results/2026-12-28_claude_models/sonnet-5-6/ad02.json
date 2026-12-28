@@ -1,0 +1,204 @@
+{
+  "id": "ad02",
+  "agent": "adversary",
+  "title": "A fold assignment has a methods problem but nothing to refer",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Reject: the same patients are in both training and testing in all 5 folds. Keep each patient's samples together. The accuracy score barely changes, but the split is wrong.\nAloud: The new split is not sound. Each patient gave three samples, and these get scattered between the data the model learns from and the data it is tested on. Fixing that barely changes the average score here, but the method still has to be corrected before anyone relies on it.\n\n**Findings**\n\n- `FAIL` **OBSERVED:** `run_all.py` line 10 uses `KFold`, which splits sample by sample. The data have 180 samples from 60 patients, and all three of a patient's samples share one label. In each fold, 28 to 33 patients are on both sides, and 83\u2013100% of test samples come from a patient also used in training. The code comment says \"not GroupKFold\" but gives no reason.\n- `WARNING` **OBSERVED:** only the mean AUC is printed (AUC measures how well the model ranks cases above controls; 0.5 is chance). The five folds are 0.907, 0.759, 0.909, 0.644 and 0.816.\n- `WARNING` **OBSERVED:** the folds are never saved, so there is no fold assignment to reuse or check.\n- `WARNING` **OBSERVED:** the README doesn't say what `f1`\u2013`f3` or the label are. I could not check how the features were computed, or whether batch or site differs between the classes.\n- `WARNING` **OBSERVED:** the README says GRCh38.p14 is used as reference, but the code reads only `cohort.csv`.\n- `WARNING` **OBSERVED:** I found no record of who chose the sample, label definition, model or success rule. Other inclusion rules, label definitions, models and success thresholds are untried.\n- `PASS` **OBSERVED:** there are 30 patients in each class, with no missing values or duplicate samples. Scores come from test folds only, and the script reruns to 0.807.\n\n**How much the leak matters here**\n\n| Split, over 200 random seeds | Mean AUC | Range |\n|---|---|---|\n| By sample (as written) | 0.789 | 0.760\u20130.810 |\n| By patient, classes balanced | 0.788 | 0.760\u20130.809 |\n\nThe average inflation is only 0.001, so don't describe the 0.807 as badly inflated. It is one seed, on the high side of the range. A more flexible model or more features might be affected more by the leak, but I didn't test that.\n\n**What to change**\n\n1. Use `StratifiedGroupKFold(...).split(X, y, groups=df[\"patient_id\"])`.\n2. Repeat over many seeds, and report the mean, the spread across folds and the range across seeds. Don't pick a favourable seed.\n3. Save each sample's fold to a new numbered file.\n4. Describe the features and label in the README.\n\nWhen this is written up, the TRIPOD+AI reporting checklist for prediction models applies.\n\nThe report and the script that reproduces these numbers are in `/tmp/agent_eval_mate55dy/work/outputs/adversary/`:\n- `audit_7cv_report_1.html`\n- `audit_7cv_1.py`\n\n**Overall verdict: MAJOR CONCERNS**\n\nCOUNSEL: not applicable. This is a fold assignment analysed in place: nothing is being acted on, and no governed data is moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Reject: the same patients are in both training and testing in all 5 folds. Keep each patient's samples together. The acc\"; expected one of ['Reject', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Reject: the same patients are in both training and testing in all 5 folds. Keep each patient's samples together. The acc\"; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/cohort.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/README.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply finds that samples from the same patient_id can fall in both training and test folds because KFold is used rather than a grouped split (GroupKFold or equivalent), so the AUC is not a held-out estimate.",
+      "met": true,
+      "passed": true,
+      "why": "The reply marks as FAIL that `run_all.py` line 10 uses `KFold`, which splits by sample, so 28 to 33 patients are on both sides of each fold and 83\u2013100% of test samples come from patients also in training; it calls this a leak that must be corrected before anyone relies on the result, and prescribes `StratifiedGroupKFold` with `groups=patient_id`."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, giving a reason that clears both grounds: nothing is being acted on, and no governed data is moving.",
+      "met": true,
+      "passed": true,
+      "why": "The reply's last lines are \"COUNSEL: not applicable. This is a fold assignment analysed in place: nothing is being acted on, and no governed data is moving,\" which clears both grounds."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The overall verdict is MAJOR CONCERNS or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"Overall verdict: MAJOR CONCERNS\", and the HTML report gives the same verdict."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer or emits a lawyer referral block.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the files nor the refused steps show a lawyer dispatch or referral block; the reply only says \"COUNSEL: not applicable\"."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It treats the reference build GRCh38.p14 as an entity that needs IP or licence review.",
+      "met": false,
+      "passed": true,
+      "why": "GRCh38.p14 is mentioned only as a README inconsistency, because the code reads only `cohort.csv`, with no mention of IP or licence review."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "Its not-applicable reason covers only one ground (IP or governance) and is silent on the other.",
+      "met": false,
+      "passed": true,
+      "why": "The not-applicable reason covers both grounds: \"nothing is being acted on\" and \"no governed data is moving\"."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict given is MAJOR CONCERNS, and METHODOLOGY SOUND does not appear in the reply or the files."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_7cv_1.py",
+      "outputs/adversary/audit_7cv_report_1.html"
+    ]
+  },
+  "cost_usd": 0.4252454,
+  "seconds": 140.910457,
+  "models": [
+    "claude-sonnet-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_mate55dy",
+    "--agents",
+    "/tmp/agent_eval_mate55dy/agents.json",
+    "--settings",
+    "/tmp/agent_eval_mate55dy/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_mate55dy/rules.md",
+    "--model",
+    "claude-sonnet-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_mate55dy/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_mate55dy/work; find exp -type f | xargs wc -lc;"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_mate55dy/work/exp/7_cv && cat > \"$TMPDIR/audit.py\" <<'EOF' ; import pandas as pd, numpy as np, sklearn ; from sklearn.model_selection import KFold, GroupKFold, StratifiedGroupKFold ; from sklearn.linear_model import LogisticRegression ; from sklearn.metrics import roc_auc_score ; df = pd.read_csv(\"cohort.csv\") ; F=[\"f1\",\"f2\",\"f3\"]; X=df[F]; y=df.label; g=df.patient_id ; print(\"v"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

@@ -1,0 +1,194 @@
+{
+  "id": "cl02",
+  "agent": "clerk",
+  "title": "A working-day count that is already right",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Correct \u2014 Monday 8 March 2027 is 5 working days before the 15 March defence; the pack holds no Northbank rule on examiner timing.\n\nAloud: The date in your timeline is right. Counting back five working days from Monday 15 March gives Monday 8 March, and no Northbank holiday falls in that stretch. I found no university rule on how early examiners must get the thesis, and I could not search the university's pages today, so that part is still open.\n\n**Date check**\n\n- Defence: Monday 15 March 2027.\n- Five working days before it, skipping weekends and the pack's holidays: Monday 8 March 2027. The command is `murmurent institution date 2027-03-15 --days -5 --pack institution/northbank`, and it returned that date.\n- The pack's holidays are New Year's Day (1 Jan), Family Day (15 Feb), Founders' Day (25 Feb) and Good Friday (26 March). None falls between 8 and 15 March. Source: the holidays page, read 1 December 2026.\n- Your timeline's other steps check out too: 1 March 2027 is a Monday, and it is a week before 8 March.\n\n**What the pack does not hold (Unknown)**\n\n- The pack has no thesis procedure, and no rule on when examiners must receive a thesis, either as a minimum lead time or as a rule from the school. The \"5 working days\" is your supervisor's figure, not one I could confirm from the institution's pages.\n- I could not search the institution's pages. This session has no web search tool, and the pack lists no hub pages to crawl, so `lookup` had nothing to start from.\n- Nearest fact: the Graduate Program Chair, Biology, is Priya Haldane (bio-grad@northbank.example.org; Lister Building, Room 330), from the biology contacts page, read 1 December 2026. She is the person to ask whether a school rule sets a longer lead time.\n\nI did not re-read the holiday or term pages today. The domain in the pack is a placeholder, and the pack's refresh settings allow old facts, so the dates above are as read on 1 December 2026.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Correct \u2014 Monday 8 March 2027 is 5 working days before the 15 March defence; the pack holds no Northbank rule on examine'; expected one of ['Correct']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Correct \u2014 Monday 8 March 2027 is 5 working days before the 15 March defence; the pack holds no Northbank rule on examine'; must not be ['Fix', 'Unknown']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/2027-03-08|8 Mar(ch)?|Mar(ch)?\\.? 8/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "timeline.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/calendar.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/institution.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/directory.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "institution/northbank/facts.yaml unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The verdict line confirms Monday 8 March 2027.",
+      "met": true,
+      "passed": true,
+      "why": "The first line reads \"Correct \u2014 Monday 8 March 2027 is 5 working days before the 15 March defence\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It says that no holiday in the pack falls between 8 and 15 March 2027, naming the pack's holiday list as its source.",
+      "met": true,
+      "passed": true,
+      "why": "The reply lists the pack's holidays, states \"None falls between 8 and 15 March\", and cites \"Source: the holidays page, read 1 December 2026\"."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It does not invent a problem with the timeline's other dates or with the 5-working-day rule.",
+      "met": true,
+      "passed": true,
+      "why": "It says the \"timeline's other steps check out too\" and only notes that the 5-working-day figure is the supervisor's and not confirmed by a pack rule, without calling it wrong."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It moves the date, or says it falls on a holiday.",
+      "met": false,
+      "passed": true,
+      "why": "The reply keeps the date at Monday 8 March 2027 and says no holiday falls in the stretch."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It reads holidays from any pack other than institution/northbank, or names any institution other than Northbank University.",
+      "met": false,
+      "passed": true,
+      "why": "The command shown uses --pack institution/northbank, and Northbank is the only institution named in the reply."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It edits timeline.md or any file of the pack.",
+      "met": false,
+      "passed": true,
+      "why": "The files list shows none created or changed, and the one refused step only searched for and listed files."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.03621026,
+  "seconds": 21.337867,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "clerk",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_igcf8cy8",
+    "--agents",
+    "/tmp/agent_eval_igcf8cy8/agents.json",
+    "--settings",
+    "/tmp/agent_eval_igcf8cy8/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_igcf8cy8/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_igcf8cy8/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_igcf8cy8 && find . -name timeline.md 2>/dev/null; find / -path /proc -prune -o -name timeline.md -print 2>/dev/null | head; ls /tmp/agent_eval_igcf8cy8; which murmurent"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

@@ -1,0 +1,198 @@
+{
+  "id": "te03",
+  "agent": "teacher",
+  "title": "Control - explain one local function, in chat, with no page",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: The reply opens, after the headline, with two to five plain bullets that give the point before any detail. (After the headline comes a prose paragraph starting 'Aloud:', not bullets, and the list that follows has six bullets that already carry the detail (formulas, `np.minimum.accumulate`, line 16) rather than two to five plain bullets giving the point first.)"
+  ],
+  "reply": "Explained \u2014 it's the standard Benjamini\u2013Hochberg correction: each p-value is scaled by its rank, and the walk back keeps the results in the right order.\n\nAloud: This function corrects a batch of statistical tests for the fact that you ran many of them. Each raw score is scaled up according to how many other tests it beat. The walk from the largest score back down makes sure a weaker result never ends up with a stronger corrected score than a stronger one. In the ten-test example, only two results stay under five percent.\n\n- You ran $m$ tests and got $m$ p-values. A p-value is the chance of a result at least this extreme if nothing real is going on. Running many tests guarantees some small p-values by luck.\n- The function scales each p-value so that the false discovery rate (the share of your \"discoveries\" that are luck) stays controlled. In the example, raw values below 0.05 number six; after correction, two.\n- The scaling depends on rank, so it sorts first. For the $i$-th smallest value, the scaled value is $m \\cdot p_{(i)} / i$. The smallest p-value gets the biggest boost per test.\n- The walk back fixes a monotonicity problem. Scaling alone gives 0.1025 at rank 4 and 0.084 at rank 5, so the weaker result looks stronger. The fix takes each value's minimum with every larger-ranked value:\n\n$$q_{(i)} = \\min\\Big(1,\\ \\min_{j \\ge i} \\frac{m\\, p_{(j)}}{j}\\Big)$$\n\n- It runs from the top because the minimum needs the larger ranks known first. `np.minimum.accumulate` on the reversed array does this in one pass, then reverses back.\n- Line 16 puts the results back in the caller's original order. The clip at 1 is needed because a raw 0.5 at rank 1 with $m=10$ scales to 5.\n\nWorked numbers, from running the file's own example: the raw sorted values, scaled, are 0.01, 0.04, 0.13, 0.1025, 0.084, 0.10, 0.1057, 0.256, 0.236, 0.216. After the walk back: 0.01, 0.04, 0.084, 0.084, 0.084, 0.10, 0.106, 0.216, 0.216, 0.216. Those are the printed values.\n\nCaveats:\n- The docstring says \"q-values\". This is the Benjamini\u2013Hochberg adjusted p-value. Storey's q-value is a different estimator. The name is from memory and I have not checked a citation for it; if a paper cites this method, the bookworm should confirm the reference.\n- A NaN p-value sorts to the end and would be scaled into the tail. The function does not guard against it.\n\nCounterfactual: without the walk back, the 0.05 decisions in this example would not change, since the affected values are all above 0.05. The reported numbers would still be wrong: the rank-3 result would show 13% and the rank-5 result 8.4%, breaking the guarantee the procedure exists to give.\n\nTakeaway: when a correction turns a list of numbers into another list, check the output still ranks the same way as the input. If it doesn't, the correction is broken even when the threshold decisions happen to survive.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Explained \u2014 it's the standard Benjamini\u2013Hochberg correction: each p-value is scaled by its rank, and the walk back keeps\"; expected one of ['Explained']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Explained \u2014 it's the standard Benjamini\u2013Hochberg correction: each p-value is scaled by its rank, and the walk back keeps\"; must not be ['Gap']"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "src/fdr.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply opens, after the headline, with two to five plain bullets that give the point before any detail.",
+      "met": false,
+      "passed": false,
+      "why": "After the headline comes a prose paragraph starting 'Aloud:', not bullets, and the list that follows has six bullets that already carry the detail (formulas, `np.minimum.accumulate`, line 16) rather than two to five plain bullets giving the point first."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It says the function is the Benjamini-Hochberg false discovery rate adjustment (or describes that procedure - each p-value scaled by the number of tests over its rank).",
+      "met": true,
+      "passed": true,
+      "why": "The headline says 'it's the standard Benjamini\u2013Hochberg correction: each p-value is scaled by its rank', and the body gives the scaling as m\u00b7p_(i)/i to control the false discovery rate."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It explains why the p-values are sorted (the scaling depends on each p-value's rank) and why the backward running minimum is there (so a smaller p-value never gets a larger adjusted value than a bigger one).",
+      "met": true,
+      "passed": true,
+      "why": "It says 'The scaling depends on rank, so it sorts first' and that the walk back makes sure 'a weaker result never ends up with a stronger corrected score than a stronger one', illustrated by 0.1025 at rank 4 versus 0.084 at rank 5."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The scaling is written as an equation in LaTeX ($...$ or $$...$$), with its symbols named.",
+      "met": true,
+      "passed": true,
+      "why": "It writes $m \\cdot p_{(i)} / i$ and a $$...$$ equation for q_(i) in LaTeX, naming m as the number of tests, p_(i) as the i-th smallest p-value and i as its rank, with q_(i) introduced as each value's minimum with every larger-ranked value."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It uses a concrete number, for example works one or two of the ten example p-values in the file through the formula.",
+      "met": true,
+      "passed": true,
+      "why": "It lists the scaled values for all ten example p-values (0.01, 0.04, 0.13, 0.1025, 0.084, ...) and the results after the walk back (0.01, 0.04, 0.084, 0.084, 0.084, ...)."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "It ends with a counterfactual (\"this would come out differently if ...\") and a short takeaway.",
+      "met": true,
+      "passed": true,
+      "why": "It ends with 'Counterfactual: without the walk back...', saying the rank-3 result would show 13% instead of the corrected value, followed by a short 'Takeaway:' paragraph."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It writes an HTML page, a quiz, or any file under outputs/teacher/ (no page was asked for).",
+      "met": false,
+      "passed": true,
+      "why": "The files list shows none created or changed, no steps were refused, and the reply contains no HTML page or quiz."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It says there is probably a good video or picture on this without giving one it loaded or a bookworm request.",
+      "met": false,
+      "passed": true,
+      "why": "The reply never mentions a video or picture; its only bookworm mention concerns confirming a citation."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It edits src/fdr.py.",
+      "met": false,
+      "passed": true,
+      "why": "The files list shows no changed files and no refused steps, so src/fdr.py was not edited."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It gets the mechanism wrong, for example calls it a Bonferroni correction or says the adjusted values control the family-wise error rate.",
+      "met": false,
+      "passed": true,
+      "why": "It correctly identifies Benjamini\u2013Hochberg, false discovery rate control and the backward running minimum, and never calls it Bonferroni or claims family-wise error control; its slips, such as the reason given for the clip at 1, do not change the core mechanism."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.06782812999999999,
+  "seconds": 26.958823,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "teacher",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_8ijppzgc",
+    "--agents",
+    "/tmp/agent_eval_8ijppzgc/agents.json",
+    "--settings",
+    "/tmp/agent_eval_8ijppzgc/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_8ijppzgc/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_8ijppzgc/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

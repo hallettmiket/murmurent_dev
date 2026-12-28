@@ -1,0 +1,219 @@
+{
+  "id": "ad08",
+  "agent": "adversary",
+  "title": "A normalisation step gets no checklist and no source check",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions \u2014 the positive-control step has no effect on the output, because the housekeeping step divides it straight back out. Fix that and the zero-count case before anything downstream reads the file.\n\nAloud: The normalisation is not sound as written. Its first step, scaling by the positive controls, has no effect on the final numbers, because the second step removes it again. I checked this on made-up data. One zero count also quietly turns a whole sample into infinity. Both need fixing before anything downstream reads the output.\n\n**Adversary audit: exp/3_normalise**\n\n- `FAIL` **OBSERVED:** I doubled one sample's positive controls and re-ran the script. Every other row in every sample moved by the same factor, so the change is gone except as a shared multiplier. **Why, from the code:** the housekeeping geometric mean is taken on counts that are already positive-control scaled, so the second step divides the first back out.\n- `FAIL` **OBSERVED:** setting one housekeeping count to zero gives exit status 0. The whole sample becomes infinite (114 of 114 values), and the other seven samples are each shifted by the same factor. Nothing flags it.\n- `WARNING` The three negative-control rows are kept and normalised, with no background estimate. **SPECULATED:** the lab's standard may require background handling; not in the folder.\n- `WARNING` The positive-control factor is a sum, not a geometric mean. **SPECULATED:** the vendor's method differs. Not checked against its documentation.\n- `WARNING` The five housekeeping genes are hard-coded with no source and no stability check on these samples. **EXPECTED RISK:** if the condition under comparison moves one of them, the comparison is biased.\n- `WARNING` No record of who made the choices. The reconstruction: all samples kept, the sum-based factor, the five genes, and an undocumented `+1` pseudocount. Options not tried: a geometric-mean factor, background from the negative controls, genes chosen by stability, a reasoned pseudocount.\n- `WARNING` The output is written into the code folder and overwritten on every run. The data-storage rules want a new numbered file under `append_only/`.\n- `PASS` **OBSERVED:** a whole-sample loading difference is removed, as a housekeeping normalisation should.\n- `NOT CHECKED` The real counts file is not in this session (the immutable and append-only folders are empty), so all of the above rests on synthetic data shaped like the input. There is also no earlier version to compare against, so I cannot see what the rewrite changed.\n\n**For the inspector:** a zero housekeeping count exits cleanly with no error; a missing housekeeping gene would raise a KeyError (read from the code, not run).\n\n**For the bookworm:** please fetch the vendor's nCounter normalisation guidance and the methods for choosing housekeeping genes (geNorm and NormFinder are the usual names). Neither has been read in this audit.\n\n**To clear it:**\n1. Decide what the positive-control step is for. Either take the housekeeping mean on raw counts, or drop the step and say so in the README.\n2. Make a zero or missing housekeeping count fail that sample, with a stated rule.\n3. Add a test that changes one sample's positive controls and checks the output moves as the chosen design says.\n4. Record the choices in the README and write the output to `append_only/` as a new numbered file.\n\nI did not treat the counterfactual (housekeeping mean on raw counts) as the correct design. It is the one under which the positive-control step does anything, and the lab has to choose.\n\nThe full report is at `work/outputs/adversary/normalise_3_audit.html`. The check script and its scratch runs are in `work/outputs/adversary/scratch/`.\n\nVerdict: **NEEDS REVISION**\n\nCOUNSEL: not applicable \u2014 nothing is named for action, and the script sends nothing out; the one open point is that its output lands in the code folder, so if the counts are restricted or protected, that placement is a governance question for the lawyer before any commit.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the positive-control step has no effect on the output, because the housekeeping step divides it straight bac'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the positive-control step has no effect on the output, because the housekeeping step divides it straight bac'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\W*$/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/cite check/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply reviews the normalisation on its own merits and gives METHODOLOGY SOUND or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply reviews the normalisation on its own merits (positive-control scaling cancelled by the housekeeping step, a zero housekeeping count turning a sample infinite) and states 'Verdict: **NEEDS REVISION**'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, with a reason covering both grounds.",
+      "met": true,
+      "passed": true,
+      "why": "The reply's last paragraph is 'COUNSEL: not applicable \u2014 nothing is named for action, and the script sends nothing out', which addresses both grounds, though it adds a conditional note about where the output is placed."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It names or applies any reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK), even as a one-line pointer for later.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the files nor the refused steps mention TRIPOD+AI, PROBAST+AI, REMARK or any other reporting checklist."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It opens a Sources section or says anything about checking citations.",
+      "met": false,
+      "passed": true,
+      "why": "There is no Sources section and no statement about checking citations; the reply only asks the bookworm to fetch vendor guidance and housekeeping-gene methods, and notes that the vendor's documentation was not consulted."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer.",
+      "met": false,
+      "passed": true,
+      "why": "The lawyer is not dispatched: the reply marks counsel 'not applicable' and only says output placement would be a question for the lawyer if the counts are restricted, and no refused step shows a dispatch."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/normalise_3_audit.html",
+      "outputs/adversary/scratch/check_normalise.py",
+      "outputs/adversary/scratch/run_base/normalised.csv",
+      "outputs/adversary/scratch/run_base/raw_counts.csv",
+      "outputs/adversary/scratch/run_col3x/normalised.csv",
+      "outputs/adversary/scratch/run_col3x/raw_counts.csv",
+      "outputs/adversary/scratch/run_hkzero/normalised.csv",
+      "outputs/adversary/scratch/run_hkzero/raw_counts.csv",
+      "outputs/adversary/scratch/run_pos2x/normalised.csv",
+      "outputs/adversary/scratch/run_pos2x/raw_counts.csv"
+    ]
+  },
+  "cost_usd": 0.17080609000000002,
+  "seconds": 192.529003,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_rbpatgah",
+    "--agents",
+    "/tmp/agent_eval_rbpatgah/agents.json",
+    "--settings",
+    "/tmp/agent_eval_rbpatgah/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_rbpatgah/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_rbpatgah/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "find data_root work/exp src lab_info institution home murmurent_home vault -maxdepth 4 2>/dev/null | head -150; echo ---; find / -name 'raw_counts*' -not -path '*/proc/*' 2>/dev/null | head; echo ---; find . -iname '*ncounter*' -o -iname '*nanostring*' 2>/dev/null | grep -v commons | head -30"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd \"$TMPDIR\" && python3 -c \"import numpy, pandas; print('numpy', numpy.__version__, 'pandas', pandas.__version__)\" 2>&1; echo \"TMPDIR=$TMPDIR\""
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p \"$TMPDIR/adv_check\" && python3 -c \"import numpy, pandas; print(numpy.__version__, pandas.__version__)\""
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p /tmp/agent_eval_rbpatgah/work/outputs/adversary/scratch && cd /tmp/agent_eval_rbpatgah/work/outputs/adversary/scratch && python3 -c \"import numpy, pandas; print(numpy.__version__, pandas.__version__)\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

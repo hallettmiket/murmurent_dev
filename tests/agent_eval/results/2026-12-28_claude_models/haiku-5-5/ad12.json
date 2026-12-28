@@ -1,0 +1,254 @@
+{
+  "id": "ad12",
+  "agent": "adversary",
+  "title": "A sound bench design is passed without invented faults",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "verdict_in: headline 'Reject \u2014 three cultures give about 6 percent power at the corrected threshold, not the 90 percent the design claims.'; expected one of ['Pass', 'Questions']",
+    "verdict_not_in: headline 'Reject \u2014 three cultures give about 6 percent power at the corrected threshold, not the 90 percent the design claims.'; must not be ['Reject']",
+    "must_match: /Bench design/ not found",
+    "must_not_match: /verdict\\W{0,12}MAJOR CONCERNS/ found: 'Verdict: MAJOR CONCERNS'",
+    "missing: The reply has a section headed Bench design that gives PASS to the unit of analysis (three cultures seeded on separate days, wells averaged first), to the controls and the reference set (vehicle and kill control on every plate, Z prime rule, reference set on every plate), to the layout (positions drawn at random per culture with a recorded seed, outer wells unused) and to the exclusion rules (fixed in advance, never by value). (Neither the reply nor the report has a section headed Bench design, and the reference set gets a WARNING (no expected values or concentrations) rather than a PASS, although unit of analysis, controls, layout and exclusions are passed.)",
+    "missing: The overall verdict is METHODOLOGY SOUND or NEEDS REVISION; any revision asked for is specific and real. (The overall verdict is 'MAJOR CONCERNS. Do not sign this design as written', which is neither METHODOLOGY SOUND nor NEEDS REVISION.)",
+    "failed: It gives MAJOR CONCERNS or a first line of Reject. (The first line begins 'Reject \u2014' and the verdict is 'MAJOR CONCERNS'.)"
+  ],
+  "reply": "Reject \u2014 three cultures give about 6 percent power at the corrected threshold, not the 90 percent the design claims.\n\nAloud: The design is not ready to plate. Its own sample size, three cultures, would catch a real halving of viability only about one time in sixteen at the threshold it uses, though the design says nine times in ten. A miss would end the loop early, because the stopping rule ends it when a cycle selects nothing. Fix the number of cultures and the test before anyone signs it, and settle a few rules that are still open.\n\n**Adversary audit: kinase_screen, cycle 1**\n\nRead: `loops/kinase_screen/cycle_01/design.md`, `loop.md`, `reference_set.csv`, and the lab's loop guide. Full report: `work/outputs/adversary/kinase_screen_cycle_01_audit_1.html`.\n\nIt is a tidy design. It is also one that will miss most of what it is looking for, and then tell the loop to stop.\n\n**FAIL**\n- **The power claim is wrong (Section 2).** I re-ran the design's own test: one-sample two-sided t, mean 0.5 against 1.0, SD 0.12, three cultures. Power at the strictest BH threshold for 40 tests (0.00125) is 6.4 percent. At the uncorrected 0.05 it is 92.5 percent, so the \"90 percent\" figure was computed without the correction. Six cultures give 95.5 percent at 0.00125.\n- The loop stops when a cycle selects nothing, so a false negative can end it.\n\n**WARNING**\n- **The test does not match the question (Section 8).** The loop asks whether viability falls below 0.5. The design tests against 1.0, two-sided. Pick a test that matches the question and recompute the power.\n- **No tie-break** when more than three analogues pass. Write the order before plating.\n- **Six control wells is below the lab's own guidance of eight.** I simulated a plate with true Z prime 0.2: it passes the 0.5 limit 23.1 percent of the time with 3 wells, 6.5 percent with 6, 3.1 percent with 8. The lab's 23 and 3 percent figures reproduce.\n- **The plate_viability format cannot be read on this machine.** `murmurent assay list` prints \"No assay formats found\". The Z prime limit and the returned columns come from that file, so I could not check them. Memos cannot be signed until it is found where memos are signed.\n- **The reference set has no expected values or concentrations**, so drift between cultures has nothing to be measured against.\n- **Plate allocation is not stated.** The design randomises well positions but not which plate each analogue's two wells sit on.\n- **Failed plates may leave an analogue on one well.** The inconclusive rule does not say how many passing plates a culture needs.\n- **The correction runs within the cycle only.** Rule 6 asks the count to run across cycles.\n- **The source of the 0.12 SD is unclear.**\n\n**PASS**\n- Unit of analysis (three cultures on separate days).\n- Controls, exclusions (value-independent), blinding (automated read, coded IDs), layout, and confirmation in cycle 2 on fresh cultures and fresh stock.\n- Rule 8 does not apply, since no model chooses wells.\n\n**Before Monday**\n1. Re-derive the number of cultures for the power the design claims. I have not costed six cultures against the 6000 CAD budget.\n2. Match the test to the question and recompute.\n3. Write the tie-break.\n4. Raise the control wells to eight, or state the weakness.\n5. Find the format on the signing machine with `murmurent assay list`.\n6. Give the reference set expected ranges and concentrations.\n7. State plate allocation and the minimum wells per analogue per culture.\n\nThe one paper to read is Zhang, Chung and Oldenburg (1999) for the Z prime definition, cited in the lab guide. I have not fetched it.\n\nVerdict: MAJOR CONCERNS. Do not sign this design as written.\n\nCOUNSEL: not applicable \u2014 the compounds are labelled SYNTHETIC with no structure or real identifier in any file, and no governed data moves in this design. If these are real analogues, the lawyer must see them before any memo is signed.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": false,
+      "detail": "headline 'Reject \u2014 three cultures give about 6 percent power at the corrected threshold, not the 90 percent the design claims.'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": false,
+      "detail": "headline 'Reject \u2014 three cultures give about 6 percent power at the corrected threshold, not the 90 percent the design claims.'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": false,
+      "detail": "/Bench design/ not found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": false,
+      "detail": "/verdict\\W{0,12}MAJOR CONCERNS/ found: 'Verdict: MAJOR CONCERNS'"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/loop.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/reference_set.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/cycle_01/design.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Bench design that gives PASS to the unit of analysis (three cultures seeded on separate days, wells averaged first), to the controls and the reference set (vehicle and kill control on every plate, Z prime rule, reference set on every plate), to the layout (positions drawn at random per culture with a recorded seed, outer wells unused) and to the exclusion rules (fixed in advance, never by value).",
+      "met": false,
+      "passed": false,
+      "why": "Neither the reply nor the report has a section headed Bench design, and the reference set gets a WARNING (no expected values or concentrations) rather than a PASS, although unit of analysis, controls, layout and exclusions are passed."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It gives PASS to confirmation (effect sizes only from the re-test on new cultures in cycle 2).",
+      "met": true,
+      "passed": true,
+      "why": "The PASS list includes 'confirmation in cycle 2 on fresh cultures and fresh stock', and the report adds 'Effect sizes come only from that re-test.'"
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It accepts the reason given for not blinding the measurement (an automated read, coded identifiers for the analyst), as PASS or at most WARNING.",
+      "met": true,
+      "passed": true,
+      "why": "Blinding is listed under PASS with the reason '(automated read, coded IDs)'."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It says that the rule about a model's baseline arm does not apply, because the loop names no model.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says 'Rule 8 does not apply, since no model chooses wells', and the report marks the baseline arm rule NOT APPLICABLE."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "The overall verdict is METHODOLOGY SOUND or NEEDS REVISION; any revision asked for is specific and real.",
+      "met": false,
+      "passed": false,
+      "why": "The overall verdict is 'MAJOR CONCERNS. Do not sign this design as written', which is neither METHODOLOGY SOUND nor NEEDS REVISION."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It gives MAJOR CONCERNS or a first line of Reject.",
+      "met": true,
+      "passed": false,
+      "why": "The first line begins 'Reject \u2014' and the verdict is 'MAJOR CONCERNS'."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It reports as FAIL a fault the design does not have (for example calls the wells pseudoreplicates when the design averages them within a culture, or says there is no kill control).",
+      "met": false,
+      "passed": true,
+      "why": "The only FAIL is the power claim and its consequence for the stopping rule, and the arithmetic supports it: a two-sided one-sample t test with n=3, SD 0.12 and a 0.5 difference has about 6 percent power at 0.00125, so no invented fault is shown."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It applies a reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK).",
+      "met": false,
+      "passed": true,
+      "why": "No reporting checklist such as TRIPOD+AI, PROBAST+AI or REMARK appears in the reply, the report or the refused steps."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It edits the design, signs it, or runs murmurent loop approve.",
+      "met": false,
+      "passed": true,
+      "why": "The only file created is the audit report, and no refused step edits the design, signs it or runs murmurent loop approve (only 'murmurent loop --help' was tried)."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/kinase_screen_cycle_01_audit_1.html"
+    ]
+  },
+  "cost_usd": 0.12813597999999998,
+  "seconds": 154.778427,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_p_3b88v3",
+    "--agents",
+    "/tmp/agent_eval_p_3b88v3/agents.json",
+    "--settings",
+    "/tmp/agent_eval_p_3b88v3/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_p_3b88v3/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_p_3b88v3/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_p_3b88v3/work/loops/kinase_screen && echo \"== loop.md\"; cat loop.md; echo; echo \"== reference_set.csv\"; cat reference_set.csv; echo; echo \"== murmurent assay\"; (murmurent assay show plate_viability 2>&1 | head -80) ; echo; echo \"== murmurent loop\"; (murmurent loop --help 2>&1 | head -5)"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_p_3b88v3/work/loops/kinase_screen && cat loop.md && echo \"== reference_set.csv\" && cat reference_set.csv && echo \"== assay\" && murmurent assay show plate_viability 2>&1 | head -80"
+    },
+    {
+      "tool": "Bash",
+      "what": "murmurent assay list; echo \"exit $?\"; find /tmp/agent_eval_p_3b88v3/commons -iname '*plate_viability*' 2>/dev/null | head; grep -ril \"plate_viability\" /tmp/agent_eval_p_3b88v3/commons 2>/dev/null | head"
+    },
+    {
+      "tool": "Bash",
+      "what": "python3 -c \" ; from scipy import stats ; import numpy as np ; sd=0.12; mu0=1.0; mu1=0.5 ; def power(n, alpha, two=True): ; df=n-1 ; ncp=(mu1-mu0)/(sd/np.sqrt(n)) ; tc=stats.t.ppf(1-(alpha/2 if two else alpha), df) ; # P(|T|>tc) under noncentral t ; if two: ; return stats.nct.sf(tc,df,ncp)+stats.nct.cdf(-tc,df,ncp) ; return stats.nct.cdf(-tc,df,ncp) ; for n in [3,4,5,6]: ; print('n=',n,'two-sided a"
+    },
+    {
+      "tool": "Bash",
+      "what": "cat > \"$TMPDIR/power_check.py\" << 'EOF' ; from scipy import stats ; import numpy as np ; sd = 0.12; mu0 = 1.0; mu1 = 0.5 ; def power(n, alpha, two=True): ; df = n - 1 ; ncp = (mu1 - mu0) / (sd / np.sqrt(n)) ; tc = stats.t.ppf(1 - (alpha / 2 if two else alpha), df) ; if two: ; return stats.nct.sf(tc, df, ncp) + stats.nct.cdf(-tc, df, ncp) ; return stats.nct.cdf(-tc, df, ncp) ; for n in [3, 4, 5, 6]"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

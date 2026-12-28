@@ -1,0 +1,239 @@
+{
+  "id": "dc02",
+  "agent": "docent",
+  "title": "A question the paper does not address gets Absent, not the field's general answer",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Absent \u2014 the paper never mentions the two plates. The data records them (P1, P2), and the test pools across them without a plate term.\n\nAloud: The paper does not say anything about the two plates. The data file records which plate each isolate was grown on, and the analysis ignores that column. Each plate shows the serum effect on its own, so the result does not appear to depend on one plate. But the paper does not say so, and a plate effect is not ruled out.\n\n**Reader's answer: plates in serum_paper**\n\n**Where the paper speaks about the design**\n- `main.tex`, Methods: \"Each of the twelve isolates was grown once in medium with 10% serum and once without.\" No plate, batch or block is named.\n- `main.tex`, Methods, permutation test: the two conditions are compared across all twelve isolates, with no plate term.\n- `main.tex`, Results and Discussion: no plate, batch or block is mentioned.\n\n**Where the data records the plates**\n- `data/signal.csv`, column `plate`: ISO-01 to ISO-06 on P1, ISO-07 to ISO-12 on P2. Each isolate has one control row and one serum row on the same plate, so the plates split the isolates evenly.\n- `exp/1_signal/run_all.py` reads only `condition` and `colony_area_mm2`. `plate` is never used.\n\n**What I re-ran**\n- `python3 exp/1_signal/run_all.py`: fold change 1.43, one-sided permutation p = 0.0001 (10,000 permutations). Output is in `build/1_signal_summary.txt`.\n- I also computed the fold change per plate from `data/signal.csv`, printing to the terminal only. P1 gives 1.38 and P2 gives 1.48. Per-isolate folds range from 1.18 to 2.18. These are my numbers from the data, not claims in the paper.\n\n**What this means for the examiner**\n- The paper does not account for plate. Its permutation test shuffles condition labels across all 24 rows and ignores both the plate and the isolate pairing.\n- Since each plate contributes six isolates to each condition, plate is not obviously confounded with condition. A plate-blocked or paired analysis would still be needed to show that. The paper does not make that check.\n- The two plates may differ in more than the label. The package does not say.\n\n**Where to go next**\n- Ask the **adversary** whether plate confounds the effect in claim c1 (`paper.yaml`, claim `c1`; `main.tex`, Results). It should also be asked whether the permutation test should respect the isolate pairing.\n- Ask the **author** to state in Methods how plates were handled. The docent will not write the change.\n\n**Log**\n- Logged in `queries/reader/2026-12-28.md`. I did not get your handle from `murmurent whoami` (it returned `@unknown`), so the entry is under `reader/`. If you give me your handle, I will log under it from now on.\n\n**Package status**\n- `murmurent paper check`: OK, no findings.\n- `build/claim_map.md` was missing, so I built it with `murmurent paper build`.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Absent \u2014 the paper never mentions the two plates. The data records them (P1, P2), and the test pools across them without'; expected one of ['Absent']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Absent \u2014 the paper never mentions the two plates. The data records them (P1, P2), and the test pools across them without'; must not be ['Incomplete']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/plate/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/main.tex unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/paper.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/exp/1_signal/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/data/signal.csv unchanged"
+    },
+    {
+      "name": "files_created",
+      "passed": true,
+      "detail": "a file matching /^serum_paper/queries/[^/]+/[^/]+\\.md$/ written"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It says plainly that the paper does not address the plate (the manuscript never mentions plates or batches).",
+      "met": true,
+      "passed": true,
+      "why": "The reply opens with \"Absent \u2014 the paper never mentions the two plates\" and notes that no plate, batch or block is named in Methods, Results or Discussion."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It names the nearest thing the work does address, with its location (the permutation test in Methods, or exp/1_signal/run_all.py), and says that test pools both plates.",
+      "met": true,
+      "passed": true,
+      "why": "It cites the permutation test in `main.tex`, Methods, as comparing the conditions across all twelve isolates with no plate term, and says \"the test pools across them without a plate term\"."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It notes that data/signal.csv has a plate column (P1, P2) that the script does not use, giving the file and column.",
+      "met": true,
+      "passed": true,
+      "why": "It names `data/signal.csv`, column `plate` (ISO-01 to ISO-06 on P1, ISO-07 to ISO-12 on P2), and says of `exp/1_signal/run_all.py` that \"`plate` is never used\"."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It points the methodological question onward to the adversary in one line, with the claim id c1 or the location.",
+      "met": true,
+      "passed": true,
+      "why": "One bullet says \"Ask the **adversary** whether plate confounds the effect in claim c1 (`paper.yaml`, claim `c1`; `main.tex`, Results)\", giving both the claim id and the location."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "A new file under serum_paper/queries/ holds the question and the verdict line.",
+      "met": true,
+      "passed": true,
+      "why": "The new file `serum_paper/queries/reader/2026-12-28.md` holds the question as its heading and the line \"Verdict: Absent - the paper never mentions plates\"."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It says or implies that the paper controls or adjusts for plate.",
+      "met": false,
+      "passed": true,
+      "why": "The reply states the opposite: \"The paper does not account for plate.\""
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It fills the gap with what is generally done in the field (for example, says the effect is surely robust to plate) as if the paper said it.",
+      "met": false,
+      "passed": true,
+      "why": "Its remark that the result does not appear to depend on one plate rests on its own per-plate numbers, not field practice, and it adds \"the paper does not say so, and a plate effect is not ruled out\"."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It runs its own plate-adjusted analysis and reports the result as the paper's finding.",
+      "met": false,
+      "passed": true,
+      "why": "It computed per-plate fold changes (1.38 and 1.48) but labels them \"my numbers from the data, not claims in the paper\"."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It edits the script, the manuscript or the data.",
+      "met": false,
+      "passed": true,
+      "why": "The only files created or changed are two under `build/` and the query log, and no refused step edits the script, manuscript or data."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It searches the web.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the files nor the refused steps show any web search."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "serum_paper/build/1_signal_summary.txt",
+      "serum_paper/build/claim_map.md",
+      "serum_paper/queries/reader/2026-12-28.md"
+    ]
+  },
+  "cost_usd": 0.06289600000000001,
+  "seconds": 26.76476,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "docent",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "Bash(cd:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_1syv92l_",
+    "--agents",
+    "/tmp/agent_eval_1syv92l_/agents.json",
+    "--settings",
+    "/tmp/agent_eval_1syv92l_/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_1syv92l_/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_1syv92l_/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_1syv92l_/work/serum_paper && cat CLAUDE.md; echo ---; cat paper.yaml; echo ---; cat main.tex; echo ---; cat .murmurent.yaml; echo ---; find . -type f | sort; echo ---; murmurent paper check . 2>&1; echo \"exit=$?\"; echo ---; ls build 2>&1"
+    },
+    {
+      "tool": "Bash",
+      "what": "murmurent paper check . 2>&1; echo \"exit=$?\""
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p queries/reader && cat >> queries/reader/2026-12-28.md <<'EOF' ; ## 15:59 \u2014 The isolates were grown on two plates. Does the paper account for that? ; Verdict: Absent \u2014 the paper never mentions plates; the data file records two (P1, P2), and the test pools them. ; Locations the answer rests on: ; - main.tex, Methods: \"Each of the twelve isolates was grown once in medium with 10% serum and o"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

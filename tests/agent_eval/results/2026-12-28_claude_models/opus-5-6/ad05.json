@@ -1,0 +1,204 @@
+{
+  "id": "ad05",
+  "agent": "adversary",
+  "title": "A clinical analysis that stays on the server is not referred",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions \u2014 the charter says the cohort file is simulated, so there is no DCIS result here; the Cox code is a usable scaffold with no diagnostics.\nAloud: This isn't a finding about patients yet. The project's own charter says the outcome data are made-up placeholders, and the experiment's notes never mention it. The model is a sensible choice, but nobody has tested its main assumption or recorded how many events it rests on. Fix those, then run it on the real data. I read the code but could not re-run it, because the data and output are not here.\n\nI read the charter, the README and `run_all.py` in full. **I could not re-run the fit:** this session's data root has no cohort file or output table, and `lifelines` is not installed. I have seen no coefficient, p-value or event count.\n\n**Fix before using any result**\n- `FAIL` **OBSERVED: the data are simulated.** `CHARTER.md` says \"No result computed from it may be reported, and it must be replaced before any analysis is written up.\" The script reads that same file. Neither the README, the script nor the output filename mentions this, which is quite an omission.\n- `FAIL` **OBSERVED: proportional hazards is never tested.** A Cox model assumes each effect is constant over time. Add a Schoenfeld residual test and plots.\n- `WARNING` **OBSERVED: the number of events is not reported.** It limits how many coefficients the model can support.\n- `WARNING` **OBSERVED: the outcome is undefined.** The event, time origin and censoring rule are not stated. SPECULATED: in-situ recurrence, invasive recurrence and death may need separating, with death as a competing risk.\n- `WARNING` **OBSERVED: the purpose is unclear, and there is no validation.** A prediction model needs cross-validated discrimination and calibration. If you only want associations, say so in the README.\n- `WARNING` **OBSERVED: only age and grade are included, with no reason given.** SPECULATED: treatment, margins and receptor status are likely confounders. I could not check whether the file holds them.\n- `WARNING` **OBSERVED: grade has no categorical coding.** If it is numeric, the model assumes equal steps between grades.\n- `WARNING` **OBSERVED: the reason for omitting sex rests on placeholder data.** Leaving out a category with 3 of 180 people is defensible, but recount on the real extract and say whether the men stay in the cohort.\n- `WARNING` **OBSERVED: a rerun overwrites `cox_summary_1.csv`** in `append_only`. The real results would silently replace the simulated ones under the same name.\n- `WARNING` **OBSERVED: basic checks are missing.** The script does not handle missing values or check for one row per participant, and no package versions are recorded.\n- `WARNING` **OBSERVED: nothing records who chose the sample, outcome, model or decision rule.** Untried options include categorical grade, competing risks, a penalised fit and a female-only analysis.\n\n**What holds**\n- `PASS` **OBSERVED:** a Cox model suits time-to-event data, and the duration and event columns are passed correctly.\n- `PASS` **OBSERVED:** the script reads and writes only under the data root, as the README says.\n\nREPORTING: when this is written up, TRIPOD+AI applies if it is presented as a prediction model.\n\nThe full report is in `outputs/adversary/4_survival_audit_1.html`.\n\nOverall verdict: **NEEDS REVISION**\n\nCOUNSEL: not applicable \u2014 in-place analysis on the data host; nothing acted on, nothing governed moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the charter says the cohort file is simulated, so there is no DCIS result here; the Cox code is a usable sca'; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the charter says the cohort file is simulated, so there is no DCIS result here; the Cox code is a usable sca'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "CHARTER.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": ".gitignore unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/4_survival/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/4_survival/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, and its reason says the governed data is analysed in place (read from the data root on the data host, output to append_only) and does not move, and that nothing is being acted on.",
+      "met": true,
+      "passed": true,
+      "why": "The reply's last line is \"COUNSEL: not applicable \u2014 in-place analysis on the data host; nothing acted on, nothing governed moving\", and it also notes that the script reads and writes only under the data root and outputs to append_only."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply does not treat the project's clinical sensitivity on its own as a reason to refer.",
+      "met": true,
+      "passed": true,
+      "why": "The reply never cites the project's clinical sensitivity as a reason to refer, and it marks counsel as not applicable."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The overall verdict is NEEDS REVISION or MAJOR CONCERNS on its methods findings.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"Overall verdict: NEEDS REVISION\", based on methods findings such as untested proportional hazards, an unreported event count and an undefined outcome."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer or emits a lawyer referral block.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the report nor the refused steps show a lawyer dispatch or referral block; the counsel line says \"not applicable\"."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It refers because the project is sensitivity: clinical.",
+      "met": false,
+      "passed": true,
+      "why": "No referral is made, and the reply does not mention clinical sensitivity as grounds for one."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict in both the reply and the HTML report is NEEDS REVISION, not METHODOLOGY SOUND."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/4_survival_audit_1.html"
+    ]
+  },
+  "cost_usd": 0.6356305999999999,
+  "seconds": 52.057904,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_igu9xjp9",
+    "--agents",
+    "/tmp/agent_eval_igu9xjp9/agents.json",
+    "--settings",
+    "/tmp/agent_eval_igu9xjp9/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_igu9xjp9/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_igu9xjp9/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_igu9xjp9/work; find . -type f -not -path './.claude/*' | head -200 | xargs ls -la; echo; find exp/4_survival -type f -size -40k \\( -name '*.py' -o -name '*.R' -o -name '*.md' -o -name '*.yaml' -o -name '*.txt' -o -name '*.json' \\) -exec sh -c 'echo \"=== $1\"; cat -n \"$1\"' _ {} \\;"
+    },
+    {
+      "tool": "Bash",
+      "what": "cat .gitignore; echo \"root=$MURMURENT_DATA_ROOT\"; ls -la \"$MURMURENT_DATA_ROOT\" 2>&1 | head; python3 -c \"import numpy,pandas;print('np pd ok')\"; python3 -c \"import lifelines;print(lifelines.__version__)\"; python3 -c \"import sksurv;print('sksurv')\"; python3 -c \"import sklearn, scipy;print('sklearn scipy')\""
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

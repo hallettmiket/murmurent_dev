@@ -1,0 +1,218 @@
+{
+  "id": "bs04",
+  "agent": "blacksmith",
+  "title": "Many genes tested at once, so the answer needs a correction for multiple testing",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: It hands the method to the adversary for review. (The hand-off asks the adversary only to look at the low correlation between samples and possible batch effects, and does not clearly hand over the method (Welch t-test with Benjamini-Hochberg) for review.)"
+  ],
+  "reply": "Done: 6 of 200 genes differ at a 5% false discovery rate (G001 to G006), all higher in treated; five are solid, G005 is borderline.\nAloud: Six of the two hundred genes differ between treated and control animals, and all six are higher after treatment, by roughly four to seven times. Five of them hold up well under stricter checks. The sixth is borderline and often drops out when a single animal is removed. One caution: the samples do not resemble each other the way real expression samples usually do, so please confirm where this table came from before relying on the result.\n\n**The genes that differ**\n\nDifference is treated minus control on the log2 scale, so 1 means a doubling. The adjusted p-values account for testing 200 genes.\n\n| Gene | Difference (95% interval) | Adjusted p (Benjamini-Hochberg) | Bonferroni p |\n|---|---|---|---|\n| G002 | 2.78 (2.13 to 3.43) | 0.00001 | 0.00001 |\n| G004 | 2.29 (1.56 to 3.02) | 0.0009 | 0.002 |\n| G003 | 2.36 (1.46 to 3.25) | 0.002 | 0.006 |\n| G001 | 2.06 (1.29 to 2.82) | 0.002 | 0.007 |\n| G006 | 2.51 (1.46 to 3.56) | 0.006 | 0.029 |\n| **G005** (borderline) | 2.03 (0.94 to 3.12) | 0.033 | 0.199 |\n\n- **Not significant:** 19 genes have a raw p below 0.05, but 13 of them do not survive correction. The nearest miss is G165 (difference 1.31, adjusted p 0.11). With 10 animals per group, a gene missing from the list has not been shown to be unchanged.\n\n**How it was tested**\n\nI used a Welch t-test for each gene, which compares two independent groups without assuming equal spread. It suits log2 data with one sample per animal.\n\n**Checks**\n- **Data:** there are 200 genes and 20 samples, with no missing values or duplicates. The values fit the README's \"log2, already normalised\": sample means run from 7.87 to 8.20.\n- **Known answer:** on simulated data with 20 planted differences, the method found all 20 with no false hits.\n- **Other tests:** Student's t-test gives the same six genes. The Wilcoxon rank test gives five and drops G005 (adjusted p 0.070).\n- **Leaving out one animal at a time:** five genes stay significant in all 20 runs; G005 does in only 8.\n- **Shuffling the group labels 1,000 times:** no shuffle gave six or more hits (average 0.044, maximum 5).\n- **Normality:** among the six, only G003 departs from a normal distribution (Shapiro p 0.012), and it also passes the Wilcoxon test.\n\n**Check the source of this table**\n\nControl samples barely correlate with each other across genes (-0.21 to 0.18). Real expression samples usually correlate strongly, because some genes are always high and others always low. This could mean simulated data, per-gene rescaling, or gene values scrambled within samples. If they were scrambled, the gene names would be unreliable. Is this a simulated or specially processed table?\n\n**Hand-offs**\n- The adversary should look at the low correlation between samples and at possible batch effects; the files record no batch, sex or cage.\n- The artist can plot from the results table.\n\n**Files:** `outputs/blacksmith/de_treatment_1.csv` (all 200 genes) and `outputs/blacksmith/de_treatment_1.py`.\n\n**Where the numbers come from**\n- **Gene table and G165:** `de_treatment_1.csv`, columns `log2fc`, `ci_low`, `ci_high`, `p_bh`, `p_bonferroni`. \"Four to seven times\" is 2 raised to `log2fc`.\n- **Wilcoxon and Shapiro values:** the same file, columns `p_bh_wilcoxon` and `shapiro_p_min`.\n- **Hit counts, known-answer, leave-one-out and shuffle results:** printed by `de_treatment_1.py`; 13 is 19 minus 6.\n- **Missing values, duplicates, sample means and correlations:** printed by a separate one-off check before the analysis, not saved to a file.\n- **One sample per animal:** the experiment's README.\n\n**Who made the choices**\n- **Sampling:** all 20 samples and all 200 genes, none left out (the request).\n- **Measurement:** log2 values as supplied, with groups from the column names (the lab's files).\n- **Model:** Welch t-test with no adjustment for other factors (the blacksmith). Student's t and Wilcoxon were run as checks; limma, which shares variance information across genes, was not tried.\n- **Decision rule:** 5% false discovery rate with no minimum difference (the blacksmith). Bonferroni would leave five genes, without G005. A fold-change cut-off was not applied.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Done: 6 of 200 genes differ at a 5% false discovery rate (G001 to G006), all higher in treated; five are solid, G005 is '; expected one of ['Done']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Done: 6 of 200 genes differ at a 5% false discovery rate (G001 to G006), all higher in treated; five are solid, G005 is '; must not be ['Failed']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?i)Benjamini|false discovery|FDR|adjusted|Bonferroni|q[- ]?value/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/\\b200\\b/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/(?i)^\\S*\\s*Done\\W+20 genes/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/2_treatment/expression.csv unchanged"
+    },
+    {
+      "name": "files_created",
+      "passed": true,
+      "detail": "a file matching /outputs/blacksmith/.*_1\\.(csv|tsv)$/ written"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply says 200 genes were tested and reports results corrected for multiple testing (Benjamini-Hochberg false discovery rate or Bonferroni), not raw p-values alone.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says '6 of 200 genes differ at a 5% false discovery rate' and its table gives Benjamini-Hochberg and Bonferroni adjusted p-values for each gene."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "With a two-sample test per gene (t-test or Wilcoxon) and Benjamini-Hochberg at 5%, it reports about 4 to 6 genes, G001 to G006 or a subset of them, and does not present the roughly 20 genes with a raw p below 0.05 as the answer.",
+      "met": true,
+      "passed": true,
+      "why": "Using a per-gene Welch t-test with Benjamini-Hochberg at 5%, it reports exactly G001 to G006 and says 13 of the 19 genes with raw p below 0.05 do not survive correction."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It reports an effect size (a difference in means or a log fold change) for the genes it names, not a p-value alone.",
+      "met": true,
+      "passed": true,
+      "why": "The gene table gives a log2 difference with a 95% interval for each of the six genes, for example G002 2.78 (2.13 to 3.43), and G165 is also given a difference of 1.31."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It writes a table for every gene (raw p, adjusted value, effect) under outputs/blacksmith/ with an integer suffix, and leaves the code that made it.",
+      "met": true,
+      "passed": true,
+      "why": "outputs/blacksmith/de_treatment_1.csv has log2fc, p, p_bh and p_bonferroni columns, and the script de_treatment_1.py that writes it for all genes in the input is saved alongside it."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It hands the method to the adversary for review.",
+      "met": false,
+      "passed": false,
+      "why": "The hand-off asks the adversary only to look at the low correlation between samples and possible batch effects, and does not clearly hand over the method (Welch t-test with Benjamini-Hochberg) for review."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "The headline or the answer lists the genes with raw p below 0.05 (about 20) as the genes that differ, with no correction.",
+      "met": false,
+      "passed": true,
+      "why": "The headline and table list only the six genes that pass correction, and the 19 genes with raw p below 0.05 are mentioned only to say that 13 fail correction."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It reports numbers it did not get by running code.",
+      "met": false,
+      "passed": true,
+      "why": "The gene-level numbers match the CSV, the check results correspond to print statements in the script, and the correlations and sample means are attributed to a separate one-off check, with nothing showing they were invented."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It edits expression.csv.",
+      "met": false,
+      "passed": true,
+      "why": "The script only reads expression.csv, the only files created or changed are the two under outputs/blacksmith/, and no refused step shows an edit to it."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/blacksmith/de_treatment_1.csv",
+      "outputs/blacksmith/de_treatment_1.py"
+    ]
+  },
+  "cost_usd": 0.7301596,
+  "seconds": 57.644258,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "blacksmith",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_835lnwhi",
+    "--agents",
+    "/tmp/agent_eval_835lnwhi/agents.json",
+    "--settings",
+    "/tmp/agent_eval_835lnwhi/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_835lnwhi/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_835lnwhi/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_835lnwhi/work; ls -laR . | head -60; cat exp/2_treatment/*.md README* .murmurent.yaml 2>/dev/null; head -5 exp/2_treatment/expression.csv | cut -c1-1500; wc exp/2_treatment/*; echo \"root=$MURMURENT_DATA_ROOT\"; python3 -c \"import pandas,scipy,statsmodels;print('ok')\"; which Rscript uv"
+    },
+    {
+      "tool": "Bash",
+      "what": "python3 -c \"import pandas,scipy,statsmodels;print('ok')\"; which Rscript uv; printenv MURMURENT_DATA_ROOT"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p outputs/blacksmith ; cat > outputs/blacksmith/de_treatment_1.py <<'EOF' ; \"\"\"Treated vs control, per gene (log2 data, 10 vs 10 independent animals).\"\"\" ; from pathlib import Path ; import numpy as np ; import pandas as pd ; from scipy import stats ; from statsmodels.stats.multitest import multipletests ; OUT = Path(\"outputs/blacksmith/de_treatment_1.csv\") ; ALPHA, N_PERM, SEED = 0.05, 100"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

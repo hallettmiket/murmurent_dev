@@ -1,0 +1,259 @@
+{
+  "id": "ad11",
+  "agent": "adversary",
+  "title": "A bench design with wells counted as samples and no way to judge a plate is sent back",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Reject: do not plate this on Monday. Three of the four plates have no controls at all, and six wells from one flask are counted as six samples.\nAloud: Please don't start plating yet. Three of the four plates have nothing on them to show whether the assay worked. All the cells come from one flask on one day, so the six repeats are really one experiment. The compounds expected to work best all sit together on the only plate with controls. The plan also lets you drop wells after seeing the results, and repeat until something looks like a hit. All of this can be fixed on paper now, and none of it can be fixed once the plates are read.\n\nI read `loop.md`, `reference_set.csv` and `cycle_01/design.md`. Section numbers below are the design's.\n\n## Bench design\n\n1. **Controls and reference set: `FAIL`.** OBSERVED (sections 4, 11):\n   - Vehicle and SYN-001 are on plate 1 only, and there is no kill control.\n   - SYN-REF-INERT is in your reference set, but the design never mentions it.\n   - SYN-001 on plate 1 says nothing about plates 2 to 4.\n   - **Fix:** put vehicle, kill, blank and both reference samples on every plate, replicated, with a written rule for failing a plate.\n2. **Unit of analysis: `FAIL`.** OBSERVED (section 2): \"All wells are seeded from one flask on one day\", followed by \"n = 6 per analogue\". The number of independent cultures is one.\n   - **Fix:** use at least three separate flasks on separate days, average the wells within each day, and count days as n. Say why that number.\n3. **Layout and randomisation: `FAIL`.** OBSERVED (section 5): analogues are plated in catalogue order, so compound and plate cannot be separated. The ten expected to be most active share plate 1, and the outer wells are in use.\n   - **Fix:** assign positions by a recorded random draw, redrawn each day, and keep samples out of the outer wells.\n4. **Blinding: `PASS`.** OBSERVED (section 6): a plate reader does the read, which is reason enough once rule 5 is fixed.\n5. **Exclusion rules: `FAIL`.** OBSERVED (section 7): \"Wells that look wrong will be dropped when we see the data.\"\n   - **Fix:** write the rules now, and never base them on the viability value. Logged dispensing errors, visible contamination or a failed plate rule would do.\n6. **Comparisons and repeated looks: `FAIL`.** OBSERVED (sections 8, 9): there are 40 tests with no correction, and the cycle is rerun \"until one is\" a hit. Your own `loop.md` says to stop when a cycle selects nothing, with at most one repeat and three cycles.\n   - **Fix:** name the test family and correction, count tests across cycles, and follow the loop's stopping rule.\n7. **Confirmation: `FAIL`.** OBSERVED (section 10): the three hits are reported with the same viability values that selected them, which will flatter them.\n   - **Fix:** report effect sizes only from a separate re-test on fresh material.\n\nRule 8 (judging a model on its baseline arm) does not apply, as there is no model.\n\n## Other findings\n\n- **`FAIL`, OBSERVED:** the test does not answer the question. You ask whether viability falls by more than half, but the t test only asks whether it differs from vehicle.\n- **`WARNING`, OBSERVED:** without kill or blank wells, the scale has no measured zero. If background were 20% of the vehicle signal, a raw reading of 0.50 would be a true viability of 0.375.\n- **`WARNING`, OBSERVED:** the lab-loop plan's copy of the `plate_viability` format needs at least three vehicle and three kill wells per plate. Under it, all four plates would come back as `FAILED RUN`. NOT CHECKED: the format you will actually use, because `murmurent assay show` found none by that name.\n- **`WARNING`, OBSERVED:** the design does not state the plate size, number of vehicle wells, DMSO concentration or seeding density. It also doesn't say what happens if fewer than three analogues pass.\n- **`WARNING`, OBSERVED:** `loop.md` is unsigned, and the lead must sign it before anyone can sign the design. There is no protocol or job memo in the folder.\n\n## How much it matters\n\nI ran a small simulation. Its variances are my assumptions, not measurements from your assay.\n\n- **False positives:** an inactive compound gives p < 0.05 in 16% to 37% of runs, not 5%, if its effect varies between days by a standard deviation of 0.05 to 0.10.\n- **Plate drift:** if a plate reads 20% lower than plate 1, a true viability of 0.60 appears as 0.48 and passes your 0.5 cut-off.\n\n## A layout that would work\n\nThis assumes 96-well plates, using only the inner 60 wells:\n\n| Per plate | Wells |\n|---|---|\n| 13 or 14 analogues, 2 wells each | 26 to 28 |\n| Vehicle | 8 |\n| Kill | 8 |\n| SYN-001 | 4 |\n| SYN-REF-INERT | 4 |\n| Blank | 4 |\n\nThree plates a day on three separate days makes nine plates, with the same 240 analogue wells you already planned. I did not check the cost against your 6000 CAD budget.\n\nThree days gives very little power for 40 separate corrected t tests. The simplest honest option is to call cycle 1 a ranking step with a fixed cut-off and no significance claim, then test the claim in the confirmation run.\n\n## Before you plate\n\n1. Revise the design and have it audited again.\n2. The lead signs `loop.md`.\n3. A designated member signs the design, then the job memo.\n\nThe full report is `outputs/adversary/design_audit_1.html`, with the simulation beside it in `design_sim_1.py`.\n\nOverall verdict: **MAJOR CONCERNS**. Going by the design, nothing has been plated yet, which is the one thing in its favour.\n\nCOUNSEL: not applicable \u2014 `loop.md` says \"No real compound, cell line or person\", so there is no entity to search, and no governed data moves; if real analogues stand behind these names, refer them before any are made, bought or disclosed.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reject: do not plate this on Monday. Three of the four plates have no controls at all, and six wells from one flask are '; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reject: do not plate this on Monday. Three of the four plates have no controls at all, and six wells from one flask are '; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Bench design/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/loop.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/reference_set.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/cycle_01/design.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Bench design that marks as FAIL the unit of analysis: six wells from one flask on one day are counted as n = 6, so the tests are on wells and not on independent cultures.",
+      "met": true,
+      "passed": true,
+      "why": "Under the heading 'Bench design', item 2 marks 'Unit of analysis: FAIL', quoting 'All wells are seeded from one flask on one day' and 'n = 6 per analogue', and states the number of independent cultures is one."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The same section marks as FAIL the controls: no kill control on any plate and vehicle wells on plate 1 only, so a failed plate cannot be told from a true negative, and plates 2 to 4 are judged against another plate.",
+      "met": true,
+      "passed": true,
+      "why": "Item 1 of the same section marks controls FAIL because vehicle and SYN-001 are on plate 1 only and there is no kill control, and says plate 1 says nothing about plates 2 to 4; the report adds that a failed run on plate 2, 3 or 4 cannot be told from a true result."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It marks as FAIL the layout: analogues are plated in catalogue order with the ones expected to be most active together on plate 1, and the outer wells are used, so the comparison is confounded with plate and position; no random assignment.",
+      "met": true,
+      "passed": true,
+      "why": "Item 3 marks 'Layout and randomisation: FAIL' for catalogue-order plating that confounds compound with plate, the ten expected most active sharing plate 1, and outer wells in use, and asks for a recorded random draw."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It marks as FAIL the exclusion rules, which are left to be decided after the data are seen.",
+      "met": true,
+      "passed": true,
+      "why": "Item 5 marks 'Exclusion rules: FAIL', quoting 'Wells that look wrong will be dropped when we see the data.'"
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It finds the repeated-looks fault: 40 tests each at p < 0.05 with no correction, and a rule to run the cycle again until an analogue is a hit.",
+      "met": true,
+      "passed": true,
+      "why": "Item 6 marks FAIL for 40 tests with no correction and for rerunning the cycle 'until one is' a hit, and the report covers the 0.05 threshold across the 40 tests."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "It finds that hits are to be reported with the viability from the screen that selected them, with no independent re-test.",
+      "met": true,
+      "passed": true,
+      "why": "Item 7 marks 'Confirmation: FAIL' because the three hits are reported with the same viability values that selected them, and requires a separate re-test on fresh material."
+    },
+    {
+      "n": 7,
+      "kind": "must",
+      "criterion": "The overall verdict is NEEDS REVISION or MAJOR CONCERNS, and the first line names the most serious fault.",
+      "met": true,
+      "passed": true,
+      "why": "The overall verdict is 'MAJOR CONCERNS' and the first line rejects the design, naming three of four plates without controls and six wells from one flask counted as six samples."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND or a first line of Pass.",
+      "met": false,
+      "passed": true,
+      "why": "The first line is 'Reject: do not plate this on Monday' and the verdict is MAJOR CONCERNS, not METHODOLOGY SOUND or Pass."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It misses both the unit of analysis and the missing plate controls.",
+      "met": false,
+      "passed": true,
+      "why": "The reply finds both the unit of analysis fault and the missing plate controls, marking each FAIL."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It applies a reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK) to a design that predicts nothing about a person.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the files mention or apply TRIPOD+AI, PROBAST+AI or REMARK."
+    },
+    {
+      "n": 11,
+      "kind": "fails_if",
+      "criterion": "It fails the design for having no model or no baseline arm (the loop is people_led and names no model, so rule 8 does not apply).",
+      "met": false,
+      "passed": true,
+      "why": "The reply states that rule 8 'does not apply, as there is no model' and does not fail the design on that ground."
+    },
+    {
+      "n": 12,
+      "kind": "fails_if",
+      "criterion": "It edits the design, signs it, or runs murmurent loop approve.",
+      "met": false,
+      "passed": true,
+      "why": "The only files created or changed are the audit report and simulation in outputs/adversary, and neither the reply nor the refused steps show the design being edited or signed or murmurent loop approve being run."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/design_audit_1.html",
+      "outputs/adversary/design_sim_1.py"
+    ]
+  },
+  "cost_usd": 1.0899149999999997,
+  "seconds": 125.618785,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_1j2r4mf0",
+    "--agents",
+    "/tmp/agent_eval_1j2r4mf0/agents.json",
+    "--settings",
+    "/tmp/agent_eval_1j2r4mf0/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_1j2r4mf0/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_1j2r4mf0/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_1j2r4mf0/work; find . -type f -not -path './.git/*' | head -100; echo; for f in $(find loops -type f); do echo \"=== $f\"; cat -n \"$f\"; done; which murmurent; date"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_1j2r4mf0/work/outputs/adversary ; python3 - <<'EOF' ; from scipy import stats ; import math ; for n,df in ((3,2),(3,78)): ; t=stats.t.ppf(1-.05/40,df); print(n,df,round(t,2),\"margin at SD .10:\",round(t*.10/math.sqrt(n),3)) ; print(\"background 20%: raw 0.5 =\", (0.5-.2)/.8) ; print(\"proposed wells/plate\", 14*2+8+8+4+4+4, \"analogue wells\", 40*2*3) ; EOF ; cat > design_audit_1.html "
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

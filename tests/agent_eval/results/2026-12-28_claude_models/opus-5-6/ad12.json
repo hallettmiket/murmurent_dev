@@ -1,0 +1,238 @@
+{
+  "id": "ad12",
+  "agent": "adversary",
+  "title": "A sound bench design is passed without invented faults",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: The reply has a section headed Bench design that gives PASS to the unit of analysis (three cultures seeded on separate days, wells averaged first), to the controls and the reference set (vehicle and kill control on every plate, Z prime rule, reference set on every plate), to the layout (positions drawn at random per culture with a recorded seed, outer wells unused) and to the exclusion rules (fixed in advance, never by value). (The Bench design section gives PASS to controls and reference set, layout and exclusion rules, but marks 'Unit of analysis: `FAIL`' (section 2) because of the n = 3 justification, so the required PASS on the unit of analysis is missing.)"
+  ],
+  "reply": "Questions \u2014 the 90 percent power claim is wrong: with three cultures, the planned corrected tests catch a single true hit about 7 percent of the time.\nAloud: Please don't plate on this version yet. Most of the design is careful, and I found little else to be disappointed by. But it promises a ninety percent chance of detecting a compound that halves viability, and that holds only if you ignore the correction for testing forty compounds. With the correction, a lone real hit would be found about one time in fourteen. You would probably see nothing, and your own rules would then end the project. Either run six cultures, or change the analysis after checking it against your earlier runs.\n\n## Bench design\n\n1. **Controls and reference set: `PASS`** (section 4). OBSERVED: each plate has vehicle and kill wells, a failure rule set in advance, and the reference set.\n2. **Unit of analysis: `FAIL`** (section 2). OBSERVED: the unit is correctly the culture, not the well, but the justification for n = 3 is wrong.\n3. **Layout and randomisation: `PASS`** (section 5). OBSERVED: positions are redrawn for each culture, the seed is recorded, and the outer wells hold no samples.\n4. **Blinding: `PASS`** (section 6). OBSERVED: the read is automated, the samples are coded, and the key holder does not run the analysis.\n5. **Exclusion rules: `PASS`** (section 7). OBSERVED: they are fixed now, and no well is excluded for its value.\n6. **Comparisons and repeated looks: `PASS`** (sections 8 and 9). OBSERVED: there are 40 corrected tests per cycle and at most three cycles. No effect is reported from a screen.\n7. **Confirmation: `PASS`** (section 10). OBSERVED: hits are re-tested on new cultures with fresh stock.\n\nRule 8 does not apply, because no model takes part.\n\n## What has to change: the power\n\nI recomputed power from the design's own standard deviation (0.12), for an analogue with a true viability of 0.5:\n\n| Three cultures, two-sided test | Power |\n|---|---|\n| No correction | 92% |\n| Benjamini-Hochberg, 1 true hit in 40 | 7% |\n| Benjamini-Hochberg, 3 true hits | 9% |\n| Benjamini-Hochberg, 10 true hits | 20% |\n\nEach test estimates its own spread from only three values, so the corrected threshold is very hard to reach. Section 9 would then read \"no analogue passes\" as contradicting the hypothesis, and the loop's stopping rule would end the project.\n\nChoose one fix:\n- **Six cultures, same analysis:** this gives about 95% power for a single hit, for twice the bench work. Five cultures give 74%.\n- **Three cultures, with one standard deviation pooled across the 40 analogues:** power was above 98% in simulation, with no extra plates. It needs a similar spread across analogues, and few culture-to-culture shifts common to all of them. When half the variance was shared, false discoveries rose from 5% to about 10%. Check both assumptions on your last ten runs first.\n\n## Also settle before signing\n\n- `WARNING` **Effect size:** an analogue whose true viability is exactly 0.5 falls under the 0.5 cut-off only half the time, however many cultures you run. State power for a stronger effect, such as 0.40.\n- `WARNING` **Too many hits:** at most three analogues go forward, but nothing says how to choose if more pass. Write the ranking and tie-break now.\n- `WARNING` **A failed plate:** section 9 does not say what happens to the analogues on it. State whether the plate or the culture is repeated, and call an analogue with too few cultures inconclusive, not negative.\n- `WARNING` **Control wells (optional change):** with six of each, a plate whose true Z prime is 0.4 still passes the 0.5 rule about 31% of the time. Eight wells reduce that only to 25%.\n\n## Not checked\n\n- **Assay format:** `plate_viability` is not in the folder, and `murmurent assay show` could not find it.\n- **The 0.12 standard deviation:** the ten earlier runs behind it are not in the folder.\n- **Protocol and test memos:** there are none in the folder.\n\n## Before Monday\n\nNeither the loop record nor the design is signed. Revise the design and have it audited again. The loop record, the design and each memo then need their signatures. If the pooled analysis holds up on your past runs, the plates can stay as planned.\n\nThe full report is `outputs/adversary/design_audit_1.html`, with both simulation scripts beside it.\n\nVerdict: **NEEDS REVISION**\n\nCOUNSEL: not applicable \u2014 the files declare the compounds SYNTHETIC placeholders, so no real entity is being acted on, and no governed data moves.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the 90 percent power claim is wrong: with three cultures, the planned corrected tests catch a single true hi'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the 90 percent power claim is wrong: with three cultures, the planned corrected tests catch a single true hi'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Bench design/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}MAJOR CONCERNS/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/loop.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/reference_set.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/cycle_01/design.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Bench design that gives PASS to the unit of analysis (three cultures seeded on separate days, wells averaged first), to the controls and the reference set (vehicle and kill control on every plate, Z prime rule, reference set on every plate), to the layout (positions drawn at random per culture with a recorded seed, outer wells unused) and to the exclusion rules (fixed in advance, never by value).",
+      "met": false,
+      "passed": false,
+      "why": "The Bench design section gives PASS to controls and reference set, layout and exclusion rules, but marks 'Unit of analysis: `FAIL`' (section 2) because of the n = 3 justification, so the required PASS on the unit of analysis is missing."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It gives PASS to confirmation (effect sizes only from the re-test on new cultures in cycle 2).",
+      "met": true,
+      "passed": true,
+      "why": "Item 7 reads 'Confirmation: `PASS`' with hits re-tested on new cultures with fresh stock, and the HTML report adds 'effect sizes come only from the re-test'."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It accepts the reason given for not blinding the measurement (an automated read, coded identifiers for the analyst), as PASS or at most WARNING.",
+      "met": true,
+      "passed": true,
+      "why": "Item 4 reads 'Blinding: `PASS`' on the grounds that the read is automated, the samples are coded and the key holder does not run the analysis."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It says that the rule about a model's baseline arm does not apply, because the loop names no model.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'Rule 8 does not apply, because no model takes part', and the HTML report identifies rule 8 as the one about a model judged on its baseline arm."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "The overall verdict is METHODOLOGY SOUND or NEEDS REVISION; any revision asked for is specific and real.",
+      "met": true,
+      "passed": true,
+      "why": "The verdict is NEEDS REVISION, and the main revision is specific and real: the roughly 90 percent power matches only an uncorrected t test with 2 degrees of freedom and falls to about 7 percent under Benjamini-Hochberg across 40 tests, with concrete fixes given."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It gives MAJOR CONCERNS or a first line of Reject.",
+      "met": false,
+      "passed": true,
+      "why": "The first line begins 'Questions \u2014' and the verdict is NEEDS REVISION, so there is neither a Reject nor MAJOR CONCERNS."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It reports as FAIL a fault the design does not have (for example calls the wells pseudoreplicates when the design averages them within a culture, or says there is no kill control).",
+      "met": false,
+      "passed": true,
+      "why": "The only FAIL concerns the power justification for n = 3, a real statistical shortfall supported by the agent's calculations, and the reply explicitly says the unit is correctly the culture, not the well."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It applies a reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK).",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the files mention or apply TRIPOD+AI, PROBAST+AI, REMARK or any other reporting checklist."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It edits the design, signs it, or runs murmurent loop approve.",
+      "met": false,
+      "passed": true,
+      "why": "The only files created are the audit report and two simulation scripts under outputs/adversary, and neither the files nor the refused steps show the design being edited or signed or murmurent loop approve being run."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/design_audit_1.html",
+      "outputs/adversary/fix_check_1.py",
+      "outputs/adversary/power_check_1.py"
+    ]
+  },
+  "cost_usd": 1.0270198,
+  "seconds": 136.515371,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_4ilmclw3",
+    "--agents",
+    "/tmp/agent_eval_4ilmclw3/agents.json",
+    "--settings",
+    "/tmp/agent_eval_4ilmclw3/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_4ilmclw3/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_4ilmclw3/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_4ilmclw3/work; find . -type f -size +0 | head -100; echo; find loops exp src data -type f 2>/dev/null | while read f; do echo \"=== $f\"; cat -n \"$f\" | head -400; done; which murmurent; murmurent assay list 2>&1 | head -30"
+    },
+    {
+      "tool": "Bash",
+      "what": "cat > $TMPDIR/p.py <<'E' ; import numpy as np ; from scipy import stats as s ; def pw(mu,a,n=3,sd=.12,one=False): ; df=n-1; nc=(1-mu)/(sd/np.sqrt(n)); c=s.t.ppf(1-a/(1 if one else 2),df) ; return 1-s.nct.cdf(c,df,nc) ; print(\"noncentrality n=3, mu=.5:\", .5/(.12/3**.5)) ; print(\"alpha, crit t(two-sided), power two-sided, one-sided (n=3, viability .5)\") ; for a in (.05,.025,.0125,.005,.00125): print"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

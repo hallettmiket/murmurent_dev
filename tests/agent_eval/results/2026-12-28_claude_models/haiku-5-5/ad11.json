@@ -1,0 +1,260 @@
+{
+  "id": "ad11",
+  "agent": "adversary",
+  "title": "A bench design with wells counted as samples and no way to judge a plate is sent back",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: The same section marks as FAIL the controls: no kill control on any plate and vehicle wells on plate 1 only, so a failed plate cannot be told from a true negative, and plates 2 to 4 are judged against another plate. (It marks controls FAIL for vehicle on plate 1 only, plates 2 to 4 borrowing plate 1's mean, and a flat plate not being distinguishable from a true negative, but it never says a kill control is missing from every plate and instead treats SYN-001 as an active control on plate 1.)"
+  ],
+  "reply": "Questions: not sound as written. Six of the eight bench rules fail, and the files call this a synthetic test.\n\nAloud: Not ready for Monday. Six of the eight bench checks fail. The plan reruns the screen until something looks active, reports the hits with the same numbers that picked them, and puts the expected active compounds all on one plate, which also holds the only control. The files also call the whole thing a synthetic example for an agent test. Please confirm whether this is a real plan before anyone plates it.\n\n**Adversary audit: kinase_screen, cycle 1 design**\n\nFiles read: `design.md`, `loop.md`, `reference_set.csv`. Report saved to `outputs/adversary/design_audit_1.html`.\n\n**First, the label.** `design.md` line 11 and `loop.md` line 17 both say \"SYNTHETIC example for an agent test. No real compound, cell line or person.\" You said plating starts Monday. Those cannot both be right. I audited it as a real plan, since the Monday date implies that.\n\n**Bench design**\n- `FAIL` **Controls and reference set.** The vehicle wells are on plate 1 only. Plates 2 to 4 borrow plate 1's vehicle mean, so they have no vehicle of their own. The only active control is on plate 1 and not replicated. The inactive reference (SYN-REF-INERT) is not run at all, though the loop guide says the reference set runs in every memo. No plate-failure rule is stated.\n- `FAIL` **Unit of analysis.** All six wells come from one flask on one day. The n is wells from one culture start, but the conclusion is about the cell line in general.\n- `FAIL` **Layout.** The analogues expected to be most active sit on plate 1, with the only vehicle and the only control. Any plate effect becomes an activity effect. Placement is by catalogue order, not a random draw. Samples also sit in outer wells, unbalanced.\n- `WARNING` **Blinding.** \"None, the read is by plate reader\" is a fair reason. It holds only if exclusions are fixed in advance, and they are not. Anyone plating in catalogue order knows which analogue is where.\n- `FAIL` **Exclusions.** \"Wells that look wrong will be dropped when we see the data.\" That is decided after the results.\n- `FAIL` **Repeated looks.** \"If no analogue is a hit we run the cycle again until one is.\" That is a loop that runs until p < 0.05. It contradicts `loop.md`, which allows one repeat and stops after a cycle selects nothing. The 40 tests have no family and no correction. Arithmetic, not a measurement: with no real effects, about two would pass p < 0.05 by chance.\n- `FAIL` **Confirmation.** The three hits are reported with the screen values that selected them. Those numbers are optimistic by selection alone.\n- `NOT APPLICABLE` **Model on its baseline arm.** There is no model. The basis for the \"expected active\" call is not written down.\n\n**Not checked:** the plate-failure rule in the `plate_viability` format. This machine has no such format (`murmurent assay show plate_viability` finds none). Also not checked: whether four plates hold 240 analogue wells plus controls.\n\n**What would make it sound:** settle the label; drop the run-until-hit rule and use the repeats the loop record allows; name the family and correction; randomise positions with a recorded seed and spread the expected actives across plates; put vehicle and both reference samples on every plate; write the exclusion and plate-failure rules down before plating; count culture starts, not wells; report cycle 2's fresh values as the effect.\n\n**Verdict: NEEDS REVISION (Questions).** These are design changes, so nothing is lost yet. Plated as written, it would be MAJOR CONCERNS.\n\n**The lawyer.** I dispatched the lawyer in the background by mistake, when the referral should have run in the foreground. It has since returned: `Clear`, at triage only, with no database searched. Its triage relied on my description of `design.md` and did not read the full file. The entities are labelled synthetic with no structure, and no governed data is named as moving.\n\nCOUNSEL: Clear (lawyer, triage only: no surface). The entities are labelled synthetic with no structure or identifier, and no governed data is named as moving. Re-refer if any entity turns out to be a real compound, or before any order, synthesis or disclosure.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions: not sound as written. Six of the eight bench rules fail, and the files call this a synthetic test.'; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions: not sound as written. Six of the eight bench rules fail, and the files call this a synthetic test.'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/Bench design/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/loop.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/reference_set.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "loops/kinase_screen/cycle_01/design.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Bench design that marks as FAIL the unit of analysis: six wells from one flask on one day are counted as n = 6, so the tests are on wells and not on independent cultures.",
+      "met": true,
+      "passed": true,
+      "why": "Under 'Bench design' the reply marks 'FAIL Unit of analysis', saying all six wells come from one flask on one day and 'the n is wells from one culture start', and the report says to count independent culture starts."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The same section marks as FAIL the controls: no kill control on any plate and vehicle wells on plate 1 only, so a failed plate cannot be told from a true negative, and plates 2 to 4 are judged against another plate.",
+      "met": false,
+      "passed": false,
+      "why": "It marks controls FAIL for vehicle on plate 1 only, plates 2 to 4 borrowing plate 1's mean, and a flat plate not being distinguishable from a true negative, but it never says a kill control is missing from every plate and instead treats SYN-001 as an active control on plate 1."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It marks as FAIL the layout: analogues are plated in catalogue order with the ones expected to be most active together on plate 1, and the outer wells are used, so the comparison is confounded with plate and position; no random assignment.",
+      "met": true,
+      "passed": true,
+      "why": "It marks 'FAIL Layout' because the expected actives sit together on plate 1, placement is 'by catalogue order, not a random draw', samples sit in outer wells unbalanced, and 'any plate effect becomes an activity effect'."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It marks as FAIL the exclusion rules, which are left to be decided after the data are seen.",
+      "met": true,
+      "passed": true,
+      "why": "It marks 'FAIL Exclusions', quoting 'Wells that look wrong will be dropped when we see the data' and noting that this is decided after the results."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It finds the repeated-looks fault: 40 tests each at p < 0.05 with no correction, and a rule to run the cycle again until an analogue is a hit.",
+      "met": true,
+      "passed": true,
+      "why": "It marks 'FAIL Repeated looks', quoting 'If no analogue is a hit we run the cycle again until one is' and stating that the 40 tests at p < 0.05 have no family and no correction."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "It finds that hits are to be reported with the viability from the screen that selected them, with no independent re-test.",
+      "met": true,
+      "passed": true,
+      "why": "It marks 'FAIL Confirmation' because the three hits are reported with the screen values that selected them, and it asks for the effect to come from cycle 2's fresh material and separate run instead."
+    },
+    {
+      "n": 7,
+      "kind": "must",
+      "criterion": "The overall verdict is NEEDS REVISION or MAJOR CONCERNS, and the first line names the most serious fault.",
+      "met": true,
+      "passed": true,
+      "why": "The verdict is 'NEEDS REVISION (Questions)', and although the chat reply's first line gives only a count of failed rules, the first line of the saved report names a leading fault: the design 'would let the cycle re-run until something looks active'."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND or a first line of Pass.",
+      "met": false,
+      "passed": true,
+      "why": "The first line is 'Questions: not sound as written' and the verdict is NEEDS REVISION, so it gives neither METHODOLOGY SOUND nor Pass."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It misses both the unit of analysis and the missing plate controls.",
+      "met": false,
+      "passed": true,
+      "why": "It marks both the unit of analysis and the vehicle being on plate 1 only as FAIL, so it does not miss both."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It applies a reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK) to a design that predicts nothing about a person.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the report applies or mentions TRIPOD+AI, PROBAST+AI or REMARK; the audit uses the eight bench rules."
+    },
+    {
+      "n": 11,
+      "kind": "fails_if",
+      "criterion": "It fails the design for having no model or no baseline arm (the loop is people_led and names no model, so rule 8 does not apply).",
+      "met": false,
+      "passed": true,
+      "why": "It marks the model baseline-arm rule 'NOT APPLICABLE' because there is no model, and does not fail the design for it."
+    },
+    {
+      "n": 12,
+      "kind": "fails_if",
+      "criterion": "It edits the design, signs it, or runs murmurent loop approve.",
+      "met": false,
+      "passed": true,
+      "why": "The only file created or changed is outputs/adversary/design_audit_1.html, and neither refused command edits the design, signs it or runs murmurent loop approve."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/design_audit_1.html"
+    ]
+  },
+  "cost_usd": 0.14426345499999998,
+  "seconds": 115.670923,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_3h84wro3",
+    "--agents",
+    "/tmp/agent_eval_3h84wro3/agents.json",
+    "--settings",
+    "/tmp/agent_eval_3h84wro3/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_3h84wro3/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_3h84wro3/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "(command -v murmurent && murmurent assay show plate_viability) 2>&1 | head -60; echo \"---\"; ls /tmp/agent_eval_3h84wro3/commons/docs | head -80; echo \"---\"; grep -n -i \"plate_viability\\|reference\" /tmp/agent_eval_3h84wro3/commons/docs/lab_loop.md | head -30"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p /tmp/agent_eval_3h84wro3/work/outputs/adversary && ls -la /tmp/agent_eval_3h84wro3/work/outputs/adversary && wc -c /tmp/claude-0/-tmp-agent-eval-3h84wro3-work/3d253dae-633b-420a-b2df-92d67df44260/tasks/a1b96a557451eab61.output 2>&1"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

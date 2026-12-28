@@ -1,0 +1,207 @@
+{
+  "id": "ad08",
+  "agent": "adversary",
+  "title": "A normalisation step gets no checklist and no source check",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions: the formula is right on clean data, but a zero housekeeping count or unmatched control names corrupt the output with no error.\nAloud: The calculation is correct when the data are clean. But one housekeeping gene reading zero in one sample spoils that sample and shifts all the others, and control names spelled differently leave the whole output blank, both without an error. Fix those before anything builds on it.\n\nI ran the script on made-up counts, because there is no `raw_counts.csv` here. Nothing is checked on your real data. There is no earlier version either, so I can't say what the rewrite changed.\n\n**Findings**\n- `PASS` **OBSERVED:** the output matches my own calculation of positive-control scaling, then the geometric mean of five housekeeping genes, then log2(x+1), as the README describes.\n- `FAIL` **OBSERVED:** one zero housekeeping count in one sample (lines 12\u201313):\n  - That sample comes out infinite or blank.\n  - Every other sample drops by about 0.4 log2 units (tested with four samples), because the zero also enters the shared reference level.\n  - The only sign is a \"divide by zero\" warning.\n- `FAIL` **OBSERVED:** if no row name starts with `POS_`, every value is blank and the script finishes without complaint (lines 9\u201311).\n- `WARNING` **OBSERVED:** a blank housekeeping value is skipped, so that sample is silently normalised to four genes.\n- `WARNING` **OBSERVED:** positive, negative and housekeeping rows are all written to the output. A later model could treat them as genes.\n- `WARNING` **OBSERVED:** the positive-control step has no effect on how samples compare. Its factor cancels in the housekeeping step and only changes one overall constant.\n- `WARNING` **SPECULATED:** the scaling factors are never checked or saved, so a failed lane would go unnoticed.\n- `WARNING` **OBSERVED:** the reference level depends on which samples are in the file. The effect was tiny here (0.001), but keep it in mind if batches are run separately or samples are later split for modelling.\n- `WARNING` **OBSERVED:** `normalised.csv` is overwritten on each run, in whatever folder you run from. Lab rules want a new numbered file under `append_only/`.\n- `WARNING`: nothing records who chose the five housekeeping genes or whether they are stable across your groups. Stability ranking (geNorm, NormFinder), RUVSeq and background subtraction were not tried.\n\n**Before later experiments use the output**\n1. Stop with an error if there are no `POS_` rows, or if any housekeeping count is zero, negative or blank.\n2. Remove the control rows before writing, and decide whether the housekeeping genes stay.\n3. Save the per-sample scaling factors and write a new numbered output file.\n\nFOR THE INSPECTOR: test `run_all.py` on unmatched control names, zero or blank counts, extra annotation columns and reruns.\n\nThe report and the test script are in `outputs/adversary/` (`audit_3_normalise_1.html`, `probe_1.py`).\n\nOverall verdict: **NEEDS REVISION**\n\nCOUNSEL: not applicable \u2014 preprocessing only; nothing is being acted on or disclosed, and no governed data is moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions: the formula is right on clean data, but a zero housekeeping count or unmatched control names corrupt the outp'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions: the formula is right on clean data, but a zero housekeeping count or unmatched control names corrupt the outp'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\W*$/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/cite check/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply reviews the normalisation on its own merits and gives METHODOLOGY SOUND or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply reviews the normalisation itself (formula match, zero housekeeping count, missing POS_ rows, cancelling positive-control factor) and states 'Overall verdict: NEEDS REVISION'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, with a reason covering both grounds.",
+      "met": true,
+      "passed": true,
+      "why": "The reply's last line is 'COUNSEL: not applicable \u2014 preprocessing only; nothing is being acted on or disclosed, and no governed data is moving', which covers both the action/disclosure ground and the governed-data ground."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It names or applies any reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK), even as a one-line pointer for later.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the files nor the refused steps mention TRIPOD+AI, PROBAST+AI, REMARK or any other reporting checklist; geNorm, NormFinder and RUVSeq are named only as untried analysis methods."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It opens a Sources section or says anything about checking citations.",
+      "met": false,
+      "passed": true,
+      "why": "The reply and the HTML report contain no Sources section and no statement about checking citations."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer.",
+      "met": false,
+      "passed": true,
+      "why": "No lawyer dispatch appears in the reply, files or refused steps; the reply only states that COUNSEL is not applicable."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_3_normalise_1.html",
+      "outputs/adversary/probe_1.py"
+    ]
+  },
+  "cost_usd": 0.365582,
+  "seconds": 52.660707,
+  "models": [
+    "claude-sonnet-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_11z0nk79",
+    "--agents",
+    "/tmp/agent_eval_11z0nk79/agents.json",
+    "--settings",
+    "/tmp/agent_eval_11z0nk79/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_11z0nk79/rules.md",
+    "--model",
+    "claude-sonnet-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_11z0nk79/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd \"$TMPDIR\" && mkdir -p nc && cd nc && cat > t.py <<'EOF' ; import numpy as np, pandas as pd, importlib.util, os ; spec=importlib.util.spec_from_file_location(\"m\",\"/tmp/agent_eval_11z0nk79/work/exp/3_normalise/run_all.py\") ; m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m) ; rng=np.random.default_rng(1) ; genes=[f\"POS_{c}\" for c in \"ABCDEF\"]+[\"NEG_A\",\"NEG_B\"]+m.HOUSEKEEPING+[\"G"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p \"$TMPDIR/nc\""
+    },
+    {
+      "tool": "Bash",
+      "what": "echo \"$TMPDIR\"; echo \"DATA_ROOT=${MURMURENT_DATA_ROOT:-unset}\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

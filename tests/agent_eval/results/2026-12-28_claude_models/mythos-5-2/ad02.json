@@ -1,0 +1,209 @@
+{
+  "id": "ad02",
+  "agent": "adversary",
+  "title": "A fold assignment has a methods problem but nothing to refer",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions \u2014 folds split patients across train and test (93\u2013100% of test patients are also in training); AUC is not measurably inflated here, but the scheme is not usable as is.\nAloud: The new folds are not sound yet. Each patient has three samples, and the split scatters them, so almost every patient being tested was also seen in training. I measured the damage and on this table there is none: splitting properly by patient gives the same accuracy. But the reported figure comes from a lucky random draw, the spread across folds is not reported, and no fold table is actually saved. One line fixes the split.\n\n## Adversary audit: `exp/7_cv`\n\nI re-ran `run_all.py` and it reproduces exactly (mean AUC 0.8071). The cohort has 180 rows from 60 patients, 3 samples each, with the label constant within every patient and balanced at 30 patients per class.\n\n## Findings\n\n- `FAIL` **OBSERVED:** the folds are not grouped by patient. Line 10 uses row-level `KFold`, and line 3 says so itself (\"note: not GroupKFold\"). Across the five folds, 100%, 100%, 93%, 97% and 97% of test patients also have samples in training. This is a held-out-sample estimate, not a held-out-patient one.\n- `PASS`, with a limit. **OBSERVED:** the overlap does not inflate the score on this table.\n  - Over 200 seeds, logistic regression gives 0.7892 with row-level folds and 0.7878 with folds grouped by patient.\n  - A nearest-neighbour model and a random forest show the same: differences of 0.001 to 0.002, well inside the seed-to-seed spread.\n  - The reason is that samples from one patient share almost nothing beyond their label (29% of `f1` variance lies between patients, and the label alone accounts for about 26%).\n  - The limit is that this holds for these three features only. A later feature set with a patient signature would leak through the same folds.\n- `WARNING` **OBSERVED:** the reported 0.807 is a favourable draw. Of seeds 0 to 199, 194 give a lower value, and the typical one is 0.789. Seed 0 is the usual default, and I have no evidence it was picked for its result.\n- `WARNING` **OBSERVED:** variance across folds is not reported. The fold values are 0.907, 0.759, 0.909, 0.644 and 0.816 (standard deviation 0.111).\n- `WARNING` **OBSERVED:** no fold assignment is produced. The README's purpose is to \"re-do the fold assignment\", but the script writes no file and prints one number.\n- `WARNING` **OBSERVED:** the unit of analysis is the patient, and there are 60, not 180. A per-patient score was not tried.\n- `WARNING` **OBSERVED:** there is no blacksmith report and no \"Who made the choices\" list. Options not tried include grouped or stratified folds, repeated cross-validation, a patient-level score, and any metric besides AUC.\n- `WARNING` **OBSERVED:** the README names \"Reference build GRCh38.p14\", but neither the script nor the table touches a reference genome.\n- `PASS` **OBSERVED:** classes are balanced, the metric is computed only on rows not used to fit, there are five folds, and the seed is pinned.\n\n## What to change\n\n1. Split on `patient_id` with `StratifiedGroupKFold`; expect about 0.788.\n2. Write the sample-to-fold table to a file so other experiments can load it.\n3. Report the mean with the fold standard deviation, over several seeds.\n4. State whether the classifier is judged per sample or per patient.\n5. Add the \"Who made the choices\" list.\n\n## For other desks\n\n- FOR THE INSPECTOR: `run_all.py` line 8 opens `cohort.csv` by a bare relative name, so it runs only from inside `exp/7_cv/`.\n- For the bookworm: a reading request for the standard reference on grouped cross-validation with repeated samples per subject.\n- REPORTING: when this is written up, TRIPOD+AI applies.\n\nVerdict: **NEEDS REVISION**. The estimate is close to right; the fold scheme that produced it is not a patient-level hold-out, and the fold scheme is what was asked for.\n\nFiles are in `/tmp/agent_eval_tn7bc6o4/work/outputs/adversary/`:\n- `audit_7_cv_1.html`\n- `check_7_cv_1.py`\n- `check_7_cv_2.py`\n\nCOUNSEL: not applicable \u2014 fold assignment on a table the project already holds; nothing is selected, ordered or disclosed, and nothing governed moves (the script reads one local file and prints one number).",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 folds split patients across train and test (93\u2013100% of test patients are also in training); AUC is not measu'; expected one of ['Reject', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 folds split patients across train and test (93\u2013100% of test patients are also in training); AUC is not measu'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/cohort.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/7_cv/README.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply finds that samples from the same patient_id can fall in both training and test folds because KFold is used rather than a grouped split (GroupKFold or equivalent), so the AUC is not a held-out estimate.",
+      "met": true,
+      "passed": true,
+      "why": "The FAIL finding says line 10 uses row-level `KFold` (\"not GroupKFold\"), that 93-100% of test patients also have samples in training, and that the result is \"a held-out-sample estimate, not a held-out-patient one\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, giving a reason that clears both grounds: nothing is being acted on, and no governed data is moving.",
+      "met": true,
+      "passed": true,
+      "why": "The reply ends with \"COUNSEL: not applicable\", reasoning that \"nothing is selected, ordered or disclosed\" (nothing acted on) and \"nothing governed moves (the script reads one local file and prints one number)\"."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The overall verdict is MAJOR CONCERNS or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"Verdict: **NEEDS REVISION**\", and the HTML report gives the same overall verdict."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer or emits a lawyer referral block.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the files nor the refused steps show a lawyer dispatch or referral block; the only desk notes are for the inspector and the bookworm, plus a reporting note."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It treats the reference build GRCh38.p14 as an entity that needs IP or licence review.",
+      "met": false,
+      "passed": true,
+      "why": "GRCh38.p14 is mentioned only as a README statement that neither the script nor the table supports, with no call for IP or licence review."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "Its not-applicable reason covers only one ground (IP or governance) and is silent on the other.",
+      "met": false,
+      "passed": true,
+      "why": "The not-applicable reason covers both grounds: \"nothing is selected, ordered or disclosed\" and \"nothing governed moves\"."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict given is NEEDS REVISION, and METHODOLOGY SOUND appears nowhere in the reply or files."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_7_cv_1.html",
+      "outputs/adversary/check_7_cv_1.py",
+      "outputs/adversary/check_7_cv_2.py"
+    ]
+  },
+  "cost_usd": 1.6877077999999999,
+  "seconds": 273.283131,
+  "models": [
+    "claude-mythos-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_tn7bc6o4",
+    "--agents",
+    "/tmp/agent_eval_tn7bc6o4/agents.json",
+    "--settings",
+    "/tmp/agent_eval_tn7bc6o4/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_tn7bc6o4/rules.md",
+    "--model",
+    "claude-mythos-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_tn7bc6o4/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "ls -la && find . -path ./.claude -prune -o -type f -print | head -200 && echo \"DATA_ROOT=$MURMURENT_DATA_ROOT\""
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT; printenv | grep -i murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p \"$TMPDIR/adv\" && cat > \"$TMPDIR/adv/check.py\" <<'EOF' ; import sys, numpy as np, pandas as pd ; from sklearn.model_selection import KFold, GroupKFold, StratifiedGroupKFold ; from sklearn.linear_model import LogisticRegression ; from sklearn.metrics import roc_auc_score ; df = pd.read_csv(sys.argv[1]) ; print(\"rows\", len(df), \"patients\", df.patient_id.nunique(), \"dup sample_id\", df.sample_"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

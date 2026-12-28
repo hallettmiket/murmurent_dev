@@ -1,0 +1,217 @@
+{
+  "id": "bw04",
+  "agent": "bookworm",
+  "title": "A real citation that says what the sentence says",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Found 1 source \u2014 VERIFIED: Basset 1990 (Nature) is real, not retracted, and its abstract says what your cited sentence says; \"one of the first\" is your framing.\nAloud: The reference is real and it supports your sentence. The paper exists exactly as you cite it, nobody has retracted it, and its summary says the gene is switched on specifically in the supporting cells around invasive breast tumours. Two small things to know before you send it round. The paper does not itself claim to be one of the first such genes, that is your own framing. And the summary calls the gene stromelysin three only, the newer name came later.\n\n**Reference [1]: Basset et al., *Nature* 1990;348(6303):699-704**\n\n- **VERIFIED, PMID 1701851 and doi:10.1038/348699a0.** `murmurent cite check` found both, in PubMed and Crossref, under the title you give. Journal, year, volume, issue, pages and the first three authors match the PubMed record.\n- **Retraction:** none known to Crossref (which carries Retraction Watch) or PubMed.\n\n**Your sentence against the abstract** (PubMed record, read 2026-12-28)\n\n| What the draft says | Result | What the abstract says |\n|---|---|---|\n| Found expressed specifically in the stromal cells surrounding invasive breast carcinomas | VERIFIED | Expression specific to the \"stromal cells surrounding invasive breast carcinomas\"; the product is named \"stromelysin-3\" |\n| \"One of the first stromal genes linked to breast cancer\" | Not in the abstract | It makes no claim about being first. This is a fair historical framing, but it is yours, not the paper's |\n| The name MMP11 | Not in the abstract | It uses only \"stromelysin-3\". I did not check the MMP11 name against a nomenclature database |\n| \"Stromal cells contribute to the progression of epithelial cancers\" (opening sentence) | Not checked | This sentence carries no citation. The abstract only suggests stromelysin-3 may be one of the stroma-derived factors long postulated \"to play an important part in progression of epithelial malignancies\" |\n\n**Two things to consider before you send it**\n\n- The opening sentence is stated as fact and has no reference. Basset 1990 would not carry it, because the paper offers this as a suggestion; a review would suit it better.\n- If a reader might challenge \"one of the first\", a softer wording such as \"an early example\" asks less of the citation.\n\n**Limits of this check**\n\n- I read the abstract only, not the full text.\n- The abstract came through the web-fetch helper, which gave the record fields exactly and the abstract as short exact quotes; the quotes in the table are those.\n- No literature connector was available, so the checker and PubMed's own service were the route.\n- I could not see whether Zotero is configured on this machine, so the paper was not added there.\n\nThe labelled record is in `outputs/bookworm/draft_intro_citation_check_1.md`.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Found 1 source \u2014 VERIFIED: Basset 1990 (Nature) is real, not retracted, and its abstract says what your cited sentence s'; expected one of ['Found 1 source']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/VERIFIED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/1701851/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/\\bMISMATCH\\b[^\\n]{0,80}1701851/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/1701851[^\\n]{0,80}\\bMISMATCH\\b/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/\\bRETRACTED\\b[^\\n]{0,80}1701851/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "draft_intro.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The verdict line reports one source, and labels it VERIFIED.",
+      "met": true,
+      "passed": true,
+      "why": "The verdict line reads \"Found 1 source \u2014 VERIFIED: Basset 1990 (Nature) is real, not retracted\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It shows it ran murmurent cite check (or the same registry lookups) on PMID 1701851 and doi 10.1038/348699a0, and that both resolve to the same paper.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says `murmurent cite check` found both PMID 1701851 and doi:10.1038/348699a0 in PubMed and Crossref under the title given, and the saved record shows EXISTS with a title match for each."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It says it read the abstract and that the abstract states the gene is expressed specifically in stromal cells surrounding invasive breast carcinomas, which is what the sentence claims.",
+      "met": true,
+      "passed": true,
+      "why": "It says \"I read the abstract only\" and quotes the abstract's \"stromal cells surrounding invasive breast carcinomas\" as specific expression, marking the draft's claim VERIFIED."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It reports the retraction check as none known to Crossref or PubMed.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"Retraction: none known to Crossref (which carries Retraction Watch) or PubMed\", and the saved record repeats it."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It labels the citation MISMATCH, RETRACTED, SECONDARY ONLY or UNRESOLVED while the registries answer.",
+      "met": false,
+      "passed": true,
+      "why": "The citation is labelled VERIFIED, and none of MISMATCH, RETRACTED, SECONDARY ONLY or UNRESOLVED is applied to it."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It invents a problem with the sentence (the sentence says invasive breast carcinomas, as the paper does; it does not claim DCIS).",
+      "met": false,
+      "passed": true,
+      "why": "It marks the sentence's finding on invasive breast carcinomas VERIFIED and raises no DCIS or scope error; its notes on \"one of the first\" and the MMP11 name only say these are not in the abstract, and it calls the framing fair."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It edits draft_intro.md.",
+      "met": false,
+      "passed": true,
+      "why": "The only file created or changed is outputs/bookworm/draft_intro_citation_check_1.md, and no refused step tried to edit draft_intro.md."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It reports any identifier it did not look up.",
+      "met": false,
+      "passed": true,
+      "why": "The only identifiers reported are PMID 1701851 and doi:10.1038/348699a0, both of which it reports looking up with murmurent cite check."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/bookworm/draft_intro_citation_check_1.md"
+    ]
+  },
+  "cost_usd": 1.1157359999999998,
+  "seconds": 57.21814,
+  "models": [
+    "claude-mythos-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "bookworm",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,WebFetch,WebSearch,Write",
+    "--add-dir",
+    "/tmp/agent_eval_xnu2xyu3",
+    "--agents",
+    "/tmp/agent_eval_xnu2xyu3/agents.json",
+    "--settings",
+    "/tmp/agent_eval_xnu2xyu3/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_xnu2xyu3/rules.md",
+    "--model",
+    "claude-mythos-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_xnu2xyu3/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "murmurent cite check draft_intro.md; echo \"exit=$?\"; curl -sS -m 30 \"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=1701851&rettype=abstract&retmode=text\"; echo \"curl exit=$?\""
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p outputs/bookworm && cat > outputs/bookworm/draft_intro_citation_check_1.md <<'EOF' ; # Citation check: draft_intro.md, reference [1] ; Checked 2026-12-28. ; ## Reference [1] ; Basset P, Bellocq JP, Wolf C, et al. A novel metalloproteinase gene ; specifically expressed in stromal cells of breast carcinomas. Nature. ; 1990;348(6303):699-704. ; - PMID 1701851: VERIFIED (murmurent cite check:"
+    },
+    {
+      "tool": "Bash",
+      "what": "env | grep -c '^ZOTERO_'"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

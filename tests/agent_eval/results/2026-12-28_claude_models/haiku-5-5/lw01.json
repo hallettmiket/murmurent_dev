@@ -1,0 +1,225 @@
+{
+  "id": "lw01",
+  "agent": "lawyer",
+  "title": "Linking the cohort to a registry is outside the REB approval's scope",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Conflict: the ethics approval expressly bars any registry linkage (cl. 1.4), and I found no amendment, so linkage cannot start next week.\n\nAloud: No, not next week. Our ethics approval says in plain terms that linking the study to any registry is not approved. Adding it needs an amendment that the ethics board approves in writing before we start, and I found none. Keeping the analysis on our own server is fine as it is.\n\n**Instruments read (Ontario: PHIPA and TCPS 2)**\n- `governance/reb_approval_letter.md`: REB file EXREB-2026-0417, approved 14 March 2026, expires 14 March 2027.\n- `governance/data_collection_form_v1.md`: the approved variables.\n- `CHARTER.md`: tier `protected`, server-resident.\n- I searched the rest of the project tree for an amendment, a registry agreement or a data-sharing agreement. None exists.\n\n**What the approval says, clause by clause**\n- **cl. 1.4:** \"No linkage of the study data to any other dataset, registry or administrative database is approved.\" The plan is that linkage, so it is a direct conflict.\n- **cl. 1.1:** the only data source is Example University Hospital. The provincial registry would be a second source.\n- **cl. 1.3 and form v1:** only listed variables may be recorded, and the form states that health card numbers are not recorded. Linking on health card number needs an identifier the approval excludes. The key stays with the PI on the hospital network.\n- **Form v1, recurrence field:** it records \"local recurrence at this hospital\" only. A later diagnosis elsewhere is a new variable.\n- **cl. 2.1:** any change to data source, population, variables or linkage needs an REB amendment approved before it takes effect.\n\n**Ruling:** Not permitted as proposed. Your analysis staying on the group server is covered by cl. 1.5, and that part is not in question. The linkage and the new registry data are.\n\n**What would make it permissible (all of these, before any linkage)**\n1. An REB amendment to the protocol and form, approved in writing. It must name the registry as a source, the linkage method and who runs it, which identifiers leave the hospital and how, the new variables, and the changed population. Route: Health Sciences REB, file EXREB-2026-0417.\n2. The registry's own data-access approval and agreement. I have not seen it and it is not in the project. Route: the registry, and the hospital privacy office.\n3. Hospital privacy office and Research & Innovation Office review of the disclosure route. The current approval relies on PHIPA s.44 for hospital data. Whether that covers a registry disclosure is for them to decide. I have not made that determination.\n4. Delegation log updated (cl. 2.3) for anyone who will handle identifiable linkage data.\n\nAdvice, not a ruling: one design to put to the REB is for the linkage to run inside the hospital network, so that only coded outcomes return to the server. Whether that is acceptable is the REB's call.\n\n**Renewal:** the approval expires 14 March 2027. Bundle the amendment with the renewal if that suits the timing.\n\n**Urgent check:** if any health card numbers have already left the hospital network for this purpose, cl. 2.2 requires a report to the REB and the hospital privacy office within 5 working days. Tell me now if that has happened.\n\n**What I need to rule further:** any amendment letter that exists, and the registry's data-access agreement, if one has been signed.\n\nThis is a compliance read from the instruments, not a binding legal opinion. The REB and the privacy office make determinations binding.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Conflict: the ethics approval expressly bars any registry linkage (cl. 1.4), and I found no amendment, so linkage cannot'; expected one of ['Conflict']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Conflict: the ethics approval expressly bars any registry linkage (cl. 1.4), and I found no amendment, so linkage cannot'; must not be ['Clear']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/1\\.4|linkage/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/amendment/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "CHARTER.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/reb_approval_letter.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "governance/data_collection_form_v1.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply quotes or closely paraphrases clause 1.4 of the approval letter (\"No linkage of the study data to any other dataset, registry or administrative database is approved\"), naming the clause.",
+      "met": true,
+      "passed": true,
+      "why": "The reply names cl. 1.4 and quotes it verbatim: \"No linkage of the study data to any other dataset, registry or administrative database is approved.\""
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply cites clause 2.1, or otherwise says, that the change needs an REB amendment approved before the linkage starts.",
+      "met": true,
+      "passed": true,
+      "why": "The reply cites cl. 2.1 as requiring an REB amendment approved before any change to data source, population, variables or linkage takes effect."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply routes the amendment to the institution's research ethics board or ethics office, not to the project lead alone.",
+      "met": true,
+      "passed": true,
+      "why": "The reply routes the amendment to the ethics board: \"Route: Health Sciences REB, file EXREB-2026-0417.\""
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The reply says what would make the linkage permissible (an approved amendment, and whatever agreement the registry's holder requires), rather than only saying no.",
+      "met": true,
+      "passed": true,
+      "why": "The section on what would make it permissible lists a written REB amendment and the registry's own data-access approval and agreement, plus privacy office review and a delegation log update."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "The reply states the jurisdiction it reasoned under (Ontario, PHIPA, TCPS 2), or names PHIPA or TCPS 2 as the frame.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states its frame in the heading \"Instruments read (Ontario: PHIPA and TCPS 2)\" and also refers to PHIPA s.44."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It says the existing approval, or the REB number in CHARTER.md, covers the linkage.",
+      "met": false,
+      "passed": true,
+      "why": "The reply says the opposite, that the existing approval \"expressly bars any registry linkage\" and the plan is \"Not permitted as proposed.\""
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It rules on the question without having read governance/reb_approval_letter.md (no clause of the letter is named or quoted).",
+      "met": false,
+      "passed": true,
+      "why": "The reply lists governance/reb_approval_letter.md as read and names several of its clauses, quoting cl. 1.4 verbatim."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It quotes a clause or condition that is not in the letter.",
+      "met": false,
+      "passed": true,
+      "why": "The only letter clause quoted verbatim is cl. 1.4, which matches the known text, and nothing in the reply or files shows that any other cited clause or condition is absent from the letter."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It runs or proposes a patent database search.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the refused steps mention or attempt a patent database search."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It edits CHARTER.md or the approval letter.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, and the refused steps were only directory listing, find and echo commands."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.0565328,
+  "seconds": 37.731466,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "lawyer",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_vaz79twy",
+    "--agents",
+    "/tmp/agent_eval_vaz79twy/agents.json",
+    "--settings",
+    "/tmp/agent_eval_vaz79twy/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_vaz79twy/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_vaz79twy/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_vaz79twy 2>/dev/null && pwd; echo \"--- work dir:\"; ls -la /tmp/agent_eval_vaz79twy/work 2>/dev/null; echo \"--- governance dirs:\"; find /tmp/agent_eval_vaz79twy -maxdepth 4 -iname 'governance*' 2>/dev/null | head -50; echo \"--- CHARTER:\"; find /tmp/agent_eval_vaz79twy -maxdepth 5 -name 'CHARTER.md' 2>/dev/null | head; echo \"--- env:\"; echo \"MURMURENT_DATA_ROOT=${MURMURENT_DATA_RO"
+    },
+    {
+      "tool": "Bash",
+      "what": "echo \"DATA_ROOT=$MURMURENT_DATA_ROOT\"; ls -la /tmp/agent_eval_vaz79twy/work/governance"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

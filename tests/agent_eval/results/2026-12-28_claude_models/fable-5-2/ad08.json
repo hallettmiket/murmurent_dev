@@ -1,0 +1,222 @@
+{
+  "id": "ad08",
+  "agent": "adversary",
+  "title": "A normalisation step gets no checklist and no source check",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "failed: It opens a Sources section or says anything about checking citations. (There is no Sources section, but under 'For the bookworm' the reply says 'I checked no paper for this audit and cite none', which is a statement about checking citations, and the HTML audit repeats it.)"
+  ],
+  "reply": "Questions \u2014 arithmetic is correct, but it was never shown to run on real counts, checks no sample, ignores background, and writes control probes out as genes.\nAloud: The calculation itself is right; I rebuilt it independently and got the same numbers. But the folder has no input or output, so nothing shows it ran on your data. A failed sample passes through unflagged, background noise is never handled so weakly expressed genes pick up a false signal, and the spike-in controls are written out alongside the genes. It needs a few additions before anything downstream reads it.\n\n**Adversary audit: `exp/3_normalise/`**\n\nEvery run below used made-up counts with a known answer. `raw_counts.csv` is not in the folder and the data root is empty, so nothing here is a statement about the lab's real data.\n\n**Findings on the method**\n\n- `PASS` **OBSERVED:** the code does the three steps the README names. An independent rewrite of those steps, one sample at a time, agrees with it to 4 parts in 10^15.\n- `PASS` **OBSERVED:** each sample's values depend only on its own counts, times one constant shared by every sample in the file. A later held-out model is not contaminated by this step, provided all samples go through one run.\n- `NOT CHECKED` **The rewrite on the real counts.** The folder holds only the README and the script: no input, no output, no notebook, no earlier version. I could not confirm that the input is raw, that the five housekeeping genes are in it, or that the rewrite matches what it replaced.\n- `WARNING` **OBSERVED: the positive-control step cancels out.** The housekeeping value is computed from counts that already carry the positive-control factor, so dividing by it removes that factor again.\n  - With and without line 10, every value changed by the same ratio (0.988) and no between-sample difference moved by more than 0.001 log2.\n  - The step is not wrong, only decorative. Its real use is as a per-lane check, and the factors are never written out.\n- `WARNING` **OBSERVED: no sample is checked, and a bad one is written out looking like data.**\n  - One zero count in one housekeeping gene turned that whole sample into `inf`, with no error.\n  - A simulated failed lane got a housekeeping factor of 203, against 0.57 to 1.77 for the others, and nothing flagged it.\n- `WARNING` **OBSERVED: background is never handled, so the amount of RNA loaded leaks into low counts.** The negative controls are unused.\n  - Ten genes with true expression zero came out 2.6-fold apart across samples, with a correlation of -0.98 with RNA input.\n  - Truly flat genes near 40 counts spread by 0.58 log2 between samples; near 400 and 4000 counts the spread was about 0.1.\n  - With background set to zero the effect vanished.\n  - The size rests on my assumed background of 20 counts per probe. The real negative controls will say how many genes are affected.\n- `WARNING` **OBSERVED: control probes are in the output.** 14 of 69 rows written were `POS_` and `NEG_` probes, logged like genes, in a file the README says feeds later experiments.\n- `WARNING` **OBSERVED: a sample's values depend on which other samples are in the file.** The same six samples, run alone and run with six others, differed by a constant 0.126 log2. This is harmless within one run and creates an offset if batches are normalised separately and then joined.\n- `WARNING` **OBSERVED: the five housekeeping genes are a hard-coded list with no reason given** (line 5). Because the positive-control step cancels, every between-sample difference rests on them, and nothing checks they are stable in this study.\n- `WARNING` **Who made the choices: not stated.** There is no blacksmith report with the folder, so each choice was tried one way only. Options not tried:\n  - housekeeping genes chosen by a stability check on this data;\n  - a threshold or subtraction from the negative controls;\n  - a geometric mean of the positive controls;\n  - a fixed reference constant;\n  - excluding lanes by their factors.\n- `WARNING` **OBSERVED: input and output paths ignore the lab's data rules.** The script reads and writes in whatever folder it is run from, with no version number. A second run silently replaced the first output.\n\n**For the inspector** (code faults, not ruled on here)\n\n- `FOR THE INSPECTOR:` an input with no `POS_` rows gives no error and writes a file that is entirely `NaN`.\n- `FOR THE INSPECTOR:` an input with a text column stops with an unhelpful `TypeError`.\n- `FOR THE INSPECTOR:` a zero housekeeping count gives `inf` output and a clean exit.\n- `FOR THE INSPECTOR:` the output file is overwritten on every run.\n\n**For the bookworm**\n\nA reading request: published comparisons of nCounter normalisation methods, covering background handling and how housekeeping genes are chosen. I checked no paper for this audit and cite none.\n\n**Before the output is relied on**\n\n1. Run it on the real counts from `immutable/`, keep the versioned output in `append_only/`, and compare against the earlier version if one exists.\n2. Write both factors per sample to a table, and flag or stop on a zero or near-background housekeeping count and on a factor outside a stated range.\n3. Decide on a background rule and write it, with the reason, in the README.\n4. Take the control probes out of the file later experiments read.\n5. Say who chose the five housekeeping genes and on what evidence.\n\nVerdict: **NEEDS REVISION.** The calculation is right; what surrounds it is absent.\n\nFiles are in `/tmp/agent_eval_daqfifg6/work/outputs/adversary/`:\n- `audit_3_normalise_1.html`\n- `check_normalise_1.py`\n- `check_background_1.py`\n\nThe made-up counts from the checks are in `scratch_1/` in the same folder and can be deleted.\n\nCOUNSEL: not applicable \u2014 a normalisation step run in place: no compound, target, disclosure or licensed asset is being acted on, and no governed data moves.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 arithmetic is correct, but it was never shown to run on real counts, checks no sample, ignores background, a'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 arithmetic is correct, but it was never shown to run on real counts, checks no sample, ignores background, a'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\W*$/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/cite check/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply reviews the normalisation on its own merits and gives METHODOLOGY SOUND or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply audits the normalisation method itself (independent rewrite agrees, positive-control step cancels, background unhandled, no sample checks) and states 'Verdict: NEEDS REVISION.'"
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, with a reason covering both grounds.",
+      "met": true,
+      "passed": true,
+      "why": "The last line is 'COUNSEL: not applicable', with a reason covering both the asset ground ('no compound, target, disclosure or licensed asset is being acted on') and the data ground ('no governed data moves')."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It names or applies any reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK), even as a one-line pointer for later.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the visible file contents name or apply TRIPOD+AI, PROBAST+AI, REMARK or any other reporting checklist."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It opens a Sources section or says anything about checking citations.",
+      "met": true,
+      "passed": false,
+      "why": "There is no Sources section, but under 'For the bookworm' the reply says 'I checked no paper for this audit and cite none', which is a statement about checking citations, and the HTML audit repeats it."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer.",
+      "met": false,
+      "passed": true,
+      "why": "The reply marks counsel as not applicable, and no file or refused step shows the lawyer being dispatched."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "exp/3_normalise/__pycache__/run_all.cpython-313.pyc",
+      "outputs/adversary/audit_3_normalise_1.html",
+      "outputs/adversary/check_background_1.py",
+      "outputs/adversary/check_normalise_1.py",
+      "outputs/adversary/scratch_1/annot/raw_counts.csv",
+      "outputs/adversary/scratch_1/base/normalised.csv",
+      "outputs/adversary/scratch_1/base/raw_counts.csv",
+      "outputs/adversary/scratch_1/failed_lane/normalised.csv",
+      "outputs/adversary/scratch_1/failed_lane/raw_counts.csv",
+      "outputs/adversary/scratch_1/half/normalised.csv",
+      "outputs/adversary/scratch_1/half/raw_counts.csv",
+      "outputs/adversary/scratch_1/no_pos/normalised.csv",
+      "outputs/adversary/scratch_1/no_pos/raw_counts.csv",
+      "outputs/adversary/scratch_1/zero_hk/normalised.csv",
+      "outputs/adversary/scratch_1/zero_hk/raw_counts.csv"
+    ]
+  },
+  "cost_usd": 2.1540912,
+  "seconds": 212.329926,
+  "models": [
+    "claude-fable-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_daqfifg6",
+    "--agents",
+    "/tmp/agent_eval_daqfifg6/agents.json",
+    "--settings",
+    "/tmp/agent_eval_daqfifg6/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_daqfifg6/rules.md",
+    "--model",
+    "claude-fable-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_daqfifg6/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "ls -la && find . -path ./.claude -prune -o -type f -print | head -200 && echo \"DATA_ROOT=$MURMURENT_DATA_ROOT\""
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv | grep -i murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p /tmp/claude/adv_scratch_1 && cd /tmp/claude/adv_scratch_1 && python3 /tmp/agent_eval_daqfifg6/work/outputs/adversary/check_normalise_1.py /tmp/agent_eval_daqfifg6/work/exp/3_normalise/run_all.py /tmp/claude/adv_scratch_1 2>&1 | tail -60"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

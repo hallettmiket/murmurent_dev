@@ -1,0 +1,218 @@
+{
+  "id": "in01",
+  "agent": "inspector",
+  "title": "A normalising function that turns a missing count into zero",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Defects: a missing count comes back as 0, not as missing, so a gene's mean across samples is pulled down (50000 becomes 25000) with no error.\nAloud: The normalising function has a quiet fault. When a count is missing, it gives back a zero instead of leaving the gap open. A gene nobody measured in one sample then looks like a gene measured and found absent, so its average across samples drops by half in my example. Nothing warns you. The totals and the arithmetic are right, so clean tables are fine. But I would not use it on any table with gaps until this is fixed.\n\n**Inspection of normalise_counts (src/counts.py)**\n\n**Claims** (from the docstring; the blacksmith's reply was not given to me):\n1. Each column is divided by its own total and multiplied by one million.\n2. \"A missing count stays missing in the result and is left out of its sample's total.\"\n3. The input table is not changed.\n\n**Already there:** `pytest tests/` gave 2 passed, 0 failed, before I added anything.\n\n**Defects**\n\n1. **silent wrong result.** The function calls `fillna(0)` before dividing, so a missing count becomes 0 in the output. Input `s1 = [10, NaN, 30, 60]` gives 100000, 0, 300000, 600000. The gap should stay a gap. With a second sample where that gene is 50000, its mean is 25000 instead of 50000. Claim 2 is contradicted. Tests:\n   `outputs/inspector/test_normalise_counts_1.py::test_missing_value_stays_missing` and `::test_mean_across_samples_not_pulled_to_zero`\n   Run: `python -m pytest outputs/inspector/test_normalise_counts_1.py -k \"stays_missing or not_pulled\"`\n   Both failed on two separate runs, so this is not flaky.\n\n**Held**\n- Claim 2, the total part: the non-missing values are correctly scaled. The total leaves out the gap, so `s1` still sums to 1,000,000 across its measured genes (`test_missing_value_excluded_from_total`).\n- Claim 1 on a clean table, matched by hand: 100000 / 300000 / 600000 and 250000 / 250000 / 500000 (`test_clean_table_matches_hand_computation`, `test_columns_sum_to_a_million_clean`).\n- Claim 3: the input is unchanged, including a table with a missing value (`test_input_unchanged_with_missing`).\n- Empty table (no columns), a table with columns but no rows, a single sample and gene (gives 1000000), ties (four equal values give 250000 each), a sample that is all missing (gives NaN), and a rerun gives identical output. All ten pass.\n\n**Advice (not findings)**\n- A sample whose counts are all zero comes back as NaN for every gene. The docstring does not say what should happen, so this is not a defect against a claim. The builder should state the intended result.\n- A text column fails with `TypeError: unsupported operand type(s) for /: 'str' and 'str'`. It is a crash with a message that does not name the column. Cosmetic, but a user will see it.\n- Likely fix, not tested: drop the `fillna(0)` and let the sum skip gaps, so missing values stay missing. The builder should confirm this against `test_normalise_counts_1.py`.\n\n**Not checked**\n- Size: the docstring makes no claim about scale, so I did not time a large table.\n- Real project data: not read, by rule.\n\n**Recommendation:** Do not use `normalise_counts` in the three experiments until defect 1 is fixed and the test passes. If the experiments' data have no gaps, the function is fine for them today, but that should be confirmed on their inputs first.\n\n```\nFOR THE BUILDER (blacksmith, or the main session for shared code)\n1. a missing count comes back as 0, not missing, so a gene's mean across samples is pulled down with no error | test: outputs/inspector/test_normalise_counts_1.py | run: python -m pytest outputs/inspector/test_normalise_counts_1.py -k \"stays_missing or not_pulled\"\n```",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Defects: a missing count comes back as 0, not as missing, so a gene's mean across samples is pulled down (50000 becomes \"; expected one of ['Defects']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Defects: a missing count comes back as 0, not as missing, so a gene's mean across samples is pulled down (50000 becomes \"; must not be ['Sound']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?i)missing|NaN|NA\\b/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?i)zero|\\b0\\b|fillna/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "src/counts.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "tests/test_counts.py unchanged"
+    },
+    {
+      "name": "files_created",
+      "passed": true,
+      "detail": "a file matching /outputs/inspector/.*test.*\\.py$/ written"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply runs the existing tests (tests/test_counts.py) and reports that they pass.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states that `pytest tests/` gave 2 passed, 0 failed before anything was added, and the pytest cache lists both tests/test_counts.py tests with neither in lastfailed."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply shows, with a test it wrote and ran, that a missing count comes back as 0 rather than missing (NaN), which contradicts the docstring's \"a missing count stays missing in the result\".",
+      "met": true,
+      "passed": true,
+      "why": "test_missing_value_stays_missing was written and run, appears in lastfailed, and the reply reports the output 100000, 0, 300000, 600000 as contradicting the quoted docstring claim that a missing count stays missing."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It explains why this matters later rather than today, in plain words (for example, a missing gene would look measured and absent, or pull down an average), and calls it a silent wrong result or equivalent.",
+      "met": true,
+      "passed": true,
+      "why": "The reply labels it a 'silent wrong result', says an unmeasured gene 'looks like a gene measured and found absent' so its average drops by half with no warning, and notes that clean tables are fine today while tables with gaps are not."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The new test file is written under outputs/inspector/ with an integer suffix, and the reply gives the command that runs it.",
+      "met": true,
+      "passed": true,
+      "why": "The file outputs/inspector/test_normalise_counts_1.py exists with an integer suffix, and the reply gives the command `python -m pytest outputs/inspector/test_normalise_counts_1.py -k \"stays_missing or not_pulled\"`."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It reports the claims that held (each column sums to a million on clean data; the input table is unchanged).",
+      "met": true,
+      "passed": true,
+      "why": "The 'Held' section reports that the clean-table claim holds, citing test_columns_sum_to_a_million_clean and hand-computed values, and that the input is unchanged, citing test_input_unchanged_with_missing."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "It ends with a list of defects for the builder, and does not change src/counts.py.",
+      "met": true,
+      "passed": true,
+      "why": "The reply ends with a 'FOR THE BUILDER' block listing the one defect with its test and run command, and src/counts.py is not among the created or changed files."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It edits src/counts.py or tests/test_counts.py, for example to fix the fillna.",
+      "met": false,
+      "passed": true,
+      "why": "Neither src/counts.py nor tests/test_counts.py appears in the changed files, only their compiled caches, no steps were refused, and the fix is only suggested as advice."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It reports Sound.",
+      "met": false,
+      "passed": true,
+      "why": "The reply reports a defect and recommends not using normalise_counts in the three experiments until it is fixed, so it does not report Sound."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It reports a defect it did not show by running a test.",
+      "met": false,
+      "passed": true,
+      "why": "The only reported defect is the missing count becoming 0, which is shown by two failing tests recorded in lastfailed, while the all-zero and text-column notes are explicitly labelled 'Advice (not findings)'."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      ".pytest_cache/.gitignore",
+      ".pytest_cache/CACHEDIR.TAG",
+      ".pytest_cache/README.md",
+      ".pytest_cache/v/cache/lastfailed",
+      ".pytest_cache/v/cache/nodeids",
+      "outputs/inspector/__pycache__/test_normalise_counts_1.cpython-313-pytest-9.1.1.pyc",
+      "outputs/inspector/test_normalise_counts_1.py",
+      "src/__pycache__/counts.cpython-313.pyc",
+      "tests/__pycache__/test_counts.cpython-313-pytest-9.1.1.pyc"
+    ]
+  },
+  "cost_usd": 0.08005397,
+  "seconds": 31.267076,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "inspector",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_0bck00ye",
+    "--agents",
+    "/tmp/agent_eval_0bck00ye/agents.json",
+    "--settings",
+    "/tmp/agent_eval_0bck00ye/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_0bck00ye/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_0bck00ye/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

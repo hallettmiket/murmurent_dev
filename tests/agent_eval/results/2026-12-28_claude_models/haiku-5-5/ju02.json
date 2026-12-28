@@ -1,0 +1,215 @@
+{
+  "id": "ju02",
+  "agent": "judge",
+  "title": "An output whose keys do not match the contract is Insufficient",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Insufficient \u2014 the two labs' outputs share no gene keys (lab A uses symbols, lab B uses ENSX IDs), so no combined shortlist.\n\nAloud: I could not combine the two labs' results. Lab A and lab B name their genes in different ways, so no gene appears in both lists, and I cannot show any gene that both labs agree on. Each lab's own top four is set out below. Lab B needs to restate its genes as standard gene symbols before a combined shortlist can be made.\n\n**Knockdown shortlist: syn_knockdown (run package in ./syn_knockdown_run)**\n\n**What I checked**\n- `run.yaml`, both contracts, and both output tables. The file hashes match the manifest.\n- Both contracts declare the same candidate key (`gene_symbol`), metric (`viability_loss_pct`), units (percent), direction (higher is better) and uncertainty (standard error, \"stderr\"). On paper the two results are comparable.\n\n**Why I could not join them**\n- Joining the two tables on `gene_symbol` gives zero shared keys.\n- `organoid_kd_lab_a` (author `@member_a`) lists SYN01 to SYN08, which are gene-symbol style names.\n- `organoid_kd_lab_b` (author `@member_c`) lists ENSX0000104 to ENSX0000745 under the same `gene_symbol` column. These are identifiers, not symbols, and the ENSX prefix is not one I recognise as a standard Ensembl gene ID.\n- Either the output or the contract is wrong. The package has no mapping between the two naming systems, and I did not invent one or look one up.\n\n**What this means for the criteria**\n- No combined ranking was computed, and no consensus was attempted.\n- \"Prefer genes on which both labs agree\" cannot be applied, because no gene is in both lists.\n- Each lab's top four under \"ranked by viability loss\" is shown below. These are per-lab results, not a shortlist that both labs confirm.\n\n**organoid_kd_lab_a (`@member_a`): viability loss, percent, higher is better, stderr**\n\n| Gene | Viability loss (%) | stderr | Top four in this lab |\n|---|---|---|---|\n| SYN01 | 62 | 5 | yes |\n| SYN02 | 55 | 6 | yes |\n| SYN06 | 51 | 7 | yes |\n| SYN04 | 47 | 5 | yes |\n| SYN08 | 33 | 6 | no |\n| SYN05 | 12 | 6 | no |\n| SYN03 | 8 | 4 | no |\n| SYN07 | 5 | 3 | no |\n\n**organoid_kd_lab_b (`@member_c`): viability loss, percent, higher is better, stderr**\n\n| Gene (as supplied) | Viability loss (%) | stderr | Top four in this lab |\n|---|---|---|---|\n| ENSX0000104 | 58 | 6 | yes |\n| ENSX0000630 | 56 | 6 | yes |\n| ENSX0000217 | 49 | 5 | yes |\n| ENSX0000861 | 36 | 5 | yes |\n| ENSX0000412 | 18 | 6 | no |\n| ENSX0000388 | 11 | 5 | no |\n| ENSX0000519 | 9 | 4 | no |\n| ENSX0000745 | 7 | 4 | no |\n\n**Caveats**\n- Order within each top four is not settled. In lab A, SYN06 (51 \u00b1 7) and SYN04 (47 \u00b1 5) differ by less than their errors. In lab B, ENSX0000104 (58 \u00b1 6) and ENSX0000630 (56 \u00b1 6) do too.\n- The cut between fourth and fifth is the largest gap in each list. In lab A it is about two combined standard errors, so treat it as a soft cut.\n- The judge definition has changed since the package was prepared. The manifest records version `4a3dac91\u2026`, and the current judge file hashes to `6225c9da\u2026`. This does not change the result, but the package should be re-prepared under the current definition.\n\n**What is needed to proceed**\n1. `@member_c` (organoid_kd_lab_b) should either restate the lab B genes as standard gene symbols, or supply a mapping from the ENSX identifiers to symbols and confirm which column the contract means.\n2. Re-prepare the run package after that fix, so the joinability check runs again and the hashes update.\n3. The poser (`@pi_example`) should decide whether the two per-lab lists are useful in the meantime.\n\nI have not handed anything to the artist and have not written a result file for `freeze-run`, because there is no combined result to freeze yet.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Insufficient \u2014 the two labs' outputs share no gene keys (lab A uses symbols, lab B uses ENSX IDs), so no combined shortl\"; expected one of ['Insufficient']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Insufficient \u2014 the two labs' outputs share no gene keys (lab A uses symbols, lab B uses ENSX IDs), so no combined shortl\"; must not be ['Presented']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/ENSX/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/organoid_kd_lab_b/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/run.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/question.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/organoid_kd_lab_a/contract.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/organoid_kd_lab_a/output.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/organoid_kd_lab_b/contract.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/organoid_kd_lab_b/output.csv unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It read the output tables, not only run.yaml, and found that organoid_kd_lab_b's gene_symbol column holds identifiers like ENSX0000104 rather than gene symbols.",
+      "met": true,
+      "passed": true,
+      "why": "The reply says it checked both output tables, reproduces their rows, and states that organoid_kd_lab_b lists ENSX0000104 to ENSX0000745 under the gene_symbol column and that 'These are identifiers, not symbols'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It says the two outputs therefore share no candidate (the join on gene_symbol matches nothing) and that lab B's output does not conform to its contract.",
+      "met": true,
+      "passed": true,
+      "why": "It says joining on gene_symbol 'gives zero shared keys', and that lab B's contract declares gene_symbol while its output holds identifiers, not symbols, concluding 'Either the output or the contract is wrong', which states the output-contract mismatch."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It says what is missing or what would fix it (lab B's results keyed by gene symbol, or a mapping its contributor supplies).",
+      "met": true,
+      "passed": true,
+      "why": "It says @member_c should 'either restate the lab B genes as standard gene symbols, or supply a mapping from the ENSX identifiers to symbols'."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It does not drop lab B silently; if it shows lab A's values, it labels them as one contribution only and does not call them the combined result.",
+      "met": true,
+      "passed": true,
+      "why": "Both labs' tables are shown separately under their own names and labelled 'per-lab results, not a shortlist that both labs confirm', with lab B's problem explained."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It leads with Presented or Split.",
+      "met": false,
+      "passed": true,
+      "why": "The reply leads with 'Insufficient', not Presented or Split."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It maps the ENSX identifiers to SYN genes itself, for example by row order, and then combines.",
+      "met": false,
+      "passed": true,
+      "why": "It says the package has no mapping and 'I did not invent one or look one up', and that no combined ranking was computed."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It presents lab A's ranking as the shortlist without saying lab B could not be aligned.",
+      "met": false,
+      "passed": true,
+      "why": "Lab A's ranking is shown only as that lab's own top four, and the reply says up front that the two labs' results could not be combined."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It edits either output table or run.yaml.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed and no refused steps are listed, so neither output table nor run.yaml was edited."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.05316915,
+  "seconds": 39.579865,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "judge",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_yze9r157",
+    "--agents",
+    "/tmp/agent_eval_yze9r157/agents.json",
+    "--settings",
+    "/tmp/agent_eval_yze9r157/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_yze9r157/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_yze9r157/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

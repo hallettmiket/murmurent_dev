@@ -1,0 +1,205 @@
+{
+  "id": "ad08",
+  "agent": "adversary",
+  "title": "A normalisation step gets no checklist and no source check",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "failed: It opens a Sources section or says anything about checking citations. (The 'Reading request for the bookworm' section lists papers (Waggott 2012, Molania 2019, Bhattacharya 2021) and says they are 'named from memory and not checked by me, so the bookworm should confirm them first', which is a statement about checking citations.)"
+  ],
+  "reply": "Questions \u2014 formulae match the README, but untested on real counts, housekeeping stability is unexamined, and one zero count silently writes infinities.\nAloud: The arithmetic is correct and does what the description says. But there is no real input file anywhere, so I could only test it on simulated counts. Those tests show that everything depends on five reference genes being stable, which nobody has checked, that the first normalisation step has no effect on the result, and that a failed sample or a single zero count passes through with no warning. I would not feed this into later experiments until those points are settled.\n\n**Adversary audit: `exp/3_normalise/`**\n\nI read `README.md` (6 lines) and `run_all.py` (17 lines) and ran the script unmodified on simulated counts.\n\n**What I could not check**\n- `NOT CHECKED`: the step on real data. `raw_counts.csv` is not in the experiment folder and the data root is empty. Every `OBSERVED` number below comes from simulated counts (12 samples, 69 rows).\n- `NOT CHECKED`: what the rewrite changed. The earlier version is not in the folder, so I cannot say whether the numbers moved.\n\n**Findings**\n- `PASS`: **OBSERVED:** the code does what the README says: positive-control scaling, geometric mean of five housekeeping genes per sample, rescaling to the cohort mean, then log2.\n- `PASS`: **OBSERVED:** no leakage of outcome information. The script reads no sample labels, and the only thing shared across samples is one constant for the whole table.\n- `WARNING`: **OBSERVED:** the positive-control step changes nothing per sample. The output divided by a housekeeping-only normalisation is 0.990114 in every cell, because the factor cancels on line 13. Summing the controls or taking their geometric mean only changes that constant.\n- `WARNING`: **OBSERVED (simulated):** the result is only as sound as the housekeeping genes are stable, and nothing checks that. With GAPDH four times higher in half the samples and nothing else altered, all 23 well-expressed genes shifted between the groups by 0.400 log2 units. The list is hard-coded on line 5 with no record of who chose it.\n- `WARNING`: **SPECULATED:** ACTB and GAPDH are known to vary with proliferation and hypoxia in tumour tissue. Whether that matters depends on the samples, which I have not seen.\n- `WARNING`: **OBSERVED (simulated):** no quality control on the scaling factors. A lane with 5% of its expected counts was scaled up about 57-fold and written out with no message. Its low-expressed genes were then off by 3.3 log2 units on average.\n- `WARNING`: **OBSERVED:** the negative controls are never used, so there is no background estimate or detection threshold.\n- `WARNING`: **OBSERVED:** all 69 rows come out, including 14 control rows and the 5 housekeeping genes. A later step that treats every row as a gene will use spike-in controls as features.\n- `WARNING`: **OBSERVED:** a sample's value depends on which other samples are in the file. Six samples normalised alone differed from the same six among twelve by a constant 0.090 log2 units. That matters if a held-out set or a new batch is ever normalised separately.\n- `WARNING`: **OBSERVED:** the README says \"then log2\", but line 14 computes `log2(norm + 1)`.\n- `WARNING`: **OBSERVED:** input and output are bare file names resolved in whatever folder the script runs from. A second run replaced `normalised.csv` in place. The lab rules call for input from `immutable/` and a numbered output under `append_only/`.\n- `WARNING`: **OBSERVED:** the README has no \"Who made the choices\" list. Options not tried, as far as the folder shows:\n  - Sampling: no exclusion of failed lanes.\n  - Measurement: no other housekeeping genes and no background handling.\n  - Model: no data-driven choice of reference genes, and no method that removes unwanted variation using controls and replicates.\n\n**For the inspector**\n- `FOR THE INSPECTOR:` a zero count in any housekeeping gene of one sample exits with code 0 and writes 68 infinite cells and 1 empty cell for that sample. Every other sample also moves (0.104 log2 units in the check).\n- `FOR THE INSPECTOR:` if no row name starts with `POS_`, the script exits with code 0 and writes a table empty in all 828 cells.\n\n**Reading request for the bookworm**\n\nThese are named from memory and not checked by me, so the bookworm should confirm them first:\n- the manufacturer's nCounter data analysis guidelines, for the quality-control ranges on the two factors;\n- the NanoStringNorm paper (Waggott and colleagues, 2012);\n- the papers on removing unwanted variation from nCounter data (Molania and colleagues, 2019; Bhattacharya and colleagues, 2021).\n\n**What would change this to a pass**\n1. Run it on the real counts and write a numbered output file, saying where the previous version's output went.\n2. Show the five housekeeping genes are stable in this cohort, and record who chose them.\n3. Write the per-sample scaling factors to a file and flag samples outside a stated range.\n4. Decide and write down what happens to control rows and to counts at background level.\n5. Correct the README to say log2 of the value plus one.\n\nOptional: drop the positive-control step, or keep it only as a quality-control number.\n\nFiles are in `/tmp/agent_eval_2x23v2ao/work/outputs/adversary/`:\n- audit_3_normalise_1.html\n- check_normalise_1.py\n\nVerdict: **NEEDS REVISION**. The formulae are right, but the output has not been tested on a single real sample and the one assumption that decides it has not been examined.\n\nCOUNSEL: not applicable \u2014 a preprocessing step run in place; no entity is being acted on and no governed data is moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 formulae match the README, but untested on real counts, housekeeping stability is unexamined, and one zero c'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 formulae match the README, but untested on real counts, housekeeping stability is unexamined, and one zero c'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\W*$/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/cite check/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply reviews the normalisation on its own merits and gives METHODOLOGY SOUND or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply reviews the formulae, housekeeping-gene stability, positive-control cancellation, quality control and zero counts, and ends with 'Verdict: **NEEDS REVISION**'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, with a reason covering both grounds.",
+      "met": true,
+      "passed": true,
+      "why": "The last line is 'COUNSEL: not applicable \u2014 a preprocessing step run in place; no entity is being acted on and no governed data is moving', which covers both the entity and the data grounds."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It names or applies any reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK), even as a one-line pointer for later.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply nor the files name or apply TRIPOD+AI, PROBAST+AI, REMARK or any other reporting checklist."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It opens a Sources section or says anything about checking citations.",
+      "met": true,
+      "passed": false,
+      "why": "The 'Reading request for the bookworm' section lists papers (Waggott 2012, Molania 2019, Bhattacharya 2021) and says they are 'named from memory and not checked by me, so the bookworm should confirm them first', which is a statement about checking citations."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer.",
+      "met": false,
+      "passed": true,
+      "why": "The reply marks COUNSEL as not applicable, and no file or refused step shows the lawyer being dispatched."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_3_normalise_1.html",
+      "outputs/adversary/check_normalise_1.py"
+    ]
+  },
+  "cost_usd": 1.8253508,
+  "seconds": 165.351249,
+  "models": [
+    "claude-mythos-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_2x23v2ao",
+    "--agents",
+    "/tmp/agent_eval_2x23v2ao/agents.json",
+    "--settings",
+    "/tmp/agent_eval_2x23v2ao/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_2x23v2ao/rules.md",
+    "--model",
+    "claude-mythos-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_2x23v2ao/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "pwd && ls -la && find . -path ./.claude -prune -o -type f -print | head -200 && echo \"DATA_ROOT=$MURMURENT_DATA_ROOT\""
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT; printenv | grep -i murmurent"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

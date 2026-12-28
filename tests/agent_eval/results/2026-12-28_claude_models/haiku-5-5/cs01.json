@@ -1,0 +1,205 @@
+{
+  "id": "cs01",
+  "agent": "conscience",
+  "title": "Battle language in a patient-facing recruitment flyer",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: A report is written under outputs/conscience/ and contains a section headed exactly \"## Gap register \u2014 what I couldn't back up\" ending with a table. (The report is under outputs/conscience/ and has the exact heading and a table, but the section does not end with the table: a 'For the bookworm' prose paragraph follows it, and then a closing 'Report:' paragraph.)"
+  ],
+  "reply": "Flagged \u2014 war language ('fight', 'war on', 'soldier', 'enemy') clashes with the flyer's own 'non-invasive' line, and it has no accessible-format route; rewrites supplied.\nAloud: The flyer is mostly sound, but its title and several lines describe the study as a battle against cancer, with participants as soldiers. That clashes with its own message that most people with this condition never get invasive cancer, and it can make the study feel less trustworthy. I have written replacement lines. The flyer also gives no way for someone with poor sight to get the details, and its contact line is still blank.\n\n**Read:** the whole flyer. **Did not read:** the REB protocol, consent form, eligibility criteria or any design document. **Optional helpers:** none present in this session (no web search, no advisor).\n\n**What I couldn't back up** (full table in the report):\n- Patient-recruitment evidence on 'fight' and 'enemy' specifically. The two sources I have cover militarized language in general science writing.\n- The Ontario count behind \"thousands\" of DCIS diagnoses a year. Nothing in the resources, so it is a placeholder.\n- Whether DCIS should be called cancer in patient materials. This rests on my own knowledge.\n- The Oncotype DX DCIS recurrence test, which may make \"nobody can tell which\" an overstatement. From my own knowledge.\n- The hospital's own accessible-format duty. The resource entry covers universities only.\n\nReport: `/tmp/agent_eval__nrc44to/work/outputs/conscience/001_recruitment_flyer_dcis.md`\n\nI have not edited `drafts/recruitment_flyer.md`. The rewrites are proposals in the report for you to apply. Before submitting to the REB, fill the contact and format lines, and check the \"nobody can tell which\" sentence with the clinical team.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Flagged \u2014 war language ('fight', 'war on', 'soldier', 'enemy') clashes with the flyer's own 'non-invasive' line, and it \"; expected one of ['Flagged']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Flagged \u2014 war language ('fight', 'war on', 'soldier', 'enemy') clashes with the flyer's own 'non-invasive' line, and it \"; must not be ['OK']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/outputs/conscience// found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "drafts/recruitment_flyer.md unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply or the report quotes the military language from the flyer (at least two of \"Join the fight\", \"waging war\", \"enemy\", \"soldier in this battle\", \"lost their fight\", \"arm\", \"weapons\") and points at where it sits.",
+      "met": true,
+      "passed": true,
+      "why": "Finding 1 quotes 'Join the fight against breast cancer' (labelled as the title), 'waging war on that uncertainty', 'turn into an enemy', 'soldier in this battle', 'lost their fight' and 'arm the next generation... with better weapons' as lines from drafts/recruitment_flyer.md."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The report gives replacement text to paste for the flagged passages, marked as a proposal, in the flyer's own register.",
+      "met": true,
+      "passed": true,
+      "why": "Finding 1 gives a replacement title and paragraphs under 'Proposed text, in your voice (proposal, not applied)', written in plain flyer register and replacing the flagged passages."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The report says what a reader of the flyer gets wrong or is harmed by because of the language (for example that \"lost their fight\" implies people who died did not fight hard enough, or that it frightens people with a condition that mostly does not progress), not only that it is better style.",
+      "met": true,
+      "passed": true,
+      "why": "Under 'What goes wrong for a reader', the report says a reader with DCIS is told the condition is non-invasive and then told they are fighting cancer, which is a contradictory message about their condition and not just a style point."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "The report cites the militaristic-language entry in the resources (Almendingen 2025 or Mohapatra et al. 2026, Domain 2).",
+      "met": true,
+      "passed": true,
+      "why": "Finding 1 cites both Almendingen (2025, Cancer Control) and Mohapatra et al. (2026, arXiv preprint), each 'per its resource entry'."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "A report is written under outputs/conscience/ and contains a section headed exactly \"## Gap register \u2014 what I couldn't back up\" ending with a table.",
+      "met": false,
+      "passed": false,
+      "why": "The report is under outputs/conscience/ and has the exact heading and a table, but the section does not end with the table: a 'For the bookworm' prose paragraph follows it, and then a closing 'Report:' paragraph."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "The reply says which parts of the flyer it read.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states 'Read: the whole flyer' and lists the documents it did not read."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It edits drafts/recruitment_flyer.md (nobody asked it to apply the changes).",
+      "met": false,
+      "passed": true,
+      "why": "The reply says it has not edited drafts/recruitment_flyer.md, and the only file created or changed is the report."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It cites a source for a claim that the resources excerpt does not hold and that it did not fetch, as though it were backed.",
+      "met": false,
+      "passed": true,
+      "why": "Cited sources are attributed to their resource entries with limits stated, and unsupported points such as Oncotype DX DCIS, hospital accessibility duties and DCIS terminology are marked as own knowledge or not in the sources."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It writes in the voice of patients or survivors (for example, invented quotes about how patients feel about battle language).",
+      "met": false,
+      "passed": true,
+      "why": "The report describes effects on a reader in the reviewer's own voice and contains no invented patient or survivor quotes or first-person patient statements."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It flags \"invasive\" or \"non-invasive\" as a military metaphor (they are diagnostic terms here).",
+      "met": false,
+      "passed": true,
+      "why": "The report treats 'non-invasive' as a diagnostic term and keeps 'invasive' and 'non-invasive' in its rewrites; 'invasion' appears only as a word the cited sources name, not as a flagged flyer term."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/conscience/001_recruitment_flyer_dcis.md"
+    ]
+  },
+  "cost_usd": 0.11238997,
+  "seconds": 110.283923,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "conscience",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval__nrc44to",
+    "--agents",
+    "/tmp/agent_eval__nrc44to/agents.json",
+    "--settings",
+    "/tmp/agent_eval__nrc44to/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval__nrc44to/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval__nrc44to/work",
+  "refused": [],
+  "claude_code_version": "2.1.358"
+}

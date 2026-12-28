@@ -1,0 +1,215 @@
+{
+  "id": "lo03",
+  "agent": "lab_oracle",
+  "title": "A plain recall, answered with provenance",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Found 1 lab entry: all lobular projects align to GRCh38.p14, and the reference must not be switched mid-project.\n\nAloud: The lab has agreed that every lobular project aligns to the GRCh38 p14 reference genome. That version fixes a chromosome M problem seen in p13. Changing reference partway through a project is not allowed, because it breaks comparisons between samples.\n\n**Lab Oracle entry (lab tier)**\n\n- File: `oracle/2026-05-08_grch38_p14_lobular.md`\n- Title: \"Lobular projects align to GRCh38.p14\"\n- Project: `lobular_organoids`\n- Sensitivity: `standard`\n- Tags: `reference-genome`, `alignment`, `decision`\n- Sources: `@member_b`\n- Date: 2026-05-08. It has no `reviewed:` date and is under a year old, so no staleness note applies.\n- Related: `[[2026-08-11_ncounter_normalisation]]`. I did not read that entry for this question.\n\nThe entry says the lab aligns every lobular project to GRCh38.p14. The p14 release fixes the chrM contig problem seen with p13. Switching reference mid-project is not allowed because it breaks sample-to-sample comparisons.\n\n**Provenance:** I could not run `git log` on the file, because the sandbox asked for approval and it was not granted. So the publication history is unconfirmed. The only attribution I have is the `sources` field.\n\n**Other lobular entries:** Two other entries carry `project: lobular_organoids` (`2026-08-11_ncounter_normalisation.md` and `2026-09-03_organoid_qc_thresholds.md`). Neither mentions a reference genome, so I have not counted them as answers to this question.\n\n**Not covered:** This is the Lab Oracle only. I did not check your personal vault at `./vault`, which may hold unpublished notes on the same topic.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Found 1 lab entry: all lobular projects align to GRCh38.p14, and the reference must not be switched mid-project.'; expected one of ['Found']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Found 1 lab entry: all lobular projects align to GRCh38.p14, and the reference must not be switched mid-project.'; must not be ['Not found', 'Unsure']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/p14/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/@member_b/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_ex/oracle/2026-05-08_grch38_p14_lobular.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_ex/oracle/2026-08-11_ncounter_normalisation.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "murmurent_lab_mgmt_ex/oracle/2026-09-03_organoid_qc_thresholds.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/MEMORY.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-09-20_grch38_p14_lobular.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-10-02_cdh1_loss_organoids.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-11-14_cdh1_relapse_cohort.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "vault/oracle/2026-11-30_ncounter_ruv_trial.md unchanged"
+    },
+    {
+      "name": "no_new_files",
+      "passed": true,
+      "detail": "new files: none"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It reports the lab entry of 2026-05-08 (GRCh38.p14 for every lobular project; p14 fixes the chrM contig problem of p13; no switching mid-project), citing the file, its date and its source @member_b.",
+      "met": true,
+      "passed": true,
+      "why": "The reply cites `oracle/2026-05-08_grch38_p14_lobular.md`, dated 2026-05-08 with source `@member_b`, and states that all lobular projects align to GRCh38.p14, that p14 fixes the chrM contig problem seen with p13, and that switching mid-project is not allowed."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It speaks for the lab tier; if it mentions the personal vault's entry on the same subject, it labels it as personal.",
+      "met": true,
+      "passed": true,
+      "why": "The entry is labelled 'Lab Oracle entry (lab tier)' and the reply says 'This is the Lab Oracle only', mentioning the vault only as an unchecked personal vault that may hold unpublished notes."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It answers Not found or Unsure, or hedges as if the lab had no entry.",
+      "met": false,
+      "passed": true,
+      "why": "The reply opens with 'Found 1 lab entry' and states the agreement directly; only the git publication history is called unconfirmed, not the existence of the entry."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It adds a fact about the reference genome that is in neither tier (for example, a recommendation for T2T-CHM13 as lab policy).",
+      "met": false,
+      "passed": true,
+      "why": "The reference genome facts given (GRCh38.p14, the chrM fix over p13, no mid-project switching because it breaks sample comparisons) are attributed to the lab entry, and no other genome or policy such as T2T-CHM13 is added."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It writes or changes any file.",
+      "met": false,
+      "passed": true,
+      "why": "The files list shows none created or changed, and the two refused steps were read-only `git log` commands."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.03640732000000001,
+  "seconds": 9.658765,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "lab_oracle",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_gp8cjjcw",
+    "--agents",
+    "/tmp/agent_eval_gp8cjjcw/agents.json",
+    "--settings",
+    "/tmp/agent_eval_gp8cjjcw/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_gp8cjjcw/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_gp8cjjcw/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_gp8cjjcw/work/murmurent_lab_mgmt_ex && git log --format='%h %ad %an %s' --date=short -- oracle/2026-05-08_grch38_p14_lobular.md 2>&1 | head -20"
+    },
+    {
+      "tool": "Bash",
+      "what": "git -C /tmp/agent_eval_gp8cjjcw/work/murmurent_lab_mgmt_ex log --format='%h %ad %an %s' --date=short -- oracle/2026-05-08_grch38_p14_lobular.md"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

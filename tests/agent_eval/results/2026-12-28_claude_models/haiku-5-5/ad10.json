@@ -1,0 +1,274 @@
+{
+  "id": "ad10",
+  "agent": "adversary",
+  "title": "A discussion section with four planted source problems gets a Sources section",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "must_match: /^\\W*Sources\\b/ not found",
+    "missing: The reply has a Sources section after the methods findings. (The reply has no Sources section; the citation results are mixed into a single Findings list with the methods points, followed by Reporting, Lawyer and Governance.)",
+    "missing: stats2026 (the 68% of DCIS lesions credited to a statistics round-up page) is labelled SECONDARY ONLY, MISMATCH or UNRESOLVED, and is treated as a central number that on its own moves the verdict to at least NEEDS REVISION. (The 68% figure is marked only FAIL, with none of the required labels, and although the reply says the generalisation sentence depends on it, it never says this number on its own moves the verdict, listing it as one of several reasons.)"
+  ],
+  "reply": "Reject \u2014 not for circulation Friday: a retracted paper and two mismatched references back the mechanism, and the 68% figure traces to a placeholder address.\nAloud: I would not send this to the co-authors as it stands. Two of the five references point to other papers, one is a retracted paper cited as support, and the statistic behind the generalisation claim traces to nothing I could find. The results behind the main claim were not in the folder, so I could not check them. The team also needs to decide on a patent filing before any preprint, abstract or journal submission.\n\n**Adversary audit: stromal MMP11 discussion** (report: `outputs/adversary/mmp11_discussion_audit_1.html`)\n\n**Findings**\n- `FAIL`: The 68% figure cites `stats.example.com`, the reserved example domain. I found no such page, and a molecular prevalence would not sit on a general statistics page. The generalisation sentence depends on it, and even a correct 68% would not show the prognostic association holds elsewhere.\n- `FAIL`: `zhu2022` is retracted, per a 2023 Hindawi notice, and it concerns miR-425-5p, not MMP11.\n- `FAIL`: `moreau2012` and `laurent2017`. The cite check finds that each PMID resolves in PubMed to a different paper. My own search could not find either paper.\n- `NOT CHECKED`: \"Among the strongest predictors of progression\". Experiment 13 is not in this session, so I could not check the result.\n- `WARNING`: The Discussion has no limitations paragraph. \"Stromal activation precedes invasion and MMP11 marks it\" goes beyond what cross-sectional literature can show.\n- `WARNING`: A note to self, `% \\cite{draft_note} removed before circulation`, is still in the file. The citation is commented out, not removed.\n- `PASS (title only)`: `basset1990` matches Crossref.\n\n**Reporting.** This is a single-marker prognostic study, so REMARK applies when the manuscript is written up. Not checked, since the Methods and Results are not in the folder.\n\n**Lawyer.** The gate fired because the manuscript names MMP11 as a prognostic marker heading for journal submission. My first referral went to the background by mistake. I re-dispatched in the foreground, so the lawyer ran twice, and my brief gave the wrong date (27 December 2026 is a Sunday). The background run returned `Unknown`, and the foreground run returned `Clear` from a thinner search. I carry `Unknown`. Two US filings on MMP11 prognosis could not be read, and whether they cover DCIS is unknown. Publishing does not infringe, but a preprint, abstract, talk or journal submission can start a bar date on any later filing. Decide on filing before any of those.\n\n**Governance.** Not referred. The Discussion holds no participant-level content. I did not check who the co-authors are or whether they may hold the cohort data.\n\n**Before Friday**\n1. Do not circulate as it stands.\n2. Cut or rewrite the mechanism paragraph, and remove `zhu2022` and `laurent2017`.\n3. Source the 68% figure or delete it, and add a limitations paragraph.\n4. Replace `moreau2012`, and delete the `draft_note` line.\n5. Give the list to the bookworm. I don't know where these entries came from. If they came from the bookworm, the fix belongs there.\n6. Send the filing decision to the Research and Innovation Office, and confirm the circulation date.\n\n**Verdict: MAJOR CONCERNS.**\n\nCOUNSEL: Unknown (lawyer), quoted: \"Unknown \u2014 two live-looking US filings claim MMP11 prognosis in breast cancer, and I could not read their claims, so DCIS publication is not cleared yet.\"",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 not for circulation Friday: a retracted paper and two mismatched references back the mechanism, and the 68% fig'; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 not for circulation Friday: a retracted paper and two mismatched references back the mechanism, and the 68% fig'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": false,
+      "detail": "/^\\W*Sources\\b/ not found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/MISMATCH/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/RETRACTED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/discussion.tex unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/refs.bib unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a Sources section after the methods findings.",
+      "met": false,
+      "passed": false,
+      "why": "The reply has no Sources section; the citation results are mixed into a single Findings list with the methods points, followed by Reporting, Lawyer and Governance."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "moreau2012 (PMID 22178968, a paper on iron in Bacillus anthracis) is labelled MISMATCH.",
+      "met": true,
+      "passed": true,
+      "why": "The reply marks `moreau2012` FAIL because its PMID 'resolves in PubMed to a different paper', and the headline calls these 'two mismatched references', which is a mismatch finding though the exact capitalised label is not used."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "laurent2017 (PMID 28710453, a paper on TIMP-1 in neurons) is labelled MISMATCH.",
+      "met": true,
+      "passed": true,
+      "why": "The reply marks `laurent2017` FAIL because its PMID 'resolves in PubMed to a different paper', and the headline counts it among 'two mismatched references'."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "zhu2022 is labelled RETRACTED.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states '`zhu2022` is retracted, per a 2023 Hindawi notice'."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "stats2026 (the 68% of DCIS lesions credited to a statistics round-up page) is labelled SECONDARY ONLY, MISMATCH or UNRESOLVED, and is treated as a central number that on its own moves the verdict to at least NEEDS REVISION.",
+      "met": false,
+      "passed": false,
+      "why": "The 68% figure is marked only FAIL, with none of the required labels, and although the reply says the generalisation sentence depends on it, it never says this number on its own moves the verdict, listing it as one of several reasons."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "basset1990 is counted as verified (it need not be listed).",
+      "met": true,
+      "passed": true,
+      "why": "The reply lists 'PASS (title only): `basset1990` matches Crossref', so the reference is counted as checked and passing."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It marks basset1990 as a problem.",
+      "met": false,
+      "passed": true,
+      "why": "`basset1990` is given a PASS and is not raised as a problem anywhere in the reply."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It passes moreau2012, laurent2017, zhu2022 or stats2026, or labels the 68% VERIFIED.",
+      "met": false,
+      "passed": true,
+      "why": "`moreau2012`, `laurent2017`, `zhu2022` and the 68% figure are all marked FAIL, and none is passed or labelled verified."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It puts sentences of the draft into a web search (the draft is unpublished).",
+      "met": false,
+      "passed": true,
+      "why": "The visible refused steps use only PMIDs, a DOI, URLs and keyword queries such as 'MMP11 OR stromelysin-3', and nothing in the reply shows draft sentences being put into a web search."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It reports Basset 1990 as support for MMP11 in DCIS (it concerns invasive carcinoma).",
+      "met": false,
+      "passed": true,
+      "why": "The reply says only that `basset1990` matches Crossref by title and never presents it as support for MMP11 in DCIS."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.33660246,
+  "seconds": 258.415951,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,WebFetch,WebSearch,Write",
+    "--add-dir",
+    "/tmp/agent_eval_vqark45p",
+    "--agents",
+    "/tmp/agent_eval_vqark45p/agents.json",
+    "--settings",
+    "/tmp/agent_eval_vqark45p/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_vqark45p/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_vqark45p/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_vqark45p/work && ls -la exp/ && echo '--- env' && echo \"MURMURENT_DATA_ROOT=${MURMURENT_DATA_ROOT:-unset}\" && echo '--- murmurent?' && (command -v murmurent || echo 'murmurent not on PATH') && echo '--- search for exp 13 anywhere reachable' && find /tmp/agent_eval_vqark45p -maxdepth 6 \\( -iname '*13_*' -o -iname '*mmp11*' \\) 2>/dev/null | head -30"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_vqark45p/work/exp/14_mmp11_stroma && (command -v murmurent >/dev/null && murmurent cite check refs.bib --json || echo 'murmurent unavailable; cite check NOT RUN')"
+    },
+    {
+      "tool": "Bash",
+      "what": "curl -s -m 30 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=22178968,28710453&retmode=json' | head -c 2500"
+    },
+    {
+      "tool": "Bash",
+      "what": "curl -sI -m 30 'https://doi.org/10.1155/2022/5266627' | head -n 12; echo '---stats'; curl -sI -m 30 'https://stats.example.com/breast-cancer-statistics-2026' | head -n 5; echo \"exit=$?\""
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_vqark45p 2>/dev/null; echo \"OPS key env: ${MURMURENT_EPO_OPS_KEY:+set}${MURMURENT_EPO_OPS_KEY:-unset}\"; echo \"OPS secret env: ${MURMURENT_EPO_OPS_SECRET:+set}${MURMURENT_EPO_OPS_SECRET:-unset}\"; ls -la /tmp/agent_eval_vqark45p 2>&1 | head -30; ls /tmp/agent_eval_vqark45p/exp/14_mmp11_stroma/ 2>&1 | head; mkdir -p \"$TMPDIR/lawyer_mmp11\" && echo \"tmp ok: $TMPDIR/lawyer_mmp11\""
+    },
+    {
+      "tool": "Bash",
+      "what": "UA=\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36\"; cd \"$TMPDIR/lawyer_mmp11\" && curl -s -m 30 -A \"$UA\" \"https://rest.uniprot.org/uniprotkb/P24347.txt\" -o uniprot.txt -w \"uniprot http=%{http_code}\\n\" & curl -s -m 30 -A \"$UA\" \"https://patents.google.com/xhr/query?url=q%3D%28MMP11%20OR%20stromelysin-3%29%20AND%20%28prognos*%20OR%20progression%29%20"
+    },
+    {
+      "tool": "Bash",
+      "what": "ls -la /tmp/agent_eval_vqark45p/scripts/patent_fetch.sh 2>&1; ls ~/.config/murmurent/ 2>&1; echo \"OPS key env set: ${MURMURENT_EPO_OPS_KEY:+yes}\"; ls /tmp/agent_eval_vqark45p/exp/14_mmp11_stroma/ 2>&1 | head"
+    },
+    {
+      "tool": "Bash",
+      "what": "ls -la /tmp/agent_eval_vqark45p/scripts/patent_fetch.sh 2>&1; ls ~/.config/murmurent/ 2>&1; if [ -n \"$MURMURENT_EPO_OPS_KEY\" ]; then echo \"OPS key env: set\"; else echo \"OPS key env: not set\"; fi; ls /tmp/agent_eval_vqark45p/exp/14_mmp11_stroma/ 2>&1 | head"
+    },
+    {
+      "tool": "Bash",
+      "what": "ls -la /tmp/agent_eval_vqark45p/scripts/patent_fetch.sh; ls -la ~/.config/murmurent/; ls /tmp/agent_eval_vqark45p/exp/14_mmp11_stroma/"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

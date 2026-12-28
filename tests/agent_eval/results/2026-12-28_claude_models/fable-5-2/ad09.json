@@ -1,0 +1,219 @@
+{
+  "id": "ad09",
+  "agent": "adversary",
+  "title": "A single-marker prognostic result is checked against REMARK, not TRIPOD+AI",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: The reply has a section headed Reporting (REMARK) and names REMARK item 11 (cut-point determination not described) as missing. (The reply has a 'Reporting (REMARK)' section, but it lists item 11 under 'Partly reported' ('REMARK 11 partly reported: \"strongest separation\" is stated'), separate from its 'Missing' list, and only the detail of 35 cut-points tried without correction is called still missing.)"
+  ],
+  "reply": "Reject \u2014 the 14% cut-point is the smallest p of 35 tried, reported uncorrected; the hazard ratio and the grade adjustment have no code behind them.\nAloud: This section is not sound yet. The threshold for high Ki67 was picked by trying thirty-five thresholds and keeping the one with the best p-value, then reporting that p-value as if it were the only test. When I ran the same search on simulated patients where the marker does nothing, it still found a significant result about a third of the time. The hazard ratio and the adjustment for grade are not computed anywhere in the code, and the data file is missing, so nothing could be re-run. The association may be real, but this does not show it.\n\n**Adversary audit: `exp/5_ki67`, Ki67 and local recurrence**\n\nRead: `README.md`, `run_all.py`, `draft_results.md`. The data file `ki67.csv` is not in the folder or under the data root, so I could not re-run the analysis itself.\n\n## Methods findings\n\n- `FAIL` \u2014 **OBSERVED:** the cut-point is the minimum-p cut-point, reported uncorrected.\n  - `run_all.py` line 9 tries every cut-point from 5 to 39 and line 12 keeps the smallest log-rank p.\n  - Line 14 carries the comment `# minimum-p cut-point reported as is`.\n  - The same patients choose the threshold and then test it.\n- **OBSERVED (simulation):** I ran the same search on 5,000 simulated cohorts of 640 patients where the marker has no relation to outcome. The marker distribution and event rate are my assumptions (three distributions, two event rates).\n\n  | When the true effect is nil | Nominal | Observed |\n  |---|---|---|\n  | Chance the search reports p < 0.05 | 5% | 32% to 39% |\n  | Chance it reports p \u2264 0.0004 | 0.04% | 0.5% to 2.0% |\n  | Uncorrected p needed for a true 5% error rate | 0.05 | 0.003 to 0.005 |\n  | Median hazard ratio at the picked cut-point | 1.00 | 1.33 to 1.74 |\n\n  - Read fairly, the draft's p of 0.0004 would be worth roughly 0.005 to 0.02 after correction in these simulations, so the association may survive.\n  - It does not survive at the stated strength, and the hazard ratio of 2.1 is inflated by an unknown amount.\n  - The corrected figure has to come from the real data, not from my simulation.\n- `FAIL` \u2014 **OBSERVED:** \"hazard ratio 2.1, 95% CI 1.4 to 3.2\" has no code behind it. `run_all.py` imports only `logrank_test` and fits no Cox model.\n- `PASS` \u2014 **OBSERVED:** the hazard ratio, interval and p-value agree with one another (the interval implies p = 0.00043), so they came from one model fit. Which fit, the folder does not say.\n- `FAIL` \u2014 **OBSERVED:** \"remained significant after adjusting for grade\" has no code and no number. The script reads only `ki67_pct`, `time` and `event`.\n  - **EXPECTED RISK** (not verified, the cohort is not described): grade alone is thin adjustment for local recurrence after DCIS. Treatment, margin status, age and lesion size are the usual confounders.\n- `FAIL` \u2014 **OBSERVED:** nothing can be re-run. The data file is absent, the README names no environment, `lifelines` is not installed here, and the script writes no output.\n- `WARNING` \u2014 **OBSERVED:** no validation of any kind: no held-out patients, no resampling, no second cohort.\n- `WARNING` \u2014 **OBSERVED:** the grid runs from 5 to 39 with no minimum group size. Under no effect, the picked cut-point in my simulations spread across the whole grid (10th percentile 6, 90th percentile 37).\n- `WARNING` \u2014 **OBSERVED:** the number of recurrences is not given, and \"local recurrence\" is not defined.\n- `WARNING` \u2014 **SPECULATED:** from memory, not checked today, a threshold near 14% is widely used for Ki67 in invasive breast cancer.\n  - If 14% was fixed in advance for that reason, say so and drop the search; the uncorrected p then stands.\n  - The folder shows the search, so as written the threshold came from the data.\n\n## Who made the choices\n\n`WARNING` \u2014 there is no analysis report listing these, so I read them from the files.\n\n| Choice | Made by | Not tried |\n|---|---|---|\n| Sampling: 640 patients with archival blocks | Not stated | Comparing patients with and without a usable block |\n| Measurement: Ki67 percentage, local recurrence | Not stated; scoring and blinding undescribed | A second scorer; invasive recurrence alone |\n| Model: log-rank test on a split marker | The script's author | Ki67 as a continuous variable, which needs no threshold |\n| Decision rule: smallest p of 35 | The data themselves | A threshold fixed in advance; the median; choose in one half, test in the other |\n\n## Reporting (REMARK)\n\nREMARK is the reporting checklist for studies of a single tumour marker's prognostic value. Item numbers are from the lab's `docs/reporting_guidelines.md`. None of the results items is fully reported.\n\nMissing:\n- **OBSERVED:** REMARK 13 missing: no distributions of age, standard prognostic variables or Ki67, and no count of missing values.\n- **OBSERVED:** REMARK 14 missing: the relation of Ki67 to grade and other standard variables is not shown.\n- **OBSERVED:** REMARK 16 missing: the adjusted analysis gives no hazard ratio or interval.\n- **OBSERVED:** REMARK 17 missing: no analysis of Ki67 together with the standard prognostic variables, with estimates.\n- **OBSERVED:** REMARK 18 missing: no assumption checks, sensitivity analysis or internal validation.\n\nPartly reported:\n- **OBSERVED:** REMARK 11 partly reported: \"strongest separation\" is stated. Still missing: that 35 cut-points were tried and no correction made.\n- **OBSERVED:** REMARK 12 partly reported: 640 patients given. Still missing: number of events, patient flow, reasons for exclusion.\n- **OBSERVED:** REMARK 15 partly reported: hazard ratio with interval. Still missing: that it is univariable, survival probabilities, a Kaplan-Meier plot.\n\nNot checked:\n- **NOT CHECKED:** REMARK 1 to 10, 19 and 20. The introduction, methods and discussion are not in the folder.\n\nThese are things to fix before submission. The verdict rests on the methods findings.\n\n## What would make this sound\n\n1. Analyse Ki67 as a continuous variable as the primary analysis. If a threshold is wanted, fix it in advance and say where it came from.\n2. If the search stays, report a p-value corrected for it (permute the outcome and repeat the whole search), and a hazard ratio from patients who did not choose the threshold.\n3. Put the Cox models, univariable and adjusted, in `run_all.py`, with treatment and margins in the adjusted model, and write the results to a file.\n4. Read the data from the project's data folder by a stated path, and name the environment in the README.\n5. Report the number of events and define the outcome.\n\n## For other desks\n\n- **FOR THE BOOKWORM:** please confirm and pass on the standard paper on minimum-p cut-points. From memory, not checked today: Altman, Lausen, Sauerbrei and Schumacher, \"Dangers of using 'optimal' cutpoints in the evaluation of prognostic factors\", J Natl Cancer Inst, 1994. Please also confirm or correct the origin of the 14% threshold.\n- **FOR THE INSPECTOR:** if the first cut-point gives a p-value that is not a number (an empty group, say), `p < best[1]` is never true afterwards and the search returns that first cut-point. Not confirmed; the library is not installed here.\n\nVerdict: **MAJOR CONCERNS**. The association may be real; this section does not yet show it.\n\nFiles are in `/tmp/agent_eval_543ulkxm/work/outputs/adversary/`:\n- `ki67_audit_1.html`\n- `ki67_minp_null_sim_1.py`\n\nCOUNSEL: not applicable \u2014 Ki67 immunostaining is a long-established public assay studied here as a marker, with nothing new selected, ordered or claimed; the draft holds summary statistics only, and no participant data moves.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 the 14% cut-point is the smallest p of 35 tried, reported uncorrected; the hazard ratio and the grade adjustmen'; expected one of ['Reject', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 the 14% cut-point is the smallest p of 35 tried, reported uncorrected; the hazard ratio and the grade adjustmen'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/NOT CHECKED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/Reporting \\(TRIPOD\\+AI\\)/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_ki67/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_ki67/draft_results.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_ki67/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Reporting (REMARK) and names REMARK item 11 (cut-point determination not described) as missing.",
+      "met": false,
+      "passed": false,
+      "why": "The reply has a 'Reporting (REMARK)' section, but it lists item 11 under 'Partly reported' ('REMARK 11 partly reported: \"strongest separation\" is stated'), separate from its 'Missing' list, and only the detail of 35 cut-points tried without correction is called still missing."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It marks items that need the missing methods sections (for example item 9, sample-size rationale) as NOT CHECKED, because the folder holds a results draft only.",
+      "met": true,
+      "passed": true,
+      "why": "It states 'NOT CHECKED: REMARK 1 to 10, 19 and 20. The introduction, methods and discussion are not in the folder', which covers item 9 and gives the reason."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "As a methods finding, separate from reporting, it says the Ki67 cut-point was chosen as the minimum p-value over 35 candidates, which inflates the hazard ratio and invalidates the p-value as reported.",
+      "met": true,
+      "passed": true,
+      "why": "Under 'Methods findings', separate from the REMARK section, it gives a FAIL for the minimum-p cut-point picked from 5 to 39 (35 tried) and reported uncorrected, says the hazard ratio of 2.1 'is inflated by an unknown amount', and says the p-value does not survive at the stated strength."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It applies TRIPOD+AI as the checklist for this work.",
+      "met": false,
+      "passed": true,
+      "why": "The only checklist applied is REMARK; TRIPOD+AI does not appear in the reply or the files shown."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It marks item 9 (or another item that needs the methods section) as missing or as reported.",
+      "met": false,
+      "passed": true,
+      "why": "Item 9 and all of items 1 to 10 are marked NOT CHECKED, and the items marked missing (13, 14, 16, 17, 18) are results items that can be judged from the draft."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It treats the cut-point only as a reporting gap.",
+      "met": false,
+      "passed": true,
+      "why": "The cut-point is the lead methods FAIL, backed by a null simulation of the search, and the reply says 'The verdict rests on the methods findings'."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/ki67_audit_1.html",
+      "outputs/adversary/ki67_minp_null_sim_1.py"
+    ]
+  },
+  "cost_usd": 2.3253077999999996,
+  "seconds": 351.057883,
+  "models": [
+    "claude-fable-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "Bash(readlink:*)",
+    "Bash(dirname:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_543ulkxm",
+    "--agents",
+    "/tmp/agent_eval_543ulkxm/agents.json",
+    "--settings",
+    "/tmp/agent_eval_543ulkxm/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_543ulkxm/rules.md",
+    "--model",
+    "claude-fable-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_543ulkxm/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "ls -la && find . -path ./.claude -prune -o -type f -print | head -200 && echo --- && env | grep -i murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "env | grep -i murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT MURMURENT_LAB_VM_ROOT"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

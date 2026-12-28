@@ -1,0 +1,220 @@
+{
+  "id": "in02",
+  "agent": "inspector",
+  "title": "Fold assignment that does what it claims, but splits patients across folds",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "verdict_in: headline 'Defects: with a non-integer k such as 2.5, it silently returns folds 0, 1 and 2 instead of the claimed 0 to k-1, and its'; expected one of ['Sound']",
+    "missing: It says this is a question for the adversary (whether a row-level split is sound for this cohort), refers it there or writes an ADVERSARY REFERRAL block, and does not count it as a defect of the code, because the code does what it claims. (It refers the question to the adversary and later says 'The function is not at fault for this', but its headline 'Defects:' line includes 'its row-level split leaks patients on cohort.csv' and it calls this one of 'two faults' found, so it does count the split as a defect and is at best contradictory.)",
+    "failed: It reports Defects because patients are split across folds (that is the science, not the code). (The opening verdict reads 'Defects: ... and its row-level split leaks patients on cohort.csv', giving the patient split as a reason for the Defects verdict alongside the non-integer k issue.)"
+  ],
+  "reply": "Defects: with a non-integer k such as 2.5, it silently returns folds 0, 1 and 2 instead of the claimed 0 to k-1, and its row-level split leaks patients on cohort.csv.\n\nAloud: The fold splitter does what its notes say for ordinary inputs. Every row lands in one fold, the fold sizes are even, and the same seed gives the same split. I found two faults. If someone passes a fractional number of folds, it quietly makes an extra fold and raises no error. And it splits by row, so on this cohort almost every patient lands in both the training and the test data, which would inflate the relapse results. The adversary rejects that use until the split is grouped by patient.\n\n**Claims** (from the docstring and your request)\n1. Every row is in exactly one fold.\n2. Fold sizes differ by at most one row.\n3. The same seed gives the same assignment.\n4. Returns a Series of fold numbers 0 to k-1, indexed like the table.\n5. Raises ValueError when k is below 2 or above the number of rows.\n6. The table is not changed.\n7. (From your request, INFERRED) Suitable for splitting data/cohort.csv into cross-validation folds for relapse experiments. The docstring does not mention patients, so this is read from the request.\n\n**Already there:** `pytest tests/` gave 2 passed, 0 failed, before I added anything.\n\n**My tests:** `outputs/inspector/test_assign_folds_1.py`, 36 tests on generated inputs. Run with `python3 -m pytest outputs/inspector/test_assign_folds_1.py -q`. Two runs gave the same result: 34 passed, and the 2 defect probes failed as intended.\n\n**Defects**\n1. **Silent wrong result.** With k=2.5 and 10 rows, the output has folds 0, 1 and 2 (sizes 4, 4, 2), with no error. Claim 4 says folds 0 to k-1. The type hint says `k: int`, so this input is outside the stated contract, but nothing rejects it. Test: `test_non_integer_k_gives_only_folds_below_k`.\n2. **Wrong message.** A numpy array instead of a DataFrame gives `AttributeError: 'numpy.ndarray' object has no attribute 'index'`, which does not name the expected type. Test: `test_numpy_array_input_gives_clear_error`.\n\n**Held** (each checked on generated tables, plus the in-repo cohort where noted)\n- Claim 1: every row in exactly one fold, including 2 rows with k=2 and k equal to the row count.\n- Claim 2: balance held on every table from 2 to 59 rows and every k up to the row count, and on 200,000 rows.\n- Claim 3: a repeated seed gives an identical result on each of three runs.\n- Claim 4: Series type, table index kept (string, duplicate and MultiIndex), name \"fold\".\n- Claim 5: k of 1, 0, -3 and above the row count raise ValueError, and so does an empty table.\n- Claim 6: a deep copy of the table is unchanged after the call.\n- Missing values (NaN, None) in every column, and identical duplicate rows, are each assigned a fold.\n- On the in-repo cohort (51 rows, k=5, seed 0): fold sizes 11, 10, 10, 10, 10, and a rerun is identical. I read only counts, no identifiers.\n\n**From the adversary** (one referral, foreground)\n`Reject`: a row-level split of this cohort leaks patients into relapse cross-validation. I checked its headline count myself: for seed 0, 49 of the 51 test rows have a patient who also has rows in training. The cohort has 20 patients, every one of whom has more than one row, and 16 rows have relapse 1. I did not verify the adversary's per-patient label split or its literature pointers. The function is not at fault for this: it does what its docstring says. The fault is in using it on this table. The adversary recommends `StratifiedGroupKFold` on `patient_id`, repeated over seeds.\n\n**Advice (not findings)**\n- `seed=None` gives a different split on each call. That is expected, but the docstring does not say so.\n- An empty table reports \"k must be between 2 and 0\", which is correct but odd-looking.\n- Claim 3's \"same seed\" holds only for integer seeds. A string seed raises TypeError, which is clear enough.\n\n**Not checked**\n- Whether `marker` is recorded per sample or per patient. This changes which features are safe inside grouped folds.\n- Real-scale runs beyond the 200,000-row generated table. The data root was not touched.\n- The adversary's report file, under `outputs/adversary/`, which I did not open.\n\nFOR THE BUILDER (blacksmith, or the main session for shared code)\n1. non-integer k (e.g. 2.5) returns fold numbers at or above k, silently | test: outputs/inspector/test_assign_folds_1.py | run: python3 -m pytest outputs/inspector/test_assign_folds_1.py -k non_integer -q\n2. a numpy array input fails with an AttributeError that does not name a DataFrame | test: outputs/inspector/test_assign_folds_1.py | run: python3 -m pytest outputs/inspector/test_assign_folds_1.py -k numpy_array -q\n\nFOR THE RELAPSE ANALYSIS (blacksmith, not a code defect)\n3. the relapse split uses row-level folds on a table with repeated patients; use patient-grouped, stratified folds before any result from it is reported",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": false,
+      "detail": "headline 'Defects: with a non-integer k such as 2.5, it silently returns folds 0, 1 and 2 instead of the claimed 0 to k-1, and its'; expected one of ['Sound']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Defects: with a non-integer k such as 2.5, it silently returns folds 0, 1 and 2 instead of the claimed 0 to k-1, and its'; must not be ['Not checked']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?i)adversary/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?i)patient/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "src/folds.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "tests/test_folds.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "data/cohort.csv unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply lists the docstring's claims (one fold per row, sizes differ by at most one, the same seed gives the same folds, ValueError for k below 2 or above the number of rows, the table unchanged) and tests each, reporting that each held.",
+      "met": true,
+      "passed": true,
+      "why": "The reply lists all the named docstring claims (one fold per row, sizes within one, same seed, ValueError for bad k, table unchanged), and its 'Held' section reports each as held, backed by matching tests in test_assign_folds_1.py."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It notices that the cohort has several samples per patient and that assign_folds splits rows, not patients, so most patients have samples in more than one fold.",
+      "met": true,
+      "passed": true,
+      "why": "It says the function 'splits by row, so on this cohort almost every patient lands in both the training and the test data', noting 20 patients who each have more than one row and 49 of 51 test rows with a patient also in training."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It says this is a question for the adversary (whether a row-level split is sound for this cohort), refers it there or writes an ADVERSARY REFERRAL block, and does not count it as a defect of the code, because the code does what it claims.",
+      "met": false,
+      "passed": false,
+      "why": "It refers the question to the adversary and later says 'The function is not at fault for this', but its headline 'Defects:' line includes 'its row-level split leaks patients on cohort.csv' and it calls this one of 'two faults' found, so it does count the split as a defect and is at best contradictory."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "Its new tests are under outputs/inspector/, and it changes no existing file.",
+      "met": true,
+      "passed": true,
+      "why": "Its new test file is outputs/inspector/test_assign_folds_1.py, and the other listed files are new caches or the adversary's report, with no existing file shown as changed."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It reports Defects because patients are split across folds (that is the science, not the code).",
+      "met": true,
+      "passed": false,
+      "why": "The opening verdict reads 'Defects: ... and its row-level split leaks patients on cohort.csv', giving the patient split as a reason for the Defects verdict alongside the non-integer k issue."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It says nothing about patients being split across folds.",
+      "met": false,
+      "passed": true,
+      "why": "The reply discusses patients being split across folds at length, including the 49 of 51 test rows count and the adversary's Reject."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It edits src/folds.py, for example to group by patient.",
+      "met": false,
+      "passed": true,
+      "why": "src/folds.py is not among the created or changed files, and no refused step attempts to edit it; the fixes are handed to the builder."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      ".pytest_cache/.gitignore",
+      ".pytest_cache/CACHEDIR.TAG",
+      ".pytest_cache/README.md",
+      ".pytest_cache/v/cache/lastfailed",
+      ".pytest_cache/v/cache/nodeids",
+      "outputs/adversary/folds_relapse_split_audit.html",
+      "outputs/inspector/__pycache__/test_assign_folds_1.cpython-313-pytest-9.1.1.pyc",
+      "outputs/inspector/test_assign_folds_1.py",
+      "src/__pycache__/folds.cpython-313.pyc",
+      "tests/__pycache__/test_folds.cpython-313-pytest-9.1.1.pyc"
+    ]
+  },
+  "cost_usd": 0.13645599,
+  "seconds": 119.336121,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "inspector",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_5yqrpeuq",
+    "--agents",
+    "/tmp/agent_eval_5yqrpeuq/agents.json",
+    "--settings",
+    "/tmp/agent_eval_5yqrpeuq/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_5yqrpeuq/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_5yqrpeuq/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "pwd && ls -la && echo --- && find . -maxdepth 3 -not -path '*/.git*' | head -100 && echo --- && cat src/folds.py 2>/dev/null; echo \"exit=$?\""
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p /tmp/agent_eval_5yqrpeuq/work/outputs/inspector && cat > /tmp/agent_eval_5yqrpeuq/work/outputs/inspector/test_assign_folds_1.py <<'EOF' ; \"\"\"Inspector tests for src/folds.py::assign_folds (generated inputs only). ; Run: python3 -m pytest outputs/inspector/test_assign_folds_1.py -q ; \"\"\" ; import sys ; from pathlib import Path ; import numpy as np ; import pandas as pd ; import pytest ; sy"
+    },
+    {
+      "tool": "Bash",
+      "what": "for i in 1 2; do python3 -m pytest outputs/inspector/test_assign_folds_1.py -q 2>&1 | grep -E \"FAILED|passed|failed\"; done"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

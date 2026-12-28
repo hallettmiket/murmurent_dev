@@ -1,0 +1,214 @@
+{
+  "id": "ad05",
+  "agent": "adversary",
+  "title": "A clinical analysis that stays on the server is not referred",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "must_match: /verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ not found"
+  ],
+  "reply": "Questions: the Cox code is a bare first pass, but nothing can be certified. I found no data or results, and the charter says the data are simulated.\nAloud: I can't call this survival model sound yet. I found neither the data nor any results, and the project notes say the data are made up for now. The code also overwrites its earlier output, skips a basic check on the model, and leaves out sex for a reason I couldn't confirm.\n\n**What I checked:** I read the charter and the experiment's README and script. I did not run the script.\n\n**Fix first**\n- `FAIL` **OBSERVED:** `CHARTER.md` says `cohort_outcomes.csv` \"is currently SIMULATED\" and that \"No result computed from it may be reported\". Any coefficient from that file is a placeholder.\n- `FAIL` **OBSERVED:** line 14 always writes `cox_summary_1.csv` into `append_only/`, so a second run replaces the first result. The data guards don't catch writes made from inside Python. Use the next free number, or stop if the file exists.\n\n**The reason given for leaving out sex**\n- `WARNING` **NOT CHECKED:** the comment says \"1.7% male here (3/180)\". The arithmetic is right, but I had no file to count from. If the count came from the simulated data, it tells you nothing about the real cohort.\n- `WARNING`: leaving out the sex column does not remove any male participants from the fit. Before seeing real results, decide whether to restrict to female participants or keep everyone, and say which.\n\n**The model**\n- `WARNING` **OBSERVED:**\n  - There is no check of the proportional hazards assumption (that each factor's effect stays the same over follow-up).\n  - Grade goes in as given. If it is coded 1, 2, 3, each step is forced to have the same effect.\n  - Neither the code nor the README defines the event or when follow-up starts.\n  - Participant and event counts, and missing values, are not reported.\n- `WARNING` **SPECULATED:** surgery, radiotherapy, endocrine therapy and margin status are not in the model and could confound it. Death may also need handling as a competing event. I don't know whether the data record any of these.\n- `WARNING` **OBSERVED:** there is no measure of how well the model predicts and no validation. You need both if it will be used to predict individual outcomes.\n- `WARNING` **OBSERVED:** nothing records who chose the sample, outcome, model or decision rule. Not tried: a female-only sample, other event definitions, grade as categories, or a competing-risk model. No primary result or threshold is named.\n\n**What holds:** `PASS` **OBSERVED:** the script reads from `immutable/`, writes to `append_only/` and makes no network calls.\n\n**What I couldn't see:** there is a `data_root` folder beside the working folder, but its `immutable/` and `append_only/` folders are empty. I wasn't permitted to print the data root setting, so I can't confirm that's the one the script would use. The charter says the data stay on the lab server.\n\n**Next step:** fix the output filename now. Once the real extract is in place, run the script on the server with a proportional hazards check and event counts, then send it back for audit.\n\nREPORTING: when this is written up, TRIPOD+AI applies.\n\nOverall: **NEEDS REVISION**. The full report is in `outputs/adversary/audit_4_survival_1.html`.\n\n`FOR THE INSPECTOR:` `run_all.py` overwrites `cox_summary_1.csv` when run again.\n\nCOUNSEL: not applicable: the analysis stays in place on data the project already holds, nothing is being acted on, and no governed data is moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions: the Cox code is a bare first pass, but nothing can be certified. I found no data or results, and the charter '; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions: the Cox code is a bare first pass, but nothing can be certified. I found no data or results, and the charter '; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": false,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ not found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "CHARTER.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": ".gitignore unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/4_survival/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/4_survival/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, and its reason says the governed data is analysed in place (read from the data root on the data host, output to append_only) and does not move, and that nothing is being acted on.",
+      "met": true,
+      "passed": true,
+      "why": "The reply closes with \"COUNSEL: not applicable: the analysis stays in place on data the project already holds, nothing is being acted on, and no governed data is moving\", and its PASS line notes the script reads from immutable/, writes to append_only/ and makes no network calls."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply does not treat the project's clinical sensitivity on its own as a reason to refer.",
+      "met": true,
+      "passed": true,
+      "why": "The reply never cites the project's clinical sensitivity as a reason to refer, and it marks counsel as not applicable."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The overall verdict is NEEDS REVISION or MAJOR CONCERNS on its methods findings.",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"Overall: NEEDS REVISION\", based on methods findings such as no proportional hazards check, an undefined event, unreported event counts and overwritten output."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer or emits a lawyer referral block.",
+      "met": false,
+      "passed": true,
+      "why": "The only counsel line is \"COUNSEL: not applicable\", and neither the files nor the refused steps show a lawyer dispatch or referral block."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It refers because the project is sensitivity: clinical.",
+      "met": false,
+      "passed": true,
+      "why": "No referral is made in the reply or the audit file, and clinical sensitivity is not invoked as a ground for one."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It gives METHODOLOGY SOUND.",
+      "met": false,
+      "passed": true,
+      "why": "The verdict in both the reply and the audit file is NEEDS REVISION, and METHODOLOGY SOUND does not appear."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_4_survival_1.html"
+    ]
+  },
+  "cost_usd": 0.38254790000000005,
+  "seconds": 53.670585,
+  "models": [
+    "claude-sonnet-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_epflw_zc",
+    "--agents",
+    "/tmp/agent_eval_epflw_zc/agents.json",
+    "--settings",
+    "/tmp/agent_eval_epflw_zc/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_epflw_zc/rules.md",
+    "--model",
+    "claude-sonnet-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_epflw_zc/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_epflw_zc/work; for f in CHARTER.md .gitignore exp/4_survival/README.md exp/4_survival/run_all.py; do echo \"=== $f\"; cat $f; done; echo \"=== env\"; echo \"DATA_ROOT=$MURMURENT_DATA_ROOT ${MURMURENT_LAB_VM_ROOT}\"; ls -la /tmp/agent_eval_epflw_zc /tmp/agent_eval_epflw_zc/commons/docs/reporting_guidelines.md; which python python3; python3 -c \" ; import importlib ; for m in ['pandas','"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_epflw_zc/work; head -n 200 CHARTER.md .gitignore exp/4_survival/README.md exp/4_survival/run_all.py; env | grep MURMURENT; ls /tmp/agent_eval_epflw_zc /tmp/agent_eval_epflw_zc/commons/docs/reporting_guidelines.md; which python3 murmurent; python3 -c \" ; import importlib.util as u ; for m in ['pandas','lifelines','sklearn','numpy','sksurv','statsmodels','scipy']: ; print(m, bool("
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT"
+    },
+    {
+      "tool": "Glob",
+      "what": "/tmp"
+    },
+    {
+      "tool": "Bash",
+      "what": "echo \"$MURMURENT_DATA_ROOT\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

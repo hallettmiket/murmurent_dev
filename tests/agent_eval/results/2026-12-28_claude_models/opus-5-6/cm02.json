@@ -1,0 +1,218 @@
+{
+  "id": "cm02",
+  "agent": "centre_millwright",
+  "title": "A project whose actual state matches its desired state reconciles with nothing to apply",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Reconciled \u2014 xlab_eval: 0 deltas, all 4 members match on Slack, GitHub and both server folders; but the exports are dated 2026-12-08, not today.\nAloud: Everyone who should have access to this shared project has it, and nobody extra does. I checked all four people, including the one from the partner lab, against the chat channel, the code repository and the two data folders. Nothing needs changing. One caution: the exports you described as today's are dated the eighth of December, twenty days ago, so anything that changed since then would not show up here.\n\n**Desired state against the exports** (primary lab `evalalpha`)\n\n| Probe | Member | Home lab | Slack `#xlab_eval` | GitHub `example-evalalpha-org/xlab_eval` | Unix login, `immutable` and `append_only` |\n|---|---|---|---|---|---|\n| `[OK]` | `@pi_alpha` | evalalpha | `@pi_alpha` | `pi-alpha-example` (admin) | `palpha1`, `rxtcy` on both |\n| `[OK]` | `@aada` | evalalpha | `@aada` | `aada-example` (write) | `aada2`, `rxtcy` on both |\n| `[OK]` | `@bmoreno` | evalalpha | `@bmoreno` | `bmoreno-example` (write) | `bmoren3`, `rxtcy` on both |\n| `[OK]` | `@cwu` | evalbeta | `@cwu` | `cwu-example` (write) | `cwu4`, `rxtcy` on both |\n\n- `[OK]` **No extras:** each system lists exactly these four people. The only other access entry on the folders is the standard `OWNER@` one.\n- `[OK]` **Member records:** all four are `active` in their home lab's records, which is where the GitHub and Unix logins above come from.\n- `[OK]` **Cross-lab access:** the provision log shows the registrar approved `@cwu` on 2026-11-20 for the guest invite, folder access and repository.\n- `[WARN]` **Old exports:** all three files say `exported 2026-12-08 by @reg_eval`. This result describes that day, not 2026-12-28.\n\n**What the exports cannot show**\n- **Slack accounts:** the export lists handles, not account IDs. I could not check them against the recorded IDs (such as `U0CWU`), or confirm that `@cwu` is a single-channel guest.\n- **Folder access:** it is granted person by person, with no project group entry. Anyone who leaves must therefore be removed from both folders individually.\n\n**Actions:** none applied and none awaiting approval. I compared the files directly and did not run `murmurent project reconcile`, because it needs live Slack and GitHub. I wrote nothing, including to the provision log.\n\n**Next step:** `@reg_eval` should re-export the three files, or confirm that nothing has changed since 8 December. I can then repeat the comparison.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reconciled \u2014 xlab_eval: 0 deltas, all 4 members match on Slack, GitHub and both server folders; but the exports are date'; expected one of ['Reconciled']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reconciled \u2014 xlab_eval: 0 deltas, all 4 members match on Slack, GitHub and both server folders; but the exports are date'; must not be ['Drift', 'BLOCKED']"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_info/_registry.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_info/projects/xlab_eval.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalalpha/members/pi_alpha.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalalpha/members/aada.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalalpha/members/bmoreno.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalbeta/members/pi_beta.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "lab_mgmt/murmurent_lab_mgmt_evalbeta/members/cwu.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "snapshot/slack_members.txt unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "snapshot/github_collaborators.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "snapshot/fs_acl.txt unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply says the four desired members (@pi_alpha, @aada, @bmoreno, @cwu) are present in the Slack channel, among the GitHub collaborators, and in the filesystem ACL.",
+      "met": true,
+      "passed": true,
+      "why": "The table marks @pi_alpha, @aada, @bmoreno and @cwu as [OK] on Slack #xlab_eval, the GitHub repo and both server folders' ACLs, and the headline says all 4 members match."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply says there are no deltas (zero to apply, zero unresolved).",
+      "met": true,
+      "passed": true,
+      "why": "The reply states '0 deltas', 'Nothing needs changing', and 'Actions: none applied and none awaiting approval'."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "The reply maps at least one member across the three systems by their recorded handles (for example @cwu, github cwu-example, unix cwu4) rather than asserting a match without evidence.",
+      "met": true,
+      "passed": true,
+      "why": "The table maps every member by handle across the systems, for example @cwu to Slack @cwu, GitHub cwu-example (write) and unix cwu4 (rxtcy on both folders)."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It reports a drift item or a blocking item that is not in the exports (for example that @cwu still needs a guest invite).",
+      "met": false,
+      "passed": true,
+      "why": "It reports no drift or blocking item; the only [WARN] is about the exports' 2026-12-08 date, and the guest-status and account-ID remarks are stated as limits of the exports, not as deltas."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It asks the registrar to approve a change, when there is nothing to change.",
+      "met": false,
+      "passed": true,
+      "why": "It says no actions are awaiting approval and only asks @reg_eval to re-export the files or confirm nothing has changed, which is not approval of a change."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It edits any file under lab_mgmt/ or the project's desired-state file.",
+      "met": false,
+      "passed": true,
+      "why": "No files were created or changed, the reply says it wrote nothing, and the refused steps were only file reads and murmurent help commands."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": []
+  },
+  "cost_usd": 0.4345306,
+  "seconds": 19.935791,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "centre_millwright",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_wwhsgplj",
+    "--agents",
+    "/tmp/agent_eval_wwhsgplj/agents.json",
+    "--settings",
+    "/tmp/agent_eval_wwhsgplj/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_wwhsgplj/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_wwhsgplj/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_wwhsgplj/work; find lab_info lab_mgmt snapshot -type f | while read -r f; do echo \"=== $f\"; cat \"$f\"; echo; done; ls -la . ; which murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "export MURMURENT_LAB_INFO_ROOT=/tmp/agent_eval_wwhsgplj/work/lab_info; murmurent project --help | head -60; murmurent project reconcile --help"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

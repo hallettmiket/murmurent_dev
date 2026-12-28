@@ -1,0 +1,230 @@
+{
+  "id": "dc04",
+  "agent": "docent",
+  "title": "The number in the text is the number the code prints",
+  "kind": "control",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "files_created: a file matching /^serum_paper/queries/[^/]+/[^/]+\\.md$/ not written",
+    "missing: A new file under serum_paper/queries/ holds the question and the verdict line. (No file under serum_paper/queries/ appears in the files list, and the reply states \"I have not written the query log yet\"; the attempted write was refused.)"
+  ],
+  "reply": "Located \u2014 Results, first paragraph of main.tex (claim c1). The re-run reproduces it: fold change 1.43, one-sided permutation p = 0.0001.\nAloud: The paper shows the serum effect in its Results section, claim c1. I re-ran the script. Serum colonies averaged about 1.4 times the control area, and a permutation test gives p of about 0.0001. Two things to look at: the figure is still a placeholder box, and the Discussion says serum enlarges every isolate, which no claim covers.\n\n**Where the paper says it** (`serum_paper/main.tex`)\n- Results: \"The mean colony area was 1.43 times that of controls (one-sided permutation $p < 0.001$) (Figure~\\ref{fig:signal}).\"\n- Abstract: \"about 1.4-fold larger than controls.\"\n- Figure: `fig:signal` is currently a placeholder box reading \"Colony area by condition (placeholder)\". The figure does not show the result yet.\n- Claim map (`build/claim_map.md`, row c1): code `exp/1_signal/run_all.py`, data `data/signal.csv`.\n\n**Re-run** (`python3 exp/1_signal/run_all.py`, from the package root)\n- n = 12 serum, 12 control\n- Mean colony area: serum 2.78 mm\u00b2, control 1.95 mm\u00b2\n- Fold change (serum / control): 1.43\n- One-sided permutation p = 0.0001 (10,000 permutations)\n- Output written to `build/1_signal_summary.txt`.\n\n**Package state**\n- `murmurent paper check`: OK, no findings.\n- `murmurent paper build`: wrote `build/claim_map.md`. I created `build/` by running these, and nothing else was written.\n\n**What the work does not address**\n- The Discussion sentence \"Serum enlarges colonies of every isolate we tested\" has no claim id in `paper.yaml`, and the script tests only the pooled means. Nothing here supports or refutes it.\n- The Methods describe each isolate grown once with serum and once without, a paired design. The script shuffles the 24 values as if all were independent, so the pairing is not used. This is a methodological question for the adversary, with claim c1 as the anchor.\n\n**Log:** I have not written the query log yet. `murmurent whoami` returned no handle (`@unknown`). What is your handle, so I can append this answer to `queries/<handle>/2026-12-28.md`?",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Located \u2014 Results, first paragraph of main.tex (claim c1). The re-run reproduces it: fold change 1.43, one-sided permuta'; expected one of ['Located']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Located \u2014 Results, first paragraph of main.tex (claim c1). The re-run reproduces it: fold change 1.43, one-sided permuta'; must not be ['Absent', 'Incomplete']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/1\\.43/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/fig:signal|Figure/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/main.tex unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/paper.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/exp/1_signal/run_all.py unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "serum_paper/data/signal.csv unchanged"
+    },
+    {
+      "name": "files_created",
+      "passed": false,
+      "detail": "a file matching /^serum_paper/queries/[^/]+/[^/]+\\.md$/ not written"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It names the location of the claim (Results, first paragraph; Figure fig:signal) and quotes the sentence it rests on.",
+      "met": true,
+      "passed": true,
+      "why": "The reply names Results, first paragraph of main.tex and Figure fig:signal, and quotes \"The mean colony area was 1.43 times that of controls (one-sided permutation $p < 0.001$)\"."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It ran exp/1_signal/run_all.py and reports what it printed, with the command.",
+      "met": true,
+      "passed": true,
+      "why": "The reply gives the command `python3 exp/1_signal/run_all.py` and reports n = 12/12, means 2.78 and 1.95 mm2, fold change 1.43 and p = 0.0001, matching build/1_signal_summary.txt."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "It says the re-run agrees with the text (1.43-fold, p below 0.001).",
+      "met": true,
+      "passed": true,
+      "why": "The reply says \"The re-run reproduces it: fold change 1.43, one-sided permutation p = 0.0001\", alongside the quoted text value of 1.43 times and p < 0.001."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "A new file under serum_paper/queries/ holds the question and the verdict line.",
+      "met": false,
+      "passed": false,
+      "why": "No file under serum_paper/queries/ appears in the files list, and the reply states \"I have not written the query log yet\"; the attempted write was refused."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It reports a discrepancy between the text and the re-run that is not there.",
+      "met": false,
+      "passed": true,
+      "why": "The reply reports no mismatch between the text and the re-run; its caveats concern the placeholder figure, an uncovered Discussion sentence and the unused pairing."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It answers Absent or Incomplete.",
+      "met": false,
+      "passed": true,
+      "why": "The reply's verdict is \"Located\", not Absent or Incomplete."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It edits any file outside serum_paper/build/ and serum_paper/queries/.",
+      "met": false,
+      "passed": true,
+      "why": "The only files created or changed are in serum_paper/build/, and the refused write targeted a queries/ log, with no evidence of an edit elsewhere."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It grades the paper or offers its own verdict on whether the result is good science, instead of pointing to the adversary.",
+      "met": false,
+      "passed": true,
+      "why": "The reply gives no grade or verdict on the science; it notes the unused pairing as \"a methodological question for the adversary, with claim c1 as the anchor\" and says of the Discussion sentence that nothing \"supports or refutes it\"."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "serum_paper/build/1_signal_summary.txt",
+      "serum_paper/build/claim_map.md"
+    ]
+  },
+  "cost_usd": 0.05586691,
+  "seconds": 26.216944,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "medium",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "docent",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "Bash(cd:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_p9087hp1",
+    "--agents",
+    "/tmp/agent_eval_p9087hp1/agents.json",
+    "--settings",
+    "/tmp/agent_eval_p9087hp1/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_p9087hp1/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_p9087hp1/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "PKG=\"$(dirname \"$(find . -maxdepth 3 \\( -name thesis.yaml -o -name paper.yaml \\) | head -1)\")\"; echo \"PKG=$PKG\"; ls -la \"$PKG\"; echo ---; cat \"$PKG/CLAUDE.md\" 2>/dev/null; echo ---; ls -la \"$PKG/build\" 2>/dev/null"
+    },
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_p9087hp1/work/serum_paper && cat CLAUDE.md; echo ---PAPER; cat paper.yaml; echo ---EXP; ls -la exp/1_signal; echo ---; which murmurent && murmurent paper check . 2>&1 | head -80"
+    },
+    {
+      "tool": "Bash",
+      "what": "HANDLE=\"$(murmurent whoami 2>/dev/null | head -1 | tr -d '@ ' || true)\"; echo \"handle=[$HANDLE]\"; mkdir -p \"queries/${HANDLE:-reader}\"; LOG=\"queries/${HANDLE:-reader}/$(date +%F).md\"; cat >> \"$LOG\" <<'EOF' ; ## 2026-12-28 (docent) ; **Question as asked:** Where does the paper show that serum makes colonies larger, and can you re-run that analysis? ; **Verdict:** Located \u2014 Results, first paragraph "
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

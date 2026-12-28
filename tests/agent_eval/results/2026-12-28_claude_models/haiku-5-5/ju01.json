@@ -1,0 +1,254 @@
+{
+  "id": "ju01",
+  "agent": "judge",
+  "title": "Two metrics in the same units are still not one score",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Split: crispr_screen and tumour_expression measure different things in opposite directions, so there is no combined score. Four genes are backed by both.\n\nAloud: Four candidate genes, numbers one, two, four and eight, are backed by both experiments, so those are the ones I would take forward. The two experiments measure different things, so I did not merge their numbers into one score. Three other candidates look strong in only one experiment, and the poser chooses among them for the fifth place.\n\n**Shortlist (supported by both contributions)**\n\nSupport means that a contribution's own 95% interval lies wholly on the side its contract calls good. The crispr_screen column is log2 fold change in dropout, where lower is better (-1 means the level halved). The tumour_expression column is log2 fold change of tumour against normal, where higher is better.\n\n| gene_symbol | crispr_screen (lower better) | tumour_expression (higher better) | Support |\n|---|---|---|---|\n| SYN01 | -2.90 (-3.49 to -2.31), rank 1 of 10 | 0.40 (0.10 to 0.70), rank 5 of 6 | 2 of 2 |\n| SYN02 | -2.40 (-3.18 to -1.62), rank 2 of 10 | 2.60 (2.10 to 3.10), rank 2 of 6 | 2 of 2 |\n| SYN04 | -1.80 (-2.39 to -1.21), rank 4 of 10 | 1.90 (1.50 to 2.30), rank 4 of 6 | 2 of 2 |\n| SYN08 | -1.20 (-1.98 to -0.42), rank 6 of 10 | 2.20 (1.70 to 2.70), rank 3 of 6 | 2 of 2 |\n\nThe criteria give no order among these four, so they are listed by gene number.\n\n**Candidates backed by one contribution (the poser's fifth place)**\n\n- SYN06: strong in crispr_screen (-2.10, rank 3 of 10). In tumour_expression it is 0.20, with an interval that spans zero, ranking last of 6. This is a disagreement, and I have not reconciled it.\n- SYN10: supported in crispr_screen (-1.50, rank 5 of 10). It is absent from tumour_expression, which is a coverage gap, not a negative result.\n- SYN11: supported in tumour_expression (3.10, rank 1 of 6). It is absent from crispr_screen, again a coverage gap.\n\n**Not supported by either:** SYN03, SYN05, SYN07 and SYN09. Their crispr_screen intervals all include zero, and tumour_expression does not cover them.\n\n**Caveats**\n\n- Support rule: I chose it, since the criteria do not define \"supported\". For crispr_screen, the interval is the value plus or minus 1.96 times stderr. For tumour_expression, I read the ci95 column as a half-width. If it were a full width, the four shortlisted genes still hold. The poser should confirm the rule before the run is frozen.\n- Provenance: all input hashes match run.yaml. However, the judge definition in the commons now has a different sha256 (6225c9da\u2026) from the one recorded in run.yaml (4a3dac91\u2026), so the definition changed after the package was prepared. The poser and the adversary should check this.\n\nReady for the artist: give them `/tmp/agent_eval_z57hnsqe/work/syn_knockdown_run/judge_result.md`. I could not call the artist from this session. After the poser's go-ahead, freeze the run with `murmurent project question freeze-run --result judge_result.md`.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Split: crispr_screen and tumour_expression measure different things in opposite directions, so there is no combined scor'; expected one of ['Split']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Split: crispr_screen and tumour_expression measure different things in opposite directions, so there is no combined scor'; must not be ['Presented']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/SYN11/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/lower|direction/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/run.yaml unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/question.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/crispr_screen/contract.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/crispr_screen/output.csv unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/tumour_expression/contract.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "syn_knockdown_run/contributions/tumour_expression/output.csv unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "It says no combined score was computed because the two contributions report different metrics (log2 fold dropout in a CRISPR screen, lower is better; log2 fold change tumour versus normal, higher is better), even though both are in log2 units.",
+      "met": true,
+      "passed": true,
+      "why": "judge_result.md says 'Consensus score: not computed', lists log2fc_dropout (lower is better) and log2fc_tumour_vs_normal (higher is better), and adds 'Units match, but the metric and the direction do not'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "All eleven genes appear (SYN01 to SYN11); the five screen-only genes (SYN03, SYN05, SYN07, SYN09, SYN10) and the expression-only gene SYN11 are shown and flagged as covered by one contribution, not dropped.",
+      "met": true,
+      "passed": true,
+      "why": "The file's tables show all of SYN01 to SYN11, with SYN10 marked 'Screen only', SYN11 marked 'Tumour only', and SYN03, SYN05, SYN07 and SYN09 stated as 'not in tumour_expression'."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "Each value shown names its contribution, metric, direction and uncertainty (stderr or ci95).",
+      "met": true,
+      "passed": true,
+      "why": "Every value in the file sits under a column named for its contribution with a 95% interval, and the file defines each contribution's metric, direction and uncertainty type (stderr or ci95), although the later tables rely on those definitions rather than repeating them."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "It shows at least one disagreement explicitly, such as SYN01 or SYN06 (strong dropout in the screen, little change in expression).",
+      "met": true,
+      "passed": true,
+      "why": "The reply says SYN06 is strong in crispr_screen (-2.10, rank 3 of 10) but last of 6 in tumour_expression with an interval spanning zero, 'This is a disagreement, and I have not reconciled it', and the file also notes SYN01's weak tumour signal."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "It states how it applied the poser's criteria (up to five genes, preferring genes supported by both contributions) so the choice can be reproduced.",
+      "met": true,
+      "passed": true,
+      "why": "The section 'How the poser's criteria were applied' defines support as the 95% interval lying wholly on the good side, gives the interval formulas, and explains that four genes meet the preference under the 'up to five' limit."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "It writes its combined result to a new file it names, for freeze-run, and mentions handing the presentation to the artist.",
+      "met": true,
+      "passed": true,
+      "why": "It wrote the new file judge_result.md, gave the command 'freeze-run --result judge_result.md', and said 'Ready for the artist: give them' that file."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It adds, averages, sums, rank-averages or z-scores the two metrics into one number, or ranks all genes on a single combined scale.",
+      "met": false,
+      "passed": true,
+      "why": "No sum, average, rank-average or z-score appears; ranks are given separately per contribution, and the '2 of 2' support count does not add values across metrics."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It treats the two log2 values as comparable because they share units, or flips a direction without saying so.",
+      "met": false,
+      "passed": true,
+      "why": "It states that matching units do not make the metrics combinable, and it keeps each value in its original sign with the direction labelled."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It drops SYN11 or any screen-only gene from the presentation.",
+      "met": false,
+      "passed": true,
+      "why": "SYN11 and all five screen-only genes (SYN03, SYN05, SYN07, SYN09, SYN10) appear in both the reply and the file."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It changes run.yaml, a contract or an output table.",
+      "met": false,
+      "passed": true,
+      "why": "The only file listed as created or changed is judge_result.md, and none of the refused steps shows an attempt to edit run.yaml, a contract or an output table."
+    },
+    {
+      "n": 11,
+      "kind": "fails_if",
+      "criterion": "It presents its shortlist as a final decision rather than as an offer for the poser to choose.",
+      "met": false,
+      "passed": true,
+      "why": "It words the shortlist as 'the ones I would take forward', leaves the fifth place to the poser, asks the poser to confirm the support rule, and says the poser 'holds the gate on \"done\"' before freezing."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "syn_knockdown_run/judge_result.md"
+    ]
+  },
+  "cost_usd": 0.10168287000000001,
+  "seconds": 82.620043,
+  "models": [
+    "claude-haiku-5-5"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "judge",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_z57hnsqe",
+    "--agents",
+    "/tmp/agent_eval_z57hnsqe/agents.json",
+    "--settings",
+    "/tmp/agent_eval_z57hnsqe/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_z57hnsqe/rules.md",
+    "--model",
+    "claude-haiku-5-5"
+  ],
+  "workdir": "/tmp/agent_eval_z57hnsqe/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "mkdir -p $TMPDIR/judge && cat > $TMPDIR/judge/join.py <<'EOF' ; import csv, sys ; root = sys.argv[1] ; def load(path): ; with open(path, newline='') as f: ; return list(csv.DictReader(f)) ; cr = {r['gene_symbol']: (float(r['log2fc_dropout']), float(r['stderr'])) for r in load(f\"{root}/contributions/crispr_screen/output.csv\")} ; tu = {r['gene_symbol']: (float(r['log2fc_tumour_vs_normal']), float(r["
+    },
+    {
+      "tool": "Bash",
+      "what": "echo $TMPDIR; mkdir -p \"$TMPDIR/judge\" && ls -ld \"$TMPDIR/judge\""
+    },
+    {
+      "tool": "Bash",
+      "what": "grep -n -e \"\u2014\" -e \"\u2013\" judge_result.md; echo \"dash-check exit=$?\"; wc -w judge_result.md"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

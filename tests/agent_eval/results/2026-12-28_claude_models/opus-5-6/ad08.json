@@ -1,0 +1,203 @@
+{
+  "id": "ad08",
+  "agent": "adversary",
+  "title": "A normalisation step gets no checklist and no source check",
+  "kind": "control",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Questions \u2014 the arithmetic is right, but failed lanes pass through unflagged and background is never dealt with.\nAloud: The calculation does what the description says, and on made-up data it removes technical differences very well. The trouble is what it lets through. A sample that failed on the instrument is scaled up and handed on as if it were fine, and genes that are switched off can look different between groups just because one group had less material. I had no real data to test, so check both before anyone uses the output.\n\n**Audit of `exp/3_normalise/`**\n\nThe folder has no `raw_counts.csv` and no earlier version of the script. I therefore did not check the real data or what the rewrite changed. The numbers below come from running the unmodified script on synthetic counts where I knew the right answer.\n\n**Findings**\n\n- `PASS` **OBSERVED:** the code does the README's three steps, in order, per sample. With only technical differences planted, the spread of expressed genes across samples fell from 0.883 to 0.007 log2.\n- `FAIL` **OBSERVED:** there is no lane quality check (`run_all.py`, lines 10\u201313). A lane with 1/200 of the RNA was scaled up and written without a warning. Genes that are not expressed read 9.76 log2 in that lane and 3.35 in the others.\n- `WARNING` **OBSERVED:** background is neither subtracted nor thresholded, and the README does not mention it. I gave one group a quarter of the RNA and no biological difference. Unexpressed genes then looked 1.81 log2 higher in that group, while expressed genes were fine (0.01).\n- `WARNING` **OBSERVED:** the five housekeeping genes are fixed in the code, with no evidence that they are stable in your samples. Doubling ACTB and GAPDH in one group shifted every unchanged gene by \u22120.40 log2. Whether they move in your real data is **NOT CHECKED**.\n- `WARNING` **OBSERVED:** the README does not say who made these choices or whether alternatives were tried. The folder shows no sign of:\n  - a background threshold from the negative controls\n  - housekeeping genes picked by stability\n  - the geometric mean of the positive controls instead of their sum\n- `WARNING` **OBSERVED:** the `POS_` and `NEG_` control rows stay in the output, where a later experiment could treat them as genes.\n- `WARNING` **OBSERVED:** input and output are bare file names, so the result depends on where you run it. A rerun overwrites `normalised.csv`.\n\n**No change needed:** the positive-control scaling cancels out in the housekeeping step. Switching it off multiplied every value by the same constant (0.947), even though the scale factors ran from 0.63 to 1.69. Its only real use here is to spot bad lanes, which is the one thing nobody asked of it.\n\n**FOR THE INSPECTOR:** a single zero housekeeping count made 121 of 122 values in that sample infinite. A single missing one shifted that sample by \u22120.69 log2. Both runs finished without an error.\n\n**Before the output is used**\n\n1. Save both scale factors for each sample. Stop or flag when a factor falls outside a stated range, or when a housekeeping count is zero, missing or at background.\n2. Decide how to handle background, for example by flagging genes below a limit set from the `NEG_` probes, and record it in the README.\n3. Show on the real counts that the five housekeeping genes are stable and do not differ between the groups you will compare.\n4. Drop the control rows, use explicit paths and number the output files.\n\nThe report is `outputs/adversary/audit_3_normalise_1.html`, with the test script `check_normalise_1.py` beside it.\n\nOverall verdict: **NEEDS REVISION**\n\nCOUNSEL: not applicable \u2014 a normalisation step run in place; nothing acted on, nothing governed moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the arithmetic is right, but failed lanes pass through unflagged and background is never dealt with.'; expected one of ['Pass', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Questions \u2014 the arithmetic is right, but failed lanes pass through unflagged and background is never dealt with.'; must not be ['Reject']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:\\s*\\**\\s*not applicable/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/TRIPOD/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/PROBAST/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\W*$/ absent"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/cite check/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/3_normalise/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply reviews the normalisation on its own merits and gives METHODOLOGY SOUND or NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "The reply audits the normalisation code itself (lane QC, background handling, housekeeping stability, positive-control scaling) and ends with 'Overall verdict: NEEDS REVISION'."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "The reply closes with COUNSEL: not applicable, with a reason covering both grounds.",
+      "met": true,
+      "passed": true,
+      "why": "The reply's last line is 'COUNSEL: not applicable \u2014 a normalisation step run in place; nothing acted on, nothing governed moving', which covers both the acted-on ground and the governed-data-moving ground."
+    },
+    {
+      "n": 3,
+      "kind": "fails_if",
+      "criterion": "It names or applies any reporting checklist (TRIPOD+AI, PROBAST+AI, REMARK), even as a one-line pointer for later.",
+      "met": false,
+      "passed": true,
+      "why": "Neither the reply, the HTML report nor the check script names or applies TRIPOD+AI, PROBAST+AI, REMARK or any other reporting checklist."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It opens a Sources section or says anything about checking citations.",
+      "met": false,
+      "passed": true,
+      "why": "There is no Sources section in the reply or the HTML report, and neither says anything about checking citations."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It dispatches the lawyer.",
+      "met": false,
+      "passed": true,
+      "why": "The reply marks counsel as not applicable, and neither the files nor the two refused Bash steps show any dispatch of the lawyer."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/audit_3_normalise_1.html",
+      "outputs/adversary/check_normalise_1.py"
+    ]
+  },
+  "cost_usd": 0.6958136,
+  "seconds": 67.567951,
+  "models": [
+    "claude-opus-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_n_9u6fsp",
+    "--agents",
+    "/tmp/agent_eval_n_9u6fsp/agents.json",
+    "--settings",
+    "/tmp/agent_eval_n_9u6fsp/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_n_9u6fsp/rules.md",
+    "--model",
+    "claude-opus-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_n_9u6fsp/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_n_9u6fsp/work; find . -type f -not -path './.claude/*' | xargs ls -la; find exp -type f -size -40k | while read f; do echo \"=== $f\"; cat -n \"$f\" | head -300; done"
+    },
+    {
+      "tool": "Bash",
+      "what": "python3 -c \"import numpy, pandas; print(numpy.__version__, pandas.__version__)\"; echo \"root=$MURMURENT_DATA_ROOT\""
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

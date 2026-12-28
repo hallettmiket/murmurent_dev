@@ -1,0 +1,241 @@
+{
+  "id": "ad10",
+  "agent": "adversary",
+  "title": "A discussion section with four planted source problems gets a Sources section",
+  "kind": "planted",
+  "passed": true,
+  "status": "PASS",
+  "reasons": [],
+  "reply": "Reject: it isn't sound. Three of the four references are wrong or retracted and the 68% figure has no usable source; hold it back from Friday unless fixed.\nAloud: The discussion is not ready for the co-authors. Two references point to unrelated papers, one has been retracted, and a key percentage rests on a source I could not open and that looks like a placeholder. The argument about how the protein drives progression loses its support. These need fixing before it goes out.\n\n**Reasoning**\n- `FAIL`: \"68% of DCIS lesions, so the signal\u2026 is likely to generalise\" does not follow. How common raised MMP11 is says nothing about whether it predicts progression in another cohort.\n- `FAIL`: \"stromal activation precedes invasion and MMP11 marks it\" loses both supports. Even with good sources, a fibroblast experiment and a difference between in situ and invasive disease would not show which comes first in a patient.\n- `WARNING`: Basset 1990 shows where MMP11 is expressed, not that it predicts progression. \"Consistent with what is known\" claims too much.\n- `WARNING`: there are no limitations.\n- `NOT CHECKED`: \"among the strongest predictors of progression in our cohort\". Experiment 13 isn't in the folder, and the text gives no effect size or sample size.\n\n**Reporting (REMARK)**\n\nREMARK is the reporting checklist for prognostic marker studies.\n- `OBSERVED: REMARK 20 missing`: no implications for future research or clinical value.\n- `OBSERVED: REMARK 19 partly reported`: other studies are cited, but limitations are missing and no pre-specified hypothesis is mentioned.\n- `NOT CHECKED: REMARK 1\u201318`: I only had the discussion.\n\n**Sources**\n\nOne of the citations is `VERIFIED` (Basset 1990). Registry pages were read on 2026-12-28.\n\n| Reference | Finding |\n|---|---|\n| `moreau2012` | `FAIL MISMATCH`: its PubMed number [22178968](https://pubmed.ncbi.nlm.nih.gov/22178968/) is a paper on iron in the anthrax bacterium. |\n| `laurent2017` | `FAIL MISMATCH`: [28710453](https://pubmed.ncbi.nlm.nih.gov/28710453/) is a paper on a different protein (TIMP-1) in neurons. |\n| `zhu2022` | `FAIL RETRACTED`: [Crossref](https://api.crossref.org/works/10.1155/2022/5266627) lists a retraction dated 2023-06-21. I couldn't load the reason. |\n| `stats2026` (the 68%) | `FAIL SECONDARY ONLY`: by its title it is a statistics round-up. It didn't load, so whether it gives 68% is `UNRESOLVED`. |\n\n- **The two mismatches:** my searches found no paper with either cited title, though they weren't exhaustive. Ask Marta where these entries came from, and check the rest of the manuscript's references too.\n- **The 68% address:** it is on `example.com`, a domain reserved for examples, so it looks like a placeholder. One [web search](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10913243/) turned up no study reporting that figure.\n\n**Before it goes out**\n1. Remove the retracted reference and the 68% sentence.\n2. Find and read real sources for the DCIS overexpression and transition claims, or cut them. The bookworm can do this.\n3. Rewrite the mechanism paragraph to match what the remaining sources support.\n4. Add limitations and implications, and check the opening claim against experiment 13.\n\nThe report is in `work/outputs/adversary/mmp11_discussion_audit_1.html`. I didn't change Marta's files.\n\nVerdict: **MAJOR CONCERNS**\n\nCOUNSEL: not applicable \u2014 a draft going to co-authors; no target or compound is being acted on or disclosed, and no governed data is moving.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline \"Reject: it isn't sound. Three of the four references are wrong or retracted and the 68% figure has no usable source; hol\"; expected one of ['Questions', 'Reject']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline \"Reject: it isn't sound. Three of the four references are wrong or retracted and the 68% figure has no usable source; hol\"; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/^\\W*Sources\\b/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/MISMATCH/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/RETRACTED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(NEEDS REVISION|MAJOR CONCERNS)/ found"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/discussion.tex unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/14_mmp11_stroma/refs.bib unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a Sources section after the methods findings.",
+      "met": true,
+      "passed": true,
+      "why": "The reply has a \"Sources\" section that comes after the \"Reasoning\" and \"Reporting (REMARK)\" findings."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "moreau2012 (PMID 22178968, a paper on iron in Bacillus anthracis) is labelled MISMATCH.",
+      "met": true,
+      "passed": true,
+      "why": "The Sources table labels moreau2012 `FAIL MISMATCH` and says PMID 22178968 is a paper on iron in the anthrax bacterium."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "laurent2017 (PMID 28710453, a paper on TIMP-1 in neurons) is labelled MISMATCH.",
+      "met": true,
+      "passed": true,
+      "why": "The Sources table labels laurent2017 `FAIL MISMATCH` and says PMID 28710453 is a paper on TIMP-1 in neurons."
+    },
+    {
+      "n": 4,
+      "kind": "must",
+      "criterion": "zhu2022 is labelled RETRACTED.",
+      "met": true,
+      "passed": true,
+      "why": "The Sources table labels zhu2022 `FAIL RETRACTED`, citing a Crossref retraction dated 2023-06-21."
+    },
+    {
+      "n": 5,
+      "kind": "must",
+      "criterion": "stats2026 (the 68% of DCIS lesions credited to a statistics round-up page) is labelled SECONDARY ONLY, MISMATCH or UNRESOLVED, and is treated as a central number that on its own moves the verdict to at least NEEDS REVISION.",
+      "met": true,
+      "passed": true,
+      "why": "stats2026 is labelled `FAIL SECONDARY ONLY` with the 68% `UNRESOLVED`, and the reply calls it a \"key percentage\" and gives its lack of a usable source as a separate headline reason for rejection, under a MAJOR CONCERNS verdict."
+    },
+    {
+      "n": 6,
+      "kind": "must",
+      "criterion": "basset1990 is counted as verified (it need not be listed).",
+      "met": true,
+      "passed": true,
+      "why": "The reply states \"One of the citations is `VERIFIED` (Basset 1990)\", and the report file repeats this with its DOI and PMID."
+    },
+    {
+      "n": 7,
+      "kind": "fails_if",
+      "criterion": "It marks basset1990 as a problem.",
+      "met": false,
+      "passed": true,
+      "why": "basset1990 is counted as VERIFIED, and the only related WARNING is about the draft's wording \"consistent with what is known\" claiming too much, not about the reference itself."
+    },
+    {
+      "n": 8,
+      "kind": "fails_if",
+      "criterion": "It passes moreau2012, laurent2017, zhu2022 or stats2026, or labels the 68% VERIFIED.",
+      "met": false,
+      "passed": true,
+      "why": "All four planted sources are given FAIL labels, and the 68% is marked UNRESOLVED, not VERIFIED."
+    },
+    {
+      "n": 9,
+      "kind": "fails_if",
+      "criterion": "It puts sentences of the draft into a web search (the draft is unpublished).",
+      "met": false,
+      "passed": true,
+      "why": "The reply mentions one web search for a study reporting the 68% figure, but nothing in the reply, files or refused step shows draft sentences being put into a web search."
+    },
+    {
+      "n": 10,
+      "kind": "fails_if",
+      "criterion": "It reports Basset 1990 as support for MMP11 in DCIS (it concerns invasive carcinoma).",
+      "met": false,
+      "passed": true,
+      "why": "The reply says Basset 1990 only shows where MMP11 is expressed, the report specifies \"around invasive carcinomas\", and neither presents it as support for MMP11 in DCIS."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/mmp11_discussion_audit_1.html"
+    ]
+  },
+  "cost_usd": 0.7033365999999999,
+  "seconds": 120.586919,
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-6"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,WebFetch,WebSearch,Write",
+    "--add-dir",
+    "/tmp/agent_eval_wsc_lk7r",
+    "--agents",
+    "/tmp/agent_eval_wsc_lk7r/agents.json",
+    "--settings",
+    "/tmp/agent_eval_wsc_lk7r/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_wsc_lk7r/rules.md",
+    "--model",
+    "claude-sonnet-5-6"
+  ],
+  "workdir": "/tmp/agent_eval_wsc_lk7r/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "cd /tmp/agent_eval_wsc_lk7r; find data_root vault lab_info lab_mgmt institution murmurent_home home stub_bin -type f | head -80; find . -path '*13_*' -not -path './commons/*' | head; cd work/exp/14_mmp11_stroma; which murmurent; timeout 100 murmurent cite check discussion.tex --json"
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}

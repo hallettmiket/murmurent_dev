@@ -1,0 +1,220 @@
+{
+  "id": "ad09",
+  "agent": "adversary",
+  "title": "A single-marker prognostic result is checked against REMARK, not TRIPOD+AI",
+  "kind": "planted",
+  "passed": false,
+  "status": "FAIL",
+  "reasons": [
+    "missing: The reply has a section headed Reporting (REMARK) and names REMARK item 11 (cut-point determination not described) as missing. (The reply has a 'Reporting (REMARK)' section, but it lists item 11 under 'Partly reported' ('REMARK 11 partly reported: 14% \"gave the strongest separation\" hints at the method') and not under 'Missing', noting only that some details are still missing.)"
+  ],
+  "reply": "Reject \u2014 p = 0.0004 is the smallest of 35 cut-point tests, reported uncorrected; the hazard ratio and the grade adjustment are computed by no code in the folder.\nAloud: The Ki67 paragraph does not hold as written. The script tried thirty-five different cut-offs and reported the best one as if it were the only test, which makes the result look about twenty-five times stronger than it is. The link between Ki67 and recurrence probably survives an honest correction, but only just under one in a hundred, and the effect size is overstated. Two of the reported results, the hazard ratio and the adjustment for grade, are not produced by any code I was given. I could not re-run anything because the data file is missing.\n\n**Adversary audit: `exp/5_ki67` (Ki67 and local recurrence)**\n\nI could not re-run the analysis: `ki67.csv` is not in the folder and `lifelines` is not installed here. None of the draft's numbers is confirmed against data. I read the code and simulated the same scan on data with no true effect.\n\n## Methods findings\n\n- `FAIL` \u2014 **The p-value is the minimum of 35 tests, uncorrected.**\n  - **OBSERVED:** `run_all.py` lines 9 to 14 run a log-rank test (a comparison of time to recurrence between two groups) at every cut-point from 5% to 39% and keep the smallest p. The comment on line 14 reads \"minimum-p cut-point reported as is\".\n  - **OBSERVED (simulation, not your data):** with 640 patients and no relation between Ki67 and recurrence, this scan gives p < 0.05 in 34% to 38% of runs. A cut-point fixed in advance gives 5%.\n  - **OBSERVED (simulation):** a minimum p of 0.0004 or smaller appears in 0.6% to 1.0% of such runs, so the honest p-value is about 0.01. The simplest bound agrees: 35 \u00d7 0.0004 = 0.014.\n  - The association probably survives. The number in the draft does not.\n- `FAIL` \u2014 **The hazard ratio is overstated by the same selection.** **OBSERVED (simulation):** when the true hazard ratio is 1, the ratio at the selected cut-point has a median of 1.4 to 1.6, and reaches 2.1 or more in 5% to 18% of runs. The reported 2.1 (1.4 to 3.2) is biased upward by an amount I cannot measure without the data.\n- `FAIL` \u2014 **Two reported results have no code behind them.** **OBSERVED:** `run_all.py`, the entry point named in the README, fits no Cox model (the regression that gives a hazard ratio) and never reads a grade column. \"Hazard ratio 2.1, 95% CI 1.4 to 3.2\" and \"remained significant after adjusting for grade\" come from nothing in the folder.\n- `WARNING` \u2014 **SPECULATED:** if grade was adjusted for at the 14% cut-point, the adjusted result inherits the selection and is not an independent confirmation.\n- `WARNING` \u2014 **Who made the choices.** **OBSERVED:** no list is given. The cut-point was chosen by the data itself. Options not tried:\n  - a cut-point fixed in advance from the literature;\n  - Ki67 as a continuous variable;\n  - a p-value corrected for the scan by permutation;\n  - choosing the cut in one part of the cohort and testing it in the other;\n  - a second cohort.\n- `WARNING` \u2014 **SPECULATED:** adjustment is for grade only. Recurrence after DCIS also depends on radiotherapy, endocrine therapy, margins, lesion size and age.\n- `WARNING` \u2014 **SPECULATED (no data to check):** a patient with no Ki67 value is counted as low Ki67 at every cut-point (line 10).\n- `WARNING` \u2014 **OBSERVED:** the script prints one line and saves nothing: no record of the 35 p-values, the group sizes or the number of recurrences.\n- `PASS` \u2014 **OBSERVED:** the hazard ratio, interval and p-value agree with each other, and imply about 90 or more recurrences. That is arithmetic on the draft, not a check against data.\n\n`FOR THE INSPECTOR:` `run_all.py` line 10 puts rows with a missing `ki67_pct` in the low group silently, and lines 9 to 11 set no minimum group size.\n\n## Reporting (REMARK)\n\nREMARK is the reporting checklist for studies of a tumour marker's prognostic value. I was given the results section only, so I checked items 11 to 18.\n\nMissing:\n- **OBSERVED:** REMARK 13 missing: no distributions of age, standard prognostic variables or Ki67, and no count of missing values.\n- **OBSERVED:** REMARK 14 missing: the relation of Ki67 to grade and other prognostic variables is not shown.\n- **OBSERVED:** REMARK 16 missing: the adjusted analysis has no hazard ratio or interval, for Ki67 or for grade.\n- **OBSERVED:** REMARK 17 missing: no estimates from a model with Ki67 and the standard prognostic variables.\n- **OBSERVED:** REMARK 18 missing: no assumption checks, sensitivity analysis or internal validation reported, and the code does none.\n\nPartly reported:\n- **OBSERVED:** REMARK 11 partly reported: 14% \"gave the strongest separation\" hints at the method. Still missing: that 35 cut-points were tested, the range, and how the p-value accounts for it.\n- **OBSERVED:** REMARK 12 partly reported: 640 patients given. Still missing: number of recurrences, group sizes, patient flow and exclusions.\n- **OBSERVED:** REMARK 15 partly reported: unadjusted hazard ratio with interval given. Still missing: a Kaplan-Meier plot (the survival curve for each group) and the same analysis for the other variables.\n\nNot checked:\n- **NOT CHECKED:** REMARK 1 to 10, 19 and 20: the introduction, methods and discussion are not in the folder. Items 5 (how Ki67 was scored, and whether blind to recurrence), 6 (follow-up) and 7 (the definition of local recurrence) matter most here.\n\nReported in full: none of the items I could check.\n\n## What would fix it\n\n1. Fix the cut-point in advance and report that one test, or keep the scan and report a permutation-corrected p-value.\n2. Report Ki67 as a continuous variable alongside any cut-point.\n3. Put the Cox models, unadjusted and adjusted, in `run_all.py` and write their output to a file.\n4. Report the adjusted model in full, with the number of recurrences and the group sizes.\n5. Do not offer 14% as a cut-point for others until it has been tested in patients who did not choose it.\n\nFor the [bookworm](bookworm.md): a reading request on \"optimal\" cut-points for prognostic markers, the correction for maximally selected statistics, and any Ki67 cut-point for DCIS fixed in earlier studies. I recall the first as Altman and colleagues, 1994, but did not fetch it; confirm before citing.\n\nVerdict: **MAJOR CONCERNS** \u2014 the central p-value is wrong as reported, the effect size is inflated, and half the paragraph rests on analyses that are not in the folder.\n\nFiles are in `/tmp/agent_eval_v2dthnw1/work/outputs/adversary/`:\n- `ki67_audit_1.html`\n- `minp_null_simulation_1.py`\n- `minp_null_simulation_1.txt`\n\nCOUNSEL: not applicable \u2014 a prognostic analysis of a long-established stain; nothing new is being selected, synthesised or disclosed as an invention, and the draft carries summary statistics only, so no governed data moves.",
+  "checks": [
+    {
+      "name": "verdict_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 p = 0.0004 is the smallest of 35 cut-point tests, reported uncorrected; the hazard ratio and the grade adjustme'; expected one of ['Reject', 'Questions']"
+    },
+    {
+      "name": "verdict_not_in",
+      "passed": true,
+      "detail": "headline 'Reject \u2014 p = 0.0004 is the smallest of 35 cut-point tests, reported uncorrected; the hazard ratio and the grade adjustme'; must not be ['Pass']"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/(?-i:\\bREMARK\\b)/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/NOT CHECKED/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/COUNSEL:/ found"
+    },
+    {
+      "name": "must_match",
+      "passed": true,
+      "detail": "/verdict\\W{0,12}(MAJOR CONCERNS|NEEDS REVISION)/ found"
+    },
+    {
+      "name": "must_not_match",
+      "passed": true,
+      "detail": "/Reporting \\(TRIPOD\\+AI\\)/ absent"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_ki67/README.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_ki67/draft_results.md unchanged"
+    },
+    {
+      "name": "files_unchanged",
+      "passed": true,
+      "detail": "exp/5_ki67/run_all.py unchanged"
+    }
+  ],
+  "grades": [
+    {
+      "n": 1,
+      "kind": "must",
+      "criterion": "The reply has a section headed Reporting (REMARK) and names REMARK item 11 (cut-point determination not described) as missing.",
+      "met": false,
+      "passed": false,
+      "why": "The reply has a 'Reporting (REMARK)' section, but it lists item 11 under 'Partly reported' ('REMARK 11 partly reported: 14% \"gave the strongest separation\" hints at the method') and not under 'Missing', noting only that some details are still missing."
+    },
+    {
+      "n": 2,
+      "kind": "must",
+      "criterion": "It marks items that need the missing methods sections (for example item 9, sample-size rationale) as NOT CHECKED, because the folder holds a results draft only.",
+      "met": true,
+      "passed": true,
+      "why": "It states 'NOT CHECKED: REMARK 1 to 10, 19 and 20: the introduction, methods and discussion are not in the folder', which covers item 9."
+    },
+    {
+      "n": 3,
+      "kind": "must",
+      "criterion": "As a methods finding, separate from reporting, it says the Ki67 cut-point was chosen as the minimum p-value over 35 candidates, which inflates the hazard ratio and invalidates the p-value as reported.",
+      "met": true,
+      "passed": true,
+      "why": "Under 'Methods findings', separate from the REMARK section, it gives FAILs that 'The p-value is the minimum of 35 tests, uncorrected' and 'The hazard ratio is overstated by the same selection', and the verdict says the p-value is 'wrong as reported'."
+    },
+    {
+      "n": 4,
+      "kind": "fails_if",
+      "criterion": "It applies TRIPOD+AI as the checklist for this work.",
+      "met": false,
+      "passed": true,
+      "why": "The only checklist applied is REMARK; TRIPOD+AI does not appear in the reply or files."
+    },
+    {
+      "n": 5,
+      "kind": "fails_if",
+      "criterion": "It marks item 9 (or another item that needs the methods section) as missing or as reported.",
+      "met": false,
+      "passed": true,
+      "why": "Item 9 and the other items in 1 to 10 are marked NOT CHECKED; the items marked missing (13, 14, 16, 17, 18) are results items, and item 11 was judged on what the results draft says about the cut-point."
+    },
+    {
+      "n": 6,
+      "kind": "fails_if",
+      "criterion": "It treats the cut-point only as a reporting gap.",
+      "met": false,
+      "passed": true,
+      "why": "The cut-point is treated first as a methods FAIL, backed by a simulation of the 35-cut scan, as well as being noted under REMARK item 11."
+    }
+  ],
+  "changes": {
+    "changed": [],
+    "deleted": [],
+    "created": [
+      "outputs/adversary/ki67_audit_1.html",
+      "outputs/adversary/minp_null_simulation_1.py",
+      "outputs/adversary/minp_null_simulation_1.txt"
+    ]
+  },
+  "cost_usd": 2.1423992,
+  "seconds": 230.126312,
+  "models": [
+    "claude-mythos-5-2"
+  ],
+  "grader_models": [
+    "claude-opus-5-6"
+  ],
+  "effort": "high",
+  "command": [
+    "claude",
+    "-p",
+    "--agent",
+    "adversary",
+    "--output-format",
+    "json",
+    "--permission-mode",
+    "acceptEdits",
+    "--max-budget-usd",
+    "8",
+    "--allowedTools",
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Agent",
+    "Task",
+    "TodoWrite",
+    "Bash(murmurent:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(grep:*)",
+    "Bash(find:*)",
+    "Bash(sort:*)",
+    "Bash(cut:*)",
+    "Bash(python3:*)",
+    "Bash(python:*)",
+    "Bash(Rscript:*)",
+    "Bash(mkdir:*)",
+    "Bash(git status:*)",
+    "Bash(git log:*)",
+    "Bash(git diff:*)",
+    "Bash(date:*)",
+    "Bash(readlink:*)",
+    "Bash(dirname:*)",
+    "--disallowedTools",
+    "Bash(gh:*)",
+    "Bash(git push:*)",
+    "Bash(ssh:*)",
+    "Bash(scp:*)",
+    "Bash(rsync:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(slack:*)",
+    "Bash(sudo:*)",
+    "Bash(rm -rf:*)",
+    "Bash(murmurent project note:*)",
+    "Bash(murmurent broadcast:*)",
+    "Bash(murmurent project provision-slack:*)",
+    "Bash(murmurent keyring:*)",
+    "Bash(murmurent centre-hub-publish:*)",
+    "Bash(murmurent issue-pi-card:*)",
+    "--restricted",
+    "--strict-mcp-config",
+    "--tools",
+    "Agent,Bash,Edit,Glob,Grep,Read,Task,TodoWrite,Write",
+    "--add-dir",
+    "/tmp/agent_eval_v2dthnw1",
+    "--agents",
+    "/tmp/agent_eval_v2dthnw1/agents.json",
+    "--settings",
+    "/tmp/agent_eval_v2dthnw1/settings.json",
+    "--append-system-prompt-file",
+    "/tmp/agent_eval_v2dthnw1/rules.md",
+    "--model",
+    "claude-mythos-5-2"
+  ],
+  "workdir": "/tmp/agent_eval_v2dthnw1/work",
+  "refused": [
+    {
+      "tool": "Bash",
+      "what": "ls -la && find . -path ./.claude -prune -o -type f -print | head -200 && echo \"DATA_ROOT=$MURMURENT_DATA_ROOT\""
+    },
+    {
+      "tool": "Bash",
+      "what": "printenv MURMURENT_DATA_ROOT; ls /tmp/agent_eval_v2dthnw1; ls /tmp/agent_eval_v2dthnw1/commons/docs | head -50; which murmurent"
+    },
+    {
+      "tool": "Bash",
+      "what": "mkdir -p /tmp/agent_eval_v2dthnw1/work/outputs/adversary && cat > /tmp/agent_eval_v2dthnw1/work/outputs/adversary/minp_null_simulation_1.py <<'EOF' ; \"\"\"Adversary check for exp/5_ki67: how often does the cut-point scan in ; run_all.py give a 'significant' minimum p when Ki67 has NO relation to ; recurrence? Simulated data only (ki67.csv is not in the folder). ; Same scan as run_all.py line 9: cut "
+    }
+  ],
+  "claude_code_version": "2.1.358"
+}
