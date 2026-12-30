@@ -142,6 +142,44 @@ def closed_tiers(env: dict | None = None) -> list[dict]:
     return closed
 
 
+def _sweep_root(env: dict | None = None) -> str | None:
+    """The data root, when it is safe to drop rows for folders no longer listed
+    under it: it can be listed and holds at least one folder of the protocol.
+    A missing disk, or the empty folder it was mounted on, gives ``None``."""
+    root, *groups = _protocol_parents(env)
+    try:
+        os.scandir(root).close()
+    except OSError:
+        return None
+    if not os.access(root, os.X_OK) or not any(groups):
+        return None
+    return str(root)
+
+
+def _unsure_tiers(env: dict | None = None) -> list[str]:
+    """Protocol folders whose old rows must not be dropped: closed to this
+    account, a link, or empty, which is what a disk that is not mounted leaves
+    behind."""
+    from . import lab_layout as _layout
+    root = Path(os.path.normpath(_lab_vm.data_root(env)))
+    unsure = [t["path"] for t in closed_tiers(env)]
+    for name in _layout.folders(env)[0]:
+        tier = root / name
+        if tier.is_symlink():
+            unsure.append(str(tier))
+            continue
+        try:
+            with os.scandir(tier) as entries:
+                if not any(not e.name.startswith(".") and e.name != "lost+found"
+                           for e in entries):
+                    unsure.append(str(tier))
+        except FileNotFoundError:
+            continue        # removed, such as an old name after a migration
+        except OSError:
+            unsure.append(str(tier))
+    return unsure
+
+
 def _children(parent: Path) -> list[Path]:
     try:
         return sorted(p for p in parent.iterdir()
@@ -349,6 +387,10 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
             disks.update(summary.disks)
             report["projects"].append(_project_entry(conn, cp, summary, activity, last))
 
+        # Folders join and leave the two lab-level groups between scans, so
+        # their old rows are cleared from anywhere under the data root.
+        sweep = _sweep_root(env)
+        keep = _unsure_tiers(env)
         unclaimed = unclaimed_folders(list(_cp.iter_projects(env)), env)
         if unclaimed:
             say(f"Scanning {len(unclaimed)} folders no project claims")
@@ -362,9 +404,13 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
             roots = [replace(r, disk=_ss._disk_key(r.path))
                      for r in _ss.project_roots(ghost, env, include_repos=False)]
             summary.items += _unclaimed_items(summary, unclaimed, roots)
-            _st.record_scan(conn, summary, roots=[str(f) for f in unclaimed])
+            _st.record_scan(conn, summary, roots=[str(f) for f in unclaimed],
+                            sweep=sweep, keep=keep)
             disks.update(summary.disks)
             report["unclaimed"] = _project_entry(conn, ghost, summary, _pu.UNKNOWN, None)
+        elif sweep and _st.rows(conn, UNCLAIMED_PROJECT, include_settled=True):
+            _st.record_scan(conn, _st.ScanSummary(project=UNCLAIMED_PROJECT, started_at=started),
+                            roots=[], sweep=sweep, keep=keep)
 
         lab_wide = lab_wide_folders(env)
         if lab_wide:
@@ -376,13 +422,17 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
                                       max_read_bytes=budget, now=now,
                                       progress=files_seen, progress_every=500_000)
             summary = _ss.scan_project(ghost, env=env, policy=policy, options=options)
-            _st.record_scan(conn, summary, roots=[str(f) for f in lab_wide])
+            _st.record_scan(conn, summary, roots=[str(f) for f in lab_wide],
+                            sweep=sweep, keep=keep)
             disks.update(summary.disks)
             entry = _project_entry(conn, ghost, summary, _pu.UNKNOWN, None)
             entry["folders"] = sorted(
                 ({"path": str(f), "size": _folder_bytes(summary, f)[0]} for f in lab_wide),
                 key=lambda f: f["size"], reverse=True)
             report["lab_wide"] = entry
+        elif sweep and _st.rows(conn, LAB_WIDE_PROJECT, include_settled=True):
+            _st.record_scan(conn, _st.ScanSummary(project=LAB_WIDE_PROJECT, started_at=started),
+                            roots=[], sweep=sweep, keep=keep)
 
         report["layout"] = layout_findings(env)
         report["closed_tiers"] = closed_tiers(env)
