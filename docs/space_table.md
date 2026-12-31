@@ -292,6 +292,15 @@ closed, its activity is given as unknown and mothballing is not suggested,
 because its latest commits cannot be seen. A path in `src/ready_to_delete.md` that
 points into one is left out of the table until the folder is opened.
 
+Folders that no project claims, cottages and shared folders come and go. When
+one is moved, removed or claimed by a project, the next lab scan takes its old
+rows out of the table. Only the table changes; no file is touched. Rows are
+kept when the scan cannot look at them, when someone decided on them and the
+file still exists, and when the data folder itself is missing or empty. Rows
+under a top folder such as `append_only/` are also kept while that folder is
+empty or is a link, since an unmounted disk looks the same. A decided row
+whose file is gone is marked as gone.
+
 ## Seeing the lab report on your laptop
 
 The report stays on the server, readable only by you. Your laptop fetches it

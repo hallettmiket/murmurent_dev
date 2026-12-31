@@ -237,8 +237,27 @@ def _inside(path: str, roots: list[str]) -> bool:
     return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
 
 
+def _still_there(path: str, below: str) -> bool | None:
+    """Whether ``path`` exists, or ``None`` when this account cannot tell: it
+    may not be looked at, or a folder on the way to it from ``below`` may not
+    be listed."""
+    for folder in Path(path).parents:
+        if not _inside(str(folder), [below]):
+            break
+        if os.path.isdir(folder) and not os.access(folder, os.R_OK | os.X_OK):
+            return None
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+    return True
+
+
 def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
-                roots: list[str] | None = None) -> int:
+                roots: list[str] | None = None, sweep: str | None = None,
+                keep: tuple[str, ...] | list[str] = ()) -> int:
     """Write one scan's findings into the table, keeping every decision.
 
     A row seen before keeps its first-seen date and its decision, and its old
@@ -250,6 +269,13 @@ def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
     ``roots`` limits that clean-up to rows inside the folders this scan
     walked. The lab-wide scan walks data folders only, so without it the rows
     an in-session scan found in a project's repositories would be retired.
+
+    ``sweep`` widens the clean-up to a whole folder, for the groups whose
+    folders change from one scan to the next (those no project claims, and the
+    lab-wide ones): a folder that is moved, removed or claimed drops out of
+    ``roots`` and its rows would otherwise stay for ever. Such a row is left
+    alone when it is inside ``keep``, when this account cannot tell whether its
+    file is still there, or when someone decided on it and the file exists.
 
     Returns
     -------
@@ -286,7 +312,12 @@ def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
                           "AND last_scan IS NOT ?", (summary.project, scan_id)).fetchall()
     for row in unseen:
         if roots is not None and not _inside(row["path"], roots):
-            continue
+            if (sweep is None or not _inside(row["path"], [sweep])
+                    or _inside(row["path"], list(keep))):
+                continue
+            there = _still_there(row["path"], sweep)
+            if there is None or (there and row["decision"] is not None):
+                continue
         if (row["category"] != UNREADABLE and row["path"] not in summary.closed
                 and _inside(row["path"], summary.closed)):
             continue
