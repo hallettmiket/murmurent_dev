@@ -42,6 +42,15 @@ What readiness does buy, all of it keyed on that marker file:
    ready, **the check does nothing**. This is the reason to make a folder
    ready, and the only one that can cost you something real.
 
+   In a project whose sensitivity is `protected`, it also looks at every
+   call to a connector (an outside service an agent can use), and at a file
+   such a call names or `curl` uploads: the file is read first, and refused
+   if it holds one of those patterns or cannot be checked. One rule does not
+   depend on readiness: a file in a protected project's folder under the data
+   root is refused from any folder, when a connector call or an upload
+   command names it. Details and limits:
+   [Sending files to connectors](setup.md#sending-files-to-connectors).
+
    The same check looks at what is attached to a prompt, in a project whose
    sensitivity is `protected` only. A file attached to a message goes to the
    model as it is, so:

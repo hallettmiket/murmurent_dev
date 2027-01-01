@@ -295,6 +295,42 @@ def test_files_listed_in_ready_to_delete_are_rows(world):
     assert len(found) == 2
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="permissions do not bind the root account")
+def test_a_listed_path_in_a_closed_folder_does_not_stop_the_scan(world):
+    """The lab server's weekly scan stopped for four weeks on one listed path
+    inside a data folder its account could not enter."""
+    p = project(world)
+    folder = world["data"] / "append_only" / "brca"
+    write(folder / "final_reports" / "r.txt", text="1\n")
+    # The same name in the repository: not what the member listed, so it must
+    # not be suggested for deletion instead.
+    twin = write(world["repos"] / "brca" / "final_reports" / "r.txt", text="keep\n")
+    raw = write(world["data"] / "immutable" / "brca" / "old_run.txt", text="1\n")
+    write(world["repos"] / "brca" / "src" / "ready_to_delete.md",
+          text=f"- `final_reports/r.txt`\n- `{raw}`\n")
+    folder.chmod(0o000)
+    try:
+        summary = scan(p, checksums=False)
+    finally:
+        folder.chmod(0o755)
+    listed = by(summary, st.LISTED)
+    assert set(listed) == {str(raw)} and str(twin) not in listed
+    assert str(folder) in by(summary, st.UNREADABLE)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="permissions do not bind the root account")
+def test_a_repository_the_account_cannot_enter_gives_no_experiment_names(world):
+    p = project(world)
+    repo = world["repos"] / "brca"
+    write(repo / "exp" / "01_align" / "run_all.py", text="")
+    repo.chmod(0o000)
+    try:
+        assert ss.experiment_names(p) is None
+    finally:
+        repo.chmod(0o755)
+    assert "01_align" in ss.experiment_names(p)
+
+
 def test_data_folders_that_match_no_experiment_are_out_of_place(world):
     p = project(world)
     write(world["data"] / "append_only" / "brca" / "01_align" / "a.txt", text="a")

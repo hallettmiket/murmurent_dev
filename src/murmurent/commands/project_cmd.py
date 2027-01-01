@@ -719,7 +719,7 @@ def cmd_status(name: str | None) -> int:
     policy = _pu.load_activity_policy()
     evidence = _pu.usage_evidence(cp)
     last = evidence[0] if evidence else None
-    activity = _pu.activity_for(last, policy=policy)
+    activity = _pu.activity_seen(cp, last, policy=policy)
 
     click.echo(f"Project {cp.name}")
     click.echo(f"  lab:       {cp.lab or '(not set)'}")

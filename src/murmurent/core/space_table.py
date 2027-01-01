@@ -224,6 +224,8 @@ class ScanSummary:
     #: {top-level data folder: {owner: [bytes, files, newest change]}}; used by
     #: the lab-wide scan, not stored in the table.
     owners_by_folder: dict[str, dict[str, list[float]]] = field(default_factory=dict)
+    #: Folders the scan could not (fully) look into.
+    closed: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -235,18 +237,45 @@ def _inside(path: str, roots: list[str]) -> bool:
     return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
 
 
+def _still_there(path: str, below: str) -> bool | None:
+    """Whether ``path`` exists, or ``None`` when this account cannot tell: it
+    may not be looked at, or a folder on the way to it from ``below`` may not
+    be listed."""
+    for folder in Path(path).parents:
+        if not _inside(str(folder), [below]):
+            break
+        if os.path.isdir(folder) and not os.access(folder, os.R_OK | os.X_OK):
+            return None
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return None
+    return True
+
+
 def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
-                roots: list[str] | None = None) -> int:
+                roots: list[str] | None = None, sweep: str | None = None,
+                keep: tuple[str, ...] | list[str] = ()) -> int:
     """Write one scan's findings into the table, keeping every decision.
 
     A row seen before keeps its first-seen date and its decision, and its old
     size is kept so the table can show growth. A row not seen this time is
     removed if nobody had decided on it, and marked ``gone`` if someone had,
-    so a decision is never lost.
+    so a decision is never lost. A row inside a folder the scan could not look
+    into is left as it was: its file may well still be there.
 
     ``roots`` limits that clean-up to rows inside the folders this scan
     walked. The lab-wide scan walks data folders only, so without it the rows
     an in-session scan found in a project's repositories would be retired.
+
+    ``sweep`` widens the clean-up to a whole folder, for the groups whose
+    folders change from one scan to the next (those no project claims, and the
+    lab-wide ones): a folder that is moved, removed or claimed drops out of
+    ``roots`` and its rows would otherwise stay for ever. Such a row is left
+    alone when it is inside ``keep``, when this account cannot tell whether its
+    file is still there, or when someone decided on it and the file exists.
 
     Returns
     -------
@@ -279,10 +308,18 @@ def record_scan(conn: sqlite3.Connection, summary: ScanSummary, *,
                 "suggestion = ?, reason = ?, evidence = ?, cost_cpu_hours = ?, peek = ?, "
                 "disk = ?, last_seen = ?, last_scan = ?, previous_size = ?, gone = 0 "
                 "WHERE id = ?", values + (old["size"], old["id"]))
-    unseen = conn.execute("SELECT id, path, decision FROM items WHERE project = ? "
+    unseen = conn.execute("SELECT id, path, category, decision FROM items WHERE project = ? "
                           "AND last_scan IS NOT ?", (summary.project, scan_id)).fetchall()
     for row in unseen:
         if roots is not None and not _inside(row["path"], roots):
+            if (sweep is None or not _inside(row["path"], [sweep])
+                    or _inside(row["path"], list(keep))):
+                continue
+            there = _still_there(row["path"], sweep)
+            if there is None or (there and row["decision"] is not None):
+                continue
+        if (row["category"] != UNREADABLE and row["path"] not in summary.closed
+                and _inside(row["path"], summary.closed)):
             continue
         if row["decision"] is None:
             conn.execute("DELETE FROM items WHERE id = ?", (row["id"],))
