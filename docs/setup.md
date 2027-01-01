@@ -38,6 +38,47 @@ later, run `murmurent config repos-root` (give a folder to change it).
     says so in a line beginning `Note:` when it is older than 2.1.349. It
     still installs.
 
+!!! note "If you use the Claude desktop app: update it"
+    The desktop app is a separate program from Claude Code in the terminal,
+    with its own version. Murmurent sends you to it to
+    [run a watch on a timer](watch_timers.md#on-your-own-computer).
+
+    Anthropic says that from 15 to 27 December 2026 it ran a test in the
+    desktop app that reached fewer than 10% of the Free, Pro, Max and Ultra
+    accounts using the app. What it collected varied by device and included:
+    hashed device identifiers, hardware, system and security settings,
+    network settings (including whether a VPN or proxy was in use), region
+    settings, whether the computer was accessed remotely or is managed by an
+    employer or school, and whether certain tools were present, such as ones
+    used to disguise a device. Anthropic says that as part of this test it
+    did not read your chats, your documents or anything you typed, that the
+    test has been turned off for all users, and that it never ran on Team or
+    Enterprise plans, API accounts or Claude Code in the terminal. A
+    personal plan may have been included even on a work computer.
+
+    That exception names the terminal only. The page says nothing of Claude
+    Code sessions or scheduled tasks run inside the desktop app, so count
+    those as the desktop app.
+
+    Anthropic says that updating the desktop app removes the test's inactive
+    code from your computer, and gives these versions:
+
+    | Release channel | Version |
+    |---|---|
+    | stable (the default) | 20.3155.2 |
+    | latest | 20.9373.0 or higher |
+    | staggered | 19.39161.8 or higher |
+
+    The app updates itself, with two exceptions. On Linux, if you installed
+    it with `apt`, run `sudo apt update && sudo apt upgrade`. Where your
+    organization manages updates, ask its IT staff. You can also download
+    updates from `claude.ai/download`. Anthropic says the iOS and Android
+    apps also included code for a similar test, that it is off and no longer
+    collecting data, and that coming updates will remove it.
+
+    Source: [Anthropic's help page](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude), read 2026-12-31. Murmurent does
+    not check the desktop app's version for you.
+
 !!! note "On a Windows PC: install WSL first"
     Murmurent runs on Windows **through WSL** (Windows Subsystem for Linux,
     an Ubuntu that runs inside Windows), not on Windows itself. In an

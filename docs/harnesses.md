@@ -822,6 +822,23 @@ detects: a route that says `this_computer` but whose model is on another
 machine is not caught. And the session record (`murmurent sessions`) still
 shows a harness's usual place, not the route's.
 
+**The same place, two programs.** Claude Code in the terminal and the Claude
+desktop app both usually reach Anthropic's cloud, but they are different
+programs and can differ in what else they send. Anthropic says that in
+December 2026 it ran a test in the desktop app that collected details of the
+computer itself on some Free, Pro, Max and Ultra accounts, and that the test
+never ran on Team or Enterprise plans, on API accounts, or on Claude Code in
+the terminal ([Anthropic's help page](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude), read 2026-12-31). Two things
+follow for restricted and protected work. Which program a member uses is
+part of the answer to "where does this go": for Claude Code, murmurent's
+routing table records only the harness and the place, `anthropic_cloud`, not
+whether the terminal or the desktop app is used, or which plan is signed in.
+And a personal plan is still a personal plan on a work computer: do not
+assume that an agreement your lab or institution has with a provider covers
+it, and ask before using one for restricted or protected work. The versions
+of the desktop app to update to are in the
+[setup guide](setup.md#installing-the-cli-and-commons-all-users).
+
 ## Naming a Claude model
 
 Claude Code accepts a short name for a model (`opus`, `sonnet`, `haiku`,
