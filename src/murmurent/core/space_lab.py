@@ -126,6 +126,60 @@ def _protocol_parents(env: dict | None = None) -> tuple[Path, list[Path], list[P
             groups[_layout.SHARED])
 
 
+def closed_tiers(env: dict | None = None) -> list[dict]:
+    """The protocol's folders (``append_only/`` and so on) this account may not
+    look into. No project's folder inside one is seen, so none has a row."""
+    _root, *groups = _protocol_parents(env)
+    closed: list[dict] = []
+    for tier in (t for group in groups for t in group):
+        try:
+            os.scandir(tier).close()
+            if os.access(tier, os.X_OK):
+                continue
+        except OSError:
+            pass
+        closed.append({"path": str(tier), "owner": _ss.owner_name(tier.lstat().st_uid)})
+    return closed
+
+
+def _sweep_root(env: dict | None = None) -> str | None:
+    """The data root, when it is safe to drop rows for folders no longer listed
+    under it: it can be listed and holds at least one folder of the protocol.
+    A missing disk, or the empty folder it was mounted on, gives ``None``."""
+    root, *groups = _protocol_parents(env)
+    try:
+        os.scandir(root).close()
+    except OSError:
+        return None
+    if not os.access(root, os.X_OK) or not any(groups):
+        return None
+    return str(root)
+
+
+def _unsure_tiers(env: dict | None = None) -> list[str]:
+    """Protocol folders whose old rows must not be dropped: closed to this
+    account, a link, or empty, which is what a disk that is not mounted leaves
+    behind."""
+    from . import lab_layout as _layout
+    root = Path(os.path.normpath(_lab_vm.data_root(env)))
+    unsure = [t["path"] for t in closed_tiers(env)]
+    for name in _layout.folders(env)[0]:
+        tier = root / name
+        if tier.is_symlink():
+            unsure.append(str(tier))
+            continue
+        try:
+            with os.scandir(tier) as entries:
+                if not any(not e.name.startswith(".") and e.name != "lost+found"
+                           for e in entries):
+                    unsure.append(str(tier))
+        except FileNotFoundError:
+            continue        # removed, such as an old name after a migration
+        except OSError:
+            unsure.append(str(tier))
+    return unsure
+
+
 def _children(parent: Path) -> list[Path]:
     try:
         return sorted(p for p in parent.iterdir()
@@ -324,7 +378,7 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
             summary = _ss.scan_project(cp, env=env, policy=policy, options=options)
             budget = max(0, budget - summary.bytes_fingerprinted)
             last = _pu.last_used(cp, env)
-            activity = _pu.activity_for(last, now=now, policy=_pu.ActivityPolicy(
+            activity = _pu.activity_seen(cp, last, now=now, policy=_pu.ActivityPolicy(
                 policy.project_quiet_months, policy.project_dormant_months))
             scanned_roots = _ss.project_roots(cp, env, include_repos=False)
             keyed = [replace(r, disk=_ss._disk_key(r.path)) for r in scanned_roots]
@@ -333,6 +387,10 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
             disks.update(summary.disks)
             report["projects"].append(_project_entry(conn, cp, summary, activity, last))
 
+        # Folders join and leave the two lab-level groups between scans, so
+        # their old rows are cleared from anywhere under the data root.
+        sweep = _sweep_root(env)
+        keep = _unsure_tiers(env)
         unclaimed = unclaimed_folders(list(_cp.iter_projects(env)), env)
         if unclaimed:
             say(f"Scanning {len(unclaimed)} folders no project claims")
@@ -346,9 +404,13 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
             roots = [replace(r, disk=_ss._disk_key(r.path))
                      for r in _ss.project_roots(ghost, env, include_repos=False)]
             summary.items += _unclaimed_items(summary, unclaimed, roots)
-            _st.record_scan(conn, summary, roots=[str(f) for f in unclaimed])
+            _st.record_scan(conn, summary, roots=[str(f) for f in unclaimed],
+                            sweep=sweep, keep=keep)
             disks.update(summary.disks)
             report["unclaimed"] = _project_entry(conn, ghost, summary, _pu.UNKNOWN, None)
+        elif sweep and _st.rows(conn, UNCLAIMED_PROJECT, include_settled=True):
+            _st.record_scan(conn, _st.ScanSummary(project=UNCLAIMED_PROJECT, started_at=started),
+                            roots=[], sweep=sweep, keep=keep)
 
         lab_wide = lab_wide_folders(env)
         if lab_wide:
@@ -360,15 +422,20 @@ def scan_lab(*, env: dict | None = None, policy: Policy | None = None,
                                       max_read_bytes=budget, now=now,
                                       progress=files_seen, progress_every=500_000)
             summary = _ss.scan_project(ghost, env=env, policy=policy, options=options)
-            _st.record_scan(conn, summary, roots=[str(f) for f in lab_wide])
+            _st.record_scan(conn, summary, roots=[str(f) for f in lab_wide],
+                            sweep=sweep, keep=keep)
             disks.update(summary.disks)
             entry = _project_entry(conn, ghost, summary, _pu.UNKNOWN, None)
             entry["folders"] = sorted(
                 ({"path": str(f), "size": _folder_bytes(summary, f)[0]} for f in lab_wide),
                 key=lambda f: f["size"], reverse=True)
             report["lab_wide"] = entry
+        elif sweep and _st.rows(conn, LAB_WIDE_PROJECT, include_settled=True):
+            _st.record_scan(conn, _st.ScanSummary(project=LAB_WIDE_PROJECT, started_at=started),
+                            roots=[], sweep=sweep, keep=keep)
 
         report["layout"] = layout_findings(env)
+        report["closed_tiers"] = closed_tiers(env)
 
         report["finished_at"] = _st.now_iso()
         report["disks"] = [{"label": d.label, "total": d.total, "free": d.free,
@@ -422,7 +489,8 @@ def derive(conn, report: dict, projects: list[_cp.CertProject], policy: Policy) 
         [UNCLAIMED_PROJECT] if report.get("unclaimed") else []) + (
         [LAB_WIDE_PROJECT] if report.get("lab_wide") else [])
     report["emergencies"] = _emergencies(conn, names, policy)
-    report["unreadable"] = _unreadable(conn, names, projects)
+    report["unreadable"] = _unreadable(conn, names, projects,
+                                       report.get("closed_tiers") or [])
     report["top"] = _lab_top(conn, names, projects)
     report["unclaimed_folders"] = _unclaimed_list(conn)
     report["dormant"] = _dormant_list(conn, names)
@@ -503,7 +571,8 @@ def _emergencies(conn, names: list[str], policy: Policy) -> list[dict]:
     return seen
 
 
-def _unreadable(conn, names: list[str], projects: list[_cp.CertProject]) -> dict:
+def _unreadable(conn, names: list[str], projects: list[_cp.CertProject],
+                tiers: list[dict]) -> dict:
     """Everything the scan could not read, by owner. None of it is in any total.
 
     These are folders, and the PI needs their names to get them fixed, so they
@@ -514,6 +583,15 @@ def _unreadable(conn, names: list[str], projects: list[_cp.CertProject]) -> dict
     by_owner: dict[str, int] = {}
     places: list[dict] = []
     items = 0
+    listed = {row["path"] for name in names
+              for row in _st.rows(conn, name, category=_st.UNREADABLE)}
+    for tier in tiers:              # first: everything inside one is unseen
+        if tier["path"] in listed:
+            continue                # a shared folder, which has a row of its own
+        items += 1
+        by_owner[tier["owner"]] = by_owner.get(tier["owner"], 0) + 1
+        places.append({"project": "", "owner": tier["owner"], "items": 1, "row": None,
+                       "path": tier["path"], "fix": f"chmod g+rx {tier['path']}"})
     for name in names:
         for row in _st.rows(conn, name, category=_st.UNREADABLE):
             count = max(1, int(row["n_files"] or 0))
@@ -607,7 +685,8 @@ def describe(report: dict) -> list[str]:
         lines.append("  By owner: " + ", ".join(f"{o} {n:,}" for o, n in blind["by_owner"].items()))
         for place in blind.get("list", [])[:10]:
             where = place["path"] or f"a folder of {place['project']}"
-            lines.append(f"  {where} (owner {place['owner']}) [row {place['row']}]")
+            row = f" [row {place['row']}]" if place.get("row") else ""
+            lines.append(f"  {where} (owner {place['owner']}){row}")
         lines.append("  Each owner can fix theirs with: chmod -R g+rX <folder>")
     lines.append("")
     lines.append("Projects")

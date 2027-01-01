@@ -12,6 +12,7 @@ Output: pass or fail.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -152,6 +153,113 @@ def test_what_cannot_be_read_is_reported_by_owner_with_the_fix(lab):
     assert rows[str(peek_only)]["n_files"] == 2
     assert any(line.startswith("Not readable: 3 items") for line in sl.describe(report))
     assert "3 items could not be read" in sl.slack_summary(report)
+
+
+@pytest.fixture
+def lab_repo(lab, monkeypatch):
+    """The lab, with a real repository for brca that has a commit made now."""
+    from tests.test_space_scan import commit, git_repo
+    repos = lab["tmp"] / "repos"
+    monkeypatch.setenv("MURMURENT_REPOS_ROOT", str(repos))
+    repo = git_repo(repos / "brca")
+    (repo / "README.md").write_text("x")
+    commit(repo, "README.md")
+    cp.upsert("brca", lab="mh", lead="@tester", member="tester",
+              repos=[cp.RepoRef(name="brca", role="code", host="local", path=str(repo))])
+    return repo
+
+
+@contextlib.contextmanager
+def closed(path):
+    path.chmod(0o000)
+    try:
+        yield
+    finally:
+        path.chmod(0o755)
+
+
+needs_permissions = pytest.mark.skipif(os.geteuid() == 0,
+                                       reason="permissions do not bind the root account")
+
+
+@needs_permissions
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_closed_repository_hides_no_project(lab, lab_repo, recorded):
+    from murmurent.core import repo_paths as rp
+    cp.upsert("old_study", lab="mh", lead="@tester", member="tester",
+              repos=[cp.RepoRef(name="old_study", role="code", host="local",
+                                remote_url="git@example.invalid:x/old_study.git")])
+    if not recorded:
+        rp._record_file().unlink()
+    with closed(lab_repo):
+        report = sl.scan_lab()
+    assert {p["name"] for p in report["projects"]} == {"brca", "old_study"}
+
+
+@needs_permissions
+def test_a_recorded_repository_in_a_closed_home_hides_no_project(lab, lab_repo):
+    with closed(lab_repo.parent):
+        report = sl.scan_lab()
+    assert "brca" in {p["name"] for p in report["projects"]}
+
+
+@needs_permissions
+@pytest.mark.parametrize("which", [".", ".git", ".git/objects"])
+def test_a_project_is_not_called_dormant_when_its_commits_cannot_be_read(lab, lab_repo, which):
+    reads = lab["data"] / "append_only" / "brca" / "01_align" / "reads.fastq"
+    then = time.time() - 3 * 365 * DAY
+    os.utime(reads, (then, then))
+    with closed(lab_repo / which):
+        report = sl.scan_lab()
+        assert pu.activity(cp.get("brca")) == pu.UNKNOWN
+    brca = next(p for p in report["projects"] if p["name"] == "brca")
+    assert brca["activity"] == pu.UNKNOWN
+    assert not st.rows(st.connect(), "brca", category=st.DORMANT)
+
+
+@needs_permissions
+@pytest.mark.parametrize("tier", ["modifiable", "append_only", "immutable", "tools"])
+def test_a_closed_top_folder_is_reported_once_and_survives_a_rebuild(lab, tier):
+    lab["write"](f"{tier}/brca/x/a.txt", 100)
+    folder = lab["data"] / tier
+    with closed(folder):
+        report = sl.scan_lab()
+    for r in (report, sl.rebuild_report()):
+        assert [p["path"] for p in r["unreadable"]["list"]].count(str(folder)) == 1
+        assert any(str(folder) in line and "owner" in line for line in sl.describe(r))
+
+
+@needs_permissions
+def test_a_closed_repository_inside_a_project_folder_is_not_dormant(lab, lab_repo):
+    from murmurent.core import repo_paths as rp
+    outer = lab_repo.parent / "outer"
+    lab_repo.rename(outer)
+    lab_repo.mkdir()
+    nested = outer.rename(lab_repo / "brca")
+    rp._record_file().unlink()
+    reads = lab["data"] / "append_only" / "brca" / "01_align" / "reads.fastq"
+    then = time.time() - 3 * 365 * DAY
+    os.utime(reads, (then, then))
+    with closed(nested):
+        report = sl.scan_lab()
+    assert next(p for p in report["projects"] if p["name"] == "brca")["activity"] == pu.UNKNOWN
+
+
+@needs_permissions
+@pytest.mark.parametrize("which", ["append_only/brca", "append_only/brca/01_align"])
+def test_rows_inside_a_closed_folder_are_kept(lab, lab_repo, which):
+    (lab_repo / "src").mkdir()
+    (lab_repo / "src" / "ready_to_delete.md").write_text("- `01_align/reads.fastq`\n")
+    sl.scan_lab()
+
+    def rows():
+        return [tuple(r) for r in st.connect().execute(
+            "SELECT id, first_seen, decision, gone FROM items WHERE path LIKE '%reads.fastq'")]
+    before = rows()
+    assert before
+    with closed(lab["data"] / which):
+        sl.scan_lab()
+    assert rows() == before
 
 
 def test_folder_rows_do_not_count_twice_or_crowd_out_what_to_act_on(lab):
@@ -589,3 +697,123 @@ def test_schedule_never_writes_the_real_timer_folder(lab, monkeypatch, tmp_path)
                         lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("systemctl")))
     CliRunner().invoke(cli, ["space", "schedule", "--install"])
     assert (sch.unit_dir() / f"{sch.UNIT}.service").is_file()
+
+
+# -- rows for folders that are no longer listed ------------------------------
+
+def _paths(project):
+    return {r["path"] for r in st.rows(st.connect(), project, include_settled=True)}
+
+
+def _dump_rows(lab):
+    return {p for p in _paths(sl.UNCLAIMED_PROJECT) if "mystery_dump" in p}
+
+
+@pytest.mark.parametrize("how", ["removed", "renamed", "claimed"])
+def test_rows_of_a_folder_that_leaves_the_unclaimed_list_are_cleared(lab, how):
+    lab["write"]("append_only/mystery_dump/big.fastq", 2 * MB)
+    lab["write"]("append_only/other_dump/notes.txt", 500)
+    sl.scan_lab()
+    assert _dump_rows(lab)
+    dump = lab["data"] / "append_only" / "mystery_dump"
+    if how == "claimed":
+        cp.upsert("mystery_dump", lab="mh", lead="@tester", member="tester")
+    elif how == "renamed":
+        dump.rename(dump.with_name("renamed_dump"))
+    else:
+        for f in dump.iterdir():
+            f.unlink()
+        dump.rmdir()
+    sl.scan_lab()
+    assert not _dump_rows(lab)
+    assert any(p.endswith("other_dump") for p in _paths(sl.UNCLAIMED_PROJECT))
+
+
+def test_rows_are_cleared_when_no_unclaimed_folder_is_left(lab):
+    sl.scan_lab()
+    assert _dump_rows(lab)
+    cp.upsert("mystery_dump", lab="mh", lead="@tester", member="tester")
+    sl.scan_lab()
+    assert not _paths(sl.UNCLAIMED_PROJECT)
+
+
+def test_a_folder_that_becomes_lab_wide_is_not_listed_twice(lab):
+    lab["write"]("shared_stuff/big.fastq", 2 * MB)
+    sl.scan_lab()
+    moved = lab["data"] / "shared_stuff"
+    assert any(str(moved) in p for p in _paths(sl.UNCLAIMED_PROJECT))
+    (lab["data"] / "tools").mkdir()
+    moved.rename(lab["data"] / "tools" / "shared_stuff")
+    sl.scan_lab()
+    assert not any(str(moved) in p for p in _paths(sl.UNCLAIMED_PROJECT))
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_a_decided_row_of_an_unlisted_folder_is_never_lost(lab, gone):
+    big = lab["write"]("append_only/mystery_dump/big.fastq", 2 * MB)
+    sl.scan_lab()
+    conn = st.connect()
+    [row] = st.rows(conn, sl.UNCLAIMED_PROJECT, category=st.COMPRESSIBLE)
+    st.decide(conn, row["id"], st.COMPRESS, by="tester")
+    if gone:
+        big.unlink()
+    cp.upsert("mystery_dump", lab="mh", lead="@tester", member="tester")
+    sl.scan_lab()
+    after = st.get_row(st.connect(), row["id"])
+    assert after["decision"] == st.COMPRESS and bool(after["gone"]) is gone
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="permissions do not bind the root account")
+@pytest.mark.parametrize("mode", [0o000, 0o111, 0o444])
+def test_rows_inside_a_closed_top_folder_are_not_cleared(lab, mode):
+    sl.scan_lab()
+    before = _dump_rows(lab)
+    tier = lab["data"] / "append_only"
+    was = tier.stat().st_mode
+    tier.chmod(mode)
+    try:
+        sl.scan_lab()
+        assert _dump_rows(lab) == before
+    finally:
+        tier.chmod(was)
+
+
+@pytest.mark.parametrize("how", ["missing", "empty"])
+def test_nothing_is_cleared_when_the_data_root_is_not_there(lab, how):
+    sl.scan_lab()
+    before = _dump_rows(lab)
+    lab["data"].rename(lab["tmp"] / "unplugged")
+    if how == "empty":
+        lab["data"].mkdir()
+    sl.scan_lab()
+    assert _dump_rows(lab) == before
+
+
+@pytest.mark.parametrize("how", ["empty", "linked"])
+def test_rows_of_a_tier_that_may_be_unmounted_are_kept(lab, how):
+    sl.scan_lab()
+    before = _dump_rows(lab)
+    tier = lab["data"] / "append_only"
+    tier.rename(lab["tmp"] / "unplugged")
+    if how == "empty":
+        tier.mkdir()
+    else:
+        tier.symlink_to(lab["tmp"] / "nowhere")
+    sl.scan_lab()
+    assert _dump_rows(lab) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="permissions do not bind the root account")
+def test_rows_behind_an_unlistable_folder_of_a_claimed_folder_are_kept(lab):
+    lab["write"]("append_only/deep/a/big.fastq", 2 * MB)
+    sl.scan_lab()
+    big = str(lab["data"] / "append_only" / "deep" / "a" / "big.fastq")
+    assert big in _paths(sl.UNCLAIMED_PROJECT)
+    cp.upsert("deep", lab="mh", lead="@tester", member="tester")
+    shut = lab["data"] / "append_only" / "deep" / "a"
+    shut.chmod(0o111)
+    try:
+        sl.scan_lab()
+        assert big in _paths(sl.UNCLAIMED_PROJECT)
+    finally:
+        shut.chmod(0o755)

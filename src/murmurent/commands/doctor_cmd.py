@@ -467,6 +467,16 @@ def check_hooks() -> Check:
             f"run: murmurent install --hooks   then remove by hand the {len(left)} it leaves in "
             f"{settings_path} (under {where}): {why}",
         )
+    from ..core import harness_claude_code as _harness
+
+    narrow = _harness.hooks_under_a_former_matcher(settings)
+    if narrow:
+        return Check(
+            "hooks", WARN,
+            f"{len(narrow)} hook(s) still watch only the calls an earlier release had them watch "
+            f"({', '.join(narrow)})",
+            "run: murmurent install --hooks",
+        )
     twice = _project_settings_with_agent_hook()
     if twice:
         return Check(

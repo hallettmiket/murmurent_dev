@@ -160,8 +160,11 @@ def default_data_folders(name: str, env: dict | None = None) -> list[Path]:
     root = _lab_vm.data_root(env)
     for tier in OPTIONAL_PROJECT_FOLDERS:
         folder = Path(os.path.normpath(root / tier / name))
-        if folder.is_dir():
-            out.append(folder)
+        try:
+            if folder.is_dir():
+                out.append(folder)
+        except OSError:
+            continue        # this account may not look there
     return out
 
 
@@ -308,13 +311,55 @@ def repo_commit_evidence(cp: _cp.CertProject) -> list[UsageEvidence]:
         if (r.host or "local") != "local" or not r.path:
             continue
         path = Path(r.path).expanduser()
-        if not (path / ".git").exists():
-            continue
+        try:
+            if not (path / ".git").exists():
+                continue
+        except OSError:
+            continue        # a repository this account may not enter
         when = newest_commit(path)
         if when is not None:
             found.append(UsageEvidence(when=when, source="commit",
                                        detail=f"newest commit in {r.name or path.name}"))
     return found
+
+
+def _commits_unreadable(repo: Path) -> bool:
+    """Whether ``repo`` is a repository here whose commits cannot be read.
+
+    Git is asked, since a repository can be closed further in (``.git/objects``,
+    or the main repository behind a worktree). An empty repository is not closed.
+    """
+    try:
+        os.scandir(repo / ".git").close()
+    except PermissionError:
+        return True
+    except NotADirectoryError:
+        pass                # a worktree, whose .git is a file
+    except OSError:
+        return False        # not here
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "log", "-1", "--all", "--format=%cI"],
+            capture_output=True, text=True, timeout=_GIT_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return not out.stdout.strip() and (out.returncode != 0 or bool(out.stderr.strip()))
+
+
+def closed_repositories(cp: _cp.CertProject) -> list[Path]:
+    """The project's repositories here whose commits this account may not read."""
+    closed: list[Path] = []
+    for r in cp.repos:
+        if (r.host or "local") != "local" or not r.path:
+            continue
+        path = Path(r.path).expanduser()
+        # A closed repository inside a project folder is not found by the
+        # lookup, which then answers with the place beside that folder.
+        for place in dict.fromkeys((path, path / path.name, path.parent / cp.name / path.name)):
+            if _commits_unreadable(place):
+                closed.append(place)
+                break
+    return closed
 
 
 def _read_small_json(path: Path) -> object:
@@ -504,9 +549,21 @@ def activity_for(last: UsageEvidence | None, *, now: _dt.datetime | None = None,
 def activity(cp: _cp.CertProject, *, env: dict | None = None,
              now: _dt.datetime | None = None,
              policy: ActivityPolicy | None = None) -> str:
-    """The project's activity, worked out from :func:`last_used` and the policy."""
-    return activity_for(last_used(cp, env), now=now,
-                        policy=policy or load_activity_policy(env))
+    """The project's activity, worked out from :func:`last_used` and the policy.
+
+    Unknown, not quiet or dormant, when a repository of the project is closed
+    to this account: it may hold a commit made today.
+    """
+    return activity_seen(cp, last_used(cp, env), now=now,
+                         policy=policy or load_activity_policy(env))
+
+
+def activity_seen(cp: _cp.CertProject, last: UsageEvidence | None, *,
+                  now: _dt.datetime | None = None,
+                  policy: ActivityPolicy | None = None) -> str:
+    """:func:`activity_for`, allowing for repositories that cannot be read."""
+    found = activity_for(last, now=now, policy=policy)
+    return UNKNOWN if found in (QUIET, DORMANT) and closed_repositories(cp) else found
 
 
 # ---------------------------------------------------------------------------
@@ -720,7 +777,7 @@ __all__ = [
     "UsageEvidence", "newest_commit", "repo_commit_evidence", "job_card_evidence",
     "read_data_dates", "data_change_evidence", "usage_evidence", "last_used",
     "ActivityPolicy", "load_activity_policy", "months_between", "activity_for",
-    "activity", "local_repositories", "project_for_repo", "owning_project",
+    "activity", "activity_seen", "closed_repositories", "local_repositories", "project_for_repo", "owning_project",
     "is_lab_records_clone", "this_machine_lab", "local_handle",
     "marker_sensitivity", "most_sensitive", "ensure_repo_project",
 ]

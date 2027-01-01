@@ -309,6 +309,133 @@ in `~/.claude/settings.json` by Claude Code itself:
   consulted; if none ever appears, the pairing was refused and the session is
   running without it.
 
+### Sending files to connectors
+
+A connector is an outside service an agent can use: a document store, a chat
+workspace. From Claude Code 2.1.354 an agent can hand a connector a file from
+your computer. Claude Code asks before the first file to each connector and
+not again after that.
+
+Murmurent's patient-data check looks at these calls (run `murmurent install
+--hooks` again to get this). It has two rules.
+
+**A protected project's data folder, from any session.** A file in the folder
+of a **protected** project under the data root is refused:
+
+- when a connector call names it;
+- when a shell line sends something with `curl`, `wget` or `http` and the
+  same line names the file or its folder anywhere: as the file to send, after
+  a `cd`, in a loop, on the left of a pipe, inside `$(...)`, read into a
+  variable first. The path may be written in full, relative to the session's
+  folder, or through a link. "Sends something" means a file, the command's
+  standard input, or a request body that only exists once the line runs: the
+  output of another command, a variable, a here-document with either in it.
+
+It does not matter which repository the session is in. A project whose record
+cannot be read on this computer counts as protected. The data root itself, or
+one of its project folders, counts as every project in it. A file the line
+only **writes** (`curl -o`, `wget -O`, `>`, `tee`) is not refused, so a download into
+the project's folder still works.
+
+This rule is strict on purpose: the check cannot tell which way the data
+flows, so a line that sends anything and also reads from a protected folder is
+refused even when the two have nothing to do with each other. Run them as two
+commands.
+
+**Inside a protected project.** Text in any connector call, and in any shell
+line that runs `curl`, `wget` or `http`, is checked for patient-identifier
+patterns. A file that a connector call names, or that one of those commands
+sends, is read first, and refused if it holds one of the patterns or cannot
+be checked:
+
+- it is not plain text (a PDF, an image, a spreadsheet, text that is not
+  UTF-8), it is larger than 5 MB, or it cannot be opened;
+- for an upload: it is a folder; the command sends its standard input and that
+  input is not text typed on the same line; the file's name, or the body of
+  the request, only exists once the line runs (a variable, a pattern,
+  `$(...)`, `xargs`, `find -exec`); the same line makes the file before it
+  sends it, with a redirect, `tee`, `cp`, `mv` or an `-o` option
+  (`make > f && curl -T f`: run the upload as a second command); or
+  the file is not found from the session's folder. A file of cookies
+  (`curl -b`) that does not exist yet sends nothing and is let through.
+
+Text typed on the line is fine: `echo '{"a": 1}' | curl -d @- ...` goes
+through, because the pattern check has read it. A request body held in a
+variable is not: `curl -d "$BODY" ...` is refused inside a protected project,
+because the check cannot see what the variable holds. Write the body to a
+file and send the file, which the check then reads. The same goes for a body
+with a dollar sign inside single quotes (`-d '{"$gt": 3}'`, a GraphQL query
+with `$id`): to the shell that is typed text, but the check cannot tell it
+from a variable reliably, so it asks for a file there too.
+
+Murmurent's own four servers (the Oracle, the reference files, the inventory,
+a core's job files) run on your computer and are left alone. Every other
+connector is treated alike, one that only works on your computer included, so
+inside a protected project use Claude Code's own file tools to read files.
+
+**For a centre on a Team or Enterprise plan:** an Owner turns file transfers
+on for the whole organization, under Organization settings, Connectors, "File
+uploads to connectors". Leave it off unless the centre needs it.
+
+The check is a guard against an agent's mistake, and it has limits:
+
+- Claude Code's pages do not say what a file transfer looks like to a hook.
+  The check reads the files a connector call names in its input. A transfer
+  that names no file there is not seen. It has been tried with made-up calls,
+  not on a live transfer.
+- In a connector call a file is seen when a field holds its path and nothing
+  else. A path inside a sentence is not read as a file, so a message that
+  says where a file is can still be sent. A folder named in a call is not
+  looked into. A word that is also the name of a file in the session's folder
+  is read as that file.
+- The first rule needs the data root to be named in the environment
+  (`MURMURENT_DATA_ROOT`, or the older `MURMURENT_LAB_VM_ROOT`), and sees a
+  path only where it is written on the line or in the call. A file reached
+  through a script, a variable set in an earlier command, or a program other
+  than `curl`, `wget` and `http` (`gh`, a Python one-liner) is not seen.
+- A project's folder that is a link to another disk is not recognised when the
+  file is named by its place on that disk. `cottage/`, `tools/` and `db/` hold
+  no projects and are not covered.
+- A repository's own connector settings can define a server under one of the
+  four names murmurent uses. Once you approve it, its calls are treated as
+  murmurent's own.
+- A file a connector **offers** is saved under `~/.claude/projects/`, in
+  `connector-downloads`. Nothing in murmurent looks at it. A connector call
+  that names a protected project's data folder as the place to save one is
+  refused, because the check cannot tell saving from sending.
+- A standard or restricted project's files are not read. A pattern is only
+  looked for inside a protected project.
+- A copy to another machine with `scp` or `rsync` is not judged here.
+- A request header, a cookie or a web address made as the line runs (a token
+  read from a file, `?id=$ID`) is not treated as the body of the request. So
+  data placed in a variable by an earlier command and sent in one of those is
+  not seen. A file named by `curl -K` (a file of options) is not read.
+- On a very long line, links are followed for the first 2,000 paths only and
+  the rest are judged as they are written; and only the first 2,000 names
+  written without a `/` are looked up in the session's folder.
+- A line of more than 200,000 characters that runs `curl`, `wget` or `http`,
+  or one with more than 400 commands (or 400,000 characters) inside `$( )`
+  and backticks, is not read word by word. It counts as a line that sends
+  something: its paths are still judged by the first rule, and inside a
+  protected project it is refused.
+- A file is known to be made by the line only where a redirect, `tee`, `cp`,
+  `mv` or an `-o` option names it. A script that writes a file under a name
+  of its own, followed by an upload of that file on the same line, is judged
+  by the copy that is on disk when the line starts.
+- The words of a here-document count as named, except one that only goes into
+  a file (`cat > notes.md <<EOF`). A here-document whose end word is written
+  with a backslash or holds a quote is not recognised as one.
+- `curl`, `wget` or `http` started through a program the check does not know
+  as one that runs another (`srun`, `watch`, `tmux`, `flock`), or named
+  through a variable (`$CURL`), is not seen as an upload.
+- A pattern in the place of the data root's own name (`/data/lab*/...`) is not
+  matched. A pattern in the place of a folder or a project under it is.
+- If the check itself fails on a call that could send a file, the call is
+  refused and the message says to run `murmurent doctor`. A check that cannot
+  start at all, or is stopped for taking too long, is another matter: Claude
+  Code then lets the call through. Only the data guards are installed to
+  refuse in that case.
+
 ### The dashboard icon
 
 The install also creates a **Murmurent Dashboard** icon: on a Mac, in your

@@ -236,6 +236,14 @@ def _is_dir(path: Path) -> bool:
         return False
 
 
+def _is_file(path: Path) -> bool:
+    """``path.is_file()``, False when the account may not look (instead of raising)."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def _within(child: Path, parent: Path) -> bool:
     try:
         child.relative_to(parent)
@@ -340,7 +348,7 @@ def experiment_names(cp: _cp.CertProject) -> set[str] | None:
         if r.role != "code" or (r.host or "local") != "local" or not r.path:
             continue
         exp = Path(r.path).expanduser() / "exp"
-        if exp.is_dir():
+        if _is_dir(exp):
             try:
                 return {p.name for p in exp.iterdir() if p.is_dir()}
             except OSError:
@@ -367,7 +375,7 @@ def _script_in(card, workdir: Path) -> Path | None:
     def as_file(arg: str) -> Path | None:
         path = Path(arg).expanduser()
         path = path if path.is_absolute() else workdir / path
-        return path if path.is_file() else None
+        return path if _is_file(path) else None
 
     if os.path.basename(command[0]).lower() not in INTERPRETERS:
         return as_file(command[0])
@@ -532,13 +540,27 @@ def ready_to_delete_entries(cp: _cp.CertProject) -> list[tuple[str, Path]]:
 
 
 def _resolve_listed(word: str, cp: _cp.CertProject, repo: Path) -> Path:
+    """Where a path listed in ``ready_to_delete.md`` points.
+
+    A place this account may not look into ends the search there: the file may
+    exist in it, and a file of the same name found further on would be
+    suggested for deletion in its stead. The scan then finds nothing to list
+    at that place, and reports the closed folder as unreadable.
+    """
     path = Path(word).expanduser()
     if path.is_absolute():
         return Path(os.path.normpath(path))
     for base in (_lab_vm.project_append_only_dir(cp.name), _lab_vm.data_root(), repo):
         candidate = Path(os.path.normpath(Path(base) / path))
-        if candidate.exists():
-            return candidate
+        # stat, not exists(): from Python 3.14 exists() answers False for a
+        # place it may not look into, which would let the search go on.
+        try:
+            candidate.stat()
+        except (FileNotFoundError, NotADirectoryError, ValueError):
+            continue
+        except OSError:
+            pass
+        return candidate
     return Path(os.path.normpath(_lab_vm.project_append_only_dir(cp.name) / path))
 
 
@@ -1111,6 +1133,7 @@ def scan_project(cp: _cp.CertProject, *, env: dict | None = None,
     summary.sop_gaps = _sop_gaps(cp, walker)
     summary.owners_by_folder = walker.owners_by_folder
     summary.files = walker.files
+    summary.closed = [*walker.unreadable, *walker.hidden_entries]
     summary.bytes = walker.bytes
     summary.unreadable = len(walker.unreadable) + sum(walker.hidden_entries.values())
     places = len(walker.unreadable) + len(walker.hidden_entries)
