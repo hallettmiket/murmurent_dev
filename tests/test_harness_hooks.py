@@ -113,7 +113,7 @@ def test_from_decision_shapes():
     assert cc.from_decision(deny)["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert cc.from_decision({"decision": "allow"}) == {}
     assert ag.from_decision(deny) == {"decision": "deny", "reason": "no"}
-    assert ag.from_decision({"decision": "allow"}) == {"decision": "ask"}   # required field; own check decides
+    assert ag.from_decision({"decision": "allow"}) == {"decision": "allow"}   # explicit; Antigravity's own check decides
 
 
 # ---------------------------------------------------------------------------
@@ -139,12 +139,13 @@ def test_entry_point_denies_in_antigravity_shape_and_audits_it(home, data_root):
     assert rows[-1]["place"] == "google_personal"
 
 
-def test_entry_point_asks_for_an_allowed_call_and_audits_post(home, data_root):
-    """Antigravity's contract says ``decision`` is required: its command-line
-    tool refused every call answered ``{}`` (2026-11-16). ``ask`` leaves the
-    call to Antigravity's own permission check."""
+def test_entry_point_allows_an_allowed_call_and_audits_post(home, data_root):
+    """Antigravity's command-line tool refused every call answered ``{}``
+    (2026-11-16), so the answer is explicit. ``allow`` leaves the call to
+    Antigravity's own permission check; ``ask`` would prompt for every call
+    (issue #502)."""
     payload = {"hookEventName": "PreToolUse", "toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}}
-    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], payload) == {"decision": "ask"}
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], payload) == {"decision": "allow"}
     assert _run(["--harness", "antigravity", "--event", "PostToolUse"], dict(payload, error="exit status 1")) == {}
     rows = [json.loads(l) for f in (home / "audit").glob("*.log") for l in f.read_text().splitlines()]
     assert rows[-1]["outcome"] == "error" and rows[-1]["tool"] == "Bash" and rows[-1]["harness"] == "antigravity"
@@ -178,7 +179,88 @@ def test_an_adapter_that_fails_refuses_a_step_and_stops_nothing_else(home, monke
     assert _run(["--harness", "antigravity", "--event", "PostToolUse"], {}) == {}
 
 
-@pytest.mark.parametrize("name, decision", [("write_file", "deny"), ("run_command", "deny"), ("read_file", "ask"), ("search_web", "ask")])
+def test_antigravity_is_only_ever_answered_allow_or_deny(home, data_root):
+    """Issue #502. ``ask`` raises a prompt for every call and ``auto_approve``
+    skips one the person would have had; murmurent gives neither. The shell
+    line that refuses a broken guard accepts exactly the same two answers."""
+    ag = _hp.profiles()["antigravity"]
+    for decision in ({"decision": "allow"}, {"decision": "ask", "reason": "r"}, {"decision": "modify"}, {}, {"decision": None}):
+        assert ag.from_decision(decision) == {"decision": "allow"}
+    assert ag.from_decision({"decision": "deny", "reason": "no"}) == {"decision": "deny", "reason": "no"}
+    assert _ag.NEUTRAL_ANSWER == {"decision": "allow"}
+    for case in _cases("antigravity", data_root):
+        answer = _run(["--harness", "antigravity", "--event", "PreToolUse"], case["payload"])
+        assert answer.get("decision") in ("allow", "deny"), case
+    line = _ag.refuse_if_broken("cat")
+    assert """'0{"decision": "allow"}'""" in line and "ask" not in line and "auto_approve" not in line
+
+
+@pytest.mark.parametrize("answer", [
+    '{"decision": "ask"}', '{"decision": "auto_approve"}', '{"decision": "force_ask"}', "{}",
+    '{"decision": "deny_unless_prior_grant"}',
+    '{"decision": "allow"} ', '{"decision": "allow"}x', ' {"decision": "allow"}', '{"decision":"allow"}',
+    '{"decision": "allow"}{"decision": "allow"}',                    # two answers are not an answer
+    '{"decision": "allow", "reason": "x"}',                          # one with more in it than the adapter writes
+])
+def test_the_shell_line_refuses_any_answer_but_the_two(answer):
+    """An install made before issue #502 expects ``ask``; this one refuses it.
+    Either way an answer the line was not written with is a refusal."""
+    r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=answer, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and json.loads(r.stdout) == _ag.BROKEN_GUARD
+
+
+def test_an_install_that_expects_the_earlier_answer_is_reported(home):
+    """Found by the security guard: with a shell line written for ``ask``
+    every step is refused, and the check of the install must say so."""
+    ag = _hp.profiles()["antigravity"]
+    ag.install(home, COMMONS)
+    assert ag.installed(home).yes
+    path = ag.install_paths(home).hooks
+    now, before = """'0{"decision": "allow"}'""", """'0{"decision": "ask"}'"""
+    text = path.read_text(encoding="utf-8")
+    assert json.dumps(now)[1:-1] in text
+    path.write_text(text.replace(json.dumps(now)[1:-1], json.dumps(before)[1:-1]), encoding="utf-8")
+    state = ag.installed(home)
+    assert not state.yes and "every step in Antigravity is refused" in state.detail
+    assert "murmurent install --harness antigravity" in state.detail
+    ag.install(home, COMMONS)
+    assert ag.installed(home).yes
+
+
+@pytest.mark.parametrize("payload", [{}, {"toolCall": {}}, {"toolCall": {"name": ""}}, {"toolCall": {"name": " \n"}},
+                                     {"toolCall": {"args": {"Path": "/tmp/x"}}},
+                                     {"tool_call": {"name": "write_file", "args": {"Path": "/tmp/x"}}}])
+def test_a_call_that_names_no_tool_is_refused(home, payload):
+    """Found by the security guard: if Antigravity renamed a field, every
+    guard would see nothing, and with ``allow`` nothing would prompt either."""
+    answer = _run(["--harness", "antigravity", "--event", "PreToolUse"], payload)
+    assert answer == _adapter.NO_TOOL and "could not read which tool" in answer["reason"]
+    assert _run(["--harness", "antigravity", "--event", "PostToolUse"], payload) == {}
+    # The shell line around the adapter passes this refusal on as it is.
+    said = json.dumps(answer)
+    r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=said, capture_output=True, text=True, timeout=30)
+    assert json.loads(r.stdout) == answer
+
+
+@pytest.mark.parametrize("name, args, decision", [
+    ("search_web", {"query": "x"}, "deny"), ("read_url_content", {"Url": "https://example.org"}, "deny"),
+    ("call_mcp_tool", {"ServerName": "records", "ToolName": "lookup", "Arguments": {"q": "x"}}, "deny"),
+    ("read_file", {"Path": "/tmp/x"}, "allow"), ("list_dir", {"Path": "/tmp"}, "allow"),
+])
+def test_a_patient_data_check_that_crashes_refuses_what_sends_words_out(home, monkeypatch, name, args, decision):
+    """Found by the security guard: on a web search the patient-data check is
+    the only guard, and the prompt that ``ask`` raised is gone."""
+    def broken(call):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(_adapter, "guards", lambda: [("phi_check", broken)])
+    answer = _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": name, "args": args}})
+    assert answer["decision"] == decision
+    # A data guard that crashes on the same calls still lets them go on: they change no file.
+    monkeypatch.setattr(_adapter, "guards", lambda: [("raw_guard", broken)])
+    assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": name, "args": args}})["decision"] == "allow"
+
+
+@pytest.mark.parametrize("name, decision", [("write_file", "deny"), ("run_command", "deny"), ("read_file", "allow"), ("search_web", "allow")])
 def test_a_guard_that_crashes_refuses_what_may_change_a_file(home, monkeypatch, name, decision):
     def broken(call):
         raise RuntimeError("boom")
@@ -189,11 +271,11 @@ def test_a_guard_that_crashes_refuses_what_may_change_a_file(home, monkeypatch, 
 
 @pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
 @pytest.mark.parametrize("guard, answer", [
-    ("cat", "ask"),                                                 # it is given the call, and its answer is passed on
+    ("cat", "allow"),                                               # it is given the call, and its answer is passed on
     ("sh -c 'exit 1'", "deny"), ("sleep 30", "deny"), ("echo hello", "deny"), ("/no/such/program", "deny"),
-    ("true", "deny"), ("sh -c 'echo {\\\"decision\\\": \\\"ask\\\"}; exit 3'", "deny"),
-    ("sh -c 'cat; cat'", "ask"), ("sh -c 'cat; echo; echo {}'", "deny"), ("sh -c 'cat; echo Traceback'", "deny"),
-    ("sh -c 'sleep 9 & cat'", "ask"),                               # a program it leaves behind does not hold up the answer
+    ("true", "deny"), ("sh -c 'echo {\\\"decision\\\": \\\"allow\\\"}; exit 3'", "deny"),
+    ("sh -c 'cat; cat'", "allow"), ("sh -c 'cat; echo; echo {}'", "deny"), ("sh -c 'cat; echo Traceback'", "deny"),
+    ("sh -c 'sleep 9 & cat'", "allow"),                               # a program it leaves behind does not hold up the answer
     ("sh -c 'trap : TERM; sleep 9 & wait; sleep 9'", "deny"),
 ])
 def test_a_guard_that_breaks_refuses_the_step(monkeypatch, shell, guard, answer):
@@ -201,7 +283,7 @@ def test_a_guard_that_breaks_refuses_the_step(monkeypatch, shell, guard, answer)
     if not shutil.which(shell):
         pytest.skip(f"no {shell} here")
     monkeypatch.setattr(_ag, "GUARD_SECONDS", 1)
-    r = subprocess.run([shell, "-c", _ag.refuse_if_broken(guard)], input='{"decision": "ask"}',
+    r = subprocess.run([shell, "-c", _ag.refuse_if_broken(guard)], input='{"decision": "allow"}',
                        capture_output=True, text=True, timeout=5)
     assert r.returncode == 0 and json.loads(r.stdout)["decision"] == answer
 
@@ -263,7 +345,7 @@ def test_a_folder_the_wrapper_did_not_make_is_never_removed(tmp_path, shell):
     fake = tmp_path / "mktemp"
     fake.write_text(f"#!/bin/sh\necho {mine}\nexit 1\n")
     fake.chmod(0o755)
-    r = subprocess.run([shell, "-c", f"PATH={tmp_path}:$PATH; " + _ag.refuse_if_broken("cat")], input='{"decision": "ask"}',
+    r = subprocess.run([shell, "-c", f"PATH={tmp_path}:$PATH; " + _ag.refuse_if_broken("cat")], input='{"decision": "allow"}',
                        capture_output=True, text=True, timeout=30)
     assert json.loads(r.stdout) == _ag.BROKEN_GUARD and (mine / "x.csv").exists()
 
@@ -316,13 +398,13 @@ def test_the_patient_data_check_runs_in_the_calls_project(home, tmp_path, monkey
     monkeypatch.chdir(home)
     call = {"toolCall": {"name": "search_web", "args": {"query": "OHIP 1234 567 890"}}}
     run = lambda c: _run(["--harness", "antigravity", "--event", "PreToolUse"], c)["decision"]  # noqa: E731
-    assert run(call) == "ask"
+    assert run(call) == "allow"
     assert run({**call, where: str(project) if where == "cwd" else [str(project)]}) == "deny"
     for odd in ("/no/such/folder", "rel", "~", 5, None, ["x"], {"a": 1}):
         assert run({**call, "cwd": odd, "workspacePaths": [str(project)]}) == "deny"
     for shape in (str(project), [{"path": str(project)}], [f"file://{project}"], ["", str(project)], [str(home), str(project)]):
         assert run({**call, "workspacePaths": shape}) == "deny"
-    assert run({**call, "cwd": "/no/such/folder"}) == "ask"
+    assert run({**call, "cwd": "/no/such/folder"}) == "allow"
     assert Path.cwd() == home
 
 

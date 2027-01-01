@@ -117,7 +117,14 @@ CONTENT_KEYS: tuple[str, ...] = ("CodeContent", "ReplacementContent", "Replaceme
 #: The matcher for the governance hook: every tool, since a write tool under
 #: a name murmurent has not met would otherwise never reach the guards.
 GOVERNED_MATCHER = "*"
-NEUTRAL_ANSWER: dict[str, str] = {"decision": "ask"}   # "no opinion": Antigravity's own permission check decides
+#: "No opinion": the call goes on to any other hook and to Antigravity's own
+#: permission check. Antigravity's hooks page (read 2026-12-31): ``allow``
+#: "Passes evaluation to remaining hooks and normal permission checks" and
+#: does not approve a call without prompting; ``ask``, which this answer was
+#: until issue #502, "Prompts you for approval, respecting "Always Allow"
+#: settings", so it raised a prompt for each call the person had not chosen
+#: Always Allow for. Taken from the page; not yet tried in Antigravity.
+NEUTRAL_ANSWER: dict[str, str] = {"decision": "allow"}
 HOOK_NAME = "murmurent-governance"
 
 #: The data-handling fact every install prints (the terms, Section 5, read
@@ -245,6 +252,10 @@ class AntigravityProfile(Profile):
         elif any(part not in json.dumps(hooks[HOOK_NAME]) for part in (BROKEN_GUARD["reason"], "mktemp -d")):
             missing.append(f"the governance hooks in {paths.hooks} are from an earlier install, "
                            "where a guard that breaks may not stop the step")
+        elif json.dumps(f"'0{json.dumps(NEUTRAL_ANSWER)}'")[1:-1] not in json.dumps(hooks[HOOK_NAME]):
+            # The shell line accepts only the answers it was written with.
+            missing.append(f"the governance hooks in {paths.hooks} were written before murmurent's answer to an "
+                           "allowed step changed, so every step in Antigravity is refused")
         if missing:
             return Installed(False, "; ".join(missing) + " (run: murmurent install --harness antigravity)")
         return Installed(True, "rules, skills, MCP servers and the governance hooks in place")
@@ -360,13 +371,18 @@ class AntigravityProfile(Profile):
 
     def from_decision(self, decision: dict[str, Any]) -> dict[str, Any]:
         """Antigravity's PreToolUse answer. A deny is a hard block. For allow
-        the answer is ``ask``: the contract both the App and the command-line
-        tool ship says ``decision`` is required, and ``ask`` hands the call
-        to Antigravity's own permission check, which keeps the person's
-        "always allow" choices; an explicit ``allow`` would auto-approve the
-        call and widen what the agent may do. (``{}``, which the App let
-        pass, is an unsupported decision to the command-line tool, which
-        refused every call on 2026-11-16.)"""
+        the answer is an explicit ``allow``, which by Antigravity's hooks
+        page (read 2026-12-31) hands the call to the remaining hooks and to
+        its own permission check: the person's preset and their allow rules
+        decide, and nothing is approved that they would be asked about.
+        ``auto_approve`` is the answer that skips a prompt, and murmurent
+        never gives it. ``ask``, the answer until issue #502, prompts for
+        each call the person has not chosen Always Allow for, whatever the
+        preset. All of this is from the page and has not been tried in
+        Antigravity. The answer is never ``{}``: the
+        page now reads a missing ``decision`` as ``allow``, but the
+        command-line tool refused every call answered that way on
+        2026-11-16."""
         if decision.get("decision") != "deny":
             return dict(NEUTRAL_ANSWER)
         return {"decision": "deny", "reason": decision.get("reason", "")}

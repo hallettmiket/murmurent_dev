@@ -242,18 +242,55 @@ decisions through both adapters.
 `murmurent.hooks.adapter` is the one entry point for a harness other than
 Claude Code. For a `PreToolUse` call it runs the guards in order and answers
 in the harness's shape: a deny is `{"decision": "deny", "reason": ...}`; for
-allow it says `{"decision": "ask"}`, which hands the call to the harness's own
-permission check, so the person's "always allow" choices stand and nothing is
-widened (an explicit allow would auto-approve the call). Antigravity's
-contract says `decision` is required: `{}`, which the App let pass, was an
-unsupported decision to its command-line tool, which refused every call that
-way on 2026-11-16. When the adapter cannot decide (unreadable input, a crash)
-it refuses the step, and so does the hook command around it when the adapter
-itself crashes, hangs or cannot start. It also writes the audit row
+allow it says `{"decision": "allow"}`. By Antigravity's hooks page (read
+2026-12-31), `allow` "Passes evaluation to remaining hooks and normal
+permission checks" and does not approve a call without prompting: the
+person's permission preset and their allow rules decide, as if murmurent had
+said nothing. The answer that skips a prompt is `auto_approve`, and murmurent
+never gives it. Until issue #502 the answer here was `ask`, which the same
+page describes as "Prompts you for approval, respecting "Always Allow"
+settings": it raised a prompt for each call the person had not chosen Always
+Allow for, whatever the preset. A refusal is the same answer as before. The
+answer is always written out: `{}`, which the App let pass, was an
+unsupported decision to the command-line tool, which refused every call that
+way on 2026-11-16.
+
+**Not yet tried in Antigravity.** What `allow` does is taken from the hooks
+page. The trial in [Which agent works where](harnesses.md#do-the-data-guards-hold-on-antigravity)
+was run while the answer was `ask`. Its refusals do not depend on this
+answer; what has not been seen is that a call Antigravity would ask about is
+still asked about.
+
+**What the prompt used to catch.** With `ask`, a person was asked about calls
+that murmurent's guards never look at. With `allow`, Antigravity's own preset
+and rules decide those alone. On Antigravity the adapter runs four checks:
+the three data guards and the patient-data check. It does not run the check
+on installing packages (`install_guard`) or the one on the approval lines of
+a watch profile (`watch_approval_guard`), and the rules that stop Claude Code
+reading murmurent's private keys have no counterpart here. So reading a key
+under `~/.murmurent/keys/`, installing a package and editing a watch
+profile's approval lines are for Antigravity's permission settings to stop.
+Use a preset that asks before it runs a command or reads outside the project.
+
+**After an update that changes this answer, run `murmurent install --harness
+antigravity` once**, from a terminal where `MURMURENT_DATA_ROOT` is set, since
+the install writes the data root into the hook line. The shell line in
+`hooks.json` accepts only the two answers it was written with and refuses the
+step for any other, and it is written when you install. Until you run it,
+every step in Antigravity is refused, with a message that names that command,
+and `murmurent doctor` says the hooks were written for the earlier answer. An
+install from before 25 December 2026 has no such shell line and is not
+refused this way; `murmurent doctor` already reports it as an earlier install.
+
+When the adapter cannot decide (unreadable input, a call that names no tool,
+a crash) it refuses the step, and so does the hook command around it when the
+adapter itself crashes, hangs or cannot start. It also writes the audit row
 with the harness, the model and the place, the agents-log line at session
 start, and the prompt into the vault's session record once per prompt. It
-never raises: a guard that throws refuses a step that could change a file, and
-everything else is skipped with the reason on stderr when `MURMURENT_HOOK_DEBUG=1`.
+never raises: a guard that throws refuses a step that could change a file,
+the patient-data check that throws also refuses a step that sends words out
+(a web search, a web page, a connector's tool), and everything else is
+skipped with the reason on stderr when `MURMURENT_HOOK_DEBUG=1`.
 
 Antigravity's argument names are only partly confirmed (`CommandLine` is
 documented; the file keys `TargetFile`, `AbsolutePath` and the rest come from
@@ -296,7 +333,8 @@ Later the same day, the command-line tool (`agy` 1.5.9, installed that
 afternoon) refused `murmurent machines load` with "tool call denied by
 pre-tool hook". The adapter had answered `{}` for allow; the tool's contract
 says `decision` is required, and it reads a missing one as a refusal. Fixed
-by answering `ask` (above). The tool reads the same `~/.gemini/config/hooks.json`
+that day by answering `ask`, and on 2026-12-31 by answering `allow` (above,
+issue #502). The tool reads the same `~/.gemini/config/hooks.json`
 as the App and picks up a rewrite of it without a restart.
 
 ### The routing table

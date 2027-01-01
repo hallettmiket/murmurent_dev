@@ -68,6 +68,16 @@ BROKEN = {"decision": "deny", "reason": "a murmurent data guard failed on this s
                                         "a person can check the guards with: murmurent doctor"}
 
 
+def _sends_text_out(event: _hp.ToolEvent) -> bool:
+    """A call whose words leave the computer: a web search, a web page, a
+    connector's tool."""
+    return event.tool_name in ("WebSearch", "WebFetch") or event.tool_name.startswith("mcp__")
+
+
+NO_TOOL = {"decision": "deny", "reason": "murmurent could not read which tool this step uses, so its data guards "
+                                         "cannot judge the step and it is refused. If this follows an update of "
+                                         "the program, murmurent may need an update too."}
+
 #: The data guards' answers while one step is judged.
 _ANSWERED: dict[tuple[str, str] | None, dict[str, Any]] = {}
 
@@ -86,7 +96,9 @@ def decide(event: _hp.ToolEvent) -> tuple[dict[str, Any], str]:
                 _ANSWERED[seen] = decision
         except Exception as exc:  # noqa: BLE001
             _debug(f"{name} raised {exc!r}")
-            if event.tool in MAY_CHANGE_FILES:
+            # The patient-data check is the only guard on a call that sends
+            # words out, so when it fails on one, the step is refused too.
+            if event.tool in MAY_CHANGE_FILES or (name == "phi_check" and _sends_text_out(event)):
                 return dict(BROKEN), name
             continue
         if decision.get("decision") == "deny":
@@ -195,6 +207,11 @@ def handle(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, 
     profile = _hp.profiles()[harness]
     if event_name == "PreToolUse":
         events = profile.to_events(payload) if hasattr(profile, "to_events") else [profile.to_event(payload)]
+        if not all(event.tool_name.strip() for event in events):
+            # A call with no tool named is one the guards cannot judge: the
+            # harness has changed how it writes a call, or sent something
+            # else. It is refused, as any call the adapter cannot read is.
+            return profile.from_decision(dict(NO_TOOL))
         decision, hook, event = {"decision": "allow"}, "", events[0]
         for event in events:   # a call that touches several files: the first refusal wins
             decision, hook = decide(event)
