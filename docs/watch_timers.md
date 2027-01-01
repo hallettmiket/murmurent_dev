@@ -23,6 +23,10 @@ A **local scheduled task** in the Claude desktop app runs a prompt in a
 folder on a schedule, on this computer, while it is awake and the app is
 open.
 
+First check that the desktop app is at a version listed in
+[If you use the Claude desktop app: update it](setup.md#installing-the-cli-and-commons-all-users)
+in the setup guide, which also gives the reason.
+
 Before you set one, the watch must be ready: `murmurent lookout status` (or
 `murmurent bookworm watch status`) in the repository says `RUN`. If it says
 `WAIT`, a person has not approved the list yet, and a timed run would do
