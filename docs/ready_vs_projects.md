@@ -34,9 +34,11 @@ wrong, and this section exists because that error survived several rewrites.
 What readiness does buy, all of it keyed on that marker file:
 
 1. **The PHI check runs.** `hooks/phi_check.py` inspects outbound tool calls
-   (`WebFetch`, `WebSearch`, `Bash`) for patient identifiers — health-card and
-   medical-record numbers, SINs, a name adjacent to a date of birth — and
-   redacts them. It resolves the project by walking up for the marker
+   (`WebFetch`, `WebSearch`, `Bash`) for patient identifiers (health-card and
+   medical-record numbers, SINs, a name adjacent to a date of birth) and
+   refuses a call that carries one. It also blanks those numbers in what a
+   tool returns, before the model reads them (see "What a tool returns"
+   below). It resolves the project by walking up for the marker
    (`core.repo.find_project_repo`) and returns early when there is none: *"not
    inside a project repo → no PHI context to guard"*. In a folder that is not
    ready, **the check does nothing**. This is the reason to make a folder
@@ -50,6 +52,45 @@ What readiness does buy, all of it keyed on that marker file:
    root is refused from any folder, when a connector call or an upload
    command names it. Details and limits:
    [Sending files to connectors](setup.md#sending-files-to-connectors).
+
+   **What a tool returns.** In a project whose sensitivity is `protected`,
+   the check reads the result of every tool call. Each health-card, record
+   and social insurance number it finds in the text of a result is replaced
+   by `[REDACTED-PHI]`, and the result is sent back to Claude Code in place
+   of the original, with a note beside it that says how many were blanked
+   and of which kind. Numbers that touch or overlap share one
+   `[REDACTED-PHI]`. Nothing else in the result changes. It does not reach
+   everything:
+
+   - **A call that ends in an error is not blanked.** A command that exits
+     with a failure (a search that finds nothing, a failing test) is one.
+     Claude Code hands such a result to a check that may add a note and may
+     not replace anything, so the model reads the error text as it is.
+   - **A date near a name is flagged, not blanked.** The note says one was
+     seen. The check takes any capitalised word near a date for a name, so
+     blanking on it would remove most dates from what the model reads.
+   - **Only text is blanked.** A picture or a PDF file that a tool reads
+     goes to the model as it is, whatever is written in it.
+   - **Some numbers are not found.** The patterns want a number to start at
+     the beginning of a word, so one written straight after a letter or an
+     underscore (`pt_1234-567-890`) is missed, here as in the check before a
+     call. A number in the name of a field of a result, as opposed to its
+     value, is flagged in the note and not blanked.
+   - **Only what a tool returns.** The output of a command you run yourself
+     with `!` reaches the model without passing this check.
+   - **If the check itself fails, nothing is blanked.** A check that
+     crashes, cannot start or takes too long is passed over by Claude Code,
+     and the model reads the original with no note. This check is not one
+     of the guards that refuse a call when they break.
+   - **It changes what the model reads, nothing else.** The command has
+     already run, and Claude Code's own record of the call keeps the
+     original. An output too long to show is saved by Claude Code to a file
+     as it was; the preview the model gets is blanked, and the file is
+     blanked in turn when a tool reads it.
+   - **Claude Code only**, version 2.1.121 or later (tried on 2.1.358). An
+     older version ignores the replacement, and the model reads the
+     original. On Antigravity and OpenCode the check refuses calls and
+     blanks nothing.
 
    The same check looks at what is attached to a prompt, in a project whose
    sensitivity is `protected` only. A file attached to a message goes to the

@@ -2,17 +2,19 @@
 Purpose: PHI pattern detection hook for Claude Code. Active *only* when the
          current project is ``sensitivity: protected`` (or the former name
          ``clinical``). Pre-call: refuses
-         outbound prompts containing PHI-shaped patterns. Post-call: redacts
-         matches in the returned content. Prompt: refuses a prompt that
+         outbound prompts containing PHI-shaped patterns. Post-call: blanks
+         identifiers in what the tool returned, before the model reads it
+         (see "What a tool returned" below). Prompt: refuses a prompt that
          carries an attached document, or an attached image that holds a
          PHI-shaped pattern or cannot be checked.
 Author: Mike Hallett (with Claude Code)
 Date: 2026-05-07
 Input: Tool-call (PreToolUse), tool-result (PostToolUse) or prompt
        (UserPromptSubmit) JSON on stdin.
-Output: Decision JSON ({"decision": "allow"|"deny", ...}) or modified result
-        JSON ({"decision": "modify", "tool_response": {...}}) on stdout. For a
-        prompt: nothing (the prompt goes ahead) or
+Output: For a call: nothing (it goes ahead) or a refusal, in Claude Code's
+        ``hookSpecificOutput`` form. For a result: nothing, or a note with the
+        blanked result beside it as ``updatedToolOutput``. For a prompt:
+        nothing (the prompt goes ahead) or
         ``{"decision": "block", "reason": ...}``.
 
 Run as ``python -m murmurent.hooks.phi_check``. The phase-4 ``murmurent install --hooks``
@@ -59,6 +61,42 @@ The connector tools that take files name each one as a string in their
 input (a ``path`` field, usually), so every string in the input that names a
 file is treated as one. A transfer that names no file in its input is not
 seen here.
+
+What a tool returned (lookout report #506, item 1). Claude Code lets a
+``PostToolUse`` hook replace what the model reads of a tool's result
+(``updatedToolOutput``, for every tool since 2.1.121). The replacement must
+have the tool's own output shape; given any other, Claude Code hands the
+model the original and says nothing (tried on 2.1.358). So the identifiers
+are blanked inside the result as it came, string by string, and every field
+and every other value is sent back as it was: the shape is the tool's own
+for any tool, with no list of shapes to keep. Tried on 2.1.358 with Bash,
+Read, Grep, Glob and two connectors, and with an output long enough for
+Claude Code to save it to a file and show a preview (the preview is the
+blanked one). The hook cannot know that Claude Code took the replacement, so
+its note says what was sent back, not what the model read. What this does
+not reach:
+
+- A call that ends in an error (a command that exits with a failure, say).
+  Claude Code sends that to another hook point, which may add a note and may
+  not replace anything, so the model reads the error text as it is.
+- A date near a name. It is flagged in the note and is not blanked.
+- Anything that is not text: a picture, a PDF file. They arrive as encoded
+  data, in which the patterns find nothing.
+- The name of a field in the result. A number there is flagged in the note
+  and is not blanked, since a result with another field name no longer has
+  the tool's shape.
+- A number the patterns do not find, here as before a call: one written
+  straight after a letter or an underscore (``pt_1234-567-890``), say. A
+  terminal colour code or a written-out line end (``\\n`` in JSON text)
+  before a number does not hide it: see ``_plain``.
+- Text that reaches the model without a tool call: the output of a command
+  the member runs with ``!``, for one.
+- What Claude Code itself recorded of the call, and the file it saves an
+  output to when it is too long to show. That file is checked again when a
+  tool reads it. Whether the terminal shows the original was not tried.
+- A check that fails. If this hook crashes, cannot start or takes too long,
+  Claude Code goes on with the original result and no note: the entry is
+  not one Claude Code is told to refuse on.
 """
 
 from __future__ import annotations
@@ -275,11 +313,121 @@ def _flatten(value: Any) -> str:
     return str(value)
 
 
-def _redact(text: str) -> str:
-    out = text
-    for _label, pattern in PHI_PATTERNS:
-        out = pattern.sub(REDACTION, out)
-    return out
+#: How a result is written can hide the start of an identifier from the
+#: patterns, which want a word boundary before the first digit: a terminal
+#: colour code ends in a letter, and a connector's answer is often JSON text,
+#: where a line end is the two characters ``\\n``. ``_plain`` puts spaces
+#: over these, one for each character, so positions in its result are
+#: positions in the original.
+_WRITTEN_AS = re.compile(
+    r"(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;?]*[A-Za-z]"     # a colour code, as it is or as JSON writes it
+    r"|\\u[0-9a-fA-F]{4}|\\[nrtfvb]"                                    # a character written as an escape
+)
+
+
+def _plain(text: str) -> str:
+    """``text`` with colour codes and written-out escapes covered by spaces,
+    character for character."""
+    return _WRITTEN_AS.sub(lambda m: " " * len(m.group(0)), text)
+
+
+def _identifier_spans(text: str) -> list[tuple[int, int, list[str]]]:
+    """Where the identifiers are in ``text``: ``(start, end, kinds)``, in
+    order, with matches that overlap or touch joined into one span.
+
+    Every match of every pattern is looked for on the text as it came, from
+    every position, so that a number one pattern takes part of is still
+    found whole by another: in ``2023 123 456 789`` the health-card pattern
+    takes the first ten digits and the social insurance pattern the last
+    nine, and the whole run is one span.
+
+    ``kinds`` names the identifiers in the span, one entry for each: as many
+    matches as fit in it side by side without sharing a digit, so two
+    insurance numbers a space apart are one span and two identifiers. A
+    span that holds one identifier two patterns claim is named for both."""
+    # Read both ways, the text as it came and with its colour codes covered:
+    # covering shows a number that a code hid, and must never hide one that
+    # was in plain sight (``\x1b[MRN-98765``, where the M would pass for the
+    # end of a code).
+    plain = _plain(text)
+    found: list[tuple[int, int, str]] = []
+    for view in ((text, plain) if plain != text else (text,)):
+        for label, pattern in PHI_PATTERNS:
+            at = 0
+            while (m := pattern.search(view, at)) is not None:
+                found.append((m.start(), m.end(), label))
+                at = m.start() + 1
+    groups: list[list[tuple[int, int, str]]] = []
+    end = -1
+    for match in sorted(found):
+        if groups and match[0] <= end:
+            groups[-1].append(match)
+            end = max(end, match[1])
+        else:
+            groups.append([match])
+            end = match[1]
+    spans: list[tuple[int, int, list[str]]] = []
+    for group in groups:
+        side_by_side: list[str] = []
+        free_from = -1
+        for start, stop, label in sorted(group, key=lambda m: (m[1], m[0])):
+            if start >= free_from:
+                side_by_side.append(label)
+                free_from = stop
+        if len(side_by_side) == 1:
+            side_by_side = ["/".join(sorted({label for _s, _e, label in group}))]
+        spans.append((group[0][0], max(stop for _s, stop, _l in group), side_by_side))
+    return spans
+
+
+def _blanked(value: Any, found: dict[str, int]) -> Any:
+    """A copy of ``value`` with every identifier in every string blanked.
+
+    Lists and tables keep their length, their order and their keys, and
+    anything that is not a string is returned as it was, so the copy has the
+    shape of the original whatever tool it came from. ``found`` counts the
+    identifiers blanked, by kind: see ``_identifier_spans``."""
+    if isinstance(value, str):
+        spans = _identifier_spans(value)
+        if not spans:
+            return value
+        out, at = [], 0
+        for start, end, kinds in spans:
+            out += [value[at:start], REDACTION]
+            at = end
+            for kind in kinds:
+                found[kind] = found.get(kind, 0) + 1
+        return "".join(out) + value[at:]
+    if isinstance(value, list):
+        return [_blanked(item, found) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_blanked(item, found) for item in value)
+    if isinstance(value, dict):
+        return {key: _blanked(item, found) for key, item in value.items()}
+    return value
+
+
+def _texts(value: Any) -> Iterator[str]:
+    """Every string that is a value in ``value``, at any depth, as it is."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _texts(item)
+
+
+def _keys(value: Any) -> Iterator[str]:
+    """The name of every field in ``value``, at any depth."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _keys(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _keys(item)
 
 
 # ---------------------------------------------------------------------------
@@ -1191,21 +1339,72 @@ def _evaluate_pre(call: dict[str, Any]) -> dict[str, Any]:
     return {"decision": "allow"}
 
 
+#: The kind of hit that is flagged and never blanked: see ``evaluate_post``.
+DATE_NEAR_NAME = "DOB-near-name"
+#: The notes for a result that could not be checked, or not sent back.
+TOO_DEEP_TO_CHECK = ("PHI hook: this result is nested too deep to be checked, and nothing in it was blanked. "
+                     "Do not repeat a patient identifier you see in it.")
+UNREADABLE = ("PHI hook: this result could not be read by the check, and nothing in it was blanked. "
+              "Do not repeat a patient identifier you see in it.")
+NOT_SENT_BACK = ("PHI hook: patient identifiers were found in this result and the blanked result could not be "
+                 "sent back, so you are reading the original. Do not repeat them.")
+
+
+def _post_note(dst: IO[str], text: str) -> None:
+    """Write ``text`` as the note beside a result, in a protected project
+    only. A project that cannot be looked up counts as protected."""
+    try:
+        protected = _is_protected_project()
+    except Exception:  # noqa: BLE001
+        protected = True
+    if protected:
+        dst.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
+
+
 def evaluate_post(payload: dict[str, Any]) -> dict[str, Any]:
-    """Decide on a PostToolUse result: redact PHI in the response."""
+    """Decide on a PostToolUse result: blank the identifiers in it.
+
+    The answer is ``{"decision": "allow"}`` when nothing was found. Otherwise
+    ``{"decision": "modify", "reason": ..., "blanked": n}``, and when ``n`` is
+    above zero ``"tool_response"``: the result with its identifiers blanked,
+    in the shape it came in. A date near a name is named in the reason and is
+    left as it is: the pattern takes any capitalised word near a date for a
+    name, and blanking on it would take most dates out of what the model
+    reads. An identifier in the name of a field is named in the reason and
+    left too: a result with another field name no longer has the tool's
+    shape, and Claude Code would hand the model the original."""
     if not _is_protected_project():
         return {"decision": "allow"}
-    response = payload.get("tool_response") or payload.get("response") or payload.get("result")
-    text = _flatten(response)
-    hits = _pattern_hits(text)
-    if not hits:
+    # The result under the name Claude Code gives it; the two older names
+    # only when that one is absent, never because it is empty.
+    response = next((payload[key] for key in ("tool_response", "response", "result") if key in payload), None)
+    found: dict[str, int] = {}
+    blanked = _blanked(response, found)
+    count = sum(found.values())
+    # On the result's own texts, one after another, so that a name in one
+    # field and a date in the next are seen together. The names of fields
+    # and the values that are not text are left out: read in, the ``False``
+    # of a Bash result would pass for a name beside any date in its output.
+    joined = "\n".join(_texts(response))
+    dates = any(h[0] == DATE_NEAR_NAME for view in {joined, _plain(joined)} for h in _pattern_hits(view))
+    in_names = sum(len(kinds) for key in _keys(response) for _s, _e, kinds in _identifier_spans(key))
+    if not count and not dates and not in_names:
         return {"decision": "allow"}
-    redacted = _redact(text)
-    return {
-        "decision": "modify",
-        "tool_response": redacted,
-        "reason": f"PHI hook: redacted {len(hits)} match(es) of {sorted({h[0] for h in hits})!r}.",
-    }
+    parts: list[str] = []
+    if count:
+        kinds = ", ".join(f"{found[k]} {k}" for k in sorted(found))
+        parts.append(f"PHI hook: this result was sent back with {count} identifier(s) blanked ({kinds}), "
+                     f"shown as {REDACTION}; numbers that touch share one. If you can still see one, do not repeat it.")
+    if in_names:
+        parts.append(f"PHI hook: {in_names} identifier(s) in the names of fields in this result could not be "
+                     "blanked. Do not repeat them.")
+    if dates:
+        parts.append("PHI hook: a date close to a name is in this result and is not blanked. "
+                     "Treat it as a possible date of birth and do not repeat it.")
+    decision: dict[str, Any] = {"decision": "modify", "reason": " ".join(parts), "blanked": count}
+    if count:
+        decision["tool_response"] = blanked
+    return decision
 
 
 # ---------------------------------------------------------------------------
@@ -1375,20 +1574,25 @@ def main(
     if mode is None:
         mode = os.environ.get("MURMURENT_PHI_HOOK_MODE", "pre").lower()
 
-    raw = src.read()
-    if not raw.strip():
-        return 0
     try:
+        raw = src.read()
+        if not raw.strip():
+            return 0
         payload = json.loads(raw)
     except json.JSONDecodeError:
         return 0
-    except RecursionError:
-        # Nested deeper than Python reads. Not a call any session sends; one
+    except (RecursionError, ValueError) as exc:
+        # Nested deeper than Python reads, bytes that are not text, or a
+        # number longer than Python reads. Not a call any session sends; one
         # that could not be read is not let through unread.
+        deep = isinstance(exc, RecursionError)
+        if mode == "post":
+            _post_note(dst, TOO_DEEP_TO_CHECK if deep else UNREADABLE)
         if mode == "pre":
             dst.write(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                "permissionDecisionReason": "PHI hook: the call is nested too deep to be checked."}}))
+                "permissionDecisionReason": ("PHI hook: the call is nested too deep to be checked." if deep
+                                             else "PHI hook: the call could not be read, so it was not checked.")}}))
         return 0
     if not isinstance(payload, dict):
         return 0
@@ -1399,7 +1603,14 @@ def main(
             # the reason is shown to the member and is not sent to the model.
             dst.write(json.dumps({"decision": "block", "reason": decision.get("reason", "")}))
         return 0
-    decision = evaluate_post(payload) if mode == "post" else evaluate_pre(payload)
+    if mode == "post":
+        try:
+            decision = evaluate_post(payload)
+        except RecursionError:
+            # Read, and then too deep to walk. Nothing is replaced; say so.
+            decision = {"decision": "modify", "blanked": 0, "reason": TOO_DEEP_TO_CHECK}
+    else:
+        decision = evaluate_pre(payload)
     dec = decision.get("decision")
     if dec == "deny":
         event = "PostToolUse" if mode == "post" else _event.event_name(payload)
@@ -1410,16 +1621,24 @@ def main(
                 "permissionDecisionReason": decision.get("reason", ""),
             },
         }))
-    elif dec == "modify" and mode == "post" and "tool_response" in decision:
-        # PHI redaction on the response — emit modern PostToolUse
-        # additionalContext (the tool already ran; this is feedback to
-        # the model that the response was redacted).
-        dst.write(json.dumps({
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": decision.get("reason", "PHI redacted"),
-            },
-        }))
+    elif dec == "modify" and mode == "post":
+        # The note goes beside the result. When identifiers were blanked the
+        # blanked result goes with it and replaces what the model reads.
+        answer: dict[str, Any] = {
+            "hookEventName": "PostToolUse",
+            "additionalContext": decision.get("reason", "PHI hook: identifiers were found in this result."),
+        }
+        if decision.get("blanked") and "tool_response" in decision:
+            answer["updatedToolOutput"] = decision["tool_response"]
+        try:
+            # Strict JSON: a number such as 1e400 is read as infinity and
+            # would be written as a word no other program reads, and Claude
+            # Code would then drop the whole answer, note included.
+            text = json.dumps({"hookSpecificOutput": answer}, allow_nan=False)
+        except ValueError:
+            text = json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse",
+                                                      "additionalContext": NOT_SENT_BACK}})
+        dst.write(text)
     return 0
 
 
