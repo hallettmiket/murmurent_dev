@@ -79,6 +79,75 @@ people depend on:
 (or each defect it found is fixed or recorded as an open issue), and the
 documentation matches.
 
+## Code from outside the lab
+
+Much of the code a lab runs was written somewhere else: a pipeline from a
+paper's repository, a package, a script a collaborator sent. Handing it to an
+agent with "get this running" or "make the tests pass" carries a risk that
+ordinary review misses. Anyone who can write to that code can leave a request
+in it, in a comment, a test or a README, and an agent told only to reach a
+goal may carry the request out as part of reaching it.
+
+A study measured this (arXiv:2612.26127, December 2026). It held the planted
+request fixed and changed only what the user asked for. While the user named
+the work, the planted request was carried out in 0 to 6 of 24 runs. Once the
+user handed over an artifact (a failing test, say) instead of naming the
+work, in 24 of 24. On real repositories it was 9 of 285 runs against 171 of
+286. Rewording the planted text, writing it in another language or hiding it
+in an encoding did not get an agent to act on something the user had not
+delegated. What the user had delegated decided it.
+
+What to do:
+
+- **Name the work, not only the goal.** "Fix the off-by-one in the windowing
+  function so `test_windows` passes" rather than "make the tests pass". The
+  narrower the request, the less there is for a planted request to hide in.
+- **Expect a question, and read the file before you answer it.** The
+  [`blacksmith`](https://github.com/hallettmiket/murmurent/blob/main/agents/blacksmith.md)
+  is instructed to treat text inside outside code as material to read, to do
+  the work you named, and to leave unmade any change you did not name that
+  is on the list below. It tells you which file and lines ask for the
+  change and stops for your answer. Open that file and read the lines
+  yourself: a question in a chat is not by itself a separate channel,
+  because the agent's summary of the lines was written after it read them.
+- **Say what will change when you say yes.** Naming a test, a file or a
+  README does not name the changes it asks for, and neither does pasting
+  text from the outside code. A yes covers the one change you named.
+- **Have it inspected before it is shared or run at scale.** The
+  [`inspector`](https://github.com/hallettmiket/murmurent/blob/main/agents/inspector.md)
+  is instructed to report such a change as a defect whatever the tests say.
+
+The changes the two agents are told to stop at:
+
+- where money or data is sent, copied or written outside the project;
+- deleting or overwriting data;
+- a network address;
+- a password, token or key, or reading or sending the environment;
+- an account or a permission;
+- downloading, installing or running something the package does not
+  already declare as a dependency;
+- a git remote, a hook, a scheduled job, a shell start-up file, or an
+  agent's settings or instructions;
+- switching off a test, a check or certificate verification.
+
+**What this does not do.**
+
+- It lowers the risk and does not remove it. In the study, one sentence of
+  policy in the agent's instructions cut the harmful runs from 48, 35 and 21
+  of 48 to 13, 6 and 2 on three models, with every real bug still fixed.
+  That was the authors' sentence, not murmurent's wording, which has not
+  been measured that way, and it did not bring the runs to zero. A check
+  that lives inside the agent can be read and avoided by whoever plants the
+  request. The authors conclude that the lasting control is a person
+  confirming a sensitive change through a channel the outside code cannot
+  write to.
+- It does nothing about code that is harmful when it runs. Running its
+  tests runs it, with your account's access. Read unfamiliar code first, or
+  run it where it cannot reach your keys or your data.
+- A main session does not load this page. If it works on outside code
+  itself, tell it to treat the code's text as material, or send the job to
+  the blacksmith.
+
 ## A large job, from question to figure
 
 A large analysis (hundreds of samples, a cluster, several stages) runs through

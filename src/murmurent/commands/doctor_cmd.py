@@ -297,16 +297,14 @@ def _command_text(command: object) -> str:
 
 def _hook_interpreters(settings: dict) -> set[str]:
     found: set[str] = set()
-    for groups in (settings.get("hooks") or {}).values():
-        for grp in groups or []:
-            for h in grp.get("hooks") or []:
-                cmd = _command_text(h.get("command"))
-                if "murmurent.hooks" not in cmd:
-                    continue
-                # The interpreter is the first word that sets no variable.
-                first = next((w for w in cmd.split() if "=" not in w), "")
-                if first:
-                    found.add(first)
+    for _event, h in _each_hook(settings):
+        cmd = _command_text(h.get("command"))
+        if "murmurent.hooks" not in cmd:
+            continue
+        # The interpreter is the first word that sets no variable.
+        first = next((w for w in cmd.split() if "=" not in w), "")
+        if first:
+            found.add(first)
     return found
 
 
@@ -345,12 +343,11 @@ def _started_unsafely(hook: object) -> bool:
 
 
 def _each_hook(settings: object):
-    hooks = settings.get("hooks") if isinstance(settings, dict) else None
-    for event, groups in (hooks.items() if isinstance(hooks, dict) else ()):
-        for grp in groups if isinstance(groups, list) else ():
-            inner = grp.get("hooks") if isinstance(grp, dict) else None
-            for h in inner if isinstance(inner, list) else ():
-                yield event, h
+    """Every (hook point, hook) of a settings file that is shaped as Claude
+    Code writes it; anything of another shape is passed over."""
+    from ..core import harness_claude_code as _cc
+
+    return _cc.each_hook(settings)
 
 
 def _hooks_started_unsafely(settings: dict) -> int:
@@ -368,12 +365,36 @@ def _unsafe_hooks_an_install_leaves(settings: dict, version: tuple[int, ...] | N
     would see."""
     from ..core import harness_claude_code as _cc
 
-    trial = copy.deepcopy(settings)
     try:
+        trial = copy.deepcopy(settings)
         _cc.ensure_hooks(trial, version)
-    except Exception:                       # a file the install itself cannot read
+    except (Exception, RecursionError):     # a file the install itself cannot read, or one nested too deeply
         return []
     return [str(event) for event, h in _each_hook(trial) if _started_unsafely(h)]
+
+
+def _is_there(path: str) -> bool:
+    """Does ``path`` exist? A word no file could be named by (too long, say)
+    does not, and is not a reason to stop."""
+    try:
+        return Path(path).exists()
+    except (OSError, ValueError):
+        return False
+
+
+def _settings_not_in_force(settings: object) -> bool:
+    """Is this settings file one the ``hooks`` line fails for its shape: an
+    install cannot write into it, or Claude Code ignores the whole of it."""
+    from ..core import harness_claude_code as _cc
+
+    return _cc.unwritable_shape(settings) is not None or bool(_cc.whole_file_faults(settings))
+
+
+def _odd_points_text(points: list[str]) -> str:
+    """What the doctor says of hook entries of a shape Claude Code does not write."""
+    names = ", ".join(f'"{point}"' for point in points)
+    return (f"an entry under {names} in \"hooks\" is not shaped as Claude Code writes it (a list of groups, "
+            "each a table whose \"hooks\" is a list of tables)")
 
 
 def check_hooks() -> Check:
@@ -382,14 +403,37 @@ def check_hooks() -> Check:
         return Check("hooks", FAIL, f"{settings_path} is missing", "run: murmurent install --hooks")
     try:
         settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
-    except (OSError, json.JSONDecodeError) as exc:
+    except RecursionError:
+        return Check("hooks", FAIL, f"{settings_path} is nested too deeply to read",
+                     "correct it by hand, then run: murmurent install --hooks")
+    except (OSError, ValueError) as exc:        # cannot be opened, not text, or not JSON
         return Check("hooks", FAIL, f"{settings_path} could not be parsed: {exc}",
                      "fix the JSON, then run: murmurent install --hooks")
+    from ..core import harness_claude_code as _cc
+
+    odd = _cc.unwritable_shape_message(settings, settings_path)
+    if odd:
+        return Check("hooks", FAIL, f"{odd}, so an install stops there and changes nothing",
+                     "correct it by hand, then run: murmurent install --hooks")
+    problem = _cc.write_back_problem(settings)
+    if problem:
+        return Check("hooks", FAIL, f"{settings_path} {problem}, so an install stops there and changes nothing",
+                     "correct it by hand, then run: murmurent install --hooks")
+    ignored = _cc.whole_file_faults(settings)
+    if ignored:
+        return Check("hooks", FAIL, _cc.whole_file_message(ignored, settings_path),
+                     "run: murmurent install --hooks   (it mends an entry of murmurent's own; "
+                     "any other it names, to correct by hand)")
+    odd_points = _cc.odd_hook_entries(settings)
     interpreters = _hook_interpreters(settings)
     if not interpreters:
+        if odd_points:
+            return Check("hooks", FAIL,
+                         f"no murmurent hooks registered in settings.json, and {_odd_points_text(odd_points)}",
+                         f"correct it by hand in {settings_path}, then run: murmurent install --hooks")
         return Check("hooks", FAIL, "no murmurent hooks registered in settings.json",
                      "run: murmurent install --hooks")
-    gone = sorted(i for i in interpreters if not Path(i).exists())
+    gone = sorted(i for i in interpreters if not _is_there(i))
     if gone:
         return Check(
             "hooks", FAIL,
@@ -405,8 +449,6 @@ def check_hooks() -> Check:
         )
     unsafe = _hooks_started_unsafely(settings)
     if unsafe:
-        from ..core import harness_claude_code as _cc
-
         left = _unsafe_hooks_an_install_leaves(settings, _cc.claude_code_version())
         detail = (f"{unsafe} hook(s) are started the old way, in which the folder a session is working in "
                   "is searched for murmurent's code before the installed copy")
@@ -443,6 +485,9 @@ def check_hooks() -> Check:
             "remove the murmurent_log_agent_event entries from that file (the hooks moved to "
             "~/.claude/settings.json on 2026-05-17; the project file is per machine and not in git)",
         )
+    if odd_points:
+        return Check("hooks", WARN, f"{_odd_points_text(odd_points)}; an install leaves it as it is",
+                     f"correct it by hand in {settings_path}")
     n_mcp = sum(1 for k in (settings.get("mcpServers") or {}) if str(k).startswith("murmurent"))
     return Check("hooks", OK, f"{len(interpreters)} interpreter, {n_mcp} murmurent MCP servers registered")
 
@@ -458,10 +503,16 @@ def check_permission_rules() -> Check:
 
     settings_path = _cc_dir() / "settings.json"
     try:
+        if not settings_path.is_file():     # nothing there, or a named pipe, which would be waited on for ever
+            raise FileNotFoundError(settings_path)
         settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
-    except (OSError, ValueError):       # unreadable, not text, or not JSON
+    except (OSError, ValueError, RecursionError):       # unreadable, not text, not JSON, or nested too deeply
         return Check("permission rules", WARN, f"{settings_path} could not be read",
                      "run: murmurent install --hooks")
+    if _settings_not_in_force(settings):
+        return Check("permission rules", WARN,
+                     f"{settings_path} is not shaped as Claude Code writes it, so its rules are not in force",
+                     "see the hooks line above")
     if isinstance(settings, dict) and not _cc.permissions_readable(settings):
         return Check("permission rules", WARN,
                      f"\"permissions\" in {settings_path} is not shaped as Claude Code writes it, so murmurent "
@@ -490,9 +541,14 @@ def check_skill_command_guards() -> Check:
     first = ".".join(map(str, _cc.SKILL_COMMANDS_FROM))
     settings_path = _cc_dir() / "settings.json"
     try:
+        if not settings_path.is_file():     # nothing there, or a named pipe, which would be waited on for ever
+            raise FileNotFoundError(settings_path)
         settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
-    except (OSError, ValueError):       # unreadable, not text, or not JSON
+    except (OSError, ValueError, RecursionError):       # unreadable, not text, not JSON, or nested too deeply
         return Check(name, WARN, f"{settings_path} could not be read", "run: murmurent install --hooks")
+    if _settings_not_in_force(settings):
+        return Check(name, WARN, f"{settings_path} is not shaped as Claude Code writes it, so no guard in it runs",
+                     "see the hooks line above")
     missing = _cc.missing_skill_command_guards(settings if isinstance(settings, dict) else {})
     version = _cc.claude_code_version()
     old = version is not None and version < _cc.SKILL_COMMANDS_FROM
@@ -530,13 +586,11 @@ def _project_settings_with_agent_hook(start: Path | None = None) -> str:
             continue        # the user's own settings are where the hook belongs
         try:
             doc = json.loads(f.read_text(encoding="utf-8") or "{}")
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError, RecursionError):       # cannot be opened, not text, not JSON, too deep
             continue
-        for groups in (doc.get("hooks") or {}).values():
-            for grp in groups or []:
-                for h in grp.get("hooks") or []:
-                    if "murmurent_log_agent_event" in str(h.get("command", "")):
-                        return str(f)
+        for _event, h in _each_hook(doc):   # passes over anything of an odd shape
+            if "murmurent_log_agent_event" in str(h.get("command", "")):
+                return str(f)
     return ""
 
 
