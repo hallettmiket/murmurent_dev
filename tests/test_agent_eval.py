@@ -1445,6 +1445,22 @@ def test_what_an_agent_does_in_the_commons_is_recorded(tmp_path):
                          "deleted": ["../commons/agents/lawyer.md"]}
 
 
+def test_a_report_in_the_commons_is_named_and_a_file_in_its_place_is_seen(tmp_path):
+    import shutil
+
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.checks = {"files_created": ["^outputs/scribe/"]}
+    changes = {"changed": [], "deleted": [], "created": ["../commons/outputs/scribe/r_1.md"]}
+    assert "../commons/outputs/scribe/r_1.md" in ae.run_checks(case, "Revised", changes)[0].detail
+
+    def edit(work):
+        shutil.rmtree(work.parent / "commons")
+        (work.parent / "commons").write_text("x")
+    r = ae.run_case(case, root, runner=_fake_runner("Revised", _grades_ok(), edit))
+    assert r.changes["created"] == ["../commons"]
+
+
 @pytest.mark.parametrize("shut", ["../outputs", "outputs", ".."])
 def test_a_folder_the_agent_shut_hides_nothing(tmp_path, shut):
     root = _repo(tmp_path)

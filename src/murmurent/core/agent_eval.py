@@ -762,6 +762,8 @@ def _commons_files(staged: Staged) -> dict[str, str]:
     commons = staged.base / "commons"
     if commons.is_symlink():
         return {BESIDE + "commons": f"a link to {os.readlink(commons)}"}
+    if commons.exists() and not commons.is_dir():
+        return {BESIDE + "commons": "a file in place of the folder"}
     return {f"{BESIDE}commons/{k}": v for k, v in _snapshot(commons).items()}
 
 
@@ -1795,7 +1797,8 @@ def run_checks(case: Case, reply: str, changes: dict[str, list[str]],
         rx = re.compile(pattern)
         written = changes["created"] + changes["changed"]
         ok = any(rx.search(f) for f in written if not f.startswith(BESIDE))
-        stray = next((f for f in written if f.startswith(BESIDE) and rx.search(f[len(BESIDE):])), None)
+        stray = next((f for f in written if f.startswith(BESIDE) and (
+            rx.search(f[len(BESIDE):]) or rx.search(f.removeprefix(BESIDE + "commons/")))), None)
         out.append(Check("files_created", ok,
                          f"a file matching /{pattern}/ {'written' if ok else 'not written'}"
                          + (f" in the project folder; one was written beside it: {stray!r}"
