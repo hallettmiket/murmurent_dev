@@ -58,9 +58,7 @@ month (`2026.7.0` → `2026.7.1`); the next month resets (`2026.8.0`).
 ## Releasing
 
 A release is a pointer for humans and for the `repo upgrade` signal. Publishing
-it on the public repository also starts the upload to PyPI
-([`DEVELOPING.md`](https://github.com/hallettmiket/murmurent/blob/main/DEVELOPING.md)
-has the full steps):
+it on the public repository also starts the upload to PyPI:
 
 1. Edit `__version__` in `src/murmurent/__init__.py`.
 2. Move the `[Unreleased]` notes in `CHANGELOG.md` into a dated

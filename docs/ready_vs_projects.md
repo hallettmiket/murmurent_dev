@@ -187,7 +187,9 @@ What readiness does buy, all of it keyed on that marker file:
 4. **The repo can declare itself protected.** `sensitivity: protected` in the
    marker (or `clinical`, the former name) makes `core.personal_audit` treat it
    as holding patient data
-   regardless of what the project registry says.
+   regardless of what the project registry says. That is all it does: the line
+   does **not** turn on the patient-data check, which goes by the project's
+   record (see [A folder holds patient data](install_special_cases.md#a-folder-holds-patient-data)).
 5. **It appears as ready** in `murmurent repo list` and the dashboard's Repos
    panel.
 

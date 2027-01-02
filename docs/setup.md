@@ -531,8 +531,8 @@ creates or modifies locally:
 - `~/.claude/CLAUDE.md`: a link to Murmurent's own, made only if you have none.
 - `~/.claude.json`: where the four MCP servers are registered (Oracle, data,
   core data, inventory).
-- `~/.claude/settings.json`: where Murmurent registers its hooks. With
-  `--hooks` it also adds the permission rules described above, and notes which
+- `~/.claude/settings.json`: where Murmurent registers its hooks. It
+  also adds the permission rules described above, and notes which
   ones are its own in `~/.murmurent/permission_rules_state.json`. It
   also turns off Claude Code's feedback survey
   (`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`), which interrupts sessions to ask

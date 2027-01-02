@@ -15,7 +15,8 @@ folder instead.
 | `~/repos/murmurent` (`~/repos` is your repositories folder unless you chose another; `murmurent config repos-root` shows it) | your machine | the working clone of the commons; `~/.claude/agents` and `~/.claude/rules` symlink into it | you, per machine |
 | `~/repos/murmurent_lab_mgmt_<lab>` | your machine | the working clone of your lab's governance repo | you, per machine |
 | `~/.claude/agents/`, `~/.claude/rules/`, `~/.claude/skills/` | your machine | symlinks into the commons clone, put there by `scripts/setup.sh` | you, per machine |
-| `~/.claude/settings.json` | your machine | registered hooks (raw_guard, protected_paths, data_root_guard, …), permission rules that keep Claude Code's file tools away from Murmurent's secrets, and MCP servers (`murmurent-oracle`, `murmurent-inventory`, …) | you, per machine |
+| `~/.claude/settings.json` | your machine | registered hooks (raw_guard, protected_paths, data_root_guard, …), permission rules that keep Claude Code's file tools away from Murmurent's secrets | you, per machine |
+| `~/.claude.json` | your machine | Claude Code's own file, in which Murmurent registers its four MCP servers (`murmurent-oracle`, `murmurent-data`, `murmurent-core-data`, `murmurent-inventory`) | you, per machine |
 | `~/.claude/agent-memory/` | your machine | per-agent working memory | you, per machine |
 | `~/.murmurent/machine.yaml` | your machine | this machine's Murmurent configuration | you, per machine |
 | `~/.murmurent/model_bridge.json` | your machine | where the connector to a lab server's model listens, and its pass; readable by you alone. Only after `murmurent install --harness opencode --model-socket` | you, per machine |

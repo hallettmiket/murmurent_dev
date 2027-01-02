@@ -86,7 +86,7 @@ murmurent centre-slack-smoke        # the server USES the synced token → creat
 
 | Task | How |
 |---|---|
-| **Rotate a secret** | On any authorised machine: `murmurent keyring rotate-secret <name> --file <new value> --push`. Peers converge on next `keyring sync`. |
+| **Rotate a secret** | On any authorised machine: `murmurent keyring rotate-secret <name> --file <file holding the new value> --push`. Peers converge on next `keyring sync`. |
 | **Add a machine** | Repeat Parts B–D. |
 | **Health monitoring** | Cron on each machine: `@hourly cd ~/repos/murmurent && scripts/keyring_check.sh || <alert>` (use the machine's own repositories folder; `murmurent config repos-root` prints it). |
 | **Decommission a machine** | `murmurent keyring revoke <label> --push` removes it, re-locks its boxes and lists every secret it could read. Then **replace the value of each of those** with `rotate-secret`. Replacing them is mandatory because **git history is permanent** — the old box stays decryptable by the removed key forever. |
