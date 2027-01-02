@@ -45,7 +45,21 @@ def _phi_groups(settings: dict) -> list[dict]:
 
 
 def test_the_registration_names_its_former_matcher():
-    assert OLD in REG["former_matchers"] and NEW != OLD and NEW == "Bash|WebFetch|WebSearch|mcp__.*"
+    assert OLD in REG["former_matchers"] and NEW != OLD
+    assert NEW == "Bash|WebFetch|WebSearch|Write|Edit|MultiEdit|NotebookEdit|mcp__.*"
+
+
+@pytest.mark.parametrize("earlier", REG["former_matchers"])
+def test_every_earlier_matcher_is_moved(earlier):
+    """The matcher changed twice: to every connector (#460), then to the
+    tools that write a file (#506). An install from either release is moved."""
+    settings = _installed()
+    for group in settings["hooks"]["PreToolUse"]:
+        if any(h.get("name") == REG["label"] for h in group["hooks"]):
+            group["matcher"] = earlier
+    assert _cc.hooks_under_a_former_matcher(settings) == [REG["label"]]
+    assert _cc.ensure_hooks(settings, NEW_ENOUGH)[0]
+    assert settings == _installed() and _cc.hooks_under_a_former_matcher(settings) == []
 
 
 def test_an_install_moves_the_hook_to_the_new_matcher_where_it_stands():

@@ -147,11 +147,16 @@ HOOK_REGISTRATIONS: list[dict[str, Any]] = [
         # Every MCP tool, not only Slack's: Claude Code 2.1.354 can hand a
         # local file to any connector (lookout report #460, item 4). The hook
         # itself leaves murmurent's own four servers alone.
-        "matcher": "Bash|WebFetch|WebSearch|mcp__.*",
+        # The four tools that write a file are here for one thing: in a
+        # protected project the hook refuses a write of the text it puts in
+        # place of an identifier in what a tool returned (lookout report
+        # #506, item 1), which would replace the real number in the file.
+        "matcher": "Bash|WebFetch|WebSearch|Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
         # What this hook's matcher was in earlier releases. An install moves
         # the hook out from under one of these, so that it is not left
         # running twice, once for each matcher.
-        "former_matchers": ("Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*",),
+        "former_matchers": ("Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*",
+                            "Bash|WebFetch|WebSearch|mcp__.*"),
         "module": "murmurent.hooks.phi_check",
         "env": {"MURMURENT_PHI_HOOK_MODE": "pre"},
         "label": "murmurent-phi-pre",
