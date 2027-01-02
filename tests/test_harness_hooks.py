@@ -434,6 +434,14 @@ def test_a_long_line_is_judged_quickly(home, line):
     ("read_files", {"Paths": [f"a_{i}/b_{i}.py" for i in range(50_000)]}),
     ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
                        "Arguments": {"command": " ".join(f"HOME/a_{i}/b_{i}.py" for i in range(100_000))}}),
+    # Found by the inspector's recheck: words with something open in them,
+    # and words below the folder the secrets are in, took the slow way.
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
+                       "Arguments": {"command": " ".join(f"*/x_{i}" for i in range(40_000))}}),
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
+                       "Arguments": {"command": " ".join(f"~/.murmurent/logs/a_{i}.log" for i in range(60_000))}}),
+    ("read_files", {"Paths": [f"data/s_{i}[1].csv" for i in range(100_000)]}),
+    ("run_command", {"CommandLine": "ls " + " ".join(f"$A/$B/$C/x_{i}" for i in range(8_000)), "Cwd": "HOME"}),
 ])
 def test_a_very_large_step_in_the_home_folder_is_judged_quickly(home, name, args):
     """Found by the inspector: in the home folder every short name was
@@ -576,6 +584,85 @@ def test_a_link_in_a_shell_line_is_followed(home):
     (home / "notes.txt").symlink_to(secret)
     assert _agy("run_command", CommandLine=f"cat {home}/notes.txt") == {"decision": "ask"}
     assert _agy("run_command", CommandLine="cat notes.txt", Cwd=str(home)) == {"decision": "ask"}
+
+
+@pytest.mark.parametrize("name, args, cwd", [
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
+                       "Arguments": {"command": " ".join(f"~/.m*/k*/x_{i}" for i in range(100_000))}}, "HOME"),
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
+                       "Arguments": {"command": " ".join(f"~/.m*/k*/x_{i}" for i in range(100_000))}}, "/w/proj"),
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
+                       "Arguments": {"command": " ".join(f"$A/$B/x_{i}" for i in range(100_000))}}, "HOME"),
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "batch",
+                       "Arguments": {"commands": [{"command": f"pip list # {i}"} for i in range(100_000)]}}, "HOME"),
+])
+def test_a_step_with_more_than_can_be_read_in_time_is_asked_about(home, name, args, cwd):
+    """Found by the inspector's last pass: 100,000 words that each could be
+    a secret's path, or 100,000 command texts, took 21 to 26 seconds, and
+    the step was refused past the clock. It is asked about."""
+    import time
+
+    cwd = cwd.replace("HOME", str(home))
+    payload = {"toolCall": {"name": name, "args": args}, "cwd": cwd, "workspacePaths": [cwd]}
+    started = time.monotonic()
+    reasons = [_adapter.keeps_its_prompt(e) for e in _hp.profiles()["antigravity"].to_events(payload)]
+    assert time.monotonic() - started < 10
+    assert any("more" in why and "time" in why for why in reasons), reasons
+    assert not any("keeps a secret in" in why for why in reasons)
+
+
+def test_a_step_under_the_ceiling_is_judged_as_any_other(home):
+    words = " ".join(f"~/.m*/k*/x_{i}" for i in range(5_000))
+    event = _hp.profiles()["antigravity"].to_event({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls " + words}}})
+    assert _adapter.keeps_its_prompt(event) == ""
+    event = _hp.profiles()["antigravity"].to_event({"toolCall": {"name": "run_command", "args": {
+        "CommandLine": "ls " + words + " ~/.murmurent/dashboard_secret"}}})
+    assert _adapter.keeps_its_prompt(event) == "it names a file murmurent keeps a secret in"
+
+
+def test_the_file_a_tool_is_given_has_its_link_followed_whatever_else_the_step_carries(home):
+    """Found by the inspector's recheck: links are followed for the first
+    thousand paths of a step, and an edit of 1,500 pieces spent them on its
+    short texts, so the tool's own file was followed only by chance."""
+    secret = home / ".murmurent" / "dashboard_secret"
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("made up\n", encoding="utf-8")
+    link = home / "proj_notes.txt"
+    link.symlink_to(secret)
+    pieces = [{"TargetContent": f"old {i}", "ReplacementContent": f"new {i}"} for i in range(1_500)]
+    event = _hp.profiles()["antigravity"].to_event({"toolCall": {"name": "multi_replace_file_content", "args": {
+        "TargetFile": str(link), "ReplacementChunks": pieces}}, "cwd": str(home)})
+    assert _adapter._names_a_secret(event) is True
+    # The order does not depend on the run: the tool's file is first.
+    given, _ = _adapter._words(event)
+    assert str(link) in given and len(given) > _adapter.LINKS_FOLLOWED
+
+
+@pytest.mark.parametrize("line, cwd", [
+    ("ls ~/*/*/README.md", "/w/proj"), ("cat ~/$PROJECT/$RUN/out.log", "/w/proj"), ("ls $HOME/$A/$B/results", "/w/proj"),
+    ("ls ~/*/*/*/setup.py", "/w/proj"), ("wc -l */*/README.md", "HOME"), ("cat $A/$B/notes.txt", "HOME"),
+    ("du -sh */*/data", "HOME"), ("git -C $A/$B/repo status", "HOME"),
+])
+def test_a_name_under_a_folder_a_place_leaves_open_is_not_taken_for_a_secret(home, line, cwd):
+    """Found by the inspector's recheck: ``cores/*/`` leaves its folder open,
+    so any name three parts below the home folder fitted it."""
+    assert _agy("run_command", CommandLine=line, Cwd=cwd.replace("HOME", str(home))) == {"decision": "allow"}
+
+
+def test_the_kept_prompt_is_worked_out_once_for_a_step_with_many_folders(home, tmp_path, monkeypatch):
+    """Found by the inspector's recheck: the check ran again for each folder
+    of the workspace, so a large call took longer the more folders it had."""
+    folders = [tmp_path / f"ws_{i}" for i in range(6)]
+    for folder in folders:
+        folder.mkdir()
+    calls = []
+    real = _adapter._why_kept
+    monkeypatch.setattr(_adapter, "_why_kept", lambda event: calls.append(event.tool_name) or real(event))
+    payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": "pip install x"}},
+               "workspacePaths": [str(f) for f in folders]}
+    assert _adapter.judge("antigravity", "PreToolUse", payload) == {"decision": "ask"}
+    assert calls == ["run_command"]
+    assert _adapter._KEPT is None       # nothing is kept from one step to the next
 
 
 def test_a_web_name_counts_on_antigravity_only(home):

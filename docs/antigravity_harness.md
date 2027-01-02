@@ -304,8 +304,12 @@ asked about. A shell line that goes into the secret's own folder first
 (`cd`) and names the file alone, a name that a program prints or a variable
 holds, a path with neither its folder nor its name written out
 (`$DIR/$FILE`, `*/*.py`), a secret read by a program the agent writes, and
-an install inside a script are not seen. Links are followed for the first
-thousand paths of a step. Keep a preset that asks before it runs a command or reads outside the
+an install inside a script are not seen. A part of a path counts as written
+out when its first letter is: `slack-tok*` is, `*token` and `?eys` are not.
+Links are followed for the first thousand paths of a step, the file a tool
+is given first. A step that carries more than murmurent can read in the
+time a check is given (about nine thousand paths that each could be a
+secret's or more, or over a thousand separate command texts) is asked about. Keep a preset that asks before it runs a command or reads outside the
 project. If one of the three checks cannot be run, the step is asked about.
 
 A connector's tool is read the same way, whether Antigravity sends it under
