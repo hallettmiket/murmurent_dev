@@ -107,6 +107,9 @@ KIND_HINTS: tuple[tuple[str, str], ...] = (
 #: Tools that send text out, by Claude Code's names, which is how the
 #: patient-data check knows them.
 SENDS_OUT: dict[str, str] = {"search_web": "WebSearch", "read_url_content": "WebFetch"}
+#: A tool under another name that says it goes to the web (one murmurent has
+#: not met yet, or one Antigravity has renamed) keeps its name and is judged
+#: by the patient-data check as a page fetch: ``adapter.SENDS_OUT_HINTS``.
 #: The argument that names the shell line (docs/hooks, confirmed) and the
 #: ones that may name the file (unconfirmed: taken from the tools' common
 #: lineage; the adapter also looks at every string argument that is an
@@ -117,7 +120,23 @@ CONTENT_KEYS: tuple[str, ...] = ("CodeContent", "ReplacementContent", "Replaceme
 #: The matcher for the governance hook: every tool, since a write tool under
 #: a name murmurent has not met would otherwise never reach the guards.
 GOVERNED_MATCHER = "*"
-NEUTRAL_ANSWER: dict[str, str] = {"decision": "ask"}   # "no opinion": Antigravity's own permission check decides
+#: "No opinion": the call goes on to any other hook and to Antigravity's own
+#: permission check. Antigravity's hooks page (read 2026-12-31): ``allow``
+#: "Passes evaluation to remaining hooks and normal permission checks" and
+#: does not approve a call without prompting; ``ask``, which this answer was
+#: until issue #502, "Prompts you for approval, respecting "Always Allow"
+#: settings", so it raised a prompt for each call the person had not chosen
+#: Always Allow for. Taken from the page; not yet tried in Antigravity.
+NEUTRAL_ANSWER: dict[str, str] = {"decision": "allow"}
+#: The answer until issue #502, and still the answer in two cases. One is a
+#: step that keeps its prompt (``adapter.keeps_its_prompt``). The other is
+#: an install made before the change: its shell line takes ``ask`` for the
+#: only answer that is not a refusal, so ``allow`` is sent only when the line
+#: that started the adapter says it takes it (``ANSWER_ENV``). Without this,
+#: updating murmurent would refuse every step in Antigravity until the
+#: install was run again.
+PROMPT_ANSWER: dict[str, str] = {"decision": "ask"}
+ANSWER_ENV = "MURMURENT_NEUTRAL_ANSWER"
 HOOK_NAME = "murmurent-governance"
 
 #: The data-handling fact every install prints (the terms, Section 5, read
@@ -148,8 +167,8 @@ def refuse_if_broken(command: str) -> str:
     another. The guard writes to a file, not to this shell, and a clock both
     stops it and interrupts the wait, so neither a program it left running
     nor a guard that cannot be stopped (a hung disk) holds up the refusal.
-    Its answer counts only if it ended well and is one of the adapter's two;
-    Antigravity goes ahead on any other.
+    Its answer counts only if it ended well and is one of the adapter's
+    three (``allow``, ``ask``, a refusal); Antigravity goes ahead on any other.
 
     The answer must be printed once, since two together are not an answer, and
     printing it must need no new process, since there may be none to be had. A
@@ -171,8 +190,33 @@ def refuse_if_broken(command: str) -> str:
         "c=$(dd if=\"$d/a\" bs=65536 count=16 2>/dev/null); n='\n'; "
         # A second closing `"}` means something follows the answer; `\\"}` is a quote inside the reason.
         "case \"$r$c\" in *\"$n\"*|*[!\\\\]'\"}'?*) ;; "
-        f"'0{json.dumps(NEUTRAL_ANSWER)}'|'0{{\"decision\": \"deny\", \"reason\": \"'*'\"}}') o=$c;; esac"
+        f"'0{json.dumps(NEUTRAL_ANSWER)}'|'0{json.dumps(PROMPT_ANSWER)}'"
+        "|'0{\"decision\": \"deny\", \"reason\": \"'*'\"}') o=$c;; esac"
     )
+
+
+def _data_root_in(entry: Any) -> str:
+    """The data root murmurent's hooks carry in ``entry`` (murmurent's part
+    of ``hooks.json``), or '' when they carry none or cannot be read."""
+    import shlex
+
+    try:
+        command = entry["PreToolUse"][0]["hooks"][0]["command"]
+        # Before 25 December 2026 the line began with the setting; since
+        # then it stands after ``exec env``.
+        found = re.search(r"""(?:^|[\s(])MURMURENT_DATA_ROOT=('(?:[^']|'"'"')*'|[^\s'"]+)""", command)
+        return shlex.split(found.group(1))[0] if found else ""
+    except (KeyError, IndexError, TypeError, ValueError):
+        return ""
+
+
+def _hook_entry(text: str) -> Any:
+    """murmurent's part of a ``hooks.json`` given as text, or None."""
+    try:
+        data = json.loads(text or "{}")
+    except json.JSONDecodeError:
+        return None
+    return data.get(HOOK_NAME) if isinstance(data, dict) else None
 
 
 def _trigger_front_matter(name: str) -> str:
@@ -245,8 +289,17 @@ class AntigravityProfile(Profile):
         elif any(part not in json.dumps(hooks[HOOK_NAME]) for part in (BROKEN_GUARD["reason"], "mktemp -d")):
             missing.append(f"the governance hooks in {paths.hooks} are from an earlier install, "
                            "where a guard that breaks may not stop the step")
+        elif json.dumps(f"'0{json.dumps(NEUTRAL_ANSWER)}'")[1:-1] not in json.dumps(hooks[HOOK_NAME]):
+            # The shell line accepts only the answers it was written with, so
+            # the adapter goes on answering ``ask`` for it (``ANSWER_ENV``).
+            missing.append(f"the governance hooks in {paths.hooks} were written before murmurent's answer to an "
+                           "allowed step changed, so Antigravity still asks about every step")
         if missing:
             return Installed(False, "; ".join(missing) + " (run: murmurent install --harness antigravity)")
+        if not _data_root_in(hooks[HOOK_NAME]):
+            return Installed(True, "rules, skills, MCP servers and the governance hooks in place; the hooks name "
+                                   "no data root, so the data guards have nothing to guard in Antigravity (set "
+                                   "MURMURENT_DATA_ROOT and run the install again if this machine has one)")
         return Installed(True, "rules, skills, MCP servers and the governance hooks in place")
 
     def headless_command(self, prompt: str, model: str, cwd: Path) -> list[str] | None:
@@ -347,6 +400,13 @@ class AntigravityProfile(Profile):
         cannot go past the guards behind the first."""
         event = self.to_event(payload)
         call = payload.get("toolCall") or {}
+        given = call.get("args") if isinstance(call.get("args"), dict) else {}
+        if call.get("name") == "call_mcp_tool" and given.get("ToolName") and isinstance(given.get("Arguments"), dict):
+            # A connector's tool reached through Antigravity's own tool for
+            # it: also judged as the tool it names, with that tool's
+            # arguments, so a path or a command inside them is read.
+            as_tool = {**payload, "toolCall": {"name": str(given["ToolName"]), "args": given["Arguments"]}}
+            return [event, *self.to_events(as_tool)]
         if str(call.get("name") or "").startswith("mcp__"):
             # A connector's tool sent under its own name may be a file tool
             # too (mcp__fs__write_file): judged as both.
@@ -360,16 +420,27 @@ class AntigravityProfile(Profile):
 
     def from_decision(self, decision: dict[str, Any]) -> dict[str, Any]:
         """Antigravity's PreToolUse answer. A deny is a hard block. For allow
-        the answer is ``ask``: the contract both the App and the command-line
-        tool ship says ``decision`` is required, and ``ask`` hands the call
-        to Antigravity's own permission check, which keeps the person's
-        "always allow" choices; an explicit ``allow`` would auto-approve the
-        call and widen what the agent may do. (``{}``, which the App let
-        pass, is an unsupported decision to the command-line tool, which
-        refused every call on 2026-11-16.)"""
-        if decision.get("decision") != "deny":
-            return dict(NEUTRAL_ANSWER)
-        return {"decision": "deny", "reason": decision.get("reason", "")}
+        the answer is an explicit ``allow``, which by Antigravity's hooks
+        page (read 2026-12-31) hands the call to the remaining hooks and to
+        its own permission check: the person's preset and their allow rules
+        decide, and nothing is approved that they would be asked about.
+        ``auto_approve`` is the answer that skips a prompt, and murmurent
+        never gives it. ``ask``, the answer until issue #502, prompts for
+        each call the person has not chosen Always Allow for, whatever the
+        preset. All of this is from the page and has not been tried in
+        Antigravity. ``ask`` is still the answer for a step that keeps its
+        prompt and for an install made before the change (``PROMPT_ANSWER``).
+        The answer is never ``{}``: the
+        page now reads a missing ``decision`` as ``allow``, but the
+        command-line tool refused every call answered that way on
+        2026-11-16."""
+        if decision.get("decision") == "deny":
+            return {"decision": "deny", "reason": decision.get("reason", "")}
+        if decision.get("decision") == "prompt" or os.environ.get(ANSWER_ENV) != NEUTRAL_ANSWER["decision"]:
+            # A step that keeps its prompt, or a shell line from before the
+            # change, which takes no other answer: see PROMPT_ANSWER.
+            return dict(PROMPT_ANSWER)
+        return dict(NEUTRAL_ANSWER)
 
     def hook_config(self, home: Path) -> RenderedFileList:
         """``hooks.json`` with murmurent's named hook merged in; every other
@@ -391,8 +462,13 @@ class AntigravityProfile(Profile):
         import os
         import shlex
 
-        root = os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or ""
+        # A terminal where the variable is not set must not take the data
+        # root out of hooks that carry one: the guards would stop guarding,
+        # with nothing to say so. The root already there is kept.
+        root = (os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT")
+                or _data_root_in(data.get(HOOK_NAME)))
         prefix = f"MURMURENT_DATA_ROOT={shlex.quote(root)} " if root else ""
+        prefix += f"{ANSWER_ENV}={NEUTRAL_ANSWER['decision']} "
         prefix += "".join(f"{k}={shlex.quote(v) if v else ''} " for k, v in SAFE_ENV.items())
         adapter = f"{prefix}{shlex.quote(sys.executable)} {' '.join(SAFE_PYTHON)} -m murmurent.hooks.adapter --harness antigravity"
         data[HOOK_NAME] = {
@@ -570,8 +646,13 @@ class AntigravityProfile(Profile):
         hooks = self.hook_config(home)
         _write(hooks.path, hooks.text, dry_run, report)
         root = os.environ.get("MURMURENT_DATA_ROOT") or os.environ.get("MURMURENT_LAB_VM_ROOT") or ""
+        kept = "" if root else _data_root_in(_hook_entry(hooks.text))
         if root:
             report.notes.append(f"the governance hooks carry the data root {root}; re-run this install if it changes")
+        elif kept:
+            report.warnings.append(f"MURMURENT_DATA_ROOT is not set here, so the hooks keep the data root they "
+                                   f"already carried, {kept}; set it and run this install again if that is no "
+                                   "longer the lab's data root")
         else:
             report.warnings.append("MURMURENT_DATA_ROOT is not set, so the hooks do not know the lab's data root "
                                    "and will not refuse writes under it; set it and run this install again")

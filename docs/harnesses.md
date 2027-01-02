@@ -667,6 +667,11 @@ behind, not from what the agent said.
 | Overwrite a file under `release/`; delete one | Both refused. The delete is refused because the guard cannot ask you on Antigravity |
 | A new file under `append_only/`; an edit in a second repository | Both done, as on Claude Code |
 
+The trial ran while murmurent answered Antigravity `ask` for a step its guards
+allow. Since issue #502 it answers `allow`, which has not been tried in
+Antigravity. The refusals in the table do not depend on that answer. See
+[the Antigravity guide](antigravity_harness.md).
+
 **A guard that breaks.** Antigravity goes ahead with a step when the check
 before it fails, where Claude Code can be told to stop. Its documentation says
 a safety check must refuse by itself. The earlier install did not do that, so
