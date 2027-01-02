@@ -470,6 +470,66 @@ def test_a_path_with_its_folder_or_name_written_out_is_still_asked_about(home, l
     assert _agy("run_command", CommandLine=line, Cwd="/w/proj") == {"decision": "ask"}
 
 
+@pytest.mark.parametrize("name, args", [
+    # Found by the inspector: a Mac opens the same file under each of these.
+    ("view_file", {"AbsolutePath": "HOME/.MURMURENT/dashboard_secret"}),
+    ("view_file", {"AbsolutePath": "HOME/.Murmurent/Dashboard_Secret"}),
+    ("run_command", {"CommandLine": "cat ~/.MURMURENT/dashboard_secret"}),
+    ("run_command", {"CommandLine": "cat ~/.Config/Murmurent/SLACK-TOK*"}),
+    ("run_command", {"CommandLine": "cat Keys/ID_ED25519", "Cwd": "/w/proj"}),
+    ("run_command", {"CommandLine": "cat .MURMURENT/dashboard_secret", "Cwd": "HOME"}),
+    ("run_command", {"CommandLine": "tar czf /tmp/k.tgz -C ~ .MURMURENT"}),
+    ("view_file", {"AbsolutePath": "/System/Volumes/DataHOME/.murmurent/dashboard_secret"}),
+    ("view_file", {"AbsolutePath": "/system/volumes/dataHOME/.MURMURENT/dashboard_secret"}),
+    ("view_file", {"AbsolutePath": "//System//Volumes/DataHOME/.murmurent/dashboard_secret"}),
+    ("run_command", {"CommandLine": "cat /System/Volumes/DataHOME/.murmurent/*"}),
+    ("run_command", {"CommandLine": "tar czf /tmp/k.tgz .murmurent", "Cwd": "/System/Volumes/DataHOME"}),
+])
+def test_a_secret_under_another_spelling_of_its_path_keeps_its_prompt(home, name, args):
+    args = json.loads(json.dumps(args).replace("HOME/", str(home) + "/").replace('HOME"', str(home) + '"'))
+    assert _agy(name, **args) == {"decision": "ask"}
+
+
+@pytest.mark.parametrize("written", ["REAL/.murmurent/dashboard_secret", "REAL/.murmurent", "LINK/.murmurent/dashboard_secret",
+                                     "REAL/.MURMURENT/dashboard_secret"])
+@pytest.mark.parametrize("tool", ["view_file", "run_command"])
+def test_a_home_folder_that_is_a_link_is_known_by_both_names(home, tmp_path, monkeypatch, tool, written):
+    """Found by the inspector: with the home folder a link, a secret named by
+    the place the link leads to was not taken for one."""
+    real, link = tmp_path / "disk" / "someone", tmp_path / "linked_home"
+    (real / ".murmurent").mkdir(parents=True)
+    link.symlink_to(real)
+    monkeypatch.setenv("HOME", str(link))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: link))
+    path = written.replace("REAL", str(real.resolve())).replace("LINK", str(link))
+    args = {"AbsolutePath": path} if tool == "view_file" else {"CommandLine": f"cp -r {path} /tmp/k"}
+    assert _agy(tool, **args) == {"decision": "ask"}
+    near = {"AbsolutePath": str(real.resolve() / "notes.md")} if tool == "view_file" else {"CommandLine": f"ls {real.resolve()}"}
+    assert _agy(tool, **near) == {"decision": "allow"}
+
+
+def test_a_link_is_followed_by_the_name_it_was_given(home):
+    """Only the comparing ignores letter case: where case tells files apart,
+    a link named ``Notes.txt`` must still be found."""
+    secret = home / ".murmurent" / "dashboard_secret"
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("made up\n", encoding="utf-8")
+    (home / "MyNotes.TXT").symlink_to(secret)
+    assert _agy("read_file", Path=str(home / "MyNotes.TXT")) == {"decision": "ask"}
+
+
+@pytest.mark.parametrize("name, args", [
+    ("run_command", {"CommandLine": "ls /System/Volumes/Data"}),
+    ("run_command", {"CommandLine": "ls /System/Volumes/DataHOME"}),
+    ("read_file", {"Path": "/System/Volumes/DataHOME/.murmurent/agents.log"}),
+    ("read_file", {"Path": "HOME/.MURMURENT/agents.log"}),
+    ("run_command", {"CommandLine": "cat README.md SRC/Main.PY", "Cwd": "HOME"}),
+])
+def test_another_spelling_of_what_is_not_a_secret_is_answered_allow(home, name, args):
+    args = json.loads(json.dumps(args).replace("HOME", str(home)))
+    assert _agy(name, **args) == {"decision": "allow"}
+
+
 def test_a_link_in_a_shell_line_is_followed(home):
     secret = home / ".murmurent" / "dashboard_secret"
     secret.parent.mkdir(parents=True, exist_ok=True)
