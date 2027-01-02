@@ -154,6 +154,17 @@ _WORD_ENDS = re.compile(r"[\s;|&<>()=,:]+")
 _OPEN_RE = re.compile(r"[*?\[{$]")
 #: How many paths of one step have their links followed.
 LINKS_FOLLOWED = 1000
+#: How many paths of one step are compared with the secret places part by
+#: part (most are set aside before that), and how many command texts of one
+#: step are read for an install. A step with more is asked about: each
+#: comparison takes a few hundredths of a millisecond, and a hook is given
+#: twenty seconds.
+COMPARED_MOST = 10_000
+COMMANDS_MOST = 1_000
+
+
+class _TooMany(Exception):
+    """The step carries more than can be judged in the time a hook is given."""
 _QUOTES = {ord(c): None for c in "'\"\\`"}
 
 
@@ -180,7 +191,34 @@ def _parts(path: str) -> list[str]:
     return [p for p in path.split("/") if p not in ("", ".")]
 
 
-def _secret_shapes() -> list[tuple[list[str], int]]:
+def _written(parts: list[str]) -> tuple[frozenset[str], tuple[str, ...]]:
+    """The parts as two groups: those written out, and those with a ``*``."""
+    return frozenset(p for p in parts if "*" not in p), tuple({p for p in parts if "*" in p})
+
+
+class _Shapes(list):
+    """The secret places, each as the parts of its path with how many parts
+    of a folder above it are too few to count (see :func:`_secret_shapes`).
+
+    It also holds what the places have written at each depth, from the top
+    and from the end, so that a path with a part no place has there is set
+    aside at once: a step may carry hundreds of thousands of paths."""
+
+    def __init__(self, shapes: list[tuple[list[str], int]]) -> None:
+        super().__init__(shapes)
+        depth = max((len(parts) for parts, _ in shapes), default=0)
+        self.at = [_written([parts[i] for parts, _ in shapes if i < len(parts)]) for i in range(depth)]
+        # A place that leaves its folder open is compared by three parts
+        # from the end (``groups/*/slack-token``), the others by two.
+        self.three = [(parts, floor) for parts, floor in shapes if len(parts) >= 3 and parts[-2] == "*"]
+        self.two = [(parts, floor) for parts, floor in shapes if (parts, floor) not in self.three and len(parts) >= 2]
+        self.ends = [(last, group, [_written([parts[-k] for parts, _ in group]) for k in range(1, last + 1)])
+                     for last, group in ((2, self.two), (3, self.three))]
+        #: How many paths have been compared part by part so far.
+        self.compared = 0
+
+
+def _secret_shapes() -> _Shapes:
     """Each secret place as the parts of its path, with how many parts of a
     folder above it are too few to count: the home folder and what is above
     it, or, for a place outside the home folder, all but the two folders
@@ -208,7 +246,7 @@ def _secret_shapes() -> list[tuple[list[str], int]]:
             continue
         by_home = homes[-1] + _parts(_spelled(os.path.relpath(folder, home)))
         shapes.append((parts, len(homes[-1]) if above == by_home else max(len(above) - 1, 1)))
-    return shapes
+    return _Shapes(shapes)
 
 
 def _open(word: str) -> bool:
@@ -221,6 +259,14 @@ def _starts_fixed(word: str) -> bool:
     return bool(word) and word[0] not in _OPEN
 
 
+def _fits(word: str, written: tuple[frozenset[str], tuple[str, ...]]) -> bool:
+    """Could ``word`` be one of the parts the places have at some depth?"""
+    fixed, opens = written
+    if not _open(word):
+        return word in fixed or any(fnmatch.fnmatchcase(word, p) for p in opens)
+    return not _starts_fixed(word) or any(_could_be(word, p) for p in (*fixed, *opens))
+
+
 def _is_a_secret(path: str, shapes: list[tuple[list[str], int]], whole: bool) -> bool:
     """Does ``path`` name a secret, or a folder that holds one? ``whole``
     says the path is known from the top; one that is not is compared by its
@@ -230,16 +276,25 @@ def _is_a_secret(path: str, shapes: list[tuple[list[str], int]], whole: bool) ->
 
     A path with nothing written out where it matters is not taken for a
     secret: ``$DIR/$FILE`` and ``*/*.py`` could name one, and could name
-    any other file."""
+    any other file. Nor is a name written where a place leaves its folder
+    open (``~/*/*/README.md`` beside ``cores/*/``): it fits any folder."""
+    if not isinstance(shapes, _Shapes):
+        shapes = _Shapes(shapes)
     given = _parts(_spelled(path))
-    for parts, floor in shapes:
-        if whole:
-            if (floor < len(given) <= len(parts) and all(map(_could_be, given, parts))
-                    and any(map(_starts_fixed, given[floor:]))):
-                return True
-        else:
-            last = 3 if len(parts) >= 3 and parts[-2] == "*" else 2
-            if len(given) >= last <= len(parts) and all(map(_could_be, given[-last:], parts[-last:])) and (
+    if whole:
+        if len(given) > len(shapes.at) or not all(map(_fits, given, shapes.at)):
+            return False
+        shapes.compared += 1
+        return any(floor < len(given) <= len(parts) and all(map(_could_be, given, parts))
+                   and any(_starts_fixed(g) and p != "*" for g, p in zip(given[floor:], parts[floor:]))
+                   for parts, floor in shapes)
+    for last, group, ends in shapes.ends:
+        # The folder first: it is mostly written out, and so quick to set aside.
+        if len(given) < last or not all(_fits(given[-k], ends[k - 1]) for k in range(last, 0, -1)):
+            continue
+        shapes.compared += 1
+        for parts, _ in group:
+            if all(map(_could_be, given[-last:], parts[-last:])) and (
                     _starts_fixed(given[-1])
                     or any(not _open(g) and "*" not in p for g, p in zip(given[-last:-1], parts[-last:-1]))):
                 return True
@@ -349,10 +404,19 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
             bases[word] = leads(word)
     bases = {base: found for base, found in bases.items() if found[0] or found[1]}
 
+    # The file a tool is given comes first, then the other paths written in
+    # full, then the rest: links are followed for the first of them only,
+    # and the order is the same on every run.
+    def rank(text: str) -> tuple[bool, bool, bool, str]:
+        return (text != event.path.strip(), not (os.path.isabs(text) or text.startswith(("~", "$HOME", "${HOME}"))),
+                "/" not in text, text)
+
     followed = 0
-    for written in (*given, *typed):
+    for written in (*sorted(given, key=rank), *sorted(typed, key=rank)):
         if not written or len(written) > 4096:
             continue
+        if shapes.compared > COMPARED_MOST:
+            raise _TooMany
         word = written
         for short in ("~", "$HOME", "${HOME}"):
             if word == short or word.startswith(short + "/"):
@@ -398,20 +462,45 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
     return False
 
 
+#: The answers of :func:`keeps_its_prompt` while one step is judged in each
+#: of its folders (None outside that: nothing is kept between steps).
+_KEPT: dict[str, str] | None = None
+
+
 def keeps_its_prompt(event: _hp.ToolEvent) -> str:
     """Why the person should see this step before it runs, or '' when
-    murmurent has no such reason. A check that fails counts as a reason."""
+    murmurent has no such reason. A check that fails counts as a reason.
+    The answer does not depend on the folder the hook is in, so it is
+    worked out once for a step, however many folders the step names."""
+    if _KEPT is None:
+        return _why_kept(event)
+    try:
+        seen = json.dumps([event.tool, event.tool_name, event.cwd, event.command, event.path,
+                           event.raw.get("tool_input")], sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        return _why_kept(event)
+    if seen not in _KEPT:
+        _KEPT[seen] = _why_kept(event)
+    return _KEPT[seen]
+
+
+def _why_kept(event: _hp.ToolEvent) -> str:
     call = event.as_claude_call()
     try:
         if _names_a_secret(event):
             return "it names a file murmurent keeps a secret in"
+    except _TooMany:
+        return "it names more paths than murmurent can compare with its secrets in the time a check is given"
     except Exception as exc:  # noqa: BLE001
         _debug(f"secret places raised {exc!r}")
         return "murmurent could not tell whether it names one of its secrets"
     try:
         from . import install_guard
 
-        for line in _command_lines(event):
+        lines = _command_lines(event)
+        if len(lines) > COMMANDS_MOST:
+            return "it carries more command texts than murmurent can read for an install in the time a check is given"
+        for line in lines:
             found, all_read = install_guard.installs(line)
             if found or not all_read:
                 return "it installs a Python package, which murmurent checks only in Claude Code"
@@ -612,8 +701,10 @@ def judge(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, A
     patient-data check asks which project it is in: a refusal in one refuses."""
     if event_name != "PreToolUse":
         return handle(harness, event_name, payload)
+    global _KEPT
     here = os.getcwd()
     _ANSWERED.clear()
+    _KEPT = {}
     try:
         for folder in _folders(payload):
             os.chdir(folder)
@@ -623,6 +714,7 @@ def judge(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, A
         return answer
     finally:
         _ANSWERED.clear()
+        _KEPT = None
         os.chdir(here)
 
 
