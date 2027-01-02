@@ -281,7 +281,9 @@ murmurent still answers `ask`, and you see the step before it runs:
   of `~/.murmurent` is asked about, and so is listing it. Letter case does
   not matter (`~/.MURMURENT` is the same folder on a Mac), nor whether a Mac
   path begins with `/System/Volumes/Data`, and a home folder that is a link
-  is known by both its names;
+  is known by both its names. Where another folder is the link (`~/.config`
+  kept in `~/repos/dotfiles`, say), the secret's own folder is known at both
+  places, and the folders above it at the second place are not asked about;
 - a shell line that installs a Python package, as far as the check on
   Claude Code knows one: `pip install`, `uv add`, `uv pip install`,
   `uv tool install` and `pipx install`. The package is not looked up, as it

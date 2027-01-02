@@ -117,14 +117,10 @@ NO_TOOL = {"decision": "deny", "reason": "murmurent could not read which tool th
 
 def _secret_patterns() -> list[str]:
     """The path of each place murmurent keeps a secret on this machine, a
-    ``*`` standing for part of a name. Where the folder is reached through a
-    link (a home folder that is one, say), the place it leads to is listed as
-    well, since a step may name either."""
+    ``*`` standing for part of a name."""
     from ..core.harness_claude_code import _secret_places
 
-    places = _secret_places()
-    return list(dict.fromkeys([str(folder / pattern) for folder, pattern in places]
-                              + [os.path.join(os.path.realpath(folder), pattern) for folder, pattern in places]))
+    return [str(folder / pattern) for folder, pattern in _secret_places()]
 
 
 #: macOS's second name for the disk the home folders are on. It is not a
@@ -140,9 +136,13 @@ def _spelled(path: str) -> str:
     letter case does tell two files apart, the person is asked about a file
     that only looks like a secret, which is the safe direction. For comparing
     only: a file is opened, or a link followed, by the path as it was given."""
-    if not path.isascii():
-        path = unicodedata.normalize("NFC", path)
-    path = path.casefold()
+    if path.isascii():
+        path = path.lower()
+    else:
+        # Accents apart from their letters, so that a wildcard may stand for
+        # an accent alone (``Jose*`` for a name stored that way); once more
+        # after the case is folded, which can join or reorder them.
+        path = unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
     found = _MAC_DATA.match(path)
     return (path[found.end():] or "/") if found else path
 
@@ -184,15 +184,30 @@ def _secret_shapes() -> list[tuple[list[str], int]]:
     """Each secret place as the parts of its path, with how many parts of a
     folder above it are too few to count: the home folder and what is above
     it, or, for a place outside the home folder, all but the two folders
-    nearest the file."""
+    nearest the file.
+
+    Where a secret's folder is reached through a link, the place it leads to
+    is listed as well, since a step may name either. When the home folder is
+    the link, the folders below it count as they do by its own name. When
+    another folder is (``~/.config`` kept in ``~/repos/dotfiles``, say), only
+    the secret's own folder and what is in it count at that second place, so
+    that a step on ``~/repos`` is not asked about."""
+    from ..core.harness_claude_code import _secret_places
+
     home = str(Path.home())
     homes = [_parts(_spelled(h)) for h in dict.fromkeys((home, os.path.realpath(home)))]
     shapes = []
     for pattern in _secret_patterns():
         parts = _parts(_spelled(pattern))
         floor = next((len(h) for h in homes if parts[:len(h)] == h), max(len(parts) - 3, 1))
-        if (parts, floor) not in shapes:
-            shapes.append((parts, floor))
+        shapes.append((parts, floor))
+    for folder, pattern in _secret_places():
+        real = os.path.realpath(folder)
+        parts, above = _parts(_spelled(os.path.join(real, pattern))), _parts(_spelled(real))
+        if any(parts == known for known, _ in shapes):
+            continue
+        by_home = homes[-1] + _parts(_spelled(os.path.relpath(folder, home)))
+        shapes.append((parts, len(homes[-1]) if above == by_home else max(len(above) - 1, 1)))
     return shapes
 
 
@@ -330,7 +345,7 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
     for word in typed:
         if word in ("~", "$HOME", "${HOME}"):
             word = home
-        if _spelled(word) in tops and word not in bases:
+        if len(word) <= 4096 and word not in bases and _spelled(word) in tops:
             bases[word] = leads(word)
     bases = {base: found for base, found in bases.items() if found[0] or found[1]}
 
