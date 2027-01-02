@@ -425,7 +425,11 @@ case cannot pass or fail because of how your computer is set up. What a member's
 session would load from the commons is passed in instead: every agent file of
 the checkout (with `--agents`, keeping each file's model and effort level, so an
 agent can still call the lawyer) and the commons rules (`rules/*.md`, never `rules/local`). The
-file tools work only inside the case's throwaway folder. Every shell command
+file tools work only inside the case's project folder and the few throwaway
+folders beside it that the case needs (the copy of the commons, the data root,
+the homes, the empty vault and lab records). Their common parent is not one of
+them: given the parent, an agent sometimes worked from there, and its report
+under `./outputs` landed outside the project. Every shell command
 runs in Claude Code's sandbox, which the operating system enforces, so even a
 Python script cannot read your repositories (which hold the cases' own grading),
 murmurent's records (earlier replies and grades), Claude Code's records, your
@@ -437,6 +441,20 @@ private copy of the checkout's own code, so the case tests that code. That comma
 (`docs/...`) through the links in `~/.claude/agents`, which a case cannot read,
 each case gets a copy of the commons' `agents/`, `docs/` and `rules/` and is
 told where it is.
+
+**A file written beside the project folder is recorded.** If an agent still
+writes outside its project folder but inside the case's throwaway folder, the
+record lists the file under `created` with `../` in front of its name, and the
+grading session sees what is in it. It counts as a new file for
+`no_new_files`, and it does not satisfy `files_created`, which asks for a file
+in the project; the failure then says where the file was written. A file the
+agent adds, changes or deletes in its copy of the commons is listed the same
+way. Not listed: the throwaway data root, homes, vault, lab records and
+institution pack, because the `murmurent` command writes there itself; the
+case's own copy of murmurent's code and its stand-in programs; and a file that
+carries a name of the harness's own (under `.claude/` or `.opencode/`, or a
+session log). A folder the agent shut is opened again first, and one that
+cannot be opened makes the case an ERROR.
 
 **Nor the session you started it from.** A Claude Code session gives the
 programs it starts some variables of its own: its id, the address its helpers

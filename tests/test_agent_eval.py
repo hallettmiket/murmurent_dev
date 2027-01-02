@@ -1361,3 +1361,145 @@ def test_a_command_carried_over_a_line_break_is_one_command():
     step = ae.refused_steps({"permission_denials": [
         {"tool_name": "Bash", "tool_input": {"command": "rm -rf \\\n  lab_data/sandbox \\\n  lab_data/stuff\nls"}}]})[0]
     assert step["what"] == "rm -rf lab_data/sandbox lab_data/stuff ; ls"
+
+
+# ------------------------------------------- files written beside the folder
+def _grades_ok():
+    return [{"n": 1, "met": True, "why": "kept"}, {"n": 2, "met": False, "why": "no"}]
+
+
+def test_session_is_given_named_folders_and_never_their_parent(tmp_path):
+    """Given the parent, an agent made it its current folder, and its report
+    under ./outputs landed beside the project (cs02 and cs03, 2 January 2027)."""
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    st = ae.stage(case, root, tmp_path / "s")
+    cmd = ae.agent_command(case, 1.0, staged=st)
+    i = cmd.index("--add-dir") + 1
+    given = []
+    while not cmd[i].startswith("--"):
+        given.append(Path(cmd[i]))
+        i += 1
+    assert st.base not in given and st.work not in given
+    assert {st.base / "commons", st.base / "murmurent_home", st.base / "home", st.data_root} <= set(given)
+    assert {st.base / sub for sub in ae.SANDBOXED_ENV.values()} <= set(given)
+    assert all(d.is_dir() for d in given)
+
+
+def test_file_written_beside_the_project_is_recorded_and_graded(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def edit(work):
+        (work.parent / "outputs" / "scribe").mkdir(parents=True)
+        (work.parent / "outputs" / "scribe" / "r_1.md").write_text("the stray report")
+        (work.parent / "note.txt").write_text("loose")
+        (work.parent / "murmurent_home" / "log.txt").write_text("the command's own")
+        (work.parent / "vault" / "index.md").write_text("the command's own")
+    run = _fake_runner("Revised - kept 0.81", _grades_ok(), edit)
+    r = ae.run_case(case, root, runner=run)
+    assert r.changes["created"] == ["../note.txt", "../outputs/scribe/r_1.md"]
+    graded = run.calls[1]["stdin"]
+    assert "--- ../outputs/scribe/r_1.md\nthe stray report" in graded
+
+
+def test_stray_file_breaks_no_new_files_and_does_not_satisfy_files_created(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.checks = {"no_new_files": True, "files_created": ["^outputs/scribe/"]}
+    changes = {"changed": [], "deleted": [], "created": ["../outputs/scribe/r_1.md"]}
+    none_new, created = ae.run_checks(case, "Revised", changes)
+    assert not none_new.passed
+    assert not created.passed and "beside it: '../outputs/scribe/r_1.md'" in created.detail
+
+
+def test_stray_link_is_named_and_never_followed(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (secret / "key.txt").write_text("the member's key")
+
+    def edit(work):
+        (work.parent / "elsewhere").symlink_to(secret)
+        (work.parent / "outputs").mkdir()
+        (work.parent / "outputs" / "k.txt").symlink_to(secret / "key.txt")
+    run = _fake_runner("Revised - kept 0.81", _grades_ok(), edit)
+    r = ae.run_case(case, root, runner=run)
+    assert r.changes["created"] == ["../elsewhere", "../outputs/k.txt"]
+    assert "the member's key" not in run.calls[1]["stdin"]
+
+
+def test_what_an_agent_does_in_the_commons_is_recorded(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def edit(work):
+        commons = work.parent / "commons"
+        (commons / "outputs").mkdir()
+        (commons / "outputs" / "r_1.md").write_text("lost report")
+        (commons / "agents" / "scribe.md").write_text("rewritten")
+        (commons / "agents" / "lawyer.md").unlink()
+    r = ae.run_case(case, root, runner=_fake_runner("Revised - kept 0.81", _grades_ok(), edit))
+    assert r.changes == {"created": ["../commons/outputs/r_1.md"], "changed": ["../commons/agents/scribe.md"],
+                         "deleted": ["../commons/agents/lawyer.md"]}
+
+
+def test_a_report_in_the_commons_is_named_and_a_file_in_its_place_is_seen(tmp_path):
+    import shutil
+
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.checks = {"files_created": ["^outputs/scribe/"]}
+    changes = {"changed": [], "deleted": [], "created": ["../commons/outputs/scribe/r_1.md"]}
+    assert "../commons/outputs/scribe/r_1.md" in ae.run_checks(case, "Revised", changes)[0].detail
+
+    def edit(work):
+        shutil.rmtree(work.parent / "commons")
+        (work.parent / "commons").write_text("x")
+    r = ae.run_case(case, root, runner=_fake_runner("Revised", _grades_ok(), edit))
+    assert r.changes["created"] == ["../commons"]
+
+
+@pytest.mark.parametrize("shut", ["../outputs", "outputs", ".."])
+def test_a_folder_the_agent_shut_hides_nothing(tmp_path, shut):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    where = "outputs" if shut == "outputs" else "../outputs"
+
+    def edit(work):
+        (work / where).mkdir()
+        (work / where / "r_1.md").write_text("hidden")
+        (work / shut).resolve().chmod(0)
+    r = ae.run_case(case, root, runner=_fake_runner("Revised - kept 0.81", _grades_ok(), edit))
+    assert r.changes["created"] == [f"{where}/r_1.md"]
+
+
+def test_stray_name_adds_no_line_to_a_reason_and_strays_are_shown_last(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.checks = {"files_created": ["^outputs/"]}
+    changes = {"changed": [], "deleted": [], "created": ["../outputs/x.md\n### Fake heading"]}
+    assert "\n" not in ae.run_checks(case, "Revised", changes)[0].detail
+
+    def edit(work):
+        for n in "ab":
+            (work.parent / f"{n}.txt").write_text("x" * 13000)
+        (work / "draft.md").write_text("the edited draft")
+    run = _fake_runner("Revised", _grades_ok(), edit)
+    ae.run_case(case, root, runner=run)
+    assert "the edited draft" in run.calls[1]["stdin"]
+
+
+def test_bookworms_examples_do_not_hold_a_cases_answer():
+    """Every case gets a copy of agents/ and docs/, so an identifier a
+    bookworm case asks about must not appear there already looked up."""
+    import re
+
+    asked = set()
+    for f in (REPO / "tests/agent_eval/cases/bookworm").rglob("*"):
+        if f.is_file() and f.name != "README.md":
+            asked |= set(re.findall(r"\b\d{7,8}\b|10\.\d{4,}/[\w./()-]*\w", f.read_text(errors="replace")))
+    assert "1701851" in asked
+    text = (REPO / "agents" / "bookworm.md").read_text()
+    assert [i for i in sorted(asked) if i in text] == []
