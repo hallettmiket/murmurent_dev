@@ -192,7 +192,7 @@ chapter, then checks what only a thesis has:
 |---|---|
 | not exactly one introduction and one conclusion, or nothing between them | an introduction that is not first, a conclusion that is not last |
 | a missing abstract, lay summary or GenAI statement (SGPS requires all three) | a paper chapter with no bridge (SGPS asks for connecting text) |
-| a lay summary or abstract over 350 words | an empty front-matter file |
+| a lay summary over 350 words, or an abstract over 350 (150 for a master's thesis) | an empty front-matter file |
 | a published paper with no `permission:` file | |
 | a co-authored article with no co-authorship statement | |
 | a `protected` paper in a thesis that is not `protected` | |

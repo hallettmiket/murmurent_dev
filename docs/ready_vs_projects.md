@@ -33,15 +33,19 @@ wrong, and this section exists because that error survived several rewrites.
 
 What readiness does buy, all of it keyed on that marker file:
 
-1. **The PHI check runs.** `hooks/phi_check.py` inspects outbound tool calls
+1. **The PHI check can run.** In a ready folder whose project is `protected`,
+   `hooks/phi_check.py` inspects outbound tool calls
    (`WebFetch`, `WebSearch`, `Bash`) for patient identifiers (health-card and
    medical-record numbers, SINs, a name adjacent to a date of birth) and
-   refuses a call that carries one. It also blanks those numbers in what a
+   refuses a call that carries one. In a `standard` or `restricted` project it
+   lets them through. The tier is the one in the project's record: see
+   [A folder holds patient data](install_special_cases.md#a-folder-holds-patient-data). It also blanks those numbers in what a
    tool returns, before the model reads them (see "What a tool returns"
    below). It resolves the project by walking up for the marker
    (`core.repo.find_project_repo`) and returns early when there is none: *"not
    inside a project repo → no PHI context to guard"*. In a folder that is not
-   ready, **the check does nothing**. This is the reason to make a folder
+   ready, **the check does nothing**, apart from the one rule on protected data
+   folders described next. This is the reason to make a folder
    ready, and the only one that can cost you something real.
 
    In a project whose sensitivity is `protected`, it also looks at every
@@ -183,7 +187,9 @@ What readiness does buy, all of it keyed on that marker file:
 4. **The repo can declare itself protected.** `sensitivity: protected` in the
    marker (or `clinical`, the former name) makes `core.personal_audit` treat it
    as holding patient data
-   regardless of what the project registry says.
+   regardless of what the project registry says. That is all it does: the line
+   does **not** turn on the patient-data check, which goes by the project's
+   record (see [A folder holds patient data](install_special_cases.md#a-folder-holds-patient-data)).
 5. **It appears as ready** in `murmurent repo list` and the dashboard's Repos
    panel.
 

@@ -5,6 +5,16 @@ tags: [murmurent, design]
 
 # Murmurent: Group-Level Design
 
+!!! warning "A design, partly built"
+    This is the design of May 2026, and parts of it were never built. Not built
+    today: preference profiles and their vocabulary, `murmurent onboard` and the
+    onboarding profiles, the `role`, `squad`, `discuss`, `teach`, `freeze`,
+    `compliance`, `audit`, `secret rotate` and `breach` commands, releasing,
+    pausing or ending a project by command, `sensitivity-policy.yaml`, and the
+    automatic checks on a pull request. The [CLI manual](cli_manual.md) marks each
+    command that is not built. For what works now, start with
+    [Projects within a lab](project_intra.md) and [Install & setup](setup.md).
+
 ## Repos used by a group
 
 These are the same three classes of repository introduced in
@@ -222,7 +232,7 @@ Each member works on branches named `member/<github-handle>/<topic>` in the proj
 - `murmurent push <project>` → push the current branch as a personal branch. Direct push, no review.
 - `murmurent push <project> --finalize` → open a PR from the personal branch to `main`. Bot and human reviews per the path rules.
 
-The CLI inspects the diff and, if any changed path requires PR, refuses direct push and offers to open one instead.
+`murmurent push` commits and pushes your personal branch. It does not check which paths changed; the rules below hold only where the repository's branch protection on GitHub is set up to enforce them.
 
 ### Branch protection rules
 
@@ -702,18 +712,18 @@ data_residency: ca
 
 For `sensitivity: protected`:
 
-- **No data in repo**: notebook frontmatter's `immutable_data:` and `append_only_data:` paths point only to lab VM locations. Checksums also stay on the VM, not in the repo. A pre-commit hook refuses commits that introduce data files into a protected repo.
+- **No data in repo**: notebook frontmatter's `immutable_data:` and `append_only_data:` paths point only to lab VM locations. Checksums also stay on the VM, not in the repo. No hook in the project repo enforces this: members keep to it, and `/murmurent-push` refuses governed data and large files.
 - **Per-project encrypted volume** on lab VM. Mounted only while the project is active; unmounted on session end.
-- **PHI pattern detection** extends the secret-leak hook with patterns: OHIP (10-digit + 2-letter version code), MRN-style identifiers, SIN, DOB-near-name proximity. Outbound calls (WebFetch, mcp__slack, Anthropic API) refuse to send any prompt or argument matching these patterns.
+- **PHI pattern detection** looks for health-card numbers, record numbers, social insurance numbers, and a name beside a date of birth. The check refuses a tool call that would send one out (a web search, a fetch, a connector, an upload) and blanks identifiers in what tools return. It does **not** read the text you type in a prompt, only files attached to it, so a typed identifier does reach the model. See [what readiness turns on](ready_vs_projects.md).
 - **Member certifications**: each protected-project member holds current TCPS 2 (CORE-2022) certification, recorded in `lab-mgmt-repo/members/<handle>.md` with expiry date. Auto-revocation on expiry.
 - **REB-bounded access**: when the REB approval expires or amends, member access auto-pauses pending re-approval.
-- **`murmurent breach <project> --description <text>`**: opens an incident in the lab-management repo, notifies PI immediately, starts the PHIPA 24-hour clock, drafts the IPC notification.
+- **`murmurent breach <project> --description <text>`**: **not built yet**: the command does nothing. If patient data may have been exposed, tell your PI and your institution's privacy office directly. The plan is for it to open an incident, notify the PI and draft the notification.
 
 ### Honest flag: LLM API and PHI
 
 Sending any PHI-containing prompt to the Claude API itself violates PHIPA unless on Anthropic Enterprise with a BAA-equivalent and verified Canadian residency. Three options, usually combined:
 
-- **De-identify aggressively** before any prompt; hooks enforce by refusing prompts matching PHI patterns.
+- **De-identify aggressively** before any prompt. This is up to you: no hook reads the text you type.
 - **Anthropic Enterprise tier with BAA / equivalent**, with verified residency.
 - **Keep data-touching analyses outside CC**: CC handles methods, code, deliberations, and writing; the actual PHI-touching analysis runs locally on the lab VM without LLM mediation.
 
@@ -734,12 +744,12 @@ The required-vs-elected distinction is enforced: a member cannot opt out of a co
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent project sensitivity <project> [--set <tier>]` | Read or change a project's sensitivity tier | PI (raising tier always allowed; lowering requires PR + audit) |
-| `murmurent compliance status [--project <p>]` | Show your compliance state | Member |
-| `murmurent compliance certify <cert-name> --expires <date>` | Record a certification (e.g. TCPS 2) | Member; verified by PI |
-| `murmurent audit verify <repo>` | Walk the audit chain, verify signatures and hash chain | Anyone with repo access |
-| `murmurent secret rotate <scope> <name>` | Rotate and re-encrypt a secret | Scope-appropriate authority |
-| `murmurent breach <project> --description <text>` | Open a breach incident; start PHIPA clock | Any project member |
+| `murmurent project sensitivity <project> [--set <tier>]` | Read or change the tier in an older project's `CHARTER.md`. The patient-data check reads the project's record instead: see [A folder holds patient data](install_special_cases.md#a-folder-holds-patient-data) | PI |
+| `murmurent compliance status [--project <p>]` | **Not built yet.** Show your compliance state | Member |
+| `murmurent compliance certify <cert-name> --expires <date>` | **Not built yet.** Record a certification (e.g. TCPS 2) | Member; verified by PI |
+| `murmurent audit verify <repo>` | **Not built yet.** Walk the audit chain, verify signatures and hash chain | Anyone with repo access |
+| `murmurent secret rotate <scope> <name>` | **Not built yet.** Rotate and re-encrypt a secret (for a centre's shared secrets, [`murmurent keyring rotate-secret`](keyring.md) works) | Scope-appropriate authority |
+| `murmurent breach <project> --description <text>` | **Not built yet.** Open a breach incident; start PHIPA clock | Any project member |
 
 ## Glossary
 

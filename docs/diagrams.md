@@ -51,8 +51,8 @@ graph LR
     subgraph GH["GitHub"]
         WR["murmurent repo<br/>(agent registry,<br/>projects)"]
         LMR["lab-management repo<br/>(roles, inventory,<br/>members, audit, dashboards)"]
-        PR1["project repo: brca_imaging<br/>(CHARTER, MEMBERS,<br/>exp/, src/, findings/)"]
-        PR2["project repo: bbb_perm<br/>(CHARTER, MEMBERS,<br/>exp/, src/, findings/)"]
+        PR1["project repo: brca_imaging<br/>(.murmurent.yaml,<br/>exp/, src/, findings/)"]
+        PR2["project repo: bbb_perm<br/>(.murmurent.yaml,<br/>exp/, src/, findings/)"]
     end
     subgraph LV["Lab VM (/data/lab_vm/)"]
         RAW["immutable/<br/>(read-only,<br/>per-project)"]
@@ -73,28 +73,22 @@ graph LR
 
 ## 3. Push mechanics
 
-Member commits land on a personal branch; `--finalize` opens a PR; bots review per path; merge fires auto-publish hooks.
+Member commits land on a personal branch; `--finalize` opens a pull request; people review and merge it. A project made with `murmurent project new` posts one placeholder comment for the adversary on each pull request; no agent reviews there by itself, and nothing is published or re-checked by the merge.
 
 ```mermaid
 sequenceDiagram
     participant M as Member CC
     participant PB as Personal branch<br/>(member/<handle>/<topic>)
     participant Main as main
-    participant Bots as Bots (Actions)
+    participant Bot as GitHub Action
     participant Reviewer as Lead / PI
-    participant Oracle as Group oracle
     M->>PB: murmurent push (direct)
     M->>PB: murmurent push --refined (checksums)
     M->>PB: murmurent push --finalize
-    PB->>Main: open PR
-    Main->>Bots: trigger by path
-    Bots-->>Main: adversary, conscience,<br/>security_guard, bookworm
+    PB->>Main: open pull request
+    Bot-->>Main: placeholder adversary comment
     Main->>Reviewer: request review
-    Reviewer-->>Main: approve
-    Main->>Main: merge
-    Main->>Oracle: auto-publish findings/**
-    Main->>Main: re-verify checksums
-    Main->>Main: re-sync ACL on MEMBERS change
+    Reviewer-->>Main: approve and merge
 ```
 
 ## 4. Project lifecycle
@@ -147,12 +141,12 @@ The layers of access control. Static lists block the obvious; hooks block the co
 ```mermaid
 graph TB
     subgraph User["Per-member CC"]
-        AL["settings.json<br/>permissions.allow / deny<br/>(static, generated from agents)"]
+        AL["settings.json<br/>permissions.ask / deny<br/>(secrets, pushing a draft)"]
         AT["Per-agent tools:<br/>(required - denied)"]
-        H1["PreToolUse hooks<br/>raw guard, x-project guard,<br/>secrets-pre"]
-        H2["PostToolUse hooks<br/>audit log,<br/>secrets-post"]
-        H3["UserPromptSubmit hooks<br/>context inject,<br/>frozen-agent integrity"]
-        H4["Stop hook<br/>session summary"]
+        H1["PreToolUse hooks<br/>data guards, approval guard,<br/>patient-data and package checks"]
+        H2["PostToolUse hooks<br/>audit log, patient-data<br/>blanking, vault sync"]
+        H3["UserPromptSubmit hooks<br/>project context, prompt record,<br/>attachment check"]
+        H4["Stop hook<br/>vault sync"]
     end
     subgraph Server["Server-side"]
         BP["Branch protection<br/>(per-path PR rules)"]
@@ -179,7 +173,7 @@ graph TB
 
 ## 7. Hook flow
 
-How the seven hooks fire around a tool call within a CC session.
+How the hooks fire around a tool call within a CC session.
 
 ```mermaid
 sequenceDiagram
@@ -189,9 +183,9 @@ sequenceDiagram
     participant T as Tool / MCP
     participant L as Audit log
     U->>CC: prompt
-    CC->>H: UserPromptSubmit<br/>(context inject, frozen check)
+    CC->>H: UserPromptSubmit<br/>(project context, prompt record,<br/>attachment check)
     H-->>CC: allow + injected context
-    CC->>H: PreToolUse<br/>(raw guard, x-project guard, secrets-pre)
+    CC->>H: PreToolUse<br/>(data guards, approval guard,<br/>patient-data and package checks)
     alt deny
         H-->>CC: deny + reason
         CC-->>U: refusal explained
@@ -199,10 +193,10 @@ sequenceDiagram
         H-->>CC: allow
         CC->>T: invoke
         T-->>CC: result
-        CC->>H: PostToolUse<br/>(audit, secrets-post)
+        CC->>H: PostToolUse<br/>(audit, patient-data blanking,<br/>vault sync)
         H->>L: append jsonl line
-        H-->>CC: redacted result
+        H-->>CC: result, identifiers blanked<br/>in a protected project
         CC-->>U: response
     end
-    Note over CC,H: Stop hook fires<br/>at end of session<br/>(session summary)
+    Note over CC,H: Stop hook fires<br/>at the end of each reply<br/>(vault sync)
 ```

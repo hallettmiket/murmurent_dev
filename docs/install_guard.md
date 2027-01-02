@@ -193,8 +193,9 @@ and these limits are worth knowing.
 - **If the check itself fails, the install goes ahead.** The data guards
   refuse when they cannot run. This check does not, so that a fault in it
   never stops every install.
-- **It runs only inside a Claude Code session**, for a member who has run
-  `murmurent install --hooks`. A plain terminal is not checked.
+- **The lookup runs only inside a Claude Code session**, for a member who has
+  run `murmurent install --hooks`. On Antigravity you are asked before an
+  install, with no lookup. A plain terminal is not checked.
 - **It trusts the network settings of the session.** A repository's settings
   can set a proxy and a certificate file for everything a session runs. The
   check's lookups would go through them, and so would `pip` itself, which is

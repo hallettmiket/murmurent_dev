@@ -92,9 +92,10 @@ checked.
 **Not carried over: the permission rules.** On Claude Code the install also
 writes rules that refuse Claude Code's file tools murmurent's secrets (the
 Slack tokens, the keys) and that ask before a draft is pushed to GitHub (see
-[`setup.md`](setup.md)). Those are settings of Claude Code. Nothing equivalent
-is written for OpenCode or Antigravity yet, so there an agent's file tools can
-read those files.
+[`setup.md`](setup.md)). Those are settings of Claude Code. No such rules are
+written for OpenCode, so an agent's file tools can read those files there. On
+Antigravity you are asked before a step that names one of them, which is a
+prompt and not a refusal.
 
 **What was checked** (OpenCode 2.5.1, Inkling 2 Mini on a laptop, 16 December
 2026, against a scratch data root): an edit and a shell write into
@@ -406,11 +407,10 @@ until its time ran out.
   measured.
 - **One Devstral case ended in an error** in a tool call, so it was not graded.
 
-**Before you use Antigravity with murmurent.** `murmurent install --harness
-antigravity` does not yet name each agent's tools. In the command-line program
-`agy`, most agents then have no way to write a file or run a command, so a
-member will not see the results above until that is corrected. The desktop
-program was not checked. Under a personal Google sign-in, Google's terms let it
+**Before you use Antigravity with murmurent.** If you installed before 25
+December 2026, run `murmurent install --harness antigravity` again. Earlier
+installs did not name each agent's tools, and in the command-line program `agy`
+most agents then had no way to write a file or run a command. Under a personal Google sign-in, Google's terms let it
 keep, review and train on what you type unless telemetry is off, so do not use
 it for restricted or protected work.
 
@@ -688,9 +688,11 @@ wraps the guards in a short command that refuses when they fail:
 When this happens every step is refused, reading too, and the message says how
 to repair the guards.
 
-**Paths must be written in full to be recognised.** A command that first moves
-into the data folder and then names a file by a short path, such as
-`rm old.csv`, is not refused, on Antigravity or on Claude Code.
+**A short path is judged as the file it means.** A command that first moves into
+the data folder and then names a file by a short path, such as
+`cd <folder> && rm old.csv`, is refused as the full path is. What the guards
+cannot follow is listed in
+[`rules/data-storage.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/data-storage.md).
 
 **Still to try:**
 
@@ -778,7 +780,7 @@ there over ssh or Slurm, but no agent runs there. A machine that does not answer
 says why. The check installs nothing and writes nothing on any machine.
 
 The last answer is kept in `~/.murmurent/harness_map.json`. `--no-check` prints
-it without reaching out, and the dashboard's Machines window shows it under
+it without reaching out, and the dashboard's **This machine** panel shows it under
 "What you can use", with a "check now" button that asks every machine again.
 A harness inside a container (Faraday's on biodatsci, say) is not on the
 machine's path and so is not found; it will appear once murmurent knows how to

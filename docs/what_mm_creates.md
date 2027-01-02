@@ -2,7 +2,9 @@
 
 Murmurent creates a small set of git repositories and local files that work
 together: some are shared across everyone using Murmurent, some belong to
-one lab, and some live only on your own machine.
+one lab, and some live only on your own machine. Where the setting
+`CLAUDE_CONFIG_DIR` names another folder, the `~/.claude/` items below are in that
+folder instead.
 
 | Item | Where it lives | What it holds | Owned by |
 |---|---|---|---|
@@ -13,13 +15,15 @@ one lab, and some live only on your own machine.
 | `~/repos/murmurent` (`~/repos` is your repositories folder unless you chose another; `murmurent config repos-root` shows it) | your machine | the working clone of the commons; `~/.claude/agents` and `~/.claude/rules` symlink into it | you, per machine |
 | `~/repos/murmurent_lab_mgmt_<lab>` | your machine | the working clone of your lab's governance repo | you, per machine |
 | `~/.claude/agents/`, `~/.claude/rules/`, `~/.claude/skills/` | your machine | symlinks into the commons clone, put there by `scripts/setup.sh` | you, per machine |
-| `~/.claude/settings.json` | your machine | registered hooks (raw_guard, protected_paths, data_root_guard, …), permission rules that keep Claude Code's file tools away from Murmurent's secrets, and MCP servers (`murmurent-oracle`, `murmurent-inventory`, …) | you, per machine |
+| `~/.claude/settings.json` | your machine | registered hooks (raw_guard, protected_paths, data_root_guard, …), permission rules that keep Claude Code's file tools away from Murmurent's secrets | you, per machine |
+| `~/.claude.json` | your machine | Claude Code's own file, in which Murmurent registers its four MCP servers (`murmurent-oracle`, `murmurent-data`, `murmurent-core-data`, `murmurent-inventory`) | you, per machine |
 | `~/.claude/agent-memory/` | your machine | per-agent working memory | you, per machine |
-| `~/.claude/murmurent-preferences.yaml` | your machine | your personal preference profile (agent defaults you've overridden) | you, per machine |
 | `~/.murmurent/machine.yaml` | your machine | this machine's Murmurent configuration | you, per machine |
 | `~/.murmurent/model_bridge.json` | your machine | where the connector to a lab server's model listens, and its pass; readable by you alone. Only after `murmurent install --harness opencode --model-socket` | you, per machine |
 | `~/.murmurent/asks/` | your machine | the questions you put to other models with `murmurent ask`, with the answers; readable by you alone, safe to delete | you, per machine |
 | `~/.murmurent/local_model/` | your machine | the log and state of the model `murmurent local-model` runs on this computer | you, per machine |
+| `~/models/` and `~/.murmurent/programs/` | your machine | a model you installed to run on this computer, and the programs that run it (several GB) | you, per machine |
+| `~/.murmurent/watch_reports/` | your machine | reports from the Bookworm's and Lookout's watches | you, per machine |
 | `~/murmurent_scratch/` | your machine | where the Murmurent Local Model icon starts OpenCode; yours to use | you, per machine |
 | `~/.murmurent/eval_box/` | your machine | the image of the sealed box that graded cases run in on Linux; fetched by `murmurent agent eval-box`, safe to delete | you, per machine |
 | `~/.murmurent/permission_rules_state.json` | your machine | a note of which permission rules Murmurent added to Claude Code's settings, so that it only ever removes its own | you, per machine |

@@ -18,7 +18,8 @@ mean. Distinguishing them prevents most of the common confusion:
 | **Experimental notebook** | `<project_repo>/exp/<n>_<slug>/notebook.md` | Every project member (via git) | The lab notebook for that experiment: protocol, run dates, instrument, data file paths, raw results, conclusion. |
 
 The dashboard's "Lab notebook · today" panel shows the **daily journal**.
-The PI sees your **experimental notebooks** the moment you `murmurent push`.
+`murmurent push` puts your **experimental notebooks** on your own branch on GitHub;
+they reach the main branch, which everyone pulls, once your pull request is merged.
 
 ## The daily journal: your vault's `lab-notebook/` folder
 
@@ -68,15 +69,16 @@ export MURMURENT_NOTEBOOK_EDITOR="vim {path}"
 
 ### Sharing daily journals
 
-The daily journal is **personal by default**: it never leaves your
-laptop unless you explicitly publish from it. When you have a finding,
+The daily journal is **personal by default**: only you can read it. It is
+backed up to your own private GitHub vault, except entries marked protected or
+restricted, which stay on this machine. When you have a finding,
 decision, or note that the lab should see, copy that section into:
 
 - A **finding** in the project repo: `<project>/findings/YYYY-MM-DD_topic.md`,
   then `murmurent push <project>`, visible to project members on next pull.
 - An **oracle entry** for lab-wide knowledge: stage a draft with the
   Oracle agent, then `murmurent oracle publish <slug>`, surfaces in the
-  dashboard's "Group oracle · recent" panel for everyone (see
+  dashboard's "Lab oracle · recent" panel for everyone (see
   [oracle-workflow.md](oracle-workflow.md)).
 
 Do not push your raw daily journal; it contains half-formed thoughts.
@@ -162,7 +164,8 @@ Export PNG/PDF to `sketches/`. Same embed syntax:
 `sketches/` is fine. If it's instrument-derived, prefer `murmurent
 experiment ingest`: the file lands in `$MURMURENT_DATA_ROOT/append_only/<project>/<exp>/instrument_outputs/`
 with checksums and the notebook's `instrument_outputs:` list updates
-automatically.
+automatically. A file already filed is never replaced: give a changed file a new
+number, such as `plate_2.csv`.
 
 Do not commit anything larger than ~2 MB to the repo. Large images
 go in `$MURMURENT_DATA_ROOT/append_only/<project>/<exp>/` and you reference them
@@ -207,7 +210,8 @@ Or, if you've also produced refined data on the lab VM:
 murmurent push brca_sc_tutorial --refined 3_titration_v3
 ```
 
-The PI (and every project member) sees the new notebook on next pull.
+The notebook is now on your branch. The PI and every project member get it with
+their next pull after `murmurent push <project> --finalize` and the merge.
 The dashboard's "SEAs" + "Projects" panels update automatically once
 their next refresh hits the API.
 
@@ -215,15 +219,12 @@ their next refresh hits the API.
 
 ```bash
 murmurent experiment status brca_sc_tutorial titration_v3 --set complete
-murmurent finalize experiment 3_titration_v3 --project brca_sc_tutorial
 ```
 
-`finalize` walks: examine → conclude. Examine creates a deliberation
-document with one section per common agent (Adversary, Bookworm,
-Oracle, Conscience). You paste each agent's contribution into the
-right section in your CC session. Conclude validates that all
-sections are present and writes a final summary into the project's
-`findings/` directory.
+Then write the summary into the project's `findings/` directory, asking the
+Adversary, Bookworm, Oracle and Conscience for their views first if you want
+them. `murmurent finalize experiment` is meant to walk you through this and is
+not built yet; `murmurent finalize sea` is.
 
 ---
 
@@ -237,7 +238,7 @@ sections are present and writes a final summary into the project's
 | Add a phone photo to an experiment | Drop into `<project>/exp/<n>/pages/`, embed with `![](pages/<file>)` |
 | Add a screenshot of an instrument | `murmurent experiment ingest <project> <slug> <source-dir>` |
 | Update append-only-data checksums | `murmurent push <project> --refined <slug>` |
-| Make my notebook visible to the PI | `murmurent push <project>` (or `--finalize` for a PR) |
+| Make my notebook visible to the PI | `murmurent push <project> --finalize`, which opens a pull request |
 | Promote a finding lab-wide | `murmurent oracle publish <slug>` (stage the draft first, see [oracle-workflow.md](oracle-workflow.md)) |
 
 ---
@@ -245,7 +246,7 @@ sections are present and writes a final summary into the project's
 ## What goes where (recap)
 
 ```
-~/lab-notebook/                                  ← daily journal (private)
+<vault>/lab-notebook/                            ← daily journal (private)
 └── 2026-05-08.md
 
 ~/repos/brca_sc_tutorial/                        ← project repo (shared via git)

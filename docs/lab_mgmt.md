@@ -121,6 +121,10 @@ murmurent_lab_mgmt_<lab>/
 │                             clones into a new member.md.
 ├── dashboards/               Auto-generated per-member dashboard
 │                             snapshots (markdown).
+├── policy/                   The lab's written choices: machines,
+│                             clusters, harnesses, models, folders.
+├── security/                 The lab's Slack bot token, sealed so
+│                             that only certified members can open it.
 ├── external_customers/       Industry / academic-external clients
 │                             that core facilities bill.
 └── requests/                 SEA request board (project↔project).
@@ -272,8 +276,8 @@ ends up never invited.
 
 In practice the granular write permissions are enforced by the
 **MCP layer**, not by git. Members CAN locally edit `inventory/*.md`,
-but the inventory MCP refuses to commit-publish their changes unless
-they hold the `lab_manager` role. The PI's review on incoming PRs is
+but the inventory MCP's write tools refuse anyone who is not the
+`lab_manager`. The PI's review on incoming PRs is
 the final gate.
 
 ### How a member's profile edit reaches the roster (#34, #187)
@@ -311,7 +315,7 @@ which at the top.
 
 ## `lab_mgmt` vs `~/.murmurent/lab_info/`: the comparison
 
-| Aspect | `~/repos/lab_mgmt` | `~/.murmurent/lab_info/` |
+| Aspect | `~/repos/murmurent_lab_mgmt_<lab>` | `~/.murmurent/lab_info/` |
 |---|---|---|
 | **Scope** | one lab | the whole centre |
 | **Owner** | the PI | the registrar |

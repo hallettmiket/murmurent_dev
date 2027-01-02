@@ -17,7 +17,7 @@ Sam asks the **oracle** agent in Claude Code, in plain English:
 1. Before searching anything, the oracle automatically pulls the
    latest version of Sam's vault from GitHub, so if Sam (or one of
    Sam's other machines) saved something new, it's already here. Sam
-   doesn't run any command for this; it happens on every recall.
+   doesn't run any command for this; it happens once, at the first search of a session.
 2. The oracle searches Sam's saved notes for anything matching ESR1.
 3. It finds the note from vignette 1 and reads it back to Sam.
 

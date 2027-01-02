@@ -65,9 +65,10 @@ for **you specifically**:
   and merges it: that merge is what lists you. (`--submit` needs the
   GitHub CLI: `gh` + `gh auth login`.)
 
-Either way, only the directory row gets published: institution,
-registrar email, and age public key, with member data staying local to
-your own machine.
+Either way, what gets published is the directory row (institution, registrar
+email, and age public key) and, if you have a
+[centre root key](centre_root_key.md), your centre's signed public keys and its
+list of cancelled cards. No member records are published.
 
 ## 5. Handle requests as they arrive
 

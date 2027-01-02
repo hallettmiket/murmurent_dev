@@ -96,8 +96,9 @@ revoked certs stay revoked: re-issue).
 
 ## The commands, in one table
 
-Project **creation and deletion** happen only through the dashboard under
-the current certificate-based model. (A legacy `murmurent project new`
+Projects are **created** on the dashboard under the current
+certificate-based model. The PI can **delete** one there or with
+`murmurent revoke-project --project <name>`. (A legacy `murmurent project new`
 CLI command predates certificates; dashboard creation is the current
 path.) **Membership and certificate** operations, by contrast, run as CLI
 commands, some of which are mirrored by a dashboard button that runs the

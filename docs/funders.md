@@ -51,8 +51,8 @@ before it reports `UNRESOLVED` for the wrong reason.
 | refused | the site answers 403, a certificate error, or a block page to a plain fetch | use the feed if one exists; else `UNRESOLVED: the site refuses automated reading`, with the link for the person |
 
 **Feed** names a machine-readable source (RSS, JSON, a documented API) that
-was loaded on the date checked. A feed is what a scheduled poller would read;
-none is used for anything yet.
+was loaded on the date checked. `murmurent prospect feeds` reads these and reports
+what is new since it last ran.
 
 ## Canada
 

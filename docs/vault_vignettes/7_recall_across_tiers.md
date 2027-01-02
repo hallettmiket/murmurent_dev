@@ -20,15 +20,15 @@ Sam asks the **oracle** agent in Claude Code, in plain English:
 
 1. A normal recall (vignette 2) only searches Sam's saved oracle
    notes. Asking for "anywhere, including daily notes" tells the
-   oracle to widen the search to **all three text tiers at once**: Sam's
-   personal oracle notes, the lab's shared oracle, and Sam's daily
-   lab-notebook entries.
+   oracle to widen the search to **every text tier at once**: Sam's
+   personal oracle notes, the lab's shared oracle, Sam's daily
+   lab-notebook entries, and the prompts Sam has typed to Claude Code.
 2. It finds two matches: the oracle note from vignette 1 and the
    daily-notebook line from days earlier.
 3. It reads both back to Sam, labeled by where each came from, so
    Sam can distinguish the curated note from the informal one.
 
-These three are the *text-searched* tiers. Reference documents in
+These are the *text-searched* tiers. Reference documents in
 `murmurent_data/` (vignette 4) are not part of this text sweep: their
 contents are not indexed. They are reached when a matched entry references
 one, or when Sam asks an agent to read a specific document. So if the ESR1

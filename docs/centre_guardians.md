@@ -17,9 +17,9 @@ independent of which PI happens to be looking.
 
 There is currently **no dedicated `centre_security_guard` agent file**
 in [`agents/`](https://github.com/hallettmiket/murmurent/tree/main/agents).
-Of the commons' reference agents, only
-`centre_millwright` operates at centre scope (see
-[`agents.md`](agents.md)). The role described here is the natural
+Of the commons' reference agents,
+`registrar` and `centre_millwright` operate at centre scope (see
+[`agents.md`](agents.md)), and neither is a security guard. The role described here is the natural
 centre-scope extension of the lab-level Security Guard, and pieces of
 its intended function already exist as separate mechanisms without yet
 being unified under a single agent:

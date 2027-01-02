@@ -6,7 +6,7 @@ application as the basis for the vault: Obsidian is a free note-taking program
 that reads and edits a folder of markdown files and provides linking, search,
 and a graph view over your notes.
 
-Within the vault, Murmurent recognizes four folders:
+Within the vault, you will mostly use four folders:
 
 - **`oracle/`**: your personal Oracle, the structured findings and decisions
   that the Oracle agent records and retrieves (see
@@ -25,8 +25,9 @@ Within the vault, Murmurent recognizes four folders:
   you, and Oracle entries may reference it through `[[wikilinks]]`.
 
 **You do not create these folders by hand.** `murmurent vault init` creates
-all four for you (each with a `.gitkeep`), along with a vault-root
-`CLAUDE.md` that describes them. The command is idempotent: if you adopt an
+all four for you, along with a vault-root `CLAUDE.md` that describes them. It
+also creates `agents/`, `agent_forks/` and `machines/`, which Murmurent uses to
+carry your own agents and settings between your machines. The command is idempotent: if you adopt an
 existing Obsidian vault, it adds any of the recognized folders that are
 missing and leaves everything else in your vault untouched.
 
@@ -74,7 +75,7 @@ starting fresh (see the two cases below).
 murmurent vault init
 ```
 
-It creates `murmurent_vault`, scaffolds `oracle/ lab-notebook/ murmurent_data/ maps-legends/`,
+It creates `murmurent_vault`, scaffolds the folders above,
 clones it (by default to `murmurent_vault` in your repositories folder, which is
 `~/repos` unless you chose another; or pass `--path` for an iCloud folder), and
 pins it.
@@ -87,8 +88,9 @@ murmurent vault init --adopt --dry-run --path "/path/to/your/obsidian-vault"
 ```
 
 The preview shows exactly what would go to GitHub vs stay local. By default
-(the **Murmurent scope**), only `oracle/`, `lab-notebook/`, and `maps-legends/`
-(plus a `CLAUDE.md`) are tracked; every other folder in your vault (health,
+(the **Murmurent scope**), only `oracle/`, `lab-notebook/`, `maps-legends/`,
+`murmurent_data/`, `agents/`, `agent_forks/` and `machines/` (plus a
+`CLAUDE.md`) are tracked; every other folder in your vault (health,
 journal, personal notes, …) stays local and is never pushed. Read the list,
 then run it for real:
 
@@ -125,10 +127,15 @@ git -C "<VAULT>" add oracle/ && git -C "<VAULT>" commit -m "vault: add oracle" &
 
 ## Sensitive notes stay off GitHub
 
-The Murmurent scope already keeps your personal folders local. On top of that, a
-git pre-commit hook refuses to commit any note tagged `sensitivity: protected`
-(or `clinical`, the former name for the same tier): protected notes, such as
-anything derived from patient records, never reach GitHub, even a private repo.
+The Murmurent scope already keeps your personal folders local. On top of that,
+`murmurent vault sync` never sends a note tagged `sensitivity: protected` (or
+`clinical`, the former name for the same tier) or `restricted`, and an adopted
+vault also gets a git pre-commit hook that refuses protected notes.
+
+**This works by the tag, so it covers notes only.** A PDF, spreadsheet or image
+in `murmurent_data/` carries no tag and **is** sent to your private GitHub
+repository. Never put patient data there: it stays in the lab's data folder.
+
 If you genuinely want your *whole* vault backed (minus protected-tagged files), use
 `--adopt --include-all` instead, but that pushes your personal folders too, so
 only do it deliberately.

@@ -122,9 +122,12 @@ Each step, in order:
    same paths are preserved.
 4. **Register the hooks and MCP servers** with `murmurent install
    --hooks`, which merges the Murmurent hooks (`raw_guard`,
-   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, `install_guard`, audit, and agent reporter) and the MCP
-   servers (`murmurent-inventory`, `murmurent-oracle`) into
-   `~/.claude/settings.json`. The command is idempotent and preserves
+   `protected_paths`, `data_root_guard`, `watch_approval_guard`, `phi_check`, `install_guard`, the audit log, the agent reporter, the
+   project context given with each prompt, the record of your prompts in your
+   vault, and the vault sync) into `~/.claude/settings.json`, and registers the
+   four MCP servers (`murmurent-oracle`, `murmurent-data`,
+   `murmurent-core-data`, `murmurent-inventory`) in `~/.claude.json`, where
+   Claude Code reads them. The command can be run again safely and keeps
    existing entries.
 
    `install_guard` looks a Python package up on PyPI (the public package
@@ -243,7 +246,7 @@ wants to see the files themselves:
 ```bash
 ls -la ~/.claude/agents/   # symlinks into ~/repos/murmurent/agents/
 ls -la ~/.claude/rules/    # symlinks into ~/repos/murmurent/rules/
-grep murmurent-oracle ~/.claude/settings.json   # MCP server registered
+grep murmurent-oracle ~/.claude.json   # MCP server registered
 murmurent --version
 ```
 
@@ -358,7 +361,9 @@ your computer. Claude Code asks before the first file to each connector and
 not again after that.
 
 Murmurent's patient-data check looks at these calls (run `murmurent install
---hooks` again to get this). It has two rules.
+--hooks` again to get this). Inside a protected project it also blanks
+identifiers in what tools return and checks files attached to a prompt: see
+[what readiness turns on](ready_vs_projects.md). For connectors it has two rules.
 
 **A protected project's data folder, from any session.** A file in the folder
 of a **protected** project under the data root is refused:
@@ -523,9 +528,11 @@ creates or modifies locally:
 - `~/.claude/output-styles/`: the plain-English writing style. Select it once
   per machine in Claude Code with `/config`, then *Output style*, then restart
   Claude Code. It changes how Claude Code writes prose to you, not code.
-- `~/.claude/settings.json`: where Murmurent registers its hooks and MCP
-  servers (the four data services: Oracle, data, core data, inventory). With
-  `--hooks` it also adds the permission rules described above, and notes which
+- `~/.claude/CLAUDE.md`: a link to Murmurent's own, made only if you have none.
+- `~/.claude.json`: where the four MCP servers are registered (Oracle, data,
+  core data, inventory).
+- `~/.claude/settings.json`: where Murmurent registers its hooks. It
+  also adds the permission rules described above, and notes which
   ones are its own in `~/.murmurent/permission_rules_state.json`. It
   also turns off Claude Code's feedback survey
   (`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`), which interrupts sessions to ask
@@ -533,7 +540,6 @@ creates or modifies locally:
 - The **Murmurent Dashboard** icon: in `~/Applications` on a Mac, in the
   applications menu on Linux (see [the dashboard page](dashboard.md#the-dashboard-icon)).
 - `~/.claude/agent-memory/`: per-agent working memory.
-- `~/.claude/murmurent-preferences.yaml`: your personal preference profile.
 - `~/.murmurent/`, this machine's Murmurent state: `machine.yaml`, your
   identity and membership cards, `lab_info/` (the centre registry, on a
   registrar's machine), `agents.log` (the activity log the dashboard tails),
@@ -592,11 +598,14 @@ Your day-to-day research work happens inside repositories.
 
 Installing Murmurent (above) prepares your machine, and every agent then works
 in every folder on it. Making a directory **ready** does something different:
-it turns on the check that removes patient identifiers from anything leaving
-your machine (a web search, a fetched page), records which project activity
-belongs to, and lets the directory join a project. **That check does not run
-in a directory that is not ready**, so do this for every directory holding
-research data. Start with the status check, because its verdict decides the
+it records which project activity belongs to, lets the directory join a
+project, and lets the patient-data check know which project you are in. In a
+ready directory whose project is `protected`, that check refuses to send text
+that looks like a patient identifier off your machine (a web search, say) and
+blanks identifiers in what tools return. **It does neither in a directory that
+is not ready**, or in a project that is not marked `protected` (see
+[A folder holds patient data](install_special_cases.md#a-folder-holds-patient-data)),
+so make every directory holding research data ready. Start with the status check, because its verdict decides the
 step:
 
 ```bash
@@ -605,15 +614,17 @@ murmurent repo status ~/repos/<directory>
 
 | Verdict | What it means | Do this |
 |---|---|---|
-| `not a git repo` | a plain folder | `git -C ~/repos/<directory> init`, then the next row |
-| `plain clone` | git, and Murmurent has never set it up | `murmurent repo adopt ~/repos/<directory>` |
-| `partial` | set up by a very old Murmurent (`CHARTER.md`, no `.murmurent.yaml`) | `murmurent repo upgrade ~/repos/<directory>` |
-| `ready`, bootstrapped by an older version | ready; the marker predates this release | `murmurent repo upgrade ~/repos/<directory>` |
-| `ready`, current version | finished | open Claude Code in it |
+| `✗ not tracked by git` | a plain folder | `git -C ~/repos/<directory> init`, then the next row |
+| `• not set up yet` | git, and Murmurent has never set it up | `murmurent repo adopt ~/repos/<directory>` |
+| `± half set up` | set up by a very old Murmurent (`CHARTER.md`, no `.murmurent.yaml`) | `murmurent repo upgrade ~/repos/<directory>` |
+| `✓ ready`, older version | ready; the marker predates this release | `murmurent repo upgrade ~/repos/<directory>` |
+| `✓ ready`, current | finished | open Claude Code in it |
 
-Adopting writes a `.murmurent.yaml` marker and leaves every other file as it
-was. Commit it, so each clone of the repository is ready as well. It adds no
-agent links unless you ask for them with `--agents`, which you rarely need.
+Adopting writes a `.murmurent.yaml` marker, a `CLAUDE.md` if there is none and
+a few `.gitignore` lines, and commits them; your other files stay as they were.
+Push that commit, so each clone of the repository is ready as well. It also
+links every commons agent into the directory, on this machine only
+(`--agents none` links nothing).
 Every repository belongs to a **project**, so if no project lists this one,
 adopting also records a one-repository project for it. Both topics have their
 own pages:

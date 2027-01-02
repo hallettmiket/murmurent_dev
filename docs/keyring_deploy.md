@@ -11,17 +11,11 @@ open a `mayor`-only one (e.g. the root CA).
 See `docs/keyring.md` (design) for the mechanism. This page is the deployment
 runbook. Commands assume the mayor's laptop plus one Linux server.
 
-> **Phase 1 scope.** `init / authorize / set-secret / sync / status / check`.
-> There is **no `revoke`/`rotate` command yet** — decommissioning a machine is
-> manual (see "Operations"). Adding machines and rotating-by-reseeding both work.
-
 ## Prerequisites
 
 - `age`, `git`, `uv`, and murmurent installed on each machine.
 - `lab_info` pushed to a **private** git remote (`your-org/lab_info` here). All
   machines pull from it.
-- Until the keyring is merged upstream, the server installs murmurent from the
-  private fork branch, so it needs read access to that repo too.
 
 ## Part A — On the mayor's laptop: seed the secret
 
@@ -50,21 +44,12 @@ server git access without handing it your whole account.
 sudo apt-get update && sudo apt-get install -y age git curl
 curl -LsSf https://astral.sh/uv/install.sh | sh && exec $SHELL
 
-# READ deploy key for the CODE repo (private fork; until keyring merges upstream)
-ssh-keygen -t ed25519 -f ~/.ssh/code_deploy -N "" -C "server: murmurent code (read)"
-cat ~/.ssh/code_deploy.pub          # → GitHub: <fork> → Settings → Deploy keys → Add (read-only)
-
 # READ/WRITE deploy key for lab_info
 ssh-keygen -t ed25519 -f ~/.ssh/labinfo_deploy -N "" -C "server: lab_info (write)"
 cat ~/.ssh/labinfo_deploy.pub       # → GitHub: <lab_info> → Deploy keys → Add, TICK "Allow write access"
 
-# Map each key to its repo
+# Map the key to its repo
 cat >> ~/.ssh/config <<'EOF'
-Host gh-code
-  HostName github.com
-  User git
-  IdentityFile ~/.ssh/code_deploy
-  IdentitiesOnly yes
 Host gh-labinfo
   HostName github.com
   User git
@@ -72,9 +57,9 @@ Host gh-labinfo
   IdentitiesOnly yes
 EOF
 
-# Install murmurent (with keyring) from the fork, and clone lab_info
-git clone gh-code:your-fork/murmurent.git ~/murmurent
-cd ~/murmurent && git checkout feat/keyring-mvp && uv tool install --python 3.12 -e .
+# Install murmurent, and clone lab_info
+git clone https://github.com/hallettmiket/murmurent.git ~/repos/murmurent
+cd ~/repos/murmurent && uv tool install --python 3.12 -e .
 git clone gh-labinfo:your-org/lab_info.git ~/.murmurent/lab_info
 
 murmurent keyring init              # COPY the printed age1... recipient
@@ -101,10 +86,10 @@ murmurent centre-slack-smoke        # the server USES the synced token → creat
 
 | Task | How |
 |---|---|
-| **Rotate a secret** | On any authorised machine: `keyring set-secret <name> --file … --target … --consumers …` → commit + push. Peers converge on next `keyring sync`. |
+| **Rotate a secret** | On any authorised machine: `murmurent keyring rotate-secret <name> --file <file holding the new value> --push`. Peers converge on next `keyring sync`. |
 | **Add a machine** | Repeat Parts B–D. |
 | **Health monitoring** | Cron on each machine: `@hourly cd ~/repos/murmurent && scripts/keyring_check.sh || <alert>` (use the machine's own repositories folder; `murmurent config repos-root` prints it). |
-| **Decommission a machine** (manual, Phase 1) | Remove it from `.keyring/recipients.yaml`, **rotate the value of every secret it could read** (new values), re-lock, push. Rotation is mandatory because **git history is permanent** — the old box stays decryptable by the removed key forever. |
+| **Decommission a machine** | `murmurent keyring revoke <label> --push` removes it, re-locks its boxes and lists every secret it could read. Then **replace the value of each of those** with `rotate-secret`. Replacing them is mandatory because **git history is permanent** — the old box stays decryptable by the removed key forever. |
 
 ## What the keyring never carries
 

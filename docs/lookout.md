@@ -217,8 +217,8 @@ cloud run cannot see your computer's setting, only the repository's.
 
 ## Where the findings go next
 
-An `ADOPT` the PI accepts is a task for the blacksmith, or for a session,
-with the issue as its brief. One that touches a hook, a secret, patient data
+An `ADOPT` the PI accepts is a task for the main session, with the report as
+its brief, and the inspector checks what it builds. One that touches a hook, a secret, patient data
 or what leaves the machine names the security guard as its first reviewer.
 In murmurent's own repository, one that changes how an agent file is
 written must leave the agent tests passing. The decision and its reason go on the issue before it is closed, so
@@ -245,7 +245,7 @@ fixed set of searches, and reports at most ten items, best first. Each item lead
 three labels: `ADOPT` (a clear gain, the PI decides, the main session builds it and the inspector checks it),
 `CONSIDER` (needs a trial or a scope decision first) or `WATCH` (worth
 knowing, not ready), then the **effort to build it** (`small`, `medium` or
-`large`: the blacksmith's work, not the item's importance). The technical
+`large`: the work of building it, not the item's importance). The technical
 part follows: what the thing is, the murmurent file or agent it would touch,
 the link and the date read. A **Source** column, in two or three words, says
 where each item was found, so a reader sees at a glance which sources earn
@@ -262,7 +262,8 @@ over the months rather than guessed now. An empty run
 still lists what it read, so silence is never ambiguous.
 
 **What it does not do.** It installs nothing, enables nothing and edits
-nothing: the PI decides, the [blacksmith](agents.md#blacksmith) builds, the
+nothing: the PI decides, the main session builds, the
+[inspector](agents.md#inspector) checks, and the
 [bookworm](agents.md#bookworm) keeps the watch list. It reports nothing it
 did not read today on its own page, and nothing murmurent already has under
 another name. A query carries public terms only, never the centre's name, a

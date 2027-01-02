@@ -69,7 +69,7 @@ murmurent oracle publish 2026-05-16_chrm_p14 --push # commit + push in one shot
 
 `murmurent oracle publish` **refuses `sensitivity: protected` /
 `restricted` entries** (those stay personal) and never overwrites an
-existing lab entry. See [obsidian-usage.md §2.4](obsidian-usage.md)
+existing lab entry. See [Publishing personal to lab](obsidian-usage.md#publishing-personal-to-lab)
 for the full mechanics (identity checks, and what happens to the draft
 afterward).
 

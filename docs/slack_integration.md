@@ -36,19 +36,19 @@ Concretely, that involves three pieces:
    writes oracle entries in the standard oracle schema
    ([`rules/oracle_schema.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/oracle_schema.md)).
 3. **Surface in the dashboard.** Distilled entries appear in the
-   dashboard's "Group oracle · recent" panel alongside entries from
-   manual `murmurent publish`, each one linked back to its source
+   dashboard's "Lab oracle · recent" panel alongside entries from
+   manual `murmurent oracle publish`, each one linked back to its source
    mirror file for provenance.
 
 Today the dashboard shows oracle entries that came from manual
-`murmurent publish`. This feature adds a second source: oracle entries
+`murmurent oracle publish`. This feature adds a second source: oracle entries
 distilled nightly from Slack, with the raw mirror as their citation
 trail.
 
 ## Channel convention
 
-- One channel per project, named `#proj_<project_slug>` (e.g.
-  `#proj_brca_sc_tutorial`). The convention matches the project repo's
+- One channel per project, named `#proj-<project>` (e.g.
+  `#proj-brca_sc_tutorial`). The convention matches the project repo's
   directory name so the sidebar mapping is unambiguous.
 - Lab-wide channels (`#general`, `#random`, journal clubs, etc.) stay
   outside monitoring by default.

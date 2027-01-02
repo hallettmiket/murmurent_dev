@@ -62,14 +62,27 @@ your computer are not moved.
 
 ## A folder holds patient data
 
-Add this line to the folder's `.murmurent.yaml` file:
+The patient-data check goes by the **project's record** in your lab's records
+repository, not by a file in the folder. Set the folder up first
+(`murmurent repo adopt`, which prints the project's name). Then your PI, or
+whoever keeps the lab's records, opens `cert_projects/<project>.md` in the lab
+records repository, sets this line near the top, and commits and pushes it:
 
 ```yaml
 sensitivity: protected
 ```
 
-(Older folders may say `sensitivity: clinical`. That is the former name and
-still works the same way.)
+The check is on for each member once their own copy of the lab records has been
+updated. Two things that look as if they would do it do not:
+
+- a `sensitivity: protected` line in the folder's own `.murmurent.yaml` is copied
+  into the record only when `repo adopt` makes a new project, so added later it
+  does not turn the check on;
+- `murmurent project sensitivity <project> --set protected` changes only the
+  `CHARTER.md` of an older project, and the record wins over that file.
+
+(Older records may say `sensitivity: clinical`. That is the former name and
+works the same way.)
 
 ## Setting up a folder did not work
 
@@ -90,9 +103,10 @@ Then run the command beside the answer you get.
 | `✓ ready`, older version | set up by an earlier Murmurent | `murmurent repo upgrade ~/repos/<folder>` |
 | `✓ ready`, current | nothing to do | open Claude Code in it |
 
-Neither command changes anything already in the folder. Commit the two files it
-adds, `.murmurent.yaml` and `CLAUDE.md`, so everyone else working in that folder
-gets the same setup.
+Your own files are kept, apart from a few lines added to `.gitignore`. `adopt`
+commits what it writes (`.murmurent.yaml`, and a `CLAUDE.md` if there was none),
+so you only need to push for everyone else working in that folder to get the
+same setup.
 
 ## Which repository is which
 

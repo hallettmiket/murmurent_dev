@@ -21,7 +21,10 @@ A student's own version beats the lab's. The security and audit agents
 (Security Guard, Adversary, Conscience) and any centre agent marked frozen
 always use the centre version, and the guardians cannot be switched off.
 
-Everything kept in your vault follows you to your other machines.
+Your versions in the vault's `agents/` and `agent_forks/` folders follow you to
+your other machines. The vault's `projects/` folder (your versions for one
+project) does so too, unless you adopted an existing vault with the default
+scope, which keeps that folder on this machine.
 
 ## On the dashboard
 
@@ -76,8 +79,9 @@ there yourself are kept.
 ## When changes apply
 
 Murmurent installs the winning versions when the dashboard's **▶ Claude Code**
-button opens a session in a repo, when you run `murmurent agent relink` (after
-a vault pull), and when you run:
+button opens a session in a repo, and when you run the command below.
+`murmurent agent relink` (after a vault pull) refreshes only your own agents
+folder, not the versions inside a repo.
 
 ```bash
 murmurent agent sync            # the repo in the current folder

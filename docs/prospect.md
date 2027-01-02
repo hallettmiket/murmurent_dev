@@ -60,7 +60,7 @@ murmurent prospect check --tier ontario
 ```
 
 One honest GET per listing page (a client name that says what it is, the
-certifi certificate bundle, no retry, no credentials; a sign-in page is a
+certifi certificate bundle, one retry only when the site's certificate fails, no credentials; a sign-in page is a
 refusal). It reports each page as loads, refuses automated reading, behind a
 login, or could not be read, and flags every entry whose Loads column in the
 registry no longer matches. Exit status 1 when any needs updating, so the

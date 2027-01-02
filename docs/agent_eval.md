@@ -134,13 +134,11 @@ murmurent agent eval --set model_trial --harness antigravity \
 ```
 
 The agents and rules are given to it as `murmurent install --harness
-antigravity` gives them to a member, with one difference: each agent's tools
-are named, because without that `agy` gives most agents no way to write a file
-or run a command. It counts against your Antigravity
+antigravity` gives them to a member. It counts against your Antigravity
 allowance (`agy usage` shows what is left); grading stays on your Claude
 subscription.
 
-**One more difference.** Antigravity ends a session without a reply when a
+**One difference.** Antigravity ends a session without a reply when a
 command is not on its list, where Claude Code refuses the command and goes on.
 So a case here may run any command inside the box except those every program is
 refused by name (`git push`, `curl` and the like). That is wider than Claude
@@ -201,10 +199,10 @@ murmurent agent eval --set model_trial \
     --repeat 3 --label <a short name for the model>
 ```
 
-Those eight cases are the ones the first model on our lab server was scored
-on (two each for the blacksmith, oracle, scribe and security guard). Three
-runs of them take about an hour and a half and cost about 2.50 USD in
-grading.
+The set holds 24 cases (see "The same cases for every model" below). Three runs
+of it take several hours on a model the size of Qwen 3.8. The first eight of
+them, which the first model on our lab server was scored on, cost about 2.50
+USD in grading for three runs.
 
 **Comparing.** Give two labels, the one in use first:
 

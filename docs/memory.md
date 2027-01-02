@@ -46,12 +46,13 @@ without being told the path in each session.
 window, plus a line in `~/.murmurent/agents.log` for the audit trail.
 
 **Lifetime and audience.** Single session, single user. It evaporates
-when the session ends; nothing here survives to the next conversation
-unless it is deliberately promoted to Tier 2.
+when the session ends. One thing is kept: a hook records the prompts you
+type in `<vault>/sessions/<date>/`, leaving out any that look like they hold a
+secret or a patient identifier. Anything else survives only if it is
+deliberately promoted to Tier 2.
 
 **Promotion out.** A user (or an agent, acting on the user's
-instruction) tells the Oracle to remember something. That's the only
-path out of Tier 1.
+instruction) tells the Oracle to remember something.
 
 ---
 
@@ -102,9 +103,10 @@ that ingests curated entries through a reviewed publication step.
 
 **Querying across tiers.** The `murmurent-oracle` MCP server exposes
 `oracle_search`/`oracle_get`/`oracle_list` with a `kind` parameter that
-reaches both curated tiers and a third, more permissive **notebook**
-tier: `kind` ∈ {`personal`, `lab`, `notebook`, `both` (`personal+lab`,
-default), `all` (all three)}.
+reaches both curated tiers, a more permissive **notebook** tier, and
+the recorded prompts (**sessions**): `kind` is one of `personal`, `lab`,
+`notebook`, `sessions`, `both` (`personal` and `lab`, the default) or `all`
+(all four).
 
 The notebook tier reads the member's daily lab-notebook files (see
 [`lab_notebook_guide.md`](lab_notebook_guide.md)) and does not require
@@ -213,8 +215,8 @@ tell you what was refused and why. It may not make the same change another
 way, such as from a script or on another machine. You can run the command
 yourself if you want it.
 
-The hooks protect against an agent's mistake, and only inside a Claude Code
-session. They read the text of a command, so a delete written inside a script
+The hooks protect against an agent's mistake, and only inside a
+session of Claude Code, OpenCode or (in part) Antigravity. They read the text of a command, so a delete written inside a script
 goes past them, and they do nothing in a plain terminal. What they catch and
 what they miss is listed in
 [`rules/data-storage.md`](https://github.com/hallettmiket/murmurent/blob/main/rules/data-storage.md).
@@ -263,9 +265,9 @@ coloured badge). There are three levels:
 
 For `protected` data, the records themselves live in Tier-3 storage
 (for example under `immutable/<project>/clinical/`) with access logging.
-Agents reach them only through a de-identifying MCP boundary that
-returns structured summary slices, never the raw pathology reports or
-radiology notes. The records are never copied into an oracle entry, a
+Murmurent does not ship a service that de-identifies them for an agent, so
+give agents only summaries a person has de-identified, never the raw
+pathology reports or radiology notes. The records are never copied into an oracle entry, a
 prompt, or a vector index. Only a de-identified provenance or summary
 entry (cohort size, inclusion criteria, REB/IRB approval) may live in
 the oracle, and even that entry is tagged `sensitivity: protected` so
@@ -282,7 +284,7 @@ it never gets promoted to the Lab Oracle.
 | `immutable/` is read-only | `raw_guard` hook, blocks Write/Edit/NotebookEdit/Bash on `immutable/` |
 | `append_only/` is append-only | `protected_paths` hook, blocks delete/overwrite of existing files |
 | The rest of the data folder: no overwrites, deletes only with your say-so (`modifiable/` is free) | `data_root_guard` hook |
-| Clinical-cohort records never enter the oracle or a vector index | Tier-3 storage plus a de-identifying MCP boundary; only provenance/summary metadata reaches Tier 2 |
+| Clinical-cohort records never enter the oracle or a vector index | the members: records stay in Tier-3 storage, and only provenance or summary metadata is written to Tier 2 |
 
 ---
 
@@ -303,7 +305,7 @@ the session:
 ```text
 You: Oracle, remember this: GRCh38.p14 fixes the chrM contig artefact we
 hit with p13 on the breast cancer cohort. We're standardising on p14 for
-run 17, so don't switch references mid-cohort.
+run 17, so don't switch references mid-cohort. Standard sensitivity.
 ```
 
 The Oracle agent writes `<vault>/oracle/2026-05-16_chrm_p14.md` with

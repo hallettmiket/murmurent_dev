@@ -237,7 +237,7 @@ prereqs. This mirrors real institutional Example Core policy.
   mismatch — the dashboard sends `YYYY-MM-DDTHH:mm:00±HH:MM`; if the
   backend has stale code, restart it.
 - **"Request training" Slack message doesn't appear**: confirm the
-  Slack MCP is wired (`grep -A2 mcp__claude_ai_Slack ~/.claude/settings.json`).
+  Slack MCP is wired (`grep -A2 mcp__claude_ai_Slack ~/.claude.json`).
 
 ---
 
@@ -330,11 +330,11 @@ tail -5 ~/.murmurent/cores/example_core/access.log
 ```
 
 ### If it fails
-- MCP not listed in CC: `~/.claude/settings.json` may have been edited
+- MCP not listed in CC: `~/.claude.json` may have been edited
   by hand; re-run `murmurent install --hooks` and confirm the diff.
 - "no MURMURENT_USER / USER set": the MCP runs without your shell env.
   Add `MURMURENT_USER=the_pi` to the env block of the MCP entry in
-  `~/.claude/settings.json` (mirror how the oracle MCP is wired on
+  `~/.claude.json` (mirror how the oracle MCP is wired on
   machines that need it).
 
 ---

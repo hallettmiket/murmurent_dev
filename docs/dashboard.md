@@ -74,7 +74,7 @@ log in.
 At a high level, it shows:
 
 - your **projects and repos**, with each repo's readiness (Projects and repos panel),
-- your **machines/hosts** (Machines panel),
+- your **machines/hosts** (**This machine** panel),
 - your lab's **members**, and
 - your **Oracle** and daily **lab-notebook** panels, and
 - **what the lookout and the bookworm found**: for every murmurent-ready
@@ -128,7 +128,7 @@ you can work from whichever you prefer. A few concrete pairs:
 | Dashboard action | CLI equivalent |
 |---|---|
 | Projects and repos panel, **Make ready** button | `murmurent repo adopt` |
-| Machines panel, **edit this machine** | edit `~/.murmurent/machine.yaml` |
+| This machine panel, **edit this machine** | edit `~/.murmurent/machine.yaml` |
 | Lookout and bookworm panel, **turn off** / **turn on** | `murmurent lookout off` / `on`, `murmurent bookworm watch off` / `on` |
 | Shared issue queue panel, **Turn on** / **Turn off** | `murmurent queue on` / `off` (the button writes the same line, and does not create the labels) |
 | Shared issue queue panel, the state and the columns | `murmurent queue status`, `murmurent queue list` |
@@ -156,7 +156,7 @@ memo's state, and nothing else. The full rule, and the reason for it, are in
 [On the dashboard](lab_loop.md#on-the-dashboard). The panel is not drawn when
 no repository on this computer has a loop.
 
-The Machines panel is **this-machine-only** (issue #94): it edits the current
+The This machine panel is **this-machine-only** (issue #94): it edits the current
 machine and shows your other machines read-only (mirrored through the personal
 vault). There is no "add machine / scan an SSH host" button — to view another
 machine, open **its own** dashboard over a tunnel (see
