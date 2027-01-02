@@ -31,9 +31,7 @@ decided against will keep recurring in real reviews, and without a way to say
 no permanently it nudges forever until people stop reading nudges — at which
 point the whole loop is decoration. Deciding once should mean deciding once.
 
-A `declined` gap also reaches the agent: rather than reporting the same gap
-again, it can say *out of scope by decision* and move on. Your judgment becomes
-something it carries instead of something you re-make.
+A `declined` gap stops counting towards the reminder.
 
 | Gap | State | Reason |
 |---|---|---|

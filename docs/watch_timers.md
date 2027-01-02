@@ -40,20 +40,23 @@ or [setting up the Bookworm's watch](bookworm_watch.md#setting-it-up).
 
    | Watch | Prompt |
    |---|---|
-   | Lookout | `lookout, what is new for this repository? File the report as an issue.` |
+   | Lookout | `lookout, what is new for this repository? File the report.` |
    | Bookworm | `bookworm, anything new for this project? Report as your instructions say for a timed run.` |
 
 4. Schedule: twice a week for the lookout; once a week is usually enough
-   for the Bookworm, since its searches look back over the last 30 days.
+   for the Bookworm, since each run looks back to its last report (30 days on the
+   first run).
 5. Run it once by hand and read what it produced. Nobody is there to approve
    a permission prompt on a timed run, so check that it ran through, and
    allow the commands it asked for (`murmurent lookout status`, `murmurent
-   lookout sources`, `gh issue list`, `gh issue create`, and for the
-   Bookworm `murmurent bookworm watch status`, `searches`, `save-report` and
+   lookout sources`, `murmurent lookout report list`, `murmurent lookout
+   report post`, `murmurent project note`, and for the Bookworm `gh issue
+   list`, `gh issue create`, `gh repo view`, `murmurent bookworm watch status`, `searches`, `save-report` and
    `murmurent cite check`).
 
-**Where the reports go.** The lookout files a GitHub issue labelled
-`lookout` in the repository. The Bookworm files one labelled `bookworm` when
+**Where the reports go.** The lookout files its report as a GitHub
+discussion in the repository's Lookout category or, where that is not possible,
+as an issue labelled `lookout`. The Bookworm files one labelled `bookworm` when
 the repository is private, and keeps the report on your computer when it is
 public. The dashboard's **What the lookout and the bookworm found** panel
 shows all of them.
@@ -220,7 +223,8 @@ Antigravity can run the lookout on a timer with `/automation` (a cron
 schedule; each run a fresh conversation), but this has not been tried.
 Things to know before trying it: it is in the Antigravity app only; an
 unattended run refuses anything that needs approval, so grant `murmurent
-lookout status`, `gh issue list` and `gh issue create` beforehand; it uses
+lookout status`, `murmurent lookout sources`, `murmurent lookout report list`
+and `murmurent lookout report post` beforehand; it uses
 the Flash model unless another is chosen, which matters for judging papers;
 and its documentation does not say whether the computer must stay awake.
 Write the prompt as the cloud routine's is written ("read `agents/lookout.md`
