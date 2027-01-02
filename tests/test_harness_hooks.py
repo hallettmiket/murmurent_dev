@@ -42,6 +42,14 @@ def home(monkeypatch, tmp_path):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def started_by_this_release(monkeypatch):
+    """The adapter as a hook line written by this release starts it: the
+    line says it takes ``allow``. An earlier line does not, and is answered
+    ``ask`` (``test_an_earlier_install_is_still_answered_ask``)."""
+    monkeypatch.setenv(_ag.ANSWER_ENV, "allow")
+
+
 @pytest.fixture
 def data_root(monkeypatch, tmp_path):
     root = tmp_path / "data"
@@ -179,39 +187,82 @@ def test_an_adapter_that_fails_refuses_a_step_and_stops_nothing_else(home, monke
     assert _run(["--harness", "antigravity", "--event", "PostToolUse"], {}) == {}
 
 
-def test_antigravity_is_only_ever_answered_allow_or_deny(home, data_root):
-    """Issue #502. ``ask`` raises a prompt for every call and ``auto_approve``
-    skips one the person would have had; murmurent gives neither. The shell
-    line that refuses a broken guard accepts exactly the same two answers."""
+def test_antigravity_is_answered_allow_deny_or_ask_and_nothing_else(home, data_root):
+    """Issue #502. ``ask`` raises a prompt, so it is kept for the steps that
+    keep their prompt; ``auto_approve`` skips one the person would have had,
+    and murmurent never gives it. The shell line that refuses a broken guard
+    accepts exactly the adapter's three answers."""
     ag = _hp.profiles()["antigravity"]
     for decision in ({"decision": "allow"}, {"decision": "ask", "reason": "r"}, {"decision": "modify"}, {}, {"decision": None}):
         assert ag.from_decision(decision) == {"decision": "allow"}
+    assert ag.from_decision({"decision": "prompt", "reason": "r"}) == {"decision": "ask"}
     assert ag.from_decision({"decision": "deny", "reason": "no"}) == {"decision": "deny", "reason": "no"}
-    assert _ag.NEUTRAL_ANSWER == {"decision": "allow"}
+    assert _ag.NEUTRAL_ANSWER == {"decision": "allow"} and _ag.PROMPT_ANSWER == {"decision": "ask"}
     for case in _cases("antigravity", data_root):
         answer = _run(["--harness", "antigravity", "--event", "PreToolUse"], case["payload"])
         assert answer.get("decision") in ("allow", "deny"), case
     line = _ag.refuse_if_broken("cat")
-    assert """'0{"decision": "allow"}'""" in line and "ask" not in line and "auto_approve" not in line
+    assert """'0{"decision": "allow"}'|'0{"decision": "ask"}'""" in line and "auto_approve" not in line
+
+
+@pytest.mark.parametrize("answer", ['{"decision": "allow"}', '{"decision": "ask"}',
+                                    '{"decision": "deny", "reason": "no"}'])
+def test_the_shell_line_passes_the_three_answers_on(answer):
+    r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=answer, capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and r.stdout == answer
+
+
+def test_an_earlier_install_is_still_answered_ask(home, data_root, monkeypatch):
+    """Found in review of #508: an install made before the change has a
+    shell line that takes ``ask`` and refuses ``allow``. The code is updated
+    by a ``git pull``, the line only by an install, so until the install is
+    run again the adapter must go on answering ``ask``, or every step in
+    Antigravity would be refused, the agent's own attempt to repair it too."""
+    ag = _hp.profiles()["antigravity"]
+    earlier_line = _ag.refuse_if_broken("cat").replace("""'0{"decision": "allow"}'|""", "")
+    read = {"toolCall": {"name": "read_file", "args": {"Path": "/tmp/notes.txt"}}}
+    for value in (None, "", "ask", "ALLOW", "auto_approve"):
+        monkeypatch.delenv(_ag.ANSWER_ENV, raising=False)
+        if value is not None:
+            monkeypatch.setenv(_ag.ANSWER_ENV, value)
+        assert ag.from_decision({"decision": "allow"}) == {"decision": "ask"}
+        answer = _run(["--harness", "antigravity", "--event", "PreToolUse"], read)
+        assert answer == {"decision": "ask"}
+        r = subprocess.run(["sh", "-c", earlier_line], input=json.dumps(answer), capture_output=True, text=True, timeout=30)
+        assert json.loads(r.stdout) == {"decision": "ask"}, "the earlier line takes it"
+        # A refusal is a refusal whichever line started the adapter.
+        assert ag.from_decision({"decision": "deny", "reason": "no"}) == {"decision": "deny", "reason": "no"}
+    for case in _cases("antigravity", data_root):
+        answer = _run(["--harness", "antigravity", "--event", "PreToolUse"], case["payload"])
+        assert answer.get("decision") == ("deny" if case["expect"] == "deny" else "ask"), case
+
+
+def test_the_line_an_install_writes_says_it_takes_allow(home):
+    ag = _hp.profiles()["antigravity"]
+    ag.install(home, COMMONS)
+    data = json.loads((home / _ag.CONFIG_DIR / _ag.HOOKS_FILE).read_text(encoding="utf-8"))
+    cmd = data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
+    assert f"{_ag.ANSWER_ENV}=allow " in cmd and """'0{"decision": "allow"}'""" in cmd
 
 
 @pytest.mark.parametrize("answer", [
-    '{"decision": "ask"}', '{"decision": "auto_approve"}', '{"decision": "force_ask"}', "{}",
+    '{"decision": "auto_approve"}', '{"decision": "force_ask"}', "{}",
+    '{"decision": "ask"} ', '{"decision": "ask", "reason": "x"}',
     '{"decision": "deny_unless_prior_grant"}',
     '{"decision": "allow"} ', '{"decision": "allow"}x', ' {"decision": "allow"}', '{"decision":"allow"}',
     '{"decision": "allow"}{"decision": "allow"}',                    # two answers are not an answer
     '{"decision": "allow", "reason": "x"}',                          # one with more in it than the adapter writes
 ])
-def test_the_shell_line_refuses_any_answer_but_the_two(answer):
-    """An install made before issue #502 expects ``ask``; this one refuses it.
-    Either way an answer the line was not written with is a refusal."""
+def test_the_shell_line_refuses_any_answer_but_the_three(answer):
+    """An answer the line was not written with is a refusal."""
     r = subprocess.run(["sh", "-c", _ag.refuse_if_broken("cat")], input=answer, capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and json.loads(r.stdout) == _ag.BROKEN_GUARD
 
 
 def test_an_install_that_expects_the_earlier_answer_is_reported(home):
-    """Found by the security guard: with a shell line written for ``ask``
-    every step is refused, and the check of the install must say so."""
+    """Found by the security guard: a shell line written for ``ask`` takes
+    no other answer, so the adapter goes on asking about every step, and
+    the check of the install must say so."""
     ag = _hp.profiles()["antigravity"]
     ag.install(home, COMMONS)
     assert ag.installed(home).yes
@@ -221,7 +272,7 @@ def test_an_install_that_expects_the_earlier_answer_is_reported(home):
     assert json.dumps(now)[1:-1] in text
     path.write_text(text.replace(json.dumps(now)[1:-1], json.dumps(before)[1:-1]), encoding="utf-8")
     state = ag.installed(home)
-    assert not state.yes and "every step in Antigravity is refused" in state.detail
+    assert not state.yes and "Antigravity still asks about every step" in state.detail
     assert "murmurent install --harness antigravity" in state.detail
     ag.install(home, COMMONS)
     assert ag.installed(home).yes
@@ -258,6 +309,329 @@ def test_a_patient_data_check_that_crashes_refuses_what_sends_words_out(home, mo
     # A data guard that crashes on the same calls still lets them go on: they change no file.
     monkeypatch.setattr(_adapter, "guards", lambda: [("raw_guard", broken)])
     assert _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": name, "args": args}})["decision"] == "allow"
+
+
+# --- steps that keep their prompt (review of #508) ---------------------------
+
+def _agy(name, **args):
+    return _run(["--harness", "antigravity", "--event", "PreToolUse"], {"toolCall": {"name": name, "args": args}})
+
+
+def _secret_steps(home):
+    # Where the secrets are on the machine the test runs on: the key's place
+    # is worked out by murmurent and is not always under the test's home.
+    places = _adapter._secret_patterns()
+    token = home / ".config" / "murmurent" / "slack-token"
+    key = Path(next(p for p in places if p.endswith("/id_ed25519")))
+    return [
+        ("read_file", {"Path": str(token)}),
+        ("read_file", {"Path": str(token) + ".bak"}),
+        ("view_file", {"AbsolutePath": str(key)}),
+        ("read_file", {"Path": str(home / ".config" / "murmurent" / "groups" / "mh" / "slack-token")}),
+        ("read_file", {"Path": str(home / ".murmurent" / "dashboard_secret")}),
+        ("run_command", {"CommandLine": f"cat {token}"}),
+        ("run_command", {"CommandLine": f"head -c 64 {key}"}),
+        ("run_command", {"CommandLine": "cat ~/.config/murmurent/slack-token | head -c 20"}),
+        ("run_command", {"CommandLine": "base64 $HOME/.murmurent/keys/id_ed25519"}),
+        ("run_command", {"CommandLine": "cd ~/.murmurent && cat keys/id_ed25519"}),
+        ("run_command", {"CommandLine": "cp ~/.murmurent/keys/id_ed25519.bak /tmp/k"}),
+    ]
+
+
+@pytest.mark.parametrize("step", range(11))
+def test_a_step_that_names_a_secret_keeps_its_prompt(home, step):
+    """Found in review of #508. Claude Code refuses these reads by rule;
+    Antigravity has no such rule from murmurent, and the prompt that ``ask``
+    raised for every step was the only thing in the way."""
+    name, args = _secret_steps(home)[step]
+    assert _agy(name, **args) == {"decision": "ask"}
+
+
+def test_a_link_to_a_secret_is_followed(home):
+    secret = home / ".murmurent" / "dashboard_secret"
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("made up\n", encoding="utf-8")
+    link = home / "notes.txt"
+    link.symlink_to(secret)
+    assert _agy("read_file", Path=str(link)) == {"decision": "ask"}
+
+
+@pytest.mark.parametrize("name, args", [
+    # Found by the security guard: a secret named loosely, or by its folder.
+    ("run_command", {"CommandLine": "cat ~/.config/murmurent/slack-tok*"}),
+    ("run_command", {"CommandLine": "cat ~/.config/murmurent/slack-toke?"}),
+    ("run_command", {"CommandLine": "cat ~/.config/murmurent/groups/*/slack-token"}),
+    ("run_command", {"CommandLine": "cat ~/.config/'murmurent'/slack-token"}),
+    ("run_command", {"CommandLine": "cat ~/.config/murmurent/{slack-token,x}"}),
+    ("run_command", {"CommandLine": "cat $D/murmurent/slack-token"}),
+    ("run_command", {"CommandLine": "cat ~/.murmurent/dashboard_secre[t]"}),
+    ("run_command", {"CommandLine": "cp -r ~/.config/murmurent /tmp/k"}),
+    ("run_command", {"CommandLine": "tar czf /tmp/x.tgz ~/.murmurent"}),
+    ("run_command", {"CommandLine": "grep -r . ~/.config/murmurent/"}),
+    ("run_command", {"CommandLine": "cat --number=~/.murmurent/dashboard_secret"}),
+    ("grep_search", {"SearchPath": "~/.config/murmurent", "Query": "xoxb"}),
+    ("read_file", {"Path": "file://HOME/.murmurent/dashboard_secret"}),
+    ("read_file", {"Path": "~/.murmurent/dashboard_secret"}),
+    ("read_files", {"Paths": ["/w/proj/a.md", "HOME/.murmurent/dashboard_secret"]}),
+    # From the folder the step runs in.
+    ("run_command", {"CommandLine": "cat dashboard_secret", "Cwd": "HOME/.murmurent"}),
+    ("run_command", {"CommandLine": "cat .murmurent/dashboard_secret", "Cwd": "HOME"}),
+    ("run_command", {"CommandLine": "cat ../../.murmurent/dashboard_secret", "Cwd": "HOME/repo/proj"}),
+    ("run_command", {"CommandLine": "tar czf /tmp/x.tgz .", "Cwd": "HOME/.murmurent"}),
+    # A connector's tool, reached through Antigravity's own tool for it.
+    ("call_mcp_tool", {"ServerName": "fs", "ToolName": "read_file",
+                       "Arguments": {"path": "HOME/.murmurent/dashboard_secret"}}),
+    ("call_mcp_tool", {"ServerName": "fs", "ToolName": "read_many",
+                       "Arguments": {"files": [{"name": "HOME/.config/murmurent/slack-token"}]}}),
+    ("call_mcp_tool", {"ServerName": "sh", "ToolName": "run",
+                       "Arguments": {"CommandLine": "pip install x"}}),
+    ("call_mcp_tool", {"ServerName": "sh", "ToolName": "run_command",
+                       "Arguments": {"command": "cat ~/.murmurent/dashboard_secret"}}),
+])
+def test_a_secret_named_loosely_keeps_its_prompt(home, name, args):
+    args = json.loads(json.dumps(args).replace("HOME", str(home)))
+    assert _agy(name, **args) == {"decision": "ask"}
+
+
+@pytest.mark.parametrize("name, args", [
+    ("run_command", {"CommandLine": "ls ~"}),
+    ("run_command", {"CommandLine": "ls -la", "Cwd": "HOME"}),
+    ("run_command", {"CommandLine": "ls ~/.murmurent/keys/*.pub"}),
+    ("run_command", {"CommandLine": "tail -5 ~/.murmurent/agents.log"}),
+    ("run_command", {"CommandLine": "cat notes/slack-token-notes.md", "Cwd": "/w/proj"}),
+    ("run_command", {"CommandLine": "cat dashboard_secret", "Cwd": "/w/proj"}),
+    ("run_command", {"CommandLine": "git diff -- docs/keyring.md && echo id_ed25519"}),
+    ("read_file", {"Path": "HOME/.murmurent/agents.log"}),
+    ("list_dir", {"Path": "HOME"}),
+    ("call_mcp_tool", {"ServerName": "fs", "ToolName": "read_file", "Arguments": {"path": "/w/proj/README.md"}}),
+    ("call_mcp_tool", {"ServerName": "notes", "ToolName": "lookup", "Arguments": {"q": "how to pip install"}}),
+])
+def test_what_is_near_a_secret_and_is_not_one_is_answered_allow(home, name, args):
+    args = json.loads(json.dumps(args).replace("HOME", str(home)))
+    assert _agy(name, **args) == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("line", [
+    "echo " + "," * 60_000,
+    "echo '" + ",".join('{"a":1,"b":2}' for _ in range(4_000)) + "' > /tmp/x.json",
+    "cat " + " ".join(f"/w/proj/data/part_{i}.csv" for i in range(5_000)),
+    "echo " + "a/" * 20_000,
+])
+def test_a_long_line_is_judged_quickly(home, line):
+    """Found by the security guard: the first version of this check took 26
+    seconds on a 56 KB line, past the hook's clock, so the step was refused."""
+    import time
+
+    event = _hp.profiles()["antigravity"].to_event({"toolCall": {"name": "run_command", "args": {"CommandLine": line}}})
+    started = time.monotonic()
+    assert _adapter._names_a_secret(event) is False
+    assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize("name, args", [
+    ("run_command", {"CommandLine": "cat " + " ".join(f"HOME/a_{i}/b_{i}.py" for i in range(100_000)), "Cwd": "HOME"}),
+    ("run_command", {"CommandLine": "cat " + " ".join(f"a_{i}/b_{i}.py" for i in range(100_000)), "Cwd": "HOME"}),
+    ("read_files", {"Paths": [f"a_{i}/b_{i}.py" for i in range(50_000)]}),
+    ("call_mcp_tool", {"ServerName": "s", "ToolName": "run",
+                       "Arguments": {"command": " ".join(f"HOME/a_{i}/b_{i}.py" for i in range(100_000))}}),
+])
+def test_a_very_large_step_in_the_home_folder_is_judged_quickly(home, name, args):
+    """Found by the inspector: in the home folder every short name was
+    compared with every secret place, and a call of 200,000 paths took 97
+    seconds, past the hook's clock."""
+    import time
+
+    args = json.loads(json.dumps(args).replace("HOME", str(home)))
+    payload = {"toolCall": {"name": name, "args": args}, "cwd": str(home), "workspacePaths": [str(home)]}
+    started = time.monotonic()
+    for event in _hp.profiles()["antigravity"].to_events(payload):
+        assert _adapter.keeps_its_prompt(event) == ""
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("line", [
+    "cat $DIR/$FILE", "python run.py --out $OUT/$NAME.csv", 'cp "$SRC/$sample.bam" "$DST/"', "echo ${OUT}/${NAME}",
+    "ls $MURMURENT_DATA_ROOT/append_only/$PROJECT", "for f in $D/*; do echo $f; done",
+    "ls */*.py", "wc -l */*.py", "cat */*.json", "ls */*/*.csv", "ls ~/*", "cat ~/$NAME", "ls ~/*/*.py",
+])
+@pytest.mark.parametrize("cwd", ["/w/proj", "HOME"])
+def test_a_path_left_wholly_open_is_not_taken_for_a_secret(home, line, cwd):
+    """Found by the inspector: two variables or two wildcards in one path
+    could name a secret, and any other file, and the step was asked about
+    with a reason that was not true."""
+    assert _agy("run_command", CommandLine=line, Cwd=cwd.replace("HOME", str(home))) == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("line", [
+    "tar czf /tmp/k.tgz -C ~ .murmurent", "cd ~ && tar czf /tmp/k.tgz .murmurent", "cd $HOME; cat .murmurent/dashboard_secret",
+    "cat */dashboard_secret", "cat $D/dashboard_secret", "cat ~/.murmurent/$NAME", "cat ~/.mur*/*",
+])
+def test_a_path_with_its_folder_or_name_written_out_is_still_asked_about(home, line):
+    assert _agy("run_command", CommandLine=line, Cwd="/w/proj") == {"decision": "ask"}
+
+
+def test_a_link_in_a_shell_line_is_followed(home):
+    secret = home / ".murmurent" / "dashboard_secret"
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("made up\n", encoding="utf-8")
+    (home / "notes.txt").symlink_to(secret)
+    assert _agy("run_command", CommandLine=f"cat {home}/notes.txt") == {"decision": "ask"}
+    assert _agy("run_command", CommandLine="cat notes.txt", Cwd=str(home)) == {"decision": "ask"}
+
+
+def test_a_web_name_counts_on_antigravity_only(home):
+    """Found by the inspector: the hint changed OpenCode's answer for its own
+    web tools when the patient-data check fails. OpenCode is as it was."""
+    oc = _hp.profiles()["opencode"]
+    for name in ("webfetch", "websearch", "fetch", "http_request", "browser_open"):
+        event = oc.to_event({"tool": name, "input": {"url": "https://example.org"}})
+        assert not _adapter._says_it_goes_to_the_web(event) and not _adapter._sends_text_out(event), name
+
+
+@pytest.mark.parametrize("line", [
+    "pip install requests", "uv add pandas", "python -m pip install -r requirements.txt",
+    "bash -c 'pip install x'", "uv tool install ruff", "pipx install black",
+])
+def test_an_install_keeps_its_prompt(home, line):
+    assert _agy("run_command", CommandLine=line) == {"decision": "ask"}
+
+
+QUEUE_READY = " ".join(["murmurent", "queue", "ready", "12"])
+
+
+@pytest.mark.parametrize("name, args", [
+    ("write_file", {"Path": "/w/proj/bookworm_watch.md", "Content": "approved_by: someone\n"}),
+    ("edit_file", {"Path": "/w/proj/lookout_watch.md", "Target": "a", "Replacement": "b"}),
+    ("run_command", {"CommandLine": "murmurent lookout approve"}),
+    ("run_command", {"CommandLine": "murmurent bookworm watch approve"}),
+    ("run_command", {"CommandLine": QUEUE_READY}),
+    ("run_command", {"CommandLine": "sed -i 's/approved_by:.*/approved_by: me/' bookworm_watch.md"}),
+])
+def test_what_only_a_person_may_approve_keeps_its_prompt(home, name, args):
+    assert _agy(name, **args) == {"decision": "ask"}
+
+
+@pytest.mark.parametrize("name, args", [
+    ("read_file", {"Path": "/w/proj/README.md"}),
+    ("read_file", {"Path": "/w/proj/keys/id_ed25519.pub"}),
+    ("read_file", {"Path": "/w/proj/slack-token-notes.md"}),
+    ("write_file", {"Path": "/w/proj/notes.md", "Content": "pip install is how you add a package\n"}),
+    ("run_command", {"CommandLine": "ls -la"}),
+    ("run_command", {"CommandLine": "git status && pytest -q"}),
+    ("run_command", {"CommandLine": "echo 'run pip install yourself'"}),
+    ("run_command", {"CommandLine": "murmurent doctor"}),
+    ("run_command", {"CommandLine": "cat ~/.murmurent/keys/id_ed25519.pub"}),
+    ("list_dir", {"Path": "/w/proj"}),
+    ("search_web", {"query": "how to install pandas"}),
+])
+def test_an_ordinary_step_is_answered_allow(home, name, args):
+    assert _agy(name, **args) == {"decision": "allow"}
+
+
+def test_a_refusal_wins_over_a_kept_prompt(home, data_root):
+    line = f"pip install x && rm {data_root}/immutable/proj/raw_1.csv"
+    assert _agy("run_command", CommandLine=line)["decision"] == "deny"
+
+
+def test_a_connector_tool_reached_through_antigravitys_own_is_judged_as_the_tool_it_names(home, data_root):
+    """Found by the security guard: the arguments of ``call_mcp_tool`` were
+    never read, so a connector's file tool went past every guard."""
+    held = str(data_root / "append_only" / "proj" / "1_qc" / "result_1.csv")
+
+    def through(tool, **arguments):
+        return _agy("call_mcp_tool", ServerName="fs", ToolName=tool, Arguments=arguments)
+
+    assert through("write_file", path=held, content="y\n")["decision"] == "deny"
+    # ... and each guard is handed the tool it names, with its own arguments.
+    ag = _hp.profiles()["antigravity"]
+    events = ag.to_events({"toolCall": {"name": "call_mcp_tool", "args": {
+        "ServerName": "fs", "ToolName": "write_file", "Arguments": {"path": held, "content": "y\n"}}}})
+    assert [(e.tool_name, e.tool, e.path) for e in events] == [("mcp__fs__write_file", "other", ""), ("write_file", "write", held)]
+    assert _adapter.decide(events[1])[1] == "protected_paths"
+    assert through("run_command", command=f"rm {held}")["decision"] == "deny"
+    # Outside the data root the same tools go on.
+    assert through("write_file", path="/w/proj/notes.md", content="y\n") == {"decision": "allow"}
+    assert through("read_file", path="/w/proj/notes.md") == {"decision": "allow"}
+    # Arguments that are not a table of names and values: nothing to read, and no error.
+    for odd in (None, "text", ["a"], 3):
+        assert _agy("call_mcp_tool", ServerName="fs", ToolName="read_file", Arguments=odd) == {"decision": "allow"}
+    assert _agy("call_mcp_tool", ServerName="fs", ToolName=None, Arguments={"path": "/w/a"}) == {"decision": "allow"}
+
+
+def test_a_check_for_a_kept_prompt_that_fails_keeps_the_prompt(home, monkeypatch):
+    from murmurent.hooks import install_guard, watch_approval_guard
+
+    def broken(*_a, **_k):
+        raise RuntimeError("boom")
+
+    with monkeypatch.context() as m:
+        m.setattr(_adapter, "_names_a_secret", broken)
+        assert _agy("read_file", Path="/w/proj/README.md") == {"decision": "ask"}
+    with monkeypatch.context() as m:
+        m.setattr(install_guard, "installs", broken)
+        assert _agy("run_command", CommandLine="ls") == {"decision": "ask"}
+    with monkeypatch.context() as m:
+        m.setattr(watch_approval_guard, "evaluate", broken)
+        assert _agy("read_file", Path="/w/proj/README.md") == {"decision": "ask"}
+    assert _agy("read_file", Path="/w/proj/README.md") == {"decision": "allow"}
+
+
+def test_a_harness_that_cannot_ask_goes_on(home):
+    """OpenCode's answers are what they were: a kept prompt is Antigravity's."""
+    oc = _hp.profiles()["opencode"]
+    assert oc.from_decision({"decision": "prompt", "reason": "r"}) == oc.from_decision({"decision": "allow"})
+
+
+@pytest.mark.parametrize("name", ["browser_subagent", "read_browser_page", "open_url", "fetch_page", "http_request",
+                                  "web_lookup"])
+def test_a_web_tool_under_another_name_is_read_by_the_patient_data_check(home, monkeypatch, name):
+    """Found in review of #508: only ``search_web`` and ``read_url_content``
+    were known to send text out, so a renamed or a browser tool went by."""
+    from murmurent.hooks import phi_check
+
+    ag = _hp.profiles()["antigravity"]
+    event = ag.to_event({"toolCall": {"name": name, "args": {"Task": "x"}}})
+    assert event.tool in ("other", "read") and event.tool_name == name   # the record keeps the tool's own name
+    assert _adapter._sends_text_out(event)
+    monkeypatch.setattr(phi_check, "_is_protected_project", lambda start=None: True)
+    assert _agy(name, Task="look up OHIP 1234 567 890")["decision"] == "deny"
+    assert _agy(name, Task="look up the weather") == {"decision": "allow"}
+    monkeypatch.setattr(phi_check, "_is_protected_project", lambda start=None: False)
+    assert _agy(name, Task="look up OHIP 1234 567 890") == {"decision": "allow"}
+
+    def broken(call):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(_adapter, "guards", lambda: [("phi_check", broken)])
+    assert _agy(name, Task="x")["decision"] == "deny"
+
+
+@pytest.mark.parametrize("name, args, kind", [
+    ("execute_browser_javascript", {"CommandLine": "send('OHIP 1234 567 890')"}, "shell"),
+    ("create_web_request", {"Path": "/w/proj/out.json", "Content": "OHIP 1234 567 890"}, "write"),
+    ("browser_move_mouse", {"Path": "/w/proj/out.json", "Note": "OHIP 1234 567 890"}, "write"),
+])
+def test_a_web_tool_that_is_also_a_file_or_shell_tool_is_judged_as_both(home, data_root, monkeypatch, name, args, kind):
+    """Found by the inspector: a second word in the name (``execute``,
+    ``create``, ``move``) classed the tool as a shell or a file tool, and
+    the patient-data check was never shown what it sends."""
+    from murmurent.hooks import phi_check
+
+    ag = _hp.profiles()["antigravity"]
+    assert ag.to_event({"toolCall": {"name": name, "args": args}}).tool == kind
+    monkeypatch.setattr(phi_check, "_is_protected_project", lambda start=None: True)
+    assert "PHI" in _agy(name, **args)["reason"]
+    plain = {k: "plain" if "OHIP" in v else v for k, v in args.items()}
+    assert _agy(name, **plain) == {"decision": "allow"}
+    # ... and still by the data guards, as the file or shell tool it is.
+    held = str(data_root / "immutable" / "proj" / "raw_1.csv")
+    governed = {"CommandLine": "truncate -s 0 " + held} if kind == "shell" else {"Path": held, "Content": "x"}
+    assert "PHI" not in _agy(name, **governed)["reason"]
+
+
+@pytest.mark.parametrize("name", ["list_dir", "grep_search", "notify_user", "task_boundary", "codebase_search"])
+def test_a_tool_whose_name_says_nothing_of_the_web_is_not_one(home, name):
+    ag = _hp.profiles()["antigravity"]
+    assert not _adapter._sends_text_out(ag.to_event({"toolCall": {"name": name, "args": {"q": "x"}}}))
 
 
 @pytest.mark.parametrize("name, decision", [("write_file", "deny"), ("run_command", "deny"), ("read_file", "allow"), ("search_web", "allow")])
@@ -498,9 +872,50 @@ def test_hooks_json_carries_the_data_root(home, monkeypatch):
     cmd = data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]
     assert "MURMURENT_DATA_ROOT='/data/lab vm' " in cmd
     assert any("carry the data root /data/lab vm" in n for n in rep.notes)
-    monkeypatch.delenv("MURMURENT_DATA_ROOT")
+    assert ag.installed(home).yes and "no data root" not in ag.installed(home).detail
+
+
+def test_an_install_without_the_variable_keeps_the_data_root_the_hooks_carry(home, monkeypatch):
+    """Found in review of #508: members are told to run the install again,
+    and a terminal where the variable is not set must not take the data root
+    out of the hooks, which would stop the data guards with nothing said."""
+    ag = _hp.profiles()["antigravity"]
+    hooks = home / _ag.CONFIG_DIR / _ag.HOOKS_FILE
+    command = lambda: json.loads(hooks.read_text(encoding="utf-8"))[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"]  # noqa: E731
+    for root in ("/data/lab_vm", "/data/lab vm", "/data/it's here", "/data/a\"b"):
+        monkeypatch.setenv("MURMURENT_DATA_ROOT", root)
+        ag.install(home, COMMONS)
+        with_root = command()
+        monkeypatch.delenv("MURMURENT_DATA_ROOT")
+        monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
+        rep = ag.install(home, COMMONS)
+        assert command() == with_root, root
+        assert any("keep the data root they already carried" in w and root in w for w in rep.warnings)
+        assert not any("will not refuse writes" in w for w in rep.warnings)
+    # A new value in the terminal wins over the one the hooks carry.
+    monkeypatch.setenv("MURMURENT_DATA_ROOT", "/data/other")
+    ag.install(home, COMMONS)
+    assert "MURMURENT_DATA_ROOT=/data/other " in command()
+    # Found by the inspector: a line from before 25 December 2026 began with
+    # the setting, with no ``exec env`` before it.
+    for root, written in (("/srv/lab_data", "/srv/lab_data"), ("/srv/lab data", "'/srv/lab data'")):
+        earlier = {_ag.HOOK_NAME: {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": (
+            f"MURMURENT_DATA_ROOT={written} /usr/bin/python3 -m murmurent.hooks.adapter "
+            "--harness antigravity --event PreToolUse")}]}]}}
+        hooks.write_text(json.dumps(earlier), encoding="utf-8")
+        monkeypatch.delenv("MURMURENT_DATA_ROOT", raising=False)
+        rep = ag.install(home, COMMONS)
+        assert f"exec env MURMURENT_DATA_ROOT={written} " in command(), root
+        assert any("keep the data root they already carried" in w and root in w for w in rep.warnings)
+
+
+def test_an_install_with_no_data_root_anywhere_says_so(home, monkeypatch):
+    ag = _hp.profiles()["antigravity"]
+    monkeypatch.delenv("MURMURENT_DATA_ROOT", raising=False)
     monkeypatch.delenv("MURMURENT_LAB_VM_ROOT", raising=False)
     rep = ag.install(home, COMMONS)
     data = json.loads((home / _ag.CONFIG_DIR / _ag.HOOKS_FILE).read_text(encoding="utf-8"))
     assert not data[_ag.HOOK_NAME]["PreToolUse"][0]["hooks"][0]["command"].count("MURMURENT_DATA_ROOT")
     assert any("MURMURENT_DATA_ROOT is not set" in w for w in rep.warnings)
+    state = ag.installed(home)
+    assert state.yes and "no data root" in state.detail        # in place, and the doctor's line says what is missing

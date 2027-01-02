@@ -12,7 +12,9 @@ Author:  Mike Hallett (with Claude Code)
 Date:    2026-11-16
 Input:   ``--harness <name> --event <PreToolUse|PostToolUse|SessionStart|PreInvocation>``
          and the harness's payload on stdin.
-Output:  The harness's answer on stdout: a deny, or nothing to say.
+Output:  The harness's answer on stdout: a deny, or nothing to say, or, in
+         a harness that can ask the person, a request to ask them about a
+         step that keeps its prompt (``keeps_its_prompt``).
 
 Failure policy: the guards are the only thing that may refuse, and a guard
 that breaks refuses the write it could not judge, as on Claude Code
@@ -26,9 +28,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import fnmatch
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import IO, Any
@@ -68,15 +72,318 @@ BROKEN = {"decision": "deny", "reason": "a murmurent data guard failed on this s
                                         "a person can check the guards with: murmurent doctor"}
 
 
+#: A tool murmurent does not know, whose name says it goes to the web: one a
+#: harness has renamed, or a browser tool. Judged by the patient-data check
+#: as a page fetch, so that what it is given is read (the safe direction).
+SENDS_OUT_HINTS: tuple[str, ...] = ("web", "url", "browser", "http", "fetch")
+
+
+def _says_it_goes_to_the_web(event: _hp.ToolEvent) -> bool:
+    # Also a tool whose name has a second word (``read_browser_page``,
+    # ``execute_browser_javascript``, ``create_web_request``), which its
+    # profile classes as one that reads or writes a file or runs a command.
+    # Antigravity only: what another harness calls its tools is known, and
+    # its answers stay what they were.
+    name = event.tool_name
+    return (event.harness == "antigravity" and event.tool != "agent" and name not in ("WebSearch", "WebFetch")
+            and not name.startswith("mcp__") and any(hint in name.lower() for hint in SENDS_OUT_HINTS))
+
+
 def _sends_text_out(event: _hp.ToolEvent) -> bool:
     """A call whose words leave the computer: a web search, a web page, a
-    connector's tool."""
-    return event.tool_name in ("WebSearch", "WebFetch") or event.tool_name.startswith("mcp__")
+    connector's tool, or a tool whose name says it goes to the web."""
+    return (event.tool_name in ("WebSearch", "WebFetch") or event.tool_name.startswith("mcp__")
+            or _says_it_goes_to_the_web(event))
 
 
 NO_TOOL = {"decision": "deny", "reason": "murmurent could not read which tool this step uses, so its data guards "
                                          "cannot judge the step and it is refused. If this follows an update of "
                                          "the program, murmurent may need an update too."}
+
+# ---------------------------------------------------------------------------
+# Steps that keep their prompt
+# ---------------------------------------------------------------------------
+#
+# On Claude Code three more checks stand between an agent and a mistake: the
+# rules that refuse a read of murmurent's secrets, the package check
+# (``install_guard``) and the check that keeps the approval of a watch
+# profile a person's act (``watch_approval_guard``). None of them runs in
+# another harness yet. A harness that can ask the person (Antigravity) is
+# therefore told to ask for a step that one of them concerns, whatever its
+# answer for other steps: the person sees the step before it runs, as they
+# did when every step was asked about. Nothing is refused here.
+
+
+def _secret_patterns() -> list[str]:
+    """The path of each place murmurent keeps a secret on this machine, a
+    ``*`` standing for part of a name."""
+    from ..core.harness_claude_code import _secret_places
+
+    return [str(folder / pattern) for folder, pattern in _secret_places()]
+
+
+#: What in a word of a shell line the shell may still fill in.
+_OPEN = "*?[{$"
+#: What ends a word of a shell line, for this check.
+_WORD_ENDS = re.compile(r"[\s;|&<>()=,:]+")
+_OPEN_RE = re.compile(r"[*?\[{$]")
+#: How many paths of one step have their links followed.
+LINKS_FOLLOWED = 1000
+_QUOTES = {ord(c): None for c in "'\"\\`"}
+
+
+def _could_be(word: str, part: str) -> bool:
+    """Could one part of a path as it is written (``word``, which the shell
+    may still fill in: ``id_ed2551?``, ``slack-tok*``, ``$D``) name what one
+    part of a secret's place (``part``, a ``*`` for part of a name) matches?
+    Where the word is open, its fixed start and end are compared and the
+    rest is taken to fit, so the answer errs towards yes."""
+    cut = min((word.find(c) for c in _OPEN if c in word), default=-1)
+    if cut < 0:
+        return word == part if "*" not in part else fnmatch.fnmatchcase(word, part)
+    head = word[:cut]
+    end = max(word.rfind(c) for c in "*?]}")
+    # A name the shell fills in from a variable or a list has no fixed end.
+    tail = "" if end < cut or "$" in word or "{" in word else word[end + 1:]
+    if "*" not in part:
+        return part.startswith(head) and part.endswith(tail)
+    lead, last = part[:part.index("*")], part[part.rindex("*") + 1:]
+    return (head.startswith(lead) or lead.startswith(head)) and (tail.endswith(last) or last.endswith(tail))
+
+
+def _parts(path: str) -> list[str]:
+    return [p for p in path.split("/") if p not in ("", ".")]
+
+
+def _secret_shapes() -> list[tuple[list[str], int]]:
+    """Each secret place as the parts of its path, with how many parts of a
+    folder above it are too few to count: the home folder and what is above
+    it, or, for a place outside the home folder, all but the two folders
+    nearest the file."""
+    home = _parts(str(Path.home()))
+    shapes = []
+    for pattern in _secret_patterns():
+        parts = _parts(pattern)
+        shapes.append((parts, len(home) if parts[:len(home)] == home else max(len(parts) - 3, 1)))
+    return shapes
+
+
+def _open(word: str) -> bool:
+    return _OPEN_RE.search(word) is not None
+
+
+def _starts_fixed(word: str) -> bool:
+    """Is the start of the word written out (``slack-tok*``, ``keys``)? A
+    word that begins open (``*``, ``*.py``, ``$FILE``) could be anything."""
+    return bool(word) and word[0] not in _OPEN
+
+
+def _is_a_secret(path: str, shapes: list[tuple[list[str], int]], whole: bool) -> bool:
+    """Does ``path`` name a secret, or a folder that holds one? ``whole``
+    says the path is known from the top; one that is not is compared by its
+    folder and name (``keys/id_ed25519``, after a ``cd``), and by the folder
+    above as well where the place leaves its folder open
+    (``groups/*/slack-token``).
+
+    A path with nothing written out where it matters is not taken for a
+    secret: ``$DIR/$FILE`` and ``*/*.py`` could name one, and could name
+    any other file."""
+    given = _parts(path)
+    for parts, floor in shapes:
+        if whole:
+            if (floor < len(given) <= len(parts) and all(map(_could_be, given, parts))
+                    and any(map(_starts_fixed, given[floor:]))):
+                return True
+        else:
+            last = 3 if len(parts) >= 3 and parts[-2] == "*" else 2
+            if len(given) >= last <= len(parts) and all(map(_could_be, given[-last:], parts[-last:])) and (
+                    _starts_fixed(given[-1])
+                    or any(not _open(g) and "*" not in p for g, p in zip(given[-last:-1], parts[-last:-1]))):
+                return True
+    return False
+
+
+def _says_command(key: str) -> bool:
+    return "command" in key.lower() or "cmd" in key.lower()
+
+
+def _command_lines(event: _hp.ToolEvent) -> list[str]:
+    """The step's shell line, or for a tool that is not known as a shell,
+    each text it is given under a name that says it is a command."""
+    if event.tool == "shell":
+        return [event.command]
+    found: list[str] = []
+
+    def walk(value: Any, key: str = "", depth: int = 0) -> None:
+        if isinstance(value, str):
+            if _says_command(key):
+                found.append(value)
+        elif depth < 8 and isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, str(k), depth + 1)
+        elif depth < 8 and isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v, key, depth + 1)
+
+    walk(event.raw.get("tool_input") or {})
+    return found
+
+
+def _words(event: _hp.ToolEvent) -> tuple[set[str], set[str]]:
+    """Every word of the step that may be a path, in two sets: each text the
+    tool is given, at any depth, taken whole; and the words of a shell line
+    (the step's own, or a text under a name that says it is a command),
+    quotes and backslashes left out. The folder a command runs in is where
+    the step is, not what it names, and is left out."""
+    whole, lines = set(), [event.command] if event.tool == "shell" else []
+
+    def walk(value: Any, key: str = "", depth: int = 0) -> None:
+        if isinstance(value, str):
+            if _says_command(key):
+                lines.append(value)
+            elif value and len(value) < 4096 and "\n" not in value:
+                whole.add(value.strip().removeprefix("file://"))
+        elif depth < 8 and isinstance(value, dict):
+            for k, v in value.items():
+                if k != "Cwd":
+                    walk(v, str(k), depth + 1)
+        elif depth < 8 and isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v, key, depth + 1)
+
+    walk(event.path)
+    walk(event.raw.get("tool_input") or {})
+    typed: set[str] = set()
+    for line in lines:
+        typed.update(_WORD_ENDS.split(line.translate(_QUOTES)))
+    return whole, typed - whole
+
+
+def _names_a_secret(event: _hp.ToolEvent) -> bool:
+    """Does the step name one of murmurent's secrets, or a folder that holds
+    one below the home folder? As a file a tool is given (links followed,
+    ``file://`` and a list of paths included), or in a shell line: written
+    in full, from the home folder (``~``, ``$HOME``), from the folder the
+    command runs in or one the line names (``cd ~``, ``-C ~``), by its
+    folder and name (``keys/id_ed25519``, after a ``cd``), or left for the
+    shell to fill in (``slack-tok*``, ``keys/*``). A shell line that goes
+    into the folder first and names the file alone is not seen, nor a name a
+    program prints.
+
+    This runs for every step, and a step may carry hundreds of thousands of
+    words, so a word with nothing open in it is first put to three quick
+    questions (does it start where a secret is kept, does its first part
+    lead to one, is its last part the name of one), and only a word that
+    passes one is compared part by part."""
+    shapes = _secret_shapes()
+    home = str(Path.home())
+    # Where the secrets are kept, down to the folder that is too far above
+    # them to count: the home folder, mostly.
+    tops = tuple({"/" + "/".join(parts[:floor]) for parts, floor in shapes})
+    names = {parts[-1] for parts, _ in shapes if "*" not in parts[-1]}
+    open_names = [parts[-1] for parts, _ in shapes if "*" in parts[-1]]
+
+    def leads(base: str) -> tuple[set[str], bool]:
+        """The first part of a short name that leads from ``base`` to a
+        secret, and whether any such part is left open in a place."""
+        above = _parts(base)
+        nexts = [parts[len(above)] for parts, _ in shapes
+                 if len(above) < len(parts) and all(map(_could_be, above, parts))]
+        return {n for n in nexts if "*" not in n}, any("*" in n for n in nexts)
+
+    top_leads = {top: leads(top) for top in tops}
+    given, typed = _words(event)
+    here = event.cwd if event.cwd and os.path.isabs(event.cwd) else ""
+    bases = {here: leads(here)} if here else {}
+    # A folder the line itself names (``cd ~``, ``tar -C ~``) is one a short
+    # name may be read from. Only the tops can matter: a folder below one
+    # that holds a secret is asked about as it is.
+    for word in typed:
+        if word in ("~", "$HOME", "${HOME}"):
+            word = home
+        if word in tops and word not in bases:
+            bases[word] = leads(word)
+    bases = {base: found for base, found in bases.items() if found[0] or found[1]}
+
+    followed = 0
+    for written in (*given, *typed):
+        if not written or len(written) > 4096:
+            continue
+        word = written
+        for short in ("~", "$HOME", "${HOME}"):
+            if word == short or word.startswith(short + "/"):
+                word = home + word[len(short):]
+        fixed = not _open(word)
+        if os.path.isabs(word):
+            if not fixed or ".." in word:
+                paths = [os.path.normpath(word)]
+            else:
+                # Below one of the tops, and its next part leads to a secret.
+                paths = []
+                for top in tops:
+                    if word.startswith(top + "/"):
+                        firsts, any_open = top_leads[top]
+                        if any_open or word[len(top):].lstrip("/").split("/", 1)[0] in firsts:
+                            paths = [os.path.normpath(word)]
+                            break
+        else:
+            first = word.split("/", 1)[0]
+            paths = [os.path.normpath(os.path.join(base, word)) for base, (firsts, any_open) in bases.items()
+                     if not fixed or any_open or first in firsts or first in (".", "..")]
+            if not paths and here and ".." in word:
+                paths = [os.path.normpath(os.path.join(here, word))]
+        if any(_is_a_secret(path, shapes, whole=True) for path in paths):
+            return True
+        # Links are followed for the first thousand paths of a step, those
+        # a tool is given before those of a shell line: a step of a hundred
+        # thousand paths would otherwise take longer than a hook is given.
+        if fixed and followed < LINKS_FOLLOWED:
+            target = paths[0] if paths else word if os.path.isabs(word) else os.path.join(here, word) if here else ""
+            if target:
+                followed += 1
+                if _is_a_secret(os.path.realpath(target), shapes, whole=True):
+                    return True
+        # In a shell line the secrets may sit somewhere other than where
+        # they are on this machine (after a ``cd``, or on another one).
+        if "/" in word and (written in typed or not os.path.isabs(word)):
+            name = word.rstrip("/").rsplit("/", 1)[-1]
+            if (not fixed or name in names or any(fnmatch.fnmatchcase(name, p) for p in open_names)) and _is_a_secret(
+                    os.path.normpath(word), shapes, whole=False):
+                return True
+    return False
+
+
+def keeps_its_prompt(event: _hp.ToolEvent) -> str:
+    """Why the person should see this step before it runs, or '' when
+    murmurent has no such reason. A check that fails counts as a reason."""
+    call = event.as_claude_call()
+    try:
+        if _names_a_secret(event):
+            return "it names a file murmurent keeps a secret in"
+    except Exception as exc:  # noqa: BLE001
+        _debug(f"secret places raised {exc!r}")
+        return "murmurent could not tell whether it names one of its secrets"
+    try:
+        from . import install_guard
+
+        for line in _command_lines(event):
+            found, all_read = install_guard.installs(line)
+            if found or not all_read:
+                return "it installs a Python package, which murmurent checks only in Claude Code"
+    except Exception as exc:  # noqa: BLE001
+        _debug(f"install_guard raised {exc!r}")
+        return "murmurent could not tell whether it installs a package"
+    try:
+        from . import watch_approval_guard
+
+        if (event.tool in ("write", "edit") and watch_approval_guard._is_profile(event.path)) or (
+                watch_approval_guard.evaluate(call).get("decision") != "allow"):
+            return "it touches what only a person may approve or sign"
+    except Exception as exc:  # noqa: BLE001
+        _debug(f"watch_approval_guard raised {exc!r}")
+        return "murmurent could not tell whether it touches an approval"
+    return ""
+
 
 #: The data guards' answers while one step is judged.
 _ANSWERED: dict[tuple[str, str] | None, dict[str, Any]] = {}
@@ -90,8 +397,18 @@ def decide(event: _hp.ToolEvent) -> tuple[dict[str, Any], str]:
         # A step is judged in each folder it names, for the patient-data
         # check; the data guards go by the call alone and answer once.
         seen = (name, json.dumps(call, sort_keys=True, default=str)) if name != "phi_check" else None
+        # The patient-data check knows a page fetch by Claude Code's name for it.
+        asked = [call]
+        if name == "phi_check" and _says_it_goes_to_the_web(event):
+            fetch = {**call, "tool_name": "WebFetch",
+                     "tool_input": dict(event.raw.get("tool_input") or event.raw.get("args") or call.get("tool_input") or {})}
+            # A tool that is also known as a shell or a file tool is judged as both.
+            asked = [fetch] if event.tool in ("other", "read") else [call, fetch]
         try:
-            decision = _ANSWERED[seen] if seen in _ANSWERED else evaluate(call)
+            if seen in _ANSWERED:
+                decision = _ANSWERED[seen]
+            else:
+                decision = next((d for d in map(evaluate, asked) if d.get("decision") != "allow"), {"decision": "allow"})
             if seen:
                 _ANSWERED[seen] = decision
         except Exception as exc:  # noqa: BLE001
@@ -218,6 +535,11 @@ def handle(harness: str, event_name: str, payload: dict[str, Any]) -> dict[str, 
             if decision.get("decision") == "deny":
                 audit(profile, event, payload, decision="deny", hook=hook)
                 break
+        else:
+            why = next((why for why in map(keeps_its_prompt, events) if why), "")
+            if why:
+                # A harness that can ask the person does; the others go on.
+                decision = {"decision": "prompt", "reason": why}
         return profile.from_decision(decision)
     if event_name == "PostToolUse":
         audit(profile, profile.to_event(payload), payload)
