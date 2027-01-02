@@ -25,9 +25,9 @@ Murmurent is an agentic AI operating system that provides:
   rules, and infrastructure, so institutional knowledge accumulates across
   projects and personnel instead of being trapped on one machine.
 
-Murmurent is built on [Claude Code](https://claude.com/claude-code) today,
-although nothing in its design is tied to it: the same tiers, agents, and
-governance rules could run on another agentic AI system.
+Murmurent is built on [Claude Code](https://claude.com/claude-code) and can also
+be used with OpenCode and Google Antigravity. [Which agent works
+where](harnesses.md) says what has been tried on each.
 
 You can use Murmurent on your own. You do not need a lab or a centre to
 participate: the reference agents, the vault, and the governance rules all

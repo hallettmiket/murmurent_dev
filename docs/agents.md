@@ -59,9 +59,9 @@ cancer,"* or *"Adversary, review the findings of the Bookworm's
 literature review for overlooked or contradictory studies"*) in any
 Claude Code session on a Murmurent-enabled machine, and CC routes to it.
 Every agent ships pre-configured with sensible defaults and is usable
-immediately; you can override those defaults without editing the agent
-itself, per member via `~/.claude/murmurent-preferences.yaml`
-(`murmurent preference set <field> <value>`). The sections below call out
+immediately; to change those defaults, make a version of your own with
+`murmurent agent fork <name>` and edit it (see
+[Agent versions](agent_versions.md)). The sections below call out
 which defaults are worth
 knowing about for each agent. Every agent's final reply leads with a
 single ≤200-character verdict line in a fixed vocabulary (see
@@ -101,7 +101,7 @@ and with which it must open its reply.
 | Lab Oracle | Group memory of reviewed findings | group | Found / Not found / Unsure |
 | *Review and adjudication* | | | |
 | Adversary | Methodological audit: validates design, checks for data leakage, demands cross-validation; checks written-up prediction models and marker studies against TRIPOD+AI, PROBAST+AI and REMARK | member | Pass / Questions / Reject |
-| Conscience | EDID and SGBA+ review of design, language, literature selection and presentation | member | OK / Flagged |
+| Conscience | EDID and SGBA+ review of design, language, literature selection and presentation | member | OK / Flagged / Designed / Explained / Gap |
 | Lawyer | Patent landscape and freedom-to-operate assessment | member | Clear / Conflict / Unknown |
 | Detective | Research-integrity investigation of a manuscript's record: citations through the registries, data accessions at their archives, availability wording against the journal's policy, numbers traced to their source, leftover model text, figures through a named tool; four tiers, never above the evidence, never about a person | member | Clean / Suspected / Proven (Not checked when the confidentiality gate stops every check) |
 | Inspector | Tests whether code does what it claims, now and on later inputs (empty, missing, a single sample); writes only new test files and never fixes the code | member | Sound / Defects / Not checked |
@@ -282,6 +282,9 @@ across every project the member works on, cross-referencing entries
 via `project:` frontmatter rather than separate stores per project. It
 refuses to write an entry missing required schema fields. See
 [`memory.md`](memory.md) for how it fits the three-tier model.
+
+You choose the sensitivity of each entry (standard, restricted or protected). If
+you do not say, the Oracle writes nothing, answers `Held`, and asks.
 
 **Verdict vocabulary:** `Found / Not found / Unsure — <one-line what>` when it looks something up; `Recorded / Staged / Held — <one-line what>` when it writes an entry, stages one for the lab, or writes nothing because something is missing
 
@@ -475,6 +478,9 @@ when it reviews an analysis.
 > **Blacksmith:** Done: 212 genes differ at a false discovery rate of 5%, out
 > of 18,214 tested; 9 survive Bonferroni. Table in `./outputs/blacksmith/`.
 
+Every report ends its findings with a list of where the numbers come from: the
+file, and the column or printed line, behind each one.
+
 ## Inspector
 
 The independent code tester. Given code and what it is supposed to do (the
@@ -541,6 +547,13 @@ not open is reported as not checked, with the reason, and never counts against
 the work. It does not check sources in code or analyses with nothing written
 up.
 
+### Bench designs
+
+The Adversary also audits the design of a bench experiment, including each cycle
+of a [lab-in-the-loop project](lab_loop.md), against eight written rules. It does
+so before anyone signs the design, because a flaw cannot be fixed once the plates
+are read.
+
 ### Reporting checklists for prediction models
 
 A paper can describe a sound method and still be returned by a journal because
@@ -580,8 +593,8 @@ Passing these checklists says the work is reported fully and is not obviously
 biased; it does not say the model adds anything over the clinical factors,
 which stays part of the methods review.
 
-**Where the items come from.** The Adversary may not browse, so it checks
-against a local copy of each checklist, [Reporting checklists](reporting_guidelines.md), which
+**Where the items come from.** The Adversary uses the web only to check a claim the
+work makes, so for the checklists it reads a local copy of each checklist, [Reporting checklists](reporting_guidelines.md), which
 the Bookworm sourced from the published papers on 14 October 2026 and keeps
 current. It never recites a checklist from memory: an item number it reports is
 one you can look up in that file. TRIPOD+AI and REMARK are reproduced word for
@@ -731,6 +744,9 @@ main session with the same guide.
 A member can fork it (`murmurent agent fork scribe`) to build a version in their
 own voice from their own edits.
 
+After every revision it runs `murmurent integrity kept`, which compares the text
+before and after and reports any number, citation or label that went missing.
+
 **Verdict vocabulary:** `Revised / Drafted / Gap — <one-line on what was written or what is missing>`
 
 ## Conscience
@@ -747,7 +763,7 @@ knowledge the lab has recorded about EDID and sex/gender-based-analysis
 practices. This review runs during workflow execution (for example,
 flagging genes on sex chromosomes) rather than only after the fact.
 
-**Verdict vocabulary:** `OK / Flagged — <one-line concern>`
+**Verdict vocabulary:** `OK / Flagged / Designed / Explained / Gap — <one-line concern, blueprint, re-pitch or gap>`
 
 > **You:** Conscience, review this cohort description for the grant.
 >
@@ -839,9 +855,7 @@ needed to close that gap. It always requests registrar sign-off before
 writing to shared infra. It is the reference agent that operates at
 centre scope rather than individual/group/lab scope.
 
-**Verdict vocabulary:** `Provisioned / Skipped / Failed — <one-line on what>`
-(shares the Millwright's vocabulary; also emits `Reconciled — N deltas
-applied.` after a reconcile pass)
+**Verdict vocabulary:** `Reconciled / Drift / BLOCKED — <one-line on what changed or what is blocking>`
 
 > **You:** Centre Millwright, reconcile example_core × brca-imaging.
 >

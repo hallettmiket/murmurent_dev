@@ -141,7 +141,7 @@ What changed in the commands:
 
 | Before | Now |
 |---|---|
-| `murmurent choreography init <name>` | `murmurent project new <name>` (it now writes `decisions/` and `how_this_project_breaks.md`) |
+| `murmurent choreography init <name>` | `murmurent project new <name> --members <handles>` (it now writes `decisions/` and `how_this_project_breaks.md`) |
 | `murmurent choreography new`, `offer`, `validate`, `show`, `prepare-run`, `freeze-run` | `murmurent project question new`, `offer`, `validate`, `show`, `prepare-run`, `freeze-run` |
 | `murmurent choreography install <name or URL>` | `git clone <URL>`, then `murmurent repo adopt <folder>` |
 | `murmurent choreography list` | removed; the public index of choreographies is no longer read |

@@ -155,4 +155,4 @@ token".
   owns and manages its own Slack app.
 - Members are matched to their Slack account by **email**: make sure the
   `email:` field on their member file is set (this happens automatically if
-  they filled it in during `murmurent init` / `murmurent onboard`).
+  they filled it in during `murmurent init`).

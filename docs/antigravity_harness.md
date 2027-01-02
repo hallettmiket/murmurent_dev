@@ -1,12 +1,14 @@
 # A second harness: what Google Antigravity can take from the commons
 
 A **harness** is the program around a model that gives it tools, rules and
-memory: Claude Code is one, Google Antigravity is another. Murmurent so far
-runs on Claude Code alone. This note records what Antigravity offers today,
-read from its own documentation and from its installation on one Mac, maps
-the shared murmurent parts (agents, rules, skills, hooks, MCP servers, the
-command line) onto it, and sketches the smallest first build. It is a design
-sketch; nothing in it is built.
+memory: Claude Code is one, Google Antigravity is another.
+
+**Murmurent installs into Antigravity today.** Section 4 says what is built and
+how to use it; [Which agent works where](harnesses.md) says what has been tried.
+The other sections are the design note of November 2026, kept as a record, and
+describe what was true then: what Antigravity offered, read from its own
+documentation and from its installation on one Mac, and how the shared murmurent
+parts (agents, rules, skills, hooks, MCP servers, the command line) map onto it.
 
 Read on 2026-11-16 from the Antigravity App 2.32.1 installed at
 `/Applications/Antigravity.app`, its data folder `~/.gemini/antigravity/`, the
@@ -164,11 +166,10 @@ reports "Antigravity: N conversations in the index, transcripts not read".
 
 ## 4. What is built, and how to use it
 
-Phases 0 and 1 of [`harnesses_plan.md`](harnesses_plan.md) are on the
-`harnesses` branch. A harness is a **profile** in
+A harness is a **profile** in
 `src/murmurent/core/harness_policy.py`, one class per harness answering the
-same questions; `harness_claude_code.py` and `harness_antigravity.py` are the
-two so far.
+same questions: `harness_claude_code.py`, `harness_antigravity.py` and
+`harness_opencode.py`.
 
 ### No harness is required
 
@@ -214,7 +215,7 @@ CLI share), overwriting only what it wrote last time:
 | Agents | `agents/<name>.md` | A translated copy: `name` and `description` kept, `model: inherit`, the body (the prompt) unchanged. A `tools` line with what the agent requires, under Antigravity's names: `read_file` (also for listing and searching folders), `write_file`, `edit_file`, `run_command`, `search_web`. Without that line Antigravity gives an agent no tool that writes a file or runs a command, and with a name it does not know the agent does not start, so a tool with no counterpart is left out and named in the report. Nothing opens a web page by its address; an agent that does so in Claude Code searches the web instead. The fields Antigravity has no place for are listed once. |
 | MCP servers | `mcp_config.json` | The four murmurent servers merged under `mcpServers`; every other server kept. |
 
-| The governance hooks | `hooks.json` | A named hook, `murmurent-governance`, merged in beside the person's own: `PreToolUse` on every tool that can change a file, `PostToolUse` for the audit record, `SessionStart` for the project context and the agents-log line, `PreInvocation` for the session record. All four run `python -m murmurent.hooks.adapter --harness antigravity --event <name>`. |
+| The governance hooks | `hooks.json` | A named hook, `murmurent-governance`, merged in beside the person's own: `PreToolUse` on every tool, `PostToolUse` for the audit record, `SessionStart` for the project context and the agents-log line, `PreInvocation` for the session record. All four run `python -m murmurent.hooks.adapter --harness antigravity --event <name>`. |
 
 The report ends with two notes to act on by hand (MCP tools run in ask
 mode until a permission rule allows them; `murmurent harness smoke
@@ -230,8 +231,8 @@ Before that, running the hook command with an empty environment (as the App
 runs it) had shown the guards could not see the data root; the command now
 carries it (PR 329).
 
-Phase 2. The three guards that protect the data root (`raw_guard`,
-`protected_paths`, `phi_check`) are unchanged: they evaluate a tool call in
+The four checks (`raw_guard`, `protected_paths`, `data_root_guard` and the
+patient-data check `phi_check`) are the same as on Claude Code: they evaluate a tool call in
 Claude Code's shape. What changed is that every harness's payload now becomes
 one neutral **tool event** (shell, write, edit, notebook, read, agent, other)
 through its profile's `to_event`, and that event is turned back into the shape
@@ -433,8 +434,8 @@ Exit 0 always, as `machines` does.
 
 `--command` prints the headless command line the route's harness would run,
 built by the profile (`claude -p ...`, `agy -p ... --model ...`). It is
-printed and not run; running a route, and reading what it did, is a later
-branch. The millwright's operation 12 runs `murmurent route` and reports the
+printed and not run. `murmurent ask` runs a route on Claude Code or OpenCode; it
+cannot start Antigravity yet. The millwright's operation 12 runs `murmurent route` and reports the
 row or the refusal, and never chooses on its own.
 
 ### One session record for every harness
@@ -488,14 +489,10 @@ profile in the phase named; "text" means a help string or docstring only.
 | The harness as a program: running `claude`, detecting a session | `dashboard/launchers.py`, `dashboard/workspace_file.py`, `scripts/bootstrap.sh` | 3 (the headless command) and 4 |
 | Later, said so in the docs | the training movies (one harness on screen); the `teacher` modes and the course skill (Claude Code subagents) | not planned |
 
-There are no `claude -p` calls and no `claude` subprocess in the code today:
-murmurent has never run a harness headless, so phase 3 builds that command
-line rather than replacing one.
+## Risks (as seen in November 2026)
 
-## Risks
-
-- **Governance hooks absent.** Every Antigravity session on this Mac today
-  runs with no `raw_guard` and no `protected_paths`; the App can write under
+- **Governance hooks absent** (since built, see section 4). Every Antigravity
+  session on this Mac ran with no `raw_guard` and no `protected_paths`; the App can write under
   `immutable/`. The adapter hook and the `write_file` deny rules close this,
   and until both are installed the routing table must send no task that
   touches the data root to Antigravity.
@@ -519,7 +516,7 @@ line rather than replacing one.
   own settings), neither of which the installer should write. A rule the PI
   sets in one surface does not hold in the other.
 
-## What was not done
+## What was not done when this was written
 
 Nothing was installed, no setting changed, no `agy` CLI fetched, no
 conversation run in Antigravity, and nothing was sent to Google. The CLI and

@@ -112,10 +112,14 @@ umask 077; printf '%s\n' 'xoxb-...' > ~/.config/murmurent/slack-token
 
 ## 4. Point the centre at the workspace
 
-Set the workspace id + invite link on the centre (via `murmurent centre-init
---slack-workspace T… --slack-invite-url https://join…`, or the `/registrar`
-profile editor for an existing centre: `slack_workspace` and `slack_invite_url`
-in `centre.md`).
+Set the workspace id and the invite link on the centre:
+
+```bash
+murmurent centre-set slack_workspace=T… slack_invite_url=https://join…
+```
+
+The `/registrar` profile editor sets the same two fields (`slack_workspace` and
+`slack_invite_url` in `centre.md`).
 
 ## 5. Verify + provision the centre channels
 
@@ -139,8 +143,9 @@ channel, `everyone` → `#general`). Re-running is safe (idempotent).
 - **Members join and leave with the group**: adding a core member or issuing a
   lab member's card adds them to the channel; removing a core member, or
   deactivating a lab member, removes them; reactivating adds them back.
-- **Broadcasts**: `murmurent broadcast --audience everyone …` lands in `#general`;
-  `--audience admin` reaches the mayor channel.
+- **Broadcasts**: `murmurent broadcast send --to everyone --message '…' --apply`
+  lands in `#general`; `--to admin` reaches the mayor channel. Without `--apply`
+  it only shows what it would send.
 - **Join requests**: the mayor is notified in the `admin` (mayor) channel; the
   requester is DM'd (or the source GitHub issue is commented) on a decision.
 

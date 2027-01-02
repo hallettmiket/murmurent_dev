@@ -23,10 +23,6 @@ sized to 80% of the chosen display, centred. Subsequent opens
 restore VSCode's persisted layout: arrange the quadrants once
 and they persist across opens.
 
-The dashboard's *open workspace* button calls the same launcher
-(see [`src/murmurent/dashboard/server.py`](https://github.com/hallettmiket/murmurent/blob/main/src/murmurent/dashboard/server.py)
-`workspace_launch` local branch).
-
 ## Quadrant layout
 
 | Pane | Contents |

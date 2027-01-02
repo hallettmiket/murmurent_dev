@@ -104,5 +104,5 @@ date. He sees nothing else of Allie's lab.
 
 **4. Repos in two places.** This is supported. Each repo in the project
 carries its own remote, so the code repo can push to `hallettmiket/...` while
-the analysis repo pushes to the Xia lab's org. (Automatic collaborator sync
-covers the primary repo; extra-org repos are managed manually for now.)
+the analysis repo pushes to the Xia lab's org. (Collaborator sync covers every
+GitHub repository the project lists, and reports any change GitHub refuses.)

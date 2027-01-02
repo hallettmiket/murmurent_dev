@@ -100,6 +100,10 @@ the lab has the access they need, and no more:
   archived and generates (but does not itself execute) the
   access-revocation checklist for SSH keys, GitHub, and Slack.
 
+- **Cluster work.** Sends jobs to the lab's Slurm partition and brings results
+  back. See [Using a cluster](cluster.md).
+- **Agent checks.** Runs the graded cases of the reference agents after one of
+  them changes. See [Graded cases](agent_eval.md).
 - **Server etiquette.** A daily check, run by the PI, of lab members' jobs
   against the lab's priority, core and GPU limits, with polite messages that
   escalate only if a problem persists. See

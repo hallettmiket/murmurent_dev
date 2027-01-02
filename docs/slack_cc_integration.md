@@ -4,9 +4,10 @@
     This is a design and roadmap document. It lays out phased work (see
     "Phases" below) toward letting lab members drive Claude Code and
     Murmurent from inside Slack, with each member's Slack identity mapped to
-    their Murmurent handle. Everything described here is intended work;
-    check the codebase and each phase's status marker before assuming a
-    given piece has shipped.
+    their Murmurent handle. Private project channels and project cards are
+    built. The relay was not: instead the PI shares the lab's bot token,
+    sealed to each certified member, with `murmurent group-slack-share`.
+    See [Where messages go](slack_routing.md) for how it works today.
 
 ## Intent
 

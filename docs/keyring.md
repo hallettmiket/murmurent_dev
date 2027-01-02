@@ -102,8 +102,8 @@ stored `~`-relative so each machine unpacks under its own home.
   private key is hand-carried; the only out-of-band credential is git access to
   the private repo.
 - **Sync** — pull; decrypt the entitled boxes; write each to its target at mode
-  0600 (atomic write). Idempotent; dry-run by default. `murmurent reconcile` runs
-  a best-effort sync so rotations self-heal.
+  0600 (atomic write). Idempotent; dry-run by default. `murmurent reconcile --apply`
+  also syncs, so a rotation reaches each machine at its next reconcile.
 - **Rotate** — `rotate-secret` stores a new value you supply and re-locks the box.
 - **Revoke** — `revoke` drops a machine and re-locks without it, and **flags every
   secret whose value must be rotated** (see the hard rule below).

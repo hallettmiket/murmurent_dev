@@ -1,8 +1,9 @@
 # Contributions (work in progress)
 
 !!! warning "Work in progress"
-    Contributions are a design under active development. This page describes the
-    intended model; the tooling is not yet implemented.
+    Contributions are a design under active development. Contracts,
+    specs and questions have commands and dashboard panels (see "In the
+    dashboard" below); the rest of this page describes the intended model.
 
 A **contribution** is a unit of contribution that an individual or a group offers
 to everyone else. It is the building block of a **project question**
@@ -45,8 +46,8 @@ describing the shape and meaning of what it produces:
 
 The contract is recorded as [Tier-2 memory](memory.md), a schema-validated
 entry carrying frontmatter the same way Oracle entries do, so it is durable
-and human-readable. The contribution's output is served at runtime through an MCP
-server, and any bulk data it references lives in Tier-3 `append_only/`
+and human-readable. The contribution's output is a table file, which
+`murmurent project question prepare-run` copies into the run package, and any bulk data it references lives in Tier-3 `append_only/`
 storage. The candidate-identity key is the join column that makes "where do
 these contributions agree or disagree?" a well-defined question.
 

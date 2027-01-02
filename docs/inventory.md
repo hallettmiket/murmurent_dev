@@ -50,15 +50,16 @@ The `provision` operation, and inventory access in general, are exposed as
 an **MCP server** (the `inventory` MCP). Any agent in any member's Claude
 Code instance can call its tools:
 
-- `inventory_list(filter)`: list reagents matching a filter (e.g. `--low`,
-  `--expiring 30`).
+- `inventory_list(filter)`: list reagents matching a filter (`low`,
+  `expired`, `expiring`, or `expiring:30` for the next 30 days).
 - `inventory_show(name)`: return frontmatter + body of one reagent.
 - `inventory_provision(plan_path)`: compute `plan ∩ inventory`, report gaps
   and expiring lots.
 - `inventory_set(name, fields)` (`lab_manager` only): update fields,
   auto-bump `last_updated`.
-- `inventory_order(name)` (`lab_manager` only): open an order issue in the
+- `inventory_order(name)` (`lab_manager` only): write an order file in the
   lab-management repo.
+- `inventory_add` (`lab_manager` only): create a new item.
 
 The MCP wraps the markdown files. Permissions are enforced by the MCP
 server (read for the whole group, write for the `lab_manager` role); the
@@ -67,8 +68,9 @@ write paths that bypass the MCP.
 
 ## `last_updated` mechanism
 
-`last_updated` is auto-set regardless of how the file was edited, via three
-redundant layers:
+Today only the inventory MCP sets `last_updated`; if you edit a file by hand,
+change the date yourself. The design has three layers, of which the last two are
+planned:
 
 1. the **inventory MCP** sets it on every write (primary path; covers
    programmatic edits by agents);
@@ -77,8 +79,6 @@ redundant layers:
    vim, or an IDE);
 3. a **GitHub Action on push** does the same (a backstop for edits made
    through the GitHub web UI, which does not run pre-commit hooks).
-
-The field is reliable regardless of the editing tool.
 
 ## Permissions
 

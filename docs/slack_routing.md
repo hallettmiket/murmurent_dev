@@ -109,7 +109,7 @@ choose the channel.
 |---|---|---|
 | Create a project channel | `murmurent project provision-slack <name>` (PI) | Creates private `#proj-<name>`, reuses it if the name exists, stamps the id on the record, invites certified members |
 | Rename | `murmurent project rename-slack <name> [--to <channel>]` (PI) | Renames to the convention or a chosen name |
-| Archive | `murmurent project end <name>` → `cert_provision.teardown` | Archives the channel, drops GitHub collaborators; the record keeps the id |
+| Archive | Delete the project on the dashboard, or `murmurent revoke-project --project <name>` (PI). This deletes the project: it also cancels every project card | Archives the channel, drops GitHub collaborators; the record keeps the id |
 | Audit | `murmurent project channels` | Every project: id, name, archived, bot membership; duplicate repository claims; projects with no channel |
 | Lab channel | `murmurent group-reconcile <lab>` | Ensures `#lab-<group>` exists and its members are in it |
 

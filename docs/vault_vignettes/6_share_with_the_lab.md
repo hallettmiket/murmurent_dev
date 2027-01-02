@@ -46,7 +46,9 @@ murmurent oracle publish esr1-high-in-tumour-samples --push
 ```
 
 ```
-published: esr1-high-in-tumour-samples -> lab vault · pushed: yes
+Published 2026-07-16_esr1-high-in-tumour-samples.md → <lab vault>/oracle/2026-07-16_esr1-high-in-tumour-samples.md
+  commit:  <id>
+  pushed:  yes
 ```
 
 If Sam had tried to publish a `sensitivity: protected` note instead,
@@ -55,7 +57,7 @@ the command would refuse it and nothing would leave Sam's vault.
 ??? note "Under the hood"
     See [the oracle workflow](../oracle-workflow.md) for the full
     promote-personal-to-lab flow,
-    [what Murmurent touches in your vault](../obsidian-usage.md) §2.4 for
+    [Publishing personal to lab](../obsidian-usage.md#publishing-personal-to-lab) for
     exactly what the publish command checks and what happens to the draft
     afterward, and [memory tiers](../memory.md) for where the
     personal/lab governance boundary sits. Sensitivity rules are defined

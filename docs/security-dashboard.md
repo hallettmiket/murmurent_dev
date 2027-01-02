@@ -111,13 +111,17 @@ templates (kept privately). Rules:
 |---|---|---|
 | <a id="RAW-DENY-DELETE-MISSING-01"></a>`RAW-DENY-DELETE-MISSING-01` | block | A directory under `immutable/` is missing its inherited Deny-delete ACE: files there COULD be deleted. |
 | <a id="RAW-FILE-WRITABLE-01"></a>`RAW-FILE-WRITABLE-01` | block | A file under `immutable/` has an allow-ACE granting write/append (the immutable template caps files at read-only). |
+| <a id="RAW-UNEXPECTED-PRINCIPAL-01"></a>`RAW-UNEXPECTED-PRINCIPAL-01` | info | An ACE under `immutable/` names a principal that is not on the standard allowlist. |
 | <a id="REFINED-PATTERN-DRIFT-01"></a>`REFINED-PATTERN-DRIFT-01` | warn | The `append_only/` ACL drifts from the lab's canonical pattern. |
 | <a id="REFINED-EXCEPTION-DETECTED-01"></a>`REFINED-EXCEPTION-DETECTED-01` | info | A subdir of `append_only/` has a locked-down pattern (group access stripped, named principals only). Surfaced for the PI to vet whether intentional. |
 | <a id="ACL-UNEXPECTED-PRINCIPAL-01"></a>`ACL-UNEXPECTED-PRINCIPAL-01` | info | An ACE names a principal not in the expected template's allowlist. Could be a legitimate grant or drift. |
 | <a id="SSHD-PWAUTH-01"></a>`SSHD-PWAUTH-01` | block | `sshd_config`'s `PasswordAuthentication` is not `no` (from `sshd -T`). |
 | <a id="SSHD-ROOTLOGIN-01"></a>`SSHD-ROOTLOGIN-01` | warn | `PermitRootLogin` is not `no` or `prohibit-password`. |
+| <a id="SSHD-EMPTYPASSWORDS-01"></a>`SSHD-EMPTYPASSWORDS-01` | block | `PermitEmptyPasswords` is not `no`. |
 | <a id="AUTH-PWD-ATTEMPTS-01"></a>`AUTH-PWD-ATTEMPTS-01` | warn | Any successful password-auth login in last 30 days (`auth.log` summary). |
 | <a id="AUTH-WEAK-KEYS-LAB-01"></a>`AUTH-WEAK-KEYS-LAB-01` | warn | Any lab member's `authorized_keys` contains `ssh-rsa` or `ssh-dss` (lab-wide view, requires root walk). |
+| <a id="AUTH-OLD-KEY-LAB-01"></a>`AUTH-OLD-KEY-LAB-01` | info | A member's `authorized_keys` file has not changed in a long time. |
+| <a id="AUTH-FAILED-BURST-01"></a>`AUTH-FAILED-BURST-01` | info | Many failed login attempts for one user in the last 30 days. |
 
 ### Tier 2: per-core ACL diff (cores)
 

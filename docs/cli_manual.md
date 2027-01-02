@@ -24,13 +24,14 @@ Design choice: a thin CLI is preferred over a GUI until a concrete onboarding ne
 ## Conventions
 
 - All commands accept `--help`.
+- A row marked **Not built yet** describes a planned command. Today it only prints "not yet implemented in v1" and changes nothing.
 - All mutating commands write an audit entry to the group's lab-management repo.
 - The CLI uses your GitHub identity for attribution; assignments and approvals are signed where possible.
 - Where a command is restricted (PI-only, lab_manager-only), this is enforced by the lab-management repo's branch-protection rules, not by the CLI alone: the CLI's check is a first line of enforcement only.
 
 ## Installation
 
-For **first-time** setup as a new member, use `murmurent onboard` (see the Onboarding section below): it does install plus key generation, profile push, and PR.
+For **first-time** setup as a new member, follow [Install & setup](setup.md): `murmurent install`, then `murmurent init` and your membership card.
 
 For **subsequent** installs (e.g. on a second machine, or after a fresh OS) where the member is already registered:
 
@@ -90,18 +91,18 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 
 | Command | Effect |
 |---|---|
-| `murmurent preference show` | Print the effective preferences profile |
-| `murmurent preference set <field> <value>` | Set a standardised field; warns if `<field>` is not in the centre + guild vocabulary |
-| `murmurent preference unset <field>` | Remove a field (agents fall back to registry default) |
-| `murmurent preference validate` | Check the profile + every installed agent's `defaults` against the controlled vocabulary; prints warnings (typos, unknown enum values, missing-but-expected fields) |
+| `murmurent preference show` | **Not built yet.** Print the effective preferences profile |
+| `murmurent preference set <field> <value>` | **Not built yet.** Set a standardised field; warns if `<field>` is not in the centre + guild vocabulary |
+| `murmurent preference unset <field>` | **Not built yet.** Remove a field (agents fall back to registry default) |
+| `murmurent preference validate` | **Not built yet.** Check the profile + every installed agent's `defaults` against the controlled vocabulary; prints warnings (typos, unknown enum values, missing-but-expected fields) |
 
 ### Groups
 
 | Command | Effect |
 |---|---|
-| `murmurent group list` | List groups visible from your identity |
-| `murmurent group join <group>` | Request membership; PI approves |
-| `murmurent group leave <group>` | Remove yourself from a group |
+| `murmurent group list` | **Not built yet.** List groups visible from your identity |
+| `murmurent group join <group>` | **Not built yet.** Request membership; PI approves |
+| `murmurent group leave <group>` | **Not built yet.** Remove yourself from a group |
 | `murmurent group-slack-share <group>` *PI* | Seal the lab's Slack bot token to each active member's attested card key and commit it to the lab records (`security/slack_bot_token.sealed.json`), so members can post notes from their own machines. Re-run after adding a member or rotating the token |
 | `murmurent group-slack-unlock <group>` | Member: open the token the PI shared, with this machine's key, and store it at `~/.config/murmurent/groups/<group>/slack-token`. `murmurent project note` tries this itself when the machine has no token; `--check` only reports |
 | `murmurent group-setup <group> --set <key>=<value>` *PI* | Fill in a group's post-creation details, written to its `lab.md` (repeatable `--set`; interactive without `--set`). Keys: `github`, `github_org`, `notebook_host`, `notebook_path`, `slack_workspace`, `slack_invite_url`, `data_host`, `data_raw`, `data_refined`. Setting `github=<org>/<repo>` also fills `github_org` when unset, clearing the "no GitHub org configured" warning |
@@ -125,12 +126,12 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 
 | Command | Effect |
 |---|---|
-| `murmurent role list [--group <g>]` | List roles and current operators |
-| `murmurent role describe <role>` | Print charter, cardinality, current operators |
-| `murmurent role assign <role> <member>` *PI* | Open a role-transition issue |
-| `murmurent role revoke <role> <member>` *PI* | Open a revoke issue |
-| `murmurent role transfer <role> <from> <to>` *PI* | Open a transfer issue |
-| `murmurent role ack <issue>` | Acknowledge a proposed assignment (proposed operator) |
+| `murmurent role list [--group <g>]` | **Not built yet.** List roles and current operators |
+| `murmurent role describe <role>` | **Not built yet.** Print charter, cardinality, current operators |
+| `murmurent role assign <role> <member>` *PI* | **Not built yet.** Open a role-transition issue |
+| `murmurent role revoke <role> <member>` *PI* | **Not built yet.** Open a revoke issue |
+| `murmurent role transfer <role> <from> <to>` *PI* | **Not built yet.** Open a transfer issue |
+| `murmurent role ack <issue>` | **Not built yet.** Acknowledge a proposed assignment (proposed operator) |
 
 ### Identity & project certificates (current model)
 
@@ -172,11 +173,11 @@ Personal preferences profile lives at `~/.claude/murmurent-preferences.yaml` (lo
 | `murmurent project new <name> --charter <file> --members <list>` *PI/proposer* | Create a new project |
 | `murmurent project members <name>` | Print MEMBERS |
 | `murmurent project admit <name> <member>` *PI* | Add a member |
-| `murmurent project release <name> <member>` *PI* | Remove a member |
-| `murmurent project pause <name>` *PI* | Mark inactive |
-| `murmurent project resume <name>` *PI* | Mark active |
-| `murmurent project end <name> --reason <r>` *PI* | Terminal event |
-| `murmurent project archive <name>` *PI* | Archive repo + data |
+| `murmurent project release <name> <member>` *PI* | **Not built yet.** Remove a member |
+| `murmurent project pause <name>` *PI* | **Not built yet.** Mark inactive |
+| `murmurent project resume <name>` *PI* | **Not built yet.** Mark active |
+| `murmurent project end <name> --reason <r>` *PI* | **Not built yet.** Terminal event |
+| `murmurent project archive <name>` *PI* | **Not built yet.** Archive repo + data |
 | `murmurent project gather <name> [--yes]` | Move a project's repositories on this computer into one project folder. Shows the plan and moves nothing without `--yes`; never overwrites; lists anything to fix by hand |
 | `murmurent project note "<text>" [--project <name>] [--dry-run]` | Post a short note (a release note after a push) to the channel this repository's notes belong in: its project's channel, else the lab's; never a shared channel. Prints where it went or why it was not posted. `--dry-run` shows the destination only |
 | `murmurent project channels` | Audit every project's Slack channel: id, name, archived or not, whether the bot is in it; lists repositories in more than one project (a note about one goes to each project's channel) and projects with no channel. Read-only |
@@ -237,7 +238,7 @@ Experiments follow the lab project structure: `exp/<integer>_<slug>/` in the pro
 | `murmurent experiment list [--project <project>]` | List experiments and their `status` |
 | `murmurent experiment status <project> <slug> --set <state>` | Update the `status` field on a notebook entry |
 | `murmurent experiment ingest <project> <slug> <source> [--instrument <t>] [--accept] [--dry-run]` | Classify files in `<source>` as raw vs derived (instrument profile + generic patterns), present for mandatory review, then copy: raw → `$MURMURENT_DATA_ROOT/immutable/<project>/<slug>/` (chmod a-w), derived → `.../append_only/<project>/<slug>/instrument_outputs/`. Compute SHA-256; update `immutable_data:`, `instrument_outputs:`, `checksums:` in `notebook.md`. **A file already filed is never replaced**, in either folder: the same name with the same content is left alone and reported; the same name with different content is refused for that file, the rest are still filed, and the command exits 1. To file a new version, give it a new name ending in the next number (`plate.csv`, then `plate_2.csv`). Two files in `<source>` with one name (in different sub-folders) would land on the same name, so both are refused; `--dry-run` warns of this. |
-| `murmurent experiment attach <project> <slug> <file>` | Place a documentation file (photo of paper notebook page, sketch) into the appropriate subfolder; downsamples camera photos; never used for data files |
+| `murmurent experiment attach <project> <slug> <file>` | **Not built yet.** Place a documentation file (photo of paper notebook page, sketch) into the appropriate subfolder; downsamples camera photos; never used for data files |
 
 ### Lab in the loop
 
@@ -305,14 +306,14 @@ The `last_updated` field is set by the MCP on every write, by a pre-commit hook 
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent squad form --scope <project\|experiment\|sea> --target <name> --lead @<handle> --members <list>` | Create a squad with a lead and members | PI for project; project lead for sub-squads |
-| `murmurent squad list [--scope <s>] [--member @<h>]` | Browse squads | Anyone |
-| `murmurent squad describe <name>` | Print charter, lead, members, audit | Anyone |
-| `murmurent squad invite <name> @<handle>` | Propose adding a member | Lead |
-| `murmurent squad release <name> @<handle>` | Remove a member | Lead |
-| `murmurent squad transfer-lead <name> @<new>` | Open a lead-transfer issue | PI for project; project lead for sub |
-| `murmurent squad dissolve <name>` | End the squad | Lead, with PI sign-off for project-level |
-| `murmurent squad promote <name> --to <scope>` | Upgrade scope (e.g. experiment → project) | PI |
+| `murmurent squad form --scope <project\|experiment\|sea> --target <name> --lead @<handle> --members <list>` | **Not built yet.** Create a squad with a lead and members | PI for project; project lead for sub-squads |
+| `murmurent squad list [--scope <s>] [--member @<h>]` | **Not built yet.** Browse squads | Anyone |
+| `murmurent squad describe <name>` | **Not built yet.** Print charter, lead, members, audit | Anyone |
+| `murmurent squad invite <name> @<handle>` | **Not built yet.** Propose adding a member | Lead |
+| `murmurent squad release <name> @<handle>` | **Not built yet.** Remove a member | Lead |
+| `murmurent squad transfer-lead <name> @<new>` | **Not built yet.** Open a lead-transfer issue | PI for project; project lead for sub |
+| `murmurent squad dissolve <name>` | **Not built yet.** End the squad | Lead, with PI sign-off for project-level |
+| `murmurent squad promote <name> --to <scope>` | **Not built yet.** Upgrade scope (e.g. experiment → project) | PI |
 
 ### SEAs
 
@@ -341,36 +342,36 @@ Finalisation runs at SEA / experiment / project scope. `<scope>` ∈ `sea`, `exp
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent discuss new --project <p> --topic <t> [--participants <list>]` | Scaffold `discussions/<date>_<topic>.md`, open in editor | Any project member |
-| `murmurent discuss list [--project <p>] [--open]` | Browse discussions; `--open` filters to non-decided | Anyone |
-| `murmurent discuss close <id> --outcome <decided\|open\|blocked\|tabled> [--decision <text>]` | Set the outcome on a discussion | Project lead (for `decided`) |
+| `murmurent discuss new --project <p> --topic <t> [--participants <list>]` | **Not built yet.** Scaffold `discussions/<date>_<topic>.md`, open in editor | Any project member |
+| `murmurent discuss list [--project <p>] [--open]` | **Not built yet.** Browse discussions; `--open` filters to non-decided | Anyone |
+| `murmurent discuss close <id> --outcome <decided\|open\|blocked\|tabled> [--decision <text>]` | **Not built yet.** Set the outcome on a discussion | Project lead (for `decided`) |
 
 ### Teach (protocols and skills)
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent teach protocol --name <n> [--scope project\|group\|center] [--from-experiment <p> <e>]` | Scaffold a protocol; `--from-experiment` extracts a draft from a notebook entry | Author at project scope; group lead promotes to group; PI to centre |
-| `murmurent teach skill --name <n> [--scope group\|center]` | Scaffold a Claude Code skill | Group lead at group scope; PI at centre |
-| `murmurent teach promote <name> --to <wider-scope>` | Move a protocol or skill to a wider scope | Group lead / PI |
+| `murmurent teach protocol --name <n> [--scope project\|group\|center] [--from-experiment <p> <e>]` | **Not built yet.** Scaffold a protocol; `--from-experiment` extracts a draft from a notebook entry | Author at project scope; group lead promotes to group; PI to centre |
+| `murmurent teach skill --name <n> [--scope group\|center]` | **Not built yet.** Scaffold a Claude Code skill | Group lead at group scope; PI at centre |
+| `murmurent teach promote <name> --to <wider-scope>` | **Not built yet.** Move a protocol or skill to a wider scope | Group lead / PI |
 
 ### Freeze
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent freeze create <project> --purpose <text> [--include-raw]` | Compute manifest, create tag, encrypt bundle. Tag created only after PI approves the manifest PR. | Project lead initiates; PI approves |
-| `murmurent freeze list <project>` | List past freezes with their purposes and dates | Anyone with project access |
-| `murmurent freeze restore <project> <tag> [--to <path>]` | Extract a freeze into a temp location for inspection (read-only; never modifies the live project) | Anyone with project access |
+| `murmurent freeze create <project> --purpose <text> [--include-raw]` | **Not built yet.** Compute manifest, create tag, encrypt bundle. Tag created only after PI approves the manifest PR. | Project lead initiates; PI approves |
+| `murmurent freeze list <project>` | **Not built yet.** List past freezes with their purposes and dates | Anyone with project access |
+| `murmurent freeze restore <project> <tag> [--to <path>]` | **Not built yet.** Extract a freeze into a temp location for inspection (read-only; never modifies the live project) | Anyone with project access |
 
 ### Sensitivity and compliance
 
 | Command | Effect | Authority |
 |---|---|---|
-| `murmurent project sensitivity <project> [--set <standard\|restricted\|protected>]` | Read or change a project's sensitivity tier | PI; raising allowed; lowering requires PR + audit |
-| `murmurent compliance status [--project <p>]` | Show your compliance state per project (required + elected controls; missing items in red) | Member |
-| `murmurent compliance certify <cert-name> --expires <date>` | Record a certification (e.g. TCPS 2) on your member profile | Member; PI verifies |
-| `murmurent audit verify <repo>` | Walk the audit chain, verify signatures and tamper-evident hash chain | Anyone with repo access |
-| `murmurent secret rotate <scope> <name>` | Rotate and re-encrypt a secret (`personal`, `group`, or `project` scope) | Scope-appropriate authority |
-| `murmurent breach <project> --description <text>` | Open a breach incident in the lab-management repo; notify PI; start the PHIPA 24-hour clock; draft the IPC notification | Any project member |
+| `murmurent project sensitivity <project> [--set <standard\|restricted\|protected>]` | Read or change the tier in an older project's `CHARTER.md`. It does not change the project's record, which is what the patient-data check reads: see [A folder holds patient data](install_special_cases.md#a-folder-holds-patient-data) | PI; raising allowed; lowering requires PR + audit |
+| `murmurent compliance status [--project <p>]` | **Not built yet.** Show your compliance state per project (required + elected controls; missing items in red) | Member |
+| `murmurent compliance certify <cert-name> --expires <date>` | **Not built yet.** Record a certification (e.g. TCPS 2) on your member profile | Member; PI verifies |
+| `murmurent audit verify <repo>` | **Not built yet.** Walk the audit chain, verify signatures and tamper-evident hash chain | Anyone with repo access |
+| `murmurent secret rotate <scope> <name>` | **Not built yet.** Rotate and re-encrypt a secret (`personal`, `group`, or `project` scope) | Scope-appropriate authority |
+| `murmurent breach <project> --description <text>` | **Not built yet.** Open a breach incident in the lab-management repo; notify PI; start the PHIPA 24-hour clock; draft the IPC notification | Any project member |
 
 ### Project questions
 
@@ -614,9 +615,9 @@ The full guide is [Tidying a project's space](space_table.md).
 
 | Command | Effect |
 |---|---|
-| `murmurent onboard <group> --profile <profile>` | One-shot setup for a new member: clone Murmurent, install agents per profile, configure MCP, generate age key, push key + member profile via PR |
+| `murmurent onboard <group> --profile <profile>` | **Not built yet.** One-shot setup for a new member: clone Murmurent, install agents per profile, configure MCP, generate age key, push key + member profile via PR |
 | `murmurent doctor` | Check the local install and print the one command that fixes each problem: Python version, whether `pip`/`python` on PATH match the interpreter murmurent runs under, agent/rule/skill links into the commons (including dangling ones), registered hooks and their interpreter, the guards for commands a skill runs as it loads (`skill commands`), the permission rules that protect Murmurent's secrets, whether a clone's `origin` can still `git pull`, whether the Murmurent Dashboard icon exists, and whether this machine has the lab's records repository or, if not, whether your GitHub account can get it (invitation waiting, expired, never sent, or `gh` signed in as another account). Exit 0 = healthy (warnings allowed), 1 = something failed |
-| `murmurent offboard --member @<handle>` *PI* | Mirror of onboard: revoke roles, release from projects, archive age key, mark profile alumni |
+| `murmurent offboard --member @<handle>` *PI* | **Not built yet.** Mirror of onboard: revoke roles, release from projects, archive age key, mark profile alumni |
 
 ### This machine
 
@@ -749,12 +750,12 @@ Note: `provision` is no longer a CLI command; it is a tool on the `inventory` MC
 | `murmurent integrity check <manuscript> [--journal NAME \| --issn ISSN]` | The detective's deterministic checks on a `.tex`, `.md`, `.txt`, `.bib` or `.pdf`: every citation through the registries, every data accession at its archive, the availability wording, leftover language-model phrases, the journal in DOAJ and `docs/journals.md`. Findings in four tiers, `PROVEN / SUSPECTED / NOTED / CLEAN`; exits 1 on a `PROVEN` one. `--json` for the detective. Guide: `docs/integrity.md` |
 | `murmurent integrity report <findings.json> [--out page.html] [--pdf-out copy.pdf]` | The manuscript's own text with every finding highlighted where it sits, as a self-contained HTML page; for a PDF, the same as highlight annotations in a copy of the PDF (needs PyMuPDF) |
 | `murmurent integrity kept <before> <after> [--json]` | Set a text beside a rewrite of it and list every number, name that holds a digit, citation, link, code span, label and reference that the rewrite lost or added. Reads the two files only. Exits 1 when anything is listed, 2 when a file could not be read. The scribe runs it on every revision. See [`integrity.md`](integrity.md). |
-| `murmurent audit run <target>` | Invoke `adversary` on a path or PR |
-| `murmurent publish <artefact> --to <oracle>` | Promote a finding to the group oracle |
-| `murmurent request-sea --to <member> --kind <skill\|experiment\|analysis> --description <...>` | File an SEA request on the group request board |
-| `murmurent review <PR-url>` | Open a review session |
-| `murmurent capture` | Open `inbox/YYYY-MM-DD_HHMM.md` for a quick note |
-| `murmurent triage` | Run `/process-inbox`-equivalent flow on `inbox/` |
+| `murmurent audit run <target>` | **Not built yet.** Invoke `adversary` on a path or PR |
+| `murmurent publish <artefact> --to <oracle>` | **Not built yet.** Promote a finding to the group oracle |
+| `murmurent request-sea --to <member> --kind <skill\|experiment\|analysis> --description <...>` | **Not built yet.** File an SEA request on the group request board |
+| `murmurent review <PR-url>` | **Not built yet.** Open a review session |
+| `murmurent capture` | **Not built yet.** Open `inbox/YYYY-MM-DD_HHMM.md` for a quick note |
+| `murmurent triage` | **Not built yet.** Run `/process-inbox`-equivalent flow on `inbox/` |
 
 ### `murmurent prompt`
 
@@ -770,23 +771,13 @@ Prompts written in Obsidian, sent to Claude Code, and kept
 
 ### First-time setup
 
+```bash
+murmurent install --hooks
+murmurent init
+murmurent doctor
 ```
-$ murmurent onboard newmember --profile student
-Cloning murmurent... done.
-Installing agents (profile: student): bookworm, adversary, blacksmith, artist
-  bookworm:    personal (copied)
-  adversary:   frozen   (symlink)
-  blacksmith:  personal (copied)
-  artist:      personal (copied)
-Configuring MCP servers: inventory, oracle, request_board
-Generated age key. Public key: age1...
-Opened PR #87 in lab_mgmt: "Onboard @newuser"
 
-# (PI approves PR and runs `murmurent project admit` for each project in onboarding issue)
-
-$ murmurent doctor
-All checks passed.
-```
+[Install & setup](setup.md) walks through each step, including your membership card.
 
 ### Daily flow on a project
 
@@ -869,27 +860,12 @@ Expired:    4-OHT          (expiry 2026-05-04)
 OK:         3 items in stock and within shelf life
 ```
 
-### Publishing a finding to the group oracle
+### Publishing a finding to the lab oracle
 
-```
-$ murmurent publish notes/abcb1_finding.md --to group
-Published to lab group oracle as findings/2026-05-05_abcb1.md
-Audit entry written to lab_mgmt/oracle-publish.log
-```
+Ask the Oracle agent to stage a draft, then:
 
-### PI assigns a role
-
-```
-$ murmurent role assign lab_manager @member_b
-Opened transition issue #42 in lab_mgmt
-Awaiting acknowledgement from @member_b and handoff from @prev_admin.
-```
-
-### Proposed operator acknowledges
-
-```
-$ murmurent role ack 42
-Acknowledged role-transition #42 (lab_manager → @member_b)
+```bash
+murmurent oracle publish abcb1-finding --push
 ```
 
 ### Birth of a project
@@ -907,6 +883,5 @@ Registered in lab_mgmt/projects/brca_imaging.md
 ## Open
 
 - Authentication / who-am-I (GitHub auth + lab VM SSH; SSO?).
-- MCP server configuration (Slack, inventory, Zotero): should `install` configure these or a separate `murmurent mcp` subcommand?
 - Offline mode (lab VM unreachable): which commands degrade gracefully, which fail closed?
 - How `murmurent` interacts with Claude Code's own `/install`-style flows.

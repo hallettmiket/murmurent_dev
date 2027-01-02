@@ -13,14 +13,16 @@ Sam states it in plain English to Claude Code:
 
 > "Remember that ESR1 looks high in several of my tumour samples:
 > worth checking against ER status once the pathology data comes in.
-> This is for my brca_er project."
+> This is for my brca_er project. Standard sensitivity."
 
 ## What Murmurent does
 
 1. Claude Code hands the fact to the **oracle** agent.
 2. The oracle agent checks it has everything it needs: what the fact
    is, which project it belongs to, who observed it. If something is
-   missing, it asks Sam instead of guessing.
+   missing, it asks Sam instead of guessing. The sensitivity (standard,
+   restricted or protected) is always Sam's choice: had Sam not said it, the
+   oracle would have written nothing, answered `Held`, and asked.
 3. It writes a new note into Sam's vault, at
    `oracle/2026-07-16_esr1-high-in-tumour-samples.md`.
 4. It adds a one-line pointer to `oracle/MEMORY.md`, the master index
@@ -32,7 +34,7 @@ Sam states it in plain English to Claude Code:
 flowchart LR
     A[You, plain English] --> B[Oracle agent]
     B --> C["new note in your vault (oracle/...md)"]
-    C --> D[murmurent vault sync]
+    C --> D["vault sync (automatic)"]
     D --> E[your private GitHub vault]
 ```
 
@@ -60,17 +62,16 @@ Worth checking against ER status when the pathology data arrives.
 It is already in Sam's Obsidian vault, so Sam can open Obsidian
 and see it there with no additional step.
 
-To back it up to Sam's private GitHub vault, Sam runs one command in a
-terminal:
+Murmurent's hooks send the note to Sam's private GitHub vault by themselves. To
+send it right now, or on a machine without the hooks, Sam runs:
 
 ```
 murmurent vault sync
 ```
 
-This commits and pushes the new note (best-effort), and prints
-something like `committed: yes · pushed: yes`. The oracle agent never
-runs git itself: syncing is a deliberate, separate step that Sam
-controls.
+This prints the vault's path and what happened, such as `synced`. A note marked
+protected or restricted is never sent, and the command names each one it kept on
+this machine.
 
 ??? note "Under the hood"
     The six frontmatter fields above are required by the

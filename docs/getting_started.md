@@ -18,7 +18,7 @@ With Murmurent, you tell the **Oracle** once:
 
 > **You:** Oracle, remember this: GRCh38.p14 fixes the chrM contig artefact we
 > hit with p13 on the `brca_wgs` breast cancer cohort. We're standardising on
-> p14 for run 17. Don't switch references mid-cohort.
+> p14 for run 17. Don't switch references mid-cohort. Standard sensitivity.
 
 The Oracle writes a structured entry into your Obsidian vault (`oracle/`), with
 frontmatter (`title`, `date`, `project`, `tags`, …) so it's findable later. Weeks
@@ -61,8 +61,8 @@ agent).
 
 You can adapt these agents to your own research area. Each agent's
 defaults (its preferred tools, libraries, databases, and conventions) can
-be changed per member, without editing the shared agent definition, so
-that the Bookworm searches the databases you use and the Artist follows
+be changed in a version of your own (`murmurent agent fork <name>`; see
+[Agent versions](agent_versions.md)), so that the Bookworm searches the databases you use and the Artist follows
 your plotting conventions. The full roster (Oracle, Bookworm, Blacksmith,
 Adversary, Artist, Conscience, Lawyer, Security Guard, and others) is in
 [`CLAUDE.md`](https://github.com/hallettmiket/murmurent/blob/main/CLAUDE.md#reference-agents-the-commons).
@@ -118,9 +118,9 @@ before it executes and reject it if it would violate a rule:
 When a hook refuses, the agent stops and tells you why. It may not make the
 same change another way; whether to go ahead by hand is your decision.
 
-The same hook layer also screens candidate commits for sensitive data,
-such as passwords, API keys, and clinical data, before they are recorded.
-These hooks act automatically on every operation. In addition, Murmurent
+In a project marked protected, another hook refuses to send text that looks like
+a patient identifier off your machine. Passwords and API keys are looked for when
+you commit with `/murmurent-push`, which refuses to go on if it finds one. In addition, Murmurent
 provides a **Security Guard** agent that you can invoke to audit a change
 or an outgoing artefact for the same problems: the hooks enforce the rules
 without being asked, while the Security Guard agent performs a deeper,

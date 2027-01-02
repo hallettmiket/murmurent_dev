@@ -35,9 +35,8 @@ Identity vs. location:
 - **Location** (the clone path plus the Oracle/lab-notebook subfolders)
   is per-machine, set in the Machine window. The personal vault path is
   editable there; the lab vault path is the resolved lab-mgmt clone,
-  read-only in the Machine window and managed at install time or via
-  the `lab_mgmt` pin, giving a single source of truth for where the lab
-  vault clone lives.
+  read-only in the Machine window. It is worked out from your identity
+  card: `murmurent_lab_mgmt_<lab>` in your repositories folder.
 
 Naming helpers live in `core/repo.py`: `personal_vault_repo_name()`
 (`murmurent_vault`), `lab_vault_repo_name(<lab>)`
@@ -93,11 +92,14 @@ each configurable per machine (`~/.murmurent/machine.yaml`):
 |---|---|---|---|
 | `oracle/` | Personal Oracle entries: one markdown file per finding, schema-checked, plus the `MEMORY.md` index | `murmurent-oracle` MCP server, the `oracle` agent | the `oracle` agent |
 | `oracle/drafts/` | Entries staged for `murmurent oracle publish`, promotion to the lab tier | same | the `oracle` agent |
-| `lab-notebook/` (the `notebook_subfolder` setting, default name) | Daily, free-form lab-notebook entries | `murmurent-oracle` MCP server, as the `notebook` tier | you, by hand, via the dashboard's "Lab notebook, today" edit button, which creates the day's file from a template on first use |
+| `lab-notebook/` (the `notebook_subfolder` setting, default name) | Daily, free-form lab-notebook entries | `murmurent-oracle` MCP server, as the `notebook` tier | you: with the dashboard's "Lab notebook, today" edit button, which creates the day's file from a template on first use, or with `murmurent notebook add` |
+| `sessions/` | The prompts you typed to Claude Code, by date | `murmurent-oracle` MCP server, as the `sessions` tier | a hook, at each prompt |
+| `prompts/`, `attachments/`, `reports/` | Notebook material: see [The lab notebook](lab_notebook.md) | the notebook commands | the notebook commands |
+| `agents/`, `agent_forks/`, `projects/`, `machines/` | Your own agents and versions of agents, and each machine's settings | Murmurent | Murmurent and you |
 | `murmurent_data/` (the `data_subfolder` setting, default name) | Arbitrary reference files (PDFs, spreadsheets, protocols, images) that agents read on demand; not schema-validated | the `murmurent-data` MCP server (`data_list` / `data_read`), and agents reading files directly | you, by placing files in it |
 
-Every other folder in the vault, including `maps-legends/` and your own
-project notes, is entirely yours to organize (see "`maps-legends/`" below).
+`maps-legends/` and every folder not listed here, such as your own project
+notes, is entirely yours to organize (see "`maps-legends/`" below).
 
 **Path naming.** Two superficially similar directories sit at
 different layers; keep them straight:
@@ -111,16 +113,17 @@ The Obsidian one is where humans browse and edit. The lab-VM one is the
 staging and aggregation tier for cross-user notebook collation (future
 work).
 
-## The three Oracle tiers
+## The Oracle tiers
 
 The `murmurent-oracle` MCP server (`src/murmurent/mcp/oracle_server.py`)
-exposes three tiers, queryable separately or together:
+exposes four tiers, queryable separately or together:
 
 | Tier | Path | Writable by |
 |---|---|---|
 | **`personal`** | `<personal-vault>/oracle/<YYYY-MM-DD>_<slug>.md` | the `oracle` agent, on your machine. Yours alone until you explicitly publish (see below). |
 | **`lab`** | `~/repos/murmurent_lab_mgmt_<lab>/oracle/<YYYY-MM-DD>_<slug>.md` (`~/repos` is your repositories folder unless you chose another; `murmurent config repos-root` shows it) | `murmurent oracle publish` only, gated by PI review |
-| **`notebook`** | `<vault>/<notebook_subfolder>/`, default `lab-notebook/` | you, by hand |
+| **`notebook`** | `<vault>/<notebook_subfolder>/`, default `lab-notebook/` | you, by hand or with `murmurent notebook add` |
+| **`sessions`** | `<vault>/sessions/<date>/` | a hook, which records each prompt you type |
 
 Notebook entries skip the Oracle frontmatter (see "The entry schema"
 below): they're free-form daily notes, parsed permissively, with
@@ -172,8 +175,8 @@ file per entry and maintains the `MEMORY.md` index. Daily notebook
 entries under `lab-notebook/` come from the dashboard's "Lab notebook,
 today" edit button: the first click of the day writes the file from a
 small template and opens it in your editor, and the content from there
-is yours to write. A dedicated `murmurent notebook` CLI is on the
-roadmap (see "What's in progress" below).
+is yours to write. `murmurent notebook add` also puts text, photos,
+sound and files into the day's entry (see [The lab notebook](lab_notebook.md)).
 
 ### Publishing personal to lab
 
@@ -220,7 +223,8 @@ sources:      ['@handle']
 ```
 
 Optional fields: `related` (a list of `[[wikilink]]`s to other
-entries), `source_sea`, `source_exp`, `url`.
+entries), `source_sea`, `source_exp`, `url`, `audience`, `reviewed` (the last day
+someone confirmed the entry), `superseded_by` (the entry that replaces it).
 
 Conventions:
 
