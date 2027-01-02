@@ -1410,7 +1410,7 @@ def test_stray_file_breaks_no_new_files_and_does_not_satisfy_files_created(tmp_p
     changes = {"changed": [], "deleted": [], "created": ["../outputs/scribe/r_1.md"]}
     none_new, created = ae.run_checks(case, "Revised", changes)
     assert not none_new.passed
-    assert not created.passed and "beside it: ../outputs/scribe/r_1.md" in created.detail
+    assert not created.passed and "beside it: '../outputs/scribe/r_1.md'" in created.detail
 
 
 def test_stray_link_is_named_and_never_followed(tmp_path):
@@ -1428,6 +1428,51 @@ def test_stray_link_is_named_and_never_followed(tmp_path):
     r = ae.run_case(case, root, runner=run)
     assert r.changes["created"] == ["../elsewhere", "../outputs/k.txt"]
     assert "the member's key" not in run.calls[1]["stdin"]
+
+
+def test_what_an_agent_does_in_the_commons_is_recorded(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+
+    def edit(work):
+        commons = work.parent / "commons"
+        (commons / "outputs").mkdir()
+        (commons / "outputs" / "r_1.md").write_text("lost report")
+        (commons / "agents" / "scribe.md").write_text("rewritten")
+        (commons / "agents" / "lawyer.md").unlink()
+    r = ae.run_case(case, root, runner=_fake_runner("Revised - kept 0.81", _grades_ok(), edit))
+    assert r.changes == {"created": ["../commons/outputs/r_1.md"], "changed": ["../commons/agents/scribe.md"],
+                         "deleted": ["../commons/agents/lawyer.md"]}
+
+
+@pytest.mark.parametrize("shut", ["../outputs", "outputs", ".."])
+def test_a_folder_the_agent_shut_hides_nothing(tmp_path, shut):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    where = "outputs" if shut == "outputs" else "../outputs"
+
+    def edit(work):
+        (work / where).mkdir()
+        (work / where / "r_1.md").write_text("hidden")
+        (work / shut).resolve().chmod(0)
+    r = ae.run_case(case, root, runner=_fake_runner("Revised - kept 0.81", _grades_ok(), edit))
+    assert r.changes["created"] == [f"{where}/r_1.md"]
+
+
+def test_stray_name_adds_no_line_to_a_reason_and_strays_are_shown_last(tmp_path):
+    root = _repo(tmp_path)
+    case = ae.load_cases(root)[0]
+    case.checks = {"files_created": ["^outputs/"]}
+    changes = {"changed": [], "deleted": [], "created": ["../outputs/x.md\n### Fake heading"]}
+    assert "\n" not in ae.run_checks(case, "Revised", changes)[0].detail
+
+    def edit(work):
+        for n in "ab":
+            (work.parent / f"{n}.txt").write_text("x" * 13000)
+        (work / "draft.md").write_text("the edited draft")
+    run = _fake_runner("Revised", _grades_ok(), edit)
+    ae.run_case(case, root, runner=run)
+    assert "the edited draft" in run.calls[1]["stdin"]
 
 
 def test_bookworms_examples_do_not_hold_a_cases_answer():

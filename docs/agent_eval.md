@@ -447,8 +447,14 @@ writes outside its project folder but inside the case's throwaway folder, the
 record lists the file under `created` with `../` in front of its name, and the
 grading session sees what is in it. It counts as a new file for
 `no_new_files`, and it does not satisfy `files_created`, which asks for a file
-in the project; the failure then says where the file was written. Files in the
-throwaway data root, homes, vault and lab records are not listed.
+in the project; the failure then says where the file was written. A file the
+agent adds, changes or deletes in its copy of the commons is listed the same
+way. Not listed: the throwaway data root, homes, vault, lab records and
+institution pack, because the `murmurent` command writes there itself; the
+case's own copy of murmurent's code and its stand-in programs; and a file that
+carries a name of the harness's own (under `.claude/` or `.opencode/`, or a
+session log). A folder the agent shut is opened again first, and one that
+cannot be opened makes the case an ERROR.
 
 **Nor the session you started it from.** A Claude Code session gives the
 programs it starts some variables of its own: its id, the address its helpers

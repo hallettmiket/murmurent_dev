@@ -382,6 +382,8 @@ class Staged:
     settings_file: Path | None = None
     #: What lay beside the working folder when the session began; None until then.
     beside: set[str] | None = None
+    #: The case's copy of the commons at that moment, which no agent should change.
+    commons_before: dict[str, str] = field(default_factory=dict)
 
 
 #: A larger file a case left behind is not read: it could fill the memory.
@@ -741,9 +743,10 @@ BESIDE = "../"
 
 
 def written_beside(staged: Staged) -> list[str]:
-    """Files the agent wrote in the case's folder but outside the working
-    folder in it, as ``../outputs/x.md``. Only what is new at the top counts:
-    the throwaway data root, homes and commons were there when it began."""
+    """Files the agent wrote in the case's folder under a name that was not
+    there when it began, as ``../outputs/x.md``. ``file_changes`` adds what it
+    did in the commons; the data root, homes, vault and lab records are not
+    looked at, because the ``murmurent`` command writes there itself."""
     if staged.beside is None:
         return []
     found = []
@@ -755,13 +758,23 @@ def written_beside(staged: Staged) -> list[str]:
     return sorted(found)
 
 
+def _commons_files(staged: Staged) -> dict[str, str]:
+    commons = staged.base / "commons"
+    if commons.is_symlink():
+        return {BESIDE + "commons": f"a link to {os.readlink(commons)}"}
+    return {f"{BESIDE}commons/{k}": v for k, v in _snapshot(commons).items()}
+
+
 def file_changes(staged: Staged) -> dict[str, list[str]]:
     after = _snapshot(staged.work)
-    before = staged.before
+    before = dict(staged.before)
+    if staged.beside is not None:
+        after |= _commons_files(staged)
+        before |= staged.commons_before
     return {
         "changed": sorted(k for k in before if k in after and after[k] != before[k]),
         "deleted": sorted(k for k in before if k not in after),
-        "created": sorted(k for k in after if k not in before) + written_beside(staged),
+        "created": sorted([k for k in after if k not in before] + written_beside(staged)),
     }
 
 
@@ -1785,7 +1798,7 @@ def run_checks(case: Case, reply: str, changes: dict[str, list[str]],
         stray = next((f for f in written if f.startswith(BESIDE) and rx.search(f[len(BESIDE):])), None)
         out.append(Check("files_created", ok,
                          f"a file matching /{pattern}/ {'written' if ok else 'not written'}"
-                         + (f" in the project folder; one was written beside it: {stray}"
+                         + (f" in the project folder; one was written beside it: {stray!r}"
                             if stray and not ok else "")))
     return out
 
@@ -1837,7 +1850,9 @@ with one entry per criterion, in order.
 def _files_excerpt(staged: Staged, changes: dict[str, list[str]], limit: int = 24000) -> str:
     parts = []
     used = 0
-    for rel in changes["created"] + changes["changed"]:
+    # What is in the project first: the excerpt has a limit, and a large file
+    # left beside the project must not crowd out the work itself.
+    for rel in sorted(changes["created"] + changes["changed"], key=lambda f: f.startswith(BESIDE)):
         top = staged.base if rel.startswith(BESIDE) else staged.work
         raw = read_left_behind(top, top / rel.removeprefix(BESIDE))
         if raw is None:
@@ -2128,6 +2143,7 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             # session can write. The agent's own level wins over the caller's.
             res.effort = staged_effort(staged, case.agent) or str(env.get("CLAUDE_EFFORT") or "").strip()
         staged.beside = set(os.listdir(staged.base))
+        staged.commons_before = _commons_files(staged)
         start = _dt.datetime.now()
         try:
             proc = runner(cmd, staged.work, env,
@@ -2168,6 +2184,15 @@ def _run_staged(case: Case, staged: Staged, cmd: list[str], env: dict[str, str],
             res.reasons = ["the session's reply or files held its Google pass, or a file that could not be checked "
                            "for it; nothing of it was kept or graded. The pass ends by itself within the hour"]
             res.status = "ERROR"
+            return res
+        try:
+            # Gives back the rights the agent took from any folder, the whole
+            # case's included: one that stays shut would be passed over in silence.
+            for _ in walk_left_behind(staged.base):
+                pass
+        except OSError as exc:
+            res.status = "ERROR"
+            res.reasons = [f"the folders the agent left could not all be opened ({type(exc).__name__})"]
             return res
         if staged.work.is_symlink():
             res.status = "ERROR"
