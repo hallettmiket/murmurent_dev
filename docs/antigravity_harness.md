@@ -278,7 +278,16 @@ murmurent still answers `ask`, and you see the step before it runs:
   in, by folder and name (`keys/id_ed25519`), or left for the shell to fill
   in (`slack-tok*`, `keys/*`). A folder below your home folder that holds
   one of these files counts too, so copying, packing or searching the whole
-  of `~/.murmurent` is asked about, and so is listing it;
+  of `~/.murmurent` is asked about, and so is listing it. Letter case does
+  not matter (`~/.MURMURENT` is the same folder on a Mac), nor whether a Mac
+  path begins with `/System/Volumes/Data`, and a home folder that is a link
+  is known by both its names. Where another folder is the link (`~/.config`
+  kept in `~/repos/dotfiles`, say), the secret's own folder is known at both
+  places, and the folders above it at the second place are not asked about.
+  Two limits: where `~/.murmurent` itself is a link to a place inside your
+  home folder, a step on the folders above that place may be asked about; and
+  where `~/.config/murmurent/groups` is a link, a group's token named by the
+  place the link leads to is not seen;
 - a shell line that installs a Python package, as far as the check on
   Claude Code knows one: `pip install`, `uv add`, `uv pip install`,
   `uv tool install` and `pipx install`. The package is not looked up, as it

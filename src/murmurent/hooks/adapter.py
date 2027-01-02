@@ -34,6 +34,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import IO, Any
 
@@ -122,6 +123,30 @@ def _secret_patterns() -> list[str]:
     return [str(folder / pattern) for folder, pattern in _secret_places()]
 
 
+#: macOS's second name for the disk the home folders are on. It is not a
+#: link, so following links does not turn one name into the other.
+_MAC_DATA = re.compile(r"/+system/+volumes/+data(?=/|$)")
+
+
+def _spelled(path: str) -> str:
+    """``path`` in the one spelling this check compares by. A Mac takes
+    ``.MURMURENT`` and ``.murmurent`` for one folder, an accented letter
+    written in either of two ways for one letter, and
+    ``/System/Volumes/Data/Users`` for ``/Users``. Used on every system: where
+    letter case does tell two files apart, the person is asked about a file
+    that only looks like a secret, which is the safe direction. For comparing
+    only: a file is opened, or a link followed, by the path as it was given."""
+    if path.isascii():
+        path = path.lower()
+    else:
+        # Accents apart from their letters, so that a wildcard may stand for
+        # an accent alone (``Jose*`` for a name stored that way); once more
+        # after the case is folded, which can join or reorder them.
+        path = unicodedata.normalize("NFD", unicodedata.normalize("NFD", path).casefold())
+    found = _MAC_DATA.match(path)
+    return (path[found.end():] or "/") if found else path
+
+
 #: What in a word of a shell line the shell may still fill in.
 _OPEN = "*?[{$"
 #: What ends a word of a shell line, for this check.
@@ -159,12 +184,30 @@ def _secret_shapes() -> list[tuple[list[str], int]]:
     """Each secret place as the parts of its path, with how many parts of a
     folder above it are too few to count: the home folder and what is above
     it, or, for a place outside the home folder, all but the two folders
-    nearest the file."""
-    home = _parts(str(Path.home()))
+    nearest the file.
+
+    Where a secret's folder is reached through a link, the place it leads to
+    is listed as well, since a step may name either. When the home folder is
+    the link, the folders below it count as they do by its own name. When
+    another folder is (``~/.config`` kept in ``~/repos/dotfiles``, say), only
+    the secret's own folder and what is in it count at that second place, so
+    that a step on ``~/repos`` is not asked about."""
+    from ..core.harness_claude_code import _secret_places
+
+    home = str(Path.home())
+    homes = [_parts(_spelled(h)) for h in dict.fromkeys((home, os.path.realpath(home)))]
     shapes = []
     for pattern in _secret_patterns():
-        parts = _parts(pattern)
-        shapes.append((parts, len(home) if parts[:len(home)] == home else max(len(parts) - 3, 1)))
+        parts = _parts(_spelled(pattern))
+        floor = next((len(h) for h in homes if parts[:len(h)] == h), max(len(parts) - 3, 1))
+        shapes.append((parts, floor))
+    for folder, pattern in _secret_places():
+        real = os.path.realpath(folder)
+        parts, above = _parts(_spelled(os.path.join(real, pattern))), _parts(_spelled(real))
+        if any(parts == known for known, _ in shapes):
+            continue
+        by_home = homes[-1] + _parts(_spelled(os.path.relpath(folder, home)))
+        shapes.append((parts, len(homes[-1]) if above == by_home else max(len(above) - 1, 1)))
     return shapes
 
 
@@ -188,7 +231,7 @@ def _is_a_secret(path: str, shapes: list[tuple[list[str], int]], whole: bool) ->
     A path with nothing written out where it matters is not taken for a
     secret: ``$DIR/$FILE`` and ``*/*.py`` could name one, and could name
     any other file."""
-    given = _parts(path)
+    given = _parts(_spelled(path))
     for parts, floor in shapes:
         if whole:
             if (floor < len(given) <= len(parts) and all(map(_could_be, given, parts))
@@ -274,7 +317,8 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
     words, so a word with nothing open in it is first put to three quick
     questions (does it start where a secret is kept, does its first part
     lead to one, is its last part the name of one), and only a word that
-    passes one is compared part by part."""
+    passes one is compared part by part. All comparing is done on one
+    spelling of each path (``_spelled``)."""
     shapes = _secret_shapes()
     home = str(Path.home())
     # Where the secrets are kept, down to the folder that is too far above
@@ -286,7 +330,7 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
     def leads(base: str) -> tuple[set[str], bool]:
         """The first part of a short name that leads from ``base`` to a
         secret, and whether any such part is left open in a place."""
-        above = _parts(base)
+        above = _parts(_spelled(base))
         nexts = [parts[len(above)] for parts, _ in shapes
                  if len(above) < len(parts) and all(map(_could_be, above, parts))]
         return {n for n in nexts if "*" not in n}, any("*" in n for n in nexts)
@@ -301,7 +345,7 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
     for word in typed:
         if word in ("~", "$HOME", "${HOME}"):
             word = home
-        if word in tops and word not in bases:
+        if len(word) <= 4096 and word not in bases and _spelled(word) in tops:
             bases[word] = leads(word)
     bases = {base: found for base, found in bases.items() if found[0] or found[1]}
 
@@ -314,6 +358,7 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
             if word == short or word.startswith(short + "/"):
                 word = home + word[len(short):]
         fixed = not _open(word)
+        low = _spelled(word)
         if os.path.isabs(word):
             if not fixed or ".." in word:
                 paths = [os.path.normpath(word)]
@@ -321,13 +366,13 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
                 # Below one of the tops, and its next part leads to a secret.
                 paths = []
                 for top in tops:
-                    if word.startswith(top + "/"):
+                    if low.startswith(top + "/"):
                         firsts, any_open = top_leads[top]
-                        if any_open or word[len(top):].lstrip("/").split("/", 1)[0] in firsts:
+                        if any_open or low[len(top):].lstrip("/").split("/", 1)[0] in firsts:
                             paths = [os.path.normpath(word)]
                             break
         else:
-            first = word.split("/", 1)[0]
+            first = low.split("/", 1)[0]
             paths = [os.path.normpath(os.path.join(base, word)) for base, (firsts, any_open) in bases.items()
                      if not fixed or any_open or first in firsts or first in (".", "..")]
             if not paths and here and ".." in word:
@@ -346,7 +391,7 @@ def _names_a_secret(event: _hp.ToolEvent) -> bool:
         # In a shell line the secrets may sit somewhere other than where
         # they are on this machine (after a ``cd``, or on another one).
         if "/" in word and (written in typed or not os.path.isabs(word)):
-            name = word.rstrip("/").rsplit("/", 1)[-1]
+            name = low.rstrip("/").rsplit("/", 1)[-1]
             if (not fixed or name in names or any(fnmatch.fnmatchcase(name, p) for p in open_names)) and _is_a_secret(
                     os.path.normpath(word), shapes, whole=False):
                 return True
