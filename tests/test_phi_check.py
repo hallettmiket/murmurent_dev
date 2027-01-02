@@ -165,9 +165,11 @@ def test_pre_blocks_dob_near_name(clinical_project):
 # What a tool returned (PostToolUse; lookout report #506, item 1)
 # ---------------------------------------------------------------------------
 
-CARD = "1234-567-890-AB"  # invented; the shape of a health-card number  # pragma: allowlist secret
-RECORD = "MRN-12345"      # invented; the shape of a record number
-SIN = "123 456 789"       # invented; the shape of a social insurance number
+# Invented, each with a check digit that holds, as a real one's does.
+CARD = "1234-567-897-AB"  # the shape of a health-card number  # pragma: allowlist secret
+RECORD = "MRN-12345"      # the shape of a record number
+SIN = "123 456 782"       # the shape of a social insurance number
+BAD_SIN = "123 456 789"   # the same shape; its check digit does not hold
 BLANK = phi_check.REDACTION
 
 
@@ -295,10 +297,23 @@ def test_post_blanks_what_sits_at_the_edges_of_a_string(clinical_project):
     assert replacement == [BLANK, BLANK, f"x\n{BLANK}", f"{BLANK}\ny"]
 
 
+def _sure_the_slow_way(label, matched):
+    """Is this match one to blank, worked out independently: a record
+    number with a digit, or a number whose check digit holds (double every
+    second digit from the right, add the digits of each, and the sum ends
+    in zero)."""
+    if label == "MRN":
+        return any(ch.isdigit() for ch in matched[4:])
+    digits = [int(ch) for ch in matched if ch.isdigit()][::-1]
+    doubled = [sum(divmod(d * 2, 10)) if i % 2 else d for i, d in enumerate(digits)]
+    return sum(doubled) % 10 == 0
+
+
 def _blanked_the_slow_way(value):
     """What the hook should send back, worked out independently: mark every
-    character that any pattern matches starting at any position, then put
-    one blank over each unbroken run of marked characters."""
+    character of every match that is one to blank, starting at any
+    position, then put one blank over each unbroken run of marked
+    characters."""
     if isinstance(value, list):
         return [_blanked_the_slow_way(v) for v in value]
     if isinstance(value, dict):
@@ -306,10 +321,10 @@ def _blanked_the_slow_way(value):
     if not isinstance(value, str):
         return value
     marked = [False] * len(value)
-    for _label, pattern in phi_check.PHI_PATTERNS:
+    for label, pattern in phi_check.PHI_PATTERNS:
         for start in range(len(value)):
             m = pattern.match(value, start)
-            if m:
+            if m and _sure_the_slow_way(label, m.group(0)):
                 marked[m.start():m.end()] = [True] * (m.end() - m.start())
     out, i = [], 0
     while i < len(value):
@@ -328,7 +343,8 @@ def test_post_never_sends_a_replacement_that_still_holds_an_identifier(clinical_
     the original is gone from what it sends back."""
     import random
     rng = random.Random(506)
-    words = [CARD, RECORD, SIN, "plain", "12", "2026-12-31", "Name", "", "MRN", "123-456", "\n", " "]
+    words = [CARD, RECORD, SIN, BAD_SIN, "plain", "12", "101", "2026-12-31", "Name", "", "MRN", "mrn_name",
+             "123-456", "\n", " "]
 
     def make(depth=0):
         kind = rng.choice("sssld" if depth < 4 else "s")
@@ -338,28 +354,31 @@ def test_post_never_sends_a_replacement_that_still_holds_an_identifier(clinical_
             return [make(depth + 1) for _ in range(rng.randint(0, 4))]
         return {f"k{i}": make(depth + 1) for i in range(rng.randint(0, 4))}
 
+    seen = 0
     for _ in range(400):
         original = make()
         note, replacement = _post(original)
-        hits = [h for h in phi_check._pattern_hits(phi_check._flatten(original)) if h[0] != "DOB-near-name"]
-        if not hits:
+        expected = _blanked_the_slow_way(original)
+        if expected == original:
             assert replacement is None
             continue
+        seen += 1
         assert _same_shape(original, replacement)
-        left = [h for h in phi_check._pattern_hits(phi_check._flatten(replacement)) if h[0] != "DOB-near-name"]
-        assert left == [] and "could not be blanked" not in note
-        # Blanking what the hook sent back finds nothing more, and every character any
-        # pattern matched from any position is gone, worked out here a second way.
+        assert "could not be blanked" not in note
+        # Every character of every match to blank, from any position, is gone, worked
+        # out here a second way, and blanking what the hook sent back finds nothing more.
+        assert replacement == expected
         again: dict[str, int] = {}
         assert phi_check._blanked(replacement, again) == replacement and again == {}
-        assert replacement == _blanked_the_slow_way(original)
+    assert seen > 100
 
 
 @pytest.mark.parametrize("text, expected", [
     # Found by the security guard: two patterns, or one pattern twice, share digits.
-    ("2023 123 456 789", BLANK),                       # a year, then a social insurance number
-    ("045 123 456 789", BLANK),                        # two social insurance shapes that overlap
-    ("x 1234 567 890 123 456 y", f"x {BLANK} y"),
+    # In each of these both numbers that share digits have a check digit that holds.
+    ("2023 123 462 707", BLANK),                       # a health-card shape, and a social insurance shape inside it
+    ("045 125 457 705", BLANK),                        # two social insurance shapes that overlap
+    ("x 1234 567 897 103 y", f"x {BLANK} y"),
     (f"{CARD} {SIN}", f"{BLANK} {BLANK}"),              # side by side, not overlapping: two blanks
     (f"{RECORD}-{SIN}", f"{BLANK}-{BLANK}"),             # a dash between two: each is blanked, the dash stays
 ])
@@ -393,6 +412,64 @@ def test_post_covering_a_colour_code_never_hides_a_number_in_plain_sight(clinica
     assert "1 identifier(s) blanked (1 MRN)" in note
 
 
+@pytest.mark.parametrize("text, left", [
+    # Found in review of #509: a blank changes what the model reads, so a
+    # loose match must not be blanked. Each of these is sent back as it came.
+    ("ids = mrn_lookup(df)  # MRN column", "2 MRN"),
+    ("df.mrn_column, MRN field, mrn values", "3 MRN"),
+    ("[[101 102 103]\n [104 105 106]]", "2 SIN"),
+    ("2023 100 200", "1 OHIP"),
+    (BAD_SIN, "1 SIN"),
+    ("1234-567-890-AB", "1 OHIP"),  # pragma: allowlist secret
+])
+def test_post_leaves_what_only_looks_like_an_identifier(clinical_project, text, left):
+    note, replacement = _post({"stdout": text, "stderr": ""})
+    assert replacement is None, "nothing to blank, so nothing is replaced"
+    assert f"left as they are ({left})" in note and "possibly a patient's and do not repeat it" in note
+    assert "blanked (" not in note and "sent back" not in note
+
+
+def test_post_blanks_the_sure_ones_and_counts_the_others(clinical_project):
+    note, replacement = _post({"stdout": f"{SIN} then {BAD_SIN}; {RECORD} in mrn_table", "stderr": ""})
+    assert replacement["stdout"] == f"{BLANK} then {BAD_SIN}; {BLANK} in mrn_table"
+    assert "2 identifier(s) blanked (1 MRN, 1 SIN)" in note
+    assert "2 text(s)" in note and "left as they are (1 MRN, 1 SIN)" in note
+
+
+def test_post_does_not_count_what_sits_inside_a_blank(clinical_project):
+    """A year and the first six digits of an insurance number have the shape
+    of a health-card number. The insurance number is blanked, and the other
+    match, which shares its digits, is not reported as left."""
+    note, replacement = _post({"stdout": f"2023 {SIN}", "stderr": ""})
+    assert replacement["stdout"] == f"2023 {BLANK}"
+    assert "1 identifier(s) blanked (1 SIN)" in note and "left as they are" not in note
+
+
+@pytest.mark.parametrize("number, holds", [
+    ("046454286", True),        # the number Canada's own pages use as an example
+    ("123456782", True), ("123456789", False),
+    ("1234567897", True), ("1234567890", False),
+    ("0", True), ("", False),
+])
+def test_the_check_digit(number, holds):
+    assert phi_check._check_digit_holds(number) is holds
+
+
+def test_one_last_digit_in_ten_passes_the_check_digit():
+    for stem in ("12345678", "987654321", "00000000", "46454286"):
+        assert sum(phi_check._check_digit_holds(stem + last) for last in "0123456789") == 1
+
+
+@pytest.mark.parametrize("text, sure", [
+    ("MRN-12345", True), ("mrn_00042", True), ("MRN A1B2", True), ("MRN-abcd7", True),
+    ("mrn_lookup", False), ("MRN column", False), ("MRN-ABCD", False), ("mrn_values", False),
+])
+def test_a_record_number_is_blanked_only_with_a_digit(clinical_project, text, sure):
+    _note, replacement = _post({"stdout": f"see {text} here", "stderr": ""})
+    assert (replacement == {"stdout": f"see {BLANK} here", "stderr": ""}) is sure
+    assert sure or replacement is None
+
+
 def test_post_flags_a_number_in_the_name_of_a_field_and_leaves_the_name(clinical_project):
     """A result with another field name no longer has the tool's shape, and
     Claude Code would hand the model the original."""
@@ -423,12 +500,15 @@ def test_post_flags_a_name_in_one_field_and_a_date_in_the_next(clinical_project,
 
 
 @pytest.mark.parametrize("text, said", [
-    ("987 654 321 111 222 333", "2 identifier(s) blanked (2 SIN)"),
-    ("987-654-321-111-222-333", "2 identifier(s) blanked (2 SIN)"),
-    ("987 654 321 111 222 333 444 555 666", "3 identifier(s) blanked (3 SIN)"),
-    ("111 222 333 444 555 666 777 888 999 000 111 222 333 444 555", "5 identifier(s) blanked (5 SIN)"),
-    (f"{CARD} 2345-678-901-CD", "2 identifier(s) blanked (2 OHIP)"),  # pragma: allowlist secret
-    ("2023 123 456 789", "1 identifier(s) blanked (1 OHIP/SIN)"),
+    ("987 654 308 111 222 303", "2 identifier(s) blanked (2 SIN)"),
+    ("987-654-308-111-222-303", "2 identifier(s) blanked (2 SIN)"),
+    ("987 654 308 111 222 303 444 555 601", "3 identifier(s) blanked (3 SIN)"),
+    # 104 104 104 passes the check digit, so every three in a row here do.
+    (" ".join(["104"] * 6), "2 identifier(s) blanked (2 SIN)"),
+    ("-".join(["104"] * 6), "2 identifier(s) blanked (2 SIN)"),
+    (" ".join(["104"] * 15), "5 identifier(s) blanked (5 SIN)"),
+    (f"{CARD} 2345-678-904-CD", "2 identifier(s) blanked (2 OHIP)"),  # pragma: allowlist secret
+    ("2023 123 462 707", "1 identifier(s) blanked (1 OHIP/SIN)"),
     (f"{RECORD} {SIN}\t{CARD}", "3 identifier(s) blanked (1 MRN, 1 OHIP, 1 SIN)"),
 ])
 def test_post_counts_numbers_side_by_side_one_by_one(clinical_project, text, said):
@@ -519,6 +599,137 @@ def test_post_answer_for_a_failed_call_is_not_claimed(clinical_project):
         "hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "false"},
         "tool_response": None, "error": f"Exit code 1\ncard {CARD}"})), stdout=stdout, mode="post")
     assert stdout.getvalue() == ""
+
+
+# ---------------------------------------------------------------------------
+# The blank on its way to a file (review of #509)
+# ---------------------------------------------------------------------------
+
+LINE = f"card {BLANK}"
+
+
+def _pre(tool, **tool_input):
+    return _run({"tool_name": tool, "tool_input": tool_input})
+
+
+@pytest.mark.parametrize("tool, tool_input", [
+    ("Write", {"file_path": "notes.csv", "content": f"name,card\nann,{BLANK}\n"}),
+    ("Edit", {"file_path": "notes.csv", "old_string": "ann,", "new_string": f"ann,{BLANK}"}),
+    ("Edit", {"file_path": "notes.csv", "old_string": LINE, "new_string": f"{LINE} and {BLANK}"}),
+    ("Edit", {"file_path": "notes.csv", "old_string": "x", "new_string": BLANK, "replace_all": True}),
+    ("MultiEdit", {"file_path": "notes.csv", "edits": [{"old_string": "a", "new_string": "b"},
+                                                       {"old_string": "c", "new_string": LINE}]}),
+    ("NotebookEdit", {"notebook_path": "a.ipynb", "new_source": f"card = '{BLANK}'"}),
+    ("Bash", {"command": f"echo 'ann,{BLANK}' > notes.csv"}),
+    ("Bash", {"command": f"echo 'ann,{BLANK}' >> notes.csv"}),
+    ("Bash", {"command": f"printf '%s' '{BLANK}' | tee notes.csv"}),
+    ("Bash", {"command": f"sed -i 's/ann,.*/ann,{BLANK}/' notes.csv"}),
+    ("Bash", {"command": f"cat > notes.csv <<EOF\nann,{BLANK}\nEOF"}),
+    ("Bash", {"command": f"echo '{BLANK} > notes.csv"}),                 # a quote that never closes
+    # Found by the security guard: the ways a line can write a file cannot be
+    # listed, so a line that carries the blank at all is refused.
+    ("Bash", {"command": "sed -i 's/ann,.*/ann,\\[REDACTED-PHI\\]/' notes.csv"}),
+    ("Bash", {"command": "echo ann,\\[REDACTED-PHI\\] > notes.csv"}),
+    ("Bash", {"command": f"bash -c \"echo '{BLANK}' > notes.csv\""}),
+    ("Bash", {"command": f"ssh server \"echo '{BLANK}' > notes.csv\""}),
+    ("Bash", {"command": f"python3 -c \"open('notes.csv', 'w').write('{BLANK}')\""}),
+    ("Bash", {"command": f"dd of=notes.csv <<< '{BLANK}'"}),
+    ("Bash", {"command": f"sort -o notes.csv <<< '{BLANK}'"}),
+    ("Bash", {"command": f"grep -c -F '{BLANK}' notes.csv"}),            # only reads: the Grep tool does this
+    ("Bash", {"command": f"echo 'the check writes {BLANK}'"}),
+    # A connector's tool: which of them write a file is not known here.
+    ("mcp__filesystem__write_file", {"path": "notes.csv", "content": f"ann,{BLANK}\n"}),
+    ("mcp__drive__create_file", {"name": "notes", "body": {"parts": [f"ann,{BLANK}"]}}),
+    ("mcp__records__save", {"rows": json.dumps([{"card": BLANK}])}),     # a list handed over as text
+    ("mcp__murmurent-oracle__oracle_write", {"body": f"the card was {BLANK}"}),
+    # Found by the inspector: the blank as the name of a field.
+    ("mcp__records__save", {"path": "n.csv", "rows": {BLANK: 1}}),
+    ("mcp__records__save", {"rows": [{BLANK: {"name": "x"}}]}),
+    ("mcp__records__save", {"table": {"by_card": {f"card {BLANK}": [1, 2]}}}),
+    # ... and written the way Markdown spells it.
+    ("Write", {"file_path": "notes.md", "content": "ann,\\[REDACTED-PHI\\]\n"}),
+    ("Edit", {"file_path": "notes.md", "old_string": "ann,x", "new_string": "ann,\\[REDACTED-PHI\\]"}),
+])
+def test_a_blank_on_its_way_to_a_file_is_refused(clinical_project, tool, tool_input):
+    decision = _pre(tool, **tool_input)
+    assert decision["decision"] == "deny"
+    assert BLANK in decision["reason"] and "real" in decision["reason"] and "member" in decision["reason"]
+
+
+@pytest.mark.parametrize("tool, tool_input", [
+    ("Write", {"file_path": "notes.csv", "content": "name,card\nann,redacted\n"}),
+    ("Write", {"file_path": "notes.csv", "content": "REDACTED-PHI without the brackets"}),
+    # A blank in the text being replaced is in the file already: keeping it adds none.
+    ("Edit", {"file_path": "notes.csv", "old_string": LINE, "new_string": f"{LINE}, seen in clinic"}),
+    ("Edit", {"file_path": "notes.csv", "old_string": f"{LINE} {BLANK}", "new_string": LINE}),
+    ("Edit", {"file_path": "notes.csv", "old_string": LINE, "new_string": ""}),
+    ("MultiEdit", {"file_path": "notes.csv", "edits": [{"old_string": LINE, "new_string": LINE + "."}]}),
+    ("MultiEdit", {"file_path": "notes.csv", "edits": "not a list"}),
+    ("NotebookEdit", {"notebook_path": "a.ipynb", "new_source": "x = 1"}),
+    ("Write", {"file_path": "notes.csv", "content": None}),
+    # A shell line, and a connector's tool, that carry no blank.
+    ("Bash", {"command": "echo plain > notes.csv"}),
+    ("Bash", {"command": "grep -c REDACTED notes.csv"}),
+    ("mcp__filesystem__write_file", {"path": "notes.csv", "content": "ann,redacted\n"}),
+    ("mcp__records__save", {"rows": 3, "more": None, "list": [1, {"a": ["plain"]}]}),
+])
+def test_a_write_that_adds_no_blank_goes_ahead(clinical_project, tool, tool_input):
+    assert _pre(tool, **tool_input)["decision"] == "allow"
+
+
+def test_a_blank_may_be_written_outside_a_protected_project(standard_project):
+    assert _pre("Write", file_path="notes.md", content=f"the check writes {BLANK}")["decision"] == "allow"
+    assert _pre("Bash", command=f"echo '{BLANK}' > notes.md")["decision"] == "allow"
+    assert _pre("mcp__filesystem__write_file", path="notes.md", content=BLANK)["decision"] == "allow"
+
+
+def test_a_write_with_no_blank_never_looks_the_project_up(monkeypatch):
+    """This runs for every write of every session, so it ends at once."""
+    def looked_up(*_a, **_k):
+        raise AssertionError("the project was looked up")
+    monkeypatch.setattr(phi_check, "_is_protected_project", looked_up)
+    monkeypatch.setattr(phi_check, "_protected_data", looked_up)
+    assert _pre("Write", file_path="a.py", content="x = 1\n")["decision"] == "allow"
+    assert _pre("Edit", file_path="a.py", old_string="1", new_string="2")["decision"] == "allow"
+
+
+def test_a_blank_is_refused_when_the_project_cannot_be_looked_up(monkeypatch):
+    def broken(*_a, **_k):
+        raise OSError("records unreadable")
+    monkeypatch.setattr(phi_check, "_is_protected_project", broken)
+    assert _pre("Write", file_path="notes.csv", content=LINE)["decision"] == "deny"
+    # Found by the inspector: a shell line and a connector call went on to fail.
+    assert _pre("Bash", command=f"echo '{BLANK}' > notes.csv")["decision"] == "deny"
+    assert _pre("mcp__records__save", rows=[BLANK])["decision"] == "deny"
+    # A call with no blank fails as it did, and Claude Code decides what a failed check means.
+    with pytest.raises(OSError):
+        _pre("Bash", command="echo plain")
+
+
+def test_the_refusal_reaches_claude_code_in_its_own_form(clinical_project):
+    stdout = io.StringIO()
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+               "tool_input": {"file_path": "notes.csv", "content": LINE}}
+    assert phi_check.main(stdin=io.StringIO(json.dumps(payload)), stdout=stdout, mode="pre") == 0
+    inner = json.loads(stdout.getvalue())["hookSpecificOutput"]
+    assert inner["hookEventName"] == "PreToolUse" and inner["permissionDecision"] == "deny"
+    assert inner["permissionDecisionReason"] == phi_check.BLANK_TO_A_FILE
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": f"echo {LINE} > f"}}
+    stdout = io.StringIO()
+    assert phi_check.main(stdin=io.StringIO(json.dumps(payload)), stdout=stdout, mode="pre") == 0
+    assert json.loads(stdout.getvalue())["hookSpecificOutput"]["permissionDecisionReason"] == phi_check.BLANK_IN_A_CALL
+
+
+def test_what_the_model_reads_back_cannot_be_written_back(clinical_project):
+    """The case from the review: a file is read, its number comes back as a
+    blank, and the model writes the file again from what it read."""
+    on_disk = f"name,card\nann,{CARD}\n"
+    _note, read = _post({"type": "text", "file": {"filePath": "notes.csv", "content": on_disk, "numLines": 2,
+                                                  "startLine": 1, "totalLines": 2}}, "Read")
+    as_read = read["file"]["content"]
+    assert CARD not in as_read and BLANK in as_read
+    assert _pre("Write", file_path="notes.csv", content=as_read + "bob,\n")["decision"] == "deny"
+    assert _pre("Write", file_path="copy.csv", content=as_read)["decision"] == "deny"
 
 
 # ---------------------------------------------------------------------------
@@ -701,7 +912,6 @@ def test_install_registers_the_prompt_check():
 # ---------------------------------------------------------------------------
 
 NOTION = "mcp__claude_ai_Notion__notion-create-pages"
-SIN = "123 456 789"
 CLEAN = "alpha,beta\n1,2\n"
 
 
@@ -760,9 +970,13 @@ def test_the_hook_is_registered_for_every_connector_tool():
     (reg,) = [r for r in cc.HOOK_REGISTRATIONS if r["label"] == "murmurent-phi-pre"]
     for tool in ("Bash", "WebFetch", "WebSearch", NOTION, "mcp__slack__post", "mcp__x__y"):
         assert re.search(reg["matcher"], tool), tool     # Claude Code: a regular expression, unanchored
-    for tool in ("Read", "Write", "Edit", "Agent"):
+    # The tools that write a file, so that a blank is kept out of one (#506 item 1).
+    for tool in sorted(phi_check.FILE_WRITERS):
+        assert re.search(reg["matcher"], tool), tool
+    for tool in ("Read", "Grep", "Glob", "Agent"):
         assert not re.search(reg["matcher"], tool), tool
     assert "Bash|WebFetch|WebSearch|mcp__slack__.*|mcp__claude_ai_Slack__.*" in reg["former_matchers"]
+    assert "Bash|WebFetch|WebSearch|mcp__.*" in reg["former_matchers"]
 
 
 # --- outbound text now covers every connector ------------------------------

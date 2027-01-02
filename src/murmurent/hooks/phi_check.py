@@ -2,7 +2,8 @@
 Purpose: PHI pattern detection hook for Claude Code. Active *only* when the
          current project is ``sensitivity: protected`` (or the former name
          ``clinical``). Pre-call: refuses
-         outbound prompts containing PHI-shaped patterns. Post-call: blanks
+         outbound prompts containing PHI-shaped patterns, and a write of
+         the blank into a file. Post-call: blanks
          identifiers in what the tool returned, before the model reads it
          (see "What a tool returned" below). Prompt: refuses a prompt that
          carries an attached document, or an attached image that holds a
@@ -73,8 +74,31 @@ for any tool, with no list of shapes to keep. Tried on 2.1.358 with Bash,
 Read, Grep, Glob and two connectors, and with an output long enough for
 Claude Code to save it to a file and show a preview (the preview is the
 blanked one). The hook cannot know that Claude Code took the replacement, so
-its note says what was sent back, not what the model read. What this does
-not reach:
+its note says what was sent back, not what the model read.
+
+What is blanked is narrower than what the patterns find, because a blank
+changes what the model reads where a note did not: a health-card or social
+insurance number only when its check digit holds (the Luhn test, which
+every social insurance number and every Ontario health number passes, and
+one number in ten written at random), and a
+record number only when it has a digit in it. A health number of another
+province that is checked another way fails the test and is left. So ``101 102 103`` in a table
+of numbers and ``mrn_lookup`` in a program are left as they are, nine times
+in ten for the first. What fails the test is counted in the note.
+
+A blank must not reach a file. The model holds only the blank, so a file it
+writes back from what it read would lose the number for good. Before a
+call, in a protected project, a ``Write``, ``Edit``, ``MultiEdit`` or
+``NotebookEdit`` that would add the blank to a file is refused. An edit
+that keeps a blank already in the text it replaces is allowed: that one is
+in the file. A shell line that carries the blank at all is refused, as
+written or behind backslashes, and so is a connector's tool whose input
+carries it, since what either does with the text cannot be known. A file
+of commands the model writes without the blank in it (a script that
+copies one file's text into another, say) is not seen, as for the data
+guards.
+
+What this does not reach:
 
 - A call that ends in an error (a command that exits with a failure, say).
   Claude Code sends that to another hook point, which may add a note and may
@@ -86,7 +110,8 @@ not reach:
   and is not blanked, since a result with another field name no longer has
   the tool's shape.
 - A number the patterns do not find, here as before a call: one written
-  straight after a letter or an underscore (``pt_1234-567-890``), say. A
+  with no spaces or hyphens (``1234567897``), as data files often store
+  them, or straight after a letter or an underscore (``pt_1234-567-897``). A
   terminal colour code or a written-out line end (``\\n`` in JSON text)
   before a number does not hide it: see ``_plain``.
 - Text that reaches the model without a tool call: the output of a command
@@ -131,6 +156,38 @@ PHI_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("SIN", re.compile(r"\b\d{3}[ -]\d{3}[ -]\d{3}\b")),
 ]
 NAME_LIKE = re.compile(r"\b[A-Z][a-z]{2,}\b")
+
+
+def _check_digit_holds(digits: str) -> bool:
+    """Does the last digit of ``digits`` agree with the others (the Luhn
+    test)? Every social insurance number and every Ontario health number
+    passes it; of numbers written at random, one in ten does. A health
+    number of another province may be checked another way and fail it."""
+    total = 0
+    for place, ch in enumerate(reversed(digits)):
+        digit = int(ch)
+        if place % 2:
+            digit = digit * 2 - 9 if digit > 4 else digit * 2
+        total += digit
+    return bool(digits) and total % 10 == 0
+
+
+def _is_an_identifier(label: str, matched: str) -> bool:
+    """Is ``matched``, which a pattern found, sure enough to blank in what a
+    tool returned? The patterns are loose on purpose: a refusal before a
+    call, or a note, costs little when they are wrong. A blank changes what
+    the model reads, so it is kept for what passes one more test:
+
+    - a health-card or social insurance number whose check digit holds, so
+      that three columns of a table of numbers are left alone nine times in
+      ten (``101 102 103``);
+    - a record number with a digit in it, so that a name in a program or a
+      heading is left alone (``mrn_lookup``, ``MRN column``).
+
+    What fails the test is counted in the note and left as it is."""
+    if label == "MRN":
+        return any(ch.isdigit() for ch in matched[len("MRN") + 1:])
+    return _check_digit_holds("".join(ch for ch in matched if ch.isdigit()))
 DATE_LIKE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 DOB_NEAR_NAME_WINDOW = 50
 
@@ -331,32 +388,11 @@ def _plain(text: str) -> str:
     return _WRITTEN_AS.sub(lambda m: " " * len(m.group(0)), text)
 
 
-def _identifier_spans(text: str) -> list[tuple[int, int, list[str]]]:
-    """Where the identifiers are in ``text``: ``(start, end, kinds)``, in
-    order, with matches that overlap or touch joined into one span.
-
-    Every match of every pattern is looked for on the text as it came, from
-    every position, so that a number one pattern takes part of is still
-    found whole by another: in ``2023 123 456 789`` the health-card pattern
-    takes the first ten digits and the social insurance pattern the last
-    nine, and the whole run is one span.
-
-    ``kinds`` names the identifiers in the span, one entry for each: as many
-    matches as fit in it side by side without sharing a digit, so two
-    insurance numbers a space apart are one span and two identifiers. A
-    span that holds one identifier two patterns claim is named for both."""
-    # Read both ways, the text as it came and with its colour codes covered:
-    # covering shows a number that a code hid, and must never hide one that
-    # was in plain sight (``\x1b[MRN-98765``, where the M would pass for the
-    # end of a code).
-    plain = _plain(text)
-    found: list[tuple[int, int, str]] = []
-    for view in ((text, plain) if plain != text else (text,)):
-        for label, pattern in PHI_PATTERNS:
-            at = 0
-            while (m := pattern.search(view, at)) is not None:
-                found.append((m.start(), m.end(), label))
-                at = m.start() + 1
+def _grouped(found: list[tuple[int, int, str]]) -> list[tuple[int, int, list[str]]]:
+    """``(start, end, kinds)`` for each run of matches that overlap or
+    touch. ``kinds`` has one entry for each identifier in the run: as many
+    matches as fit in it side by side without sharing a character. A run
+    that holds one identifier two patterns claim is named for both."""
     groups: list[list[tuple[int, int, str]]] = []
     end = -1
     for match in sorted(found):
@@ -380,15 +416,64 @@ def _identifier_spans(text: str) -> list[tuple[int, int, list[str]]]:
     return spans
 
 
-def _blanked(value: Any, found: dict[str, int]) -> Any:
+def _found_in(text: str) -> tuple[list[tuple[int, int, list[str]]], list[str]]:
+    """What the patterns find in ``text``: the spans to blank, as
+    ``(start, end, kinds)`` in order, and the kinds of what is shaped like
+    an identifier and is left as it is (see ``_is_an_identifier``), one
+    entry for each.
+
+    Every match of every pattern is looked for on the text as it came, from
+    every position, so that a number one pattern takes part of is still
+    found whole by another: in ``2023 123 456 782`` the health-card pattern
+    takes the first ten digits and the social insurance pattern the last
+    nine, and the nine are the number whose check digit holds. Matches to
+    blank that overlap or touch are joined into one span, and ``kinds``
+    names the identifiers in it, so two insurance numbers a space apart are
+    one span and two identifiers. What is left as it is counts only where
+    it shares no character with a span that is blanked."""
+    # Read both ways, the text as it came and with its colour codes covered:
+    # covering shows a number that a code hid, and must never hide one that
+    # was in plain sight (``\x1b[MRN-98765``, where the M would pass for the
+    # end of a code).
+    plain = _plain(text)
+    sure: list[tuple[int, int, str]] = []
+    unsure: list[tuple[int, int, str]] = []
+    for view in ((text, plain) if plain != text else (text,)):
+        for label, pattern in PHI_PATTERNS:
+            at = 0
+            while (m := pattern.search(view, at)) is not None:
+                (sure if _is_an_identifier(label, m.group(0)) else unsure).append((m.start(), m.end(), label))
+                at = m.start() + 1
+    spans = _grouped(sure)
+    starts = [start for start, _end, _kinds in spans]
+    clear: list[tuple[int, int, str]] = []
+    for start, end, label in unsure:
+        i = bisect.bisect_right(starts, start)
+        behind = i > 0 and spans[i - 1][1] > start
+        ahead = i < len(spans) and spans[i][0] < end
+        if not behind and not ahead:
+            clear.append((start, end, label))
+    return spans, [kind for _s, _e, kinds in _grouped(clear) for kind in kinds]
+
+
+def _identifier_spans(text: str) -> list[tuple[int, int, list[str]]]:
+    """Where the identifiers to blank are in ``text``: see ``_found_in``."""
+    return _found_in(text)[0]
+
+
+def _blanked(value: Any, found: dict[str, int], left: dict[str, int] | None = None) -> Any:
     """A copy of ``value`` with every identifier in every string blanked.
 
     Lists and tables keep their length, their order and their keys, and
     anything that is not a string is returned as it was, so the copy has the
     shape of the original whatever tool it came from. ``found`` counts the
-    identifiers blanked, by kind: see ``_identifier_spans``."""
+    identifiers blanked, by kind, and ``left`` what was shaped like one and
+    is left as it is: see ``_found_in``."""
     if isinstance(value, str):
-        spans = _identifier_spans(value)
+        spans, unsure = _found_in(value)
+        if left is not None:
+            for kind in unsure:
+                left[kind] = left.get(kind, 0) + 1
         if not spans:
             return value
         out, at = [], 0
@@ -399,11 +484,11 @@ def _blanked(value: Any, found: dict[str, int]) -> Any:
                 found[kind] = found.get(kind, 0) + 1
         return "".join(out) + value[at:]
     if isinstance(value, list):
-        return [_blanked(item, found) for item in value]
+        return [_blanked(item, found, left) for item in value]
     if isinstance(value, tuple):
-        return tuple(_blanked(item, found) for item in value)
+        return tuple(_blanked(item, found, left) for item in value)
     if isinstance(value, dict):
-        return {key: _blanked(item, found) for key, item in value.items()}
+        return {key: _blanked(item, found, left) for key, item in value.items()}
     return value
 
 
@@ -1222,6 +1307,87 @@ def _can_send_a_file(call: Any) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# The blank on its way to a file
+# ---------------------------------------------------------------------------
+
+#: The tools that put text in a file, and where each carries the new text.
+FILE_WRITERS: frozenset[str] = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+
+
+def _blanks_added(tool: str, args: dict[str, Any]) -> int:
+    """How many blanks (``REDACTION``) a file-writing call would add to a
+    file. For an edit, a blank in the text being replaced is already in the
+    file and does not count. A ``Write`` replaces the whole file, so every
+    blank in it counts."""
+    def count(value: Any) -> int:
+        # Also one written behind backslashes, as Markdown may spell it.
+        return value.replace("\\", "").count(REDACTION) if isinstance(value, str) else 0
+
+    if tool == "Write":
+        return count(args.get("content"))
+    if tool == "NotebookEdit":
+        return count(args.get("new_source"))
+    edits = args.get("edits") if tool == "MultiEdit" else [args]
+    if not isinstance(edits, list):
+        return 0
+    return sum(max(0, count(e.get("new_string")) - count(e.get("old_string")))
+               for e in edits if isinstance(e, dict))
+
+
+def _holds_the_blank(text: str) -> bool:
+    """Is the blank written in ``text``, as it is or behind backslashes
+    (``\\[REDACTED-PHI\\]``, as a ``sed`` line writes it)?"""
+    return REDACTION in text or REDACTION in text.replace("\\", "")
+
+
+def _blank_bound_for_a_file(tool: str, args: dict[str, Any], command: str) -> bool:
+    """Could this call put a blank in a file? In a protected project a blank
+    stands where the model was not shown an identifier, so a file written
+    from what the model read would lose the number for good.
+
+    A file-writing tool is judged by the blanks it would add. A shell line
+    and a connector's tool are judged by whether they carry the blank at
+    all: the ways a line can write a file cannot be listed (a redirect, a
+    one-line program, ``dd``, ``patch``, a second shell), and which of a
+    connector's tools write a file is not known here."""
+    if tool in FILE_WRITERS:
+        return _blanks_added(tool, args) > 0
+    if tool == "Bash":
+        return _holds_the_blank(command)
+    if tool.startswith("mcp__"):
+        try:
+            return any(_holds_the_blank(text) for text in (*_strings(args), *_field_names(args)))
+        except RecursionError:
+            return True         # input too deep to read through counts as carrying it
+    return False
+
+
+def _field_names(value: Any) -> Iterator[str]:
+    """The name of every field inside ``value``, however deep."""
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            if isinstance(name, str):
+                yield name
+            yield from _field_names(inner)
+    elif isinstance(value, (list, tuple)):
+        for inner in value:
+            yield from _field_names(inner)
+
+
+BLANK_TO_A_FILE = (
+    f"PHI hook: refusing this call: it would write {REDACTION} into a file. In a protected project that text "
+    "stands where an identifier was blanked in what you read, so writing it back would replace the real "
+    "number in the file. Change only the lines that hold no blank, or leave this file to the member."
+)
+BLANK_IN_A_CALL = (
+    f"PHI hook: refusing this call: it carries {REDACTION}. In a protected project that text stands where an "
+    "identifier was blanked in what you read, and a command or a connector that writes it to a file would "
+    "replace the real number. To look for the text, use the Grep tool. To change a file that holds an "
+    "identifier, leave it to the member."
+)
+
+
+# ---------------------------------------------------------------------------
 # Pre / Post evaluators
 # ---------------------------------------------------------------------------
 
@@ -1229,7 +1395,8 @@ def _can_send_a_file(call: Any) -> bool:
 def evaluate_pre(call: dict[str, Any]) -> dict[str, Any]:
     """Decide on a PreToolUse call: deny a file from a protected project's
     data folder on its way out, and, inside a protected project, anything
-    outbound that is PHI-shaped or cannot be checked.
+    outbound that is PHI-shaped or cannot be checked, and a write of the
+    blank (``REDACTION``) into a file.
 
     If the check itself fails on a call that could carry a file out, the
     call is refused: this hook is not one of those Claude Code is told to
@@ -1261,6 +1428,18 @@ def _evaluate_pre(call: dict[str, Any]) -> dict[str, Any]:
     command = args.get("command", "") if tool == "Bash" else ""
     if not isinstance(command, str):
         command = ""
+
+    # A file-writing tool sends nothing out. It is here for one thing, a
+    # blank on its way to a file, and is let go at once when it carries none:
+    # this runs for every write of every session.
+    if tool in FILE_WRITERS:
+        if not _blank_bound_for_a_file(tool, args, command):
+            return {"decision": "allow"}
+        try:
+            protected = _is_protected_project()
+        except Exception:  # noqa: BLE001
+            protected = True        # a project that cannot be looked up counts as protected
+        return {"decision": "deny", "reason": BLANK_TO_A_FILE} if protected else {"decision": "allow"}
 
     connector = _is_connector(tool)
     named = _named_files(args, cwd) if connector else []
@@ -1294,10 +1473,22 @@ def _evaluate_pre(call: dict[str, Any]) -> dict[str, Any]:
             ),
         }
 
-    if not _is_protected_project():
+    try:
+        protected = _is_protected_project()
+    except Exception:  # noqa: BLE001
+        # A project that cannot be looked up counts as protected for a call
+        # that carries a blank, as it does for a file-writing tool.
+        if _blank_bound_for_a_file(tool, args, command):
+            return {"decision": "deny", "reason": BLANK_IN_A_CALL}
+        raise
+    if not protected:
         return {"decision": "allow"}
 
-    # 2. Inside a protected project: outbound text, then outbound files.
+    # 2. Inside a protected project: a blank that could be on its way to a file.
+    if _blank_bound_for_a_file(tool, args, command):
+        return {"decision": "deny", "reason": BLANK_IN_A_CALL}
+
+    # 3. Inside a protected project: outbound text, then outbound files.
     is_outbound = tool in OUTBOUND_TOOLS or connector
     if tool == "Bash":
         is_outbound = _bash_is_outbound(command) or bool(line.runs)
@@ -1379,7 +1570,8 @@ def evaluate_post(payload: dict[str, Any]) -> dict[str, Any]:
     # only when that one is absent, never because it is empty.
     response = next((payload[key] for key in ("tool_response", "response", "result") if key in payload), None)
     found: dict[str, int] = {}
-    blanked = _blanked(response, found)
+    left: dict[str, int] = {}
+    blanked = _blanked(response, found, left)
     count = sum(found.values())
     # On the result's own texts, one after another, so that a name in one
     # field and a date in the next are seen together. The names of fields
@@ -1387,8 +1579,13 @@ def evaluate_post(payload: dict[str, Any]) -> dict[str, Any]:
     # of a Bash result would pass for a name beside any date in its output.
     joined = "\n".join(_texts(response))
     dates = any(h[0] == DATE_NEAR_NAME for view in {joined, _plain(joined)} for h in _pattern_hits(view))
-    in_names = sum(len(kinds) for key in _keys(response) for _s, _e, kinds in _identifier_spans(key))
-    if not count and not dates and not in_names:
+    in_names = 0
+    for key in _keys(response):
+        spans, unsure = _found_in(key)
+        in_names += sum(len(kinds) for _s, _e, kinds in spans)
+        for kind in unsure:
+            left[kind] = left.get(kind, 0) + 1
+    if not count and not dates and not in_names and not left:
         return {"decision": "allow"}
     parts: list[str] = []
     if count:
@@ -1398,6 +1595,11 @@ def evaluate_post(payload: dict[str, Any]) -> dict[str, Any]:
     if in_names:
         parts.append(f"PHI hook: {in_names} identifier(s) in the names of fields in this result could not be "
                      "blanked. Do not repeat them.")
+    if left:
+        kinds = ", ".join(f"{left[k]} {k}" for k in sorted(left))
+        parts.append(f"PHI hook: {sum(left.values())} text(s) in this result are shaped like an identifier "
+                     f"and were left as they are ({kinds}): a number whose check digit does not hold, or a "
+                     "record label with no digit in it. Treat each as possibly a patient's and do not repeat it.")
     if dates:
         parts.append("PHI hook: a date close to a name is in this result and is not blanked. "
                      "Treat it as a possible date of birth and do not repeat it.")
